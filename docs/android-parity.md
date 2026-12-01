@@ -90,7 +90,7 @@ This document is the platform-independent behavioral specification for the nativ
   - `ArticleDeduplicationKey`: `TrimSpace(GUID)` -> `CanonicalURL(Link)` -> `TrimSpace(Title)` -> `"empty"` (`core/rss_model.go:420-434`, `TestArticleDeduplicationKey`).
   - `ArticleID = "art:" + feedID + ":" + sha256(dedupKey)[:8 bytes hex]` (`core/rss_model.go:438-441`, `TestFeedIDAndArticleIDDeterministic`).
   - `SaveRSSArticles` (`core/rss_store.go:265-310`) preserves `read`, `read_at`, `starred`, `starred_at` on conflict.
-  - `CleanOldRSSArticles` (`core/rss_store.go:761-790`) purges cached bodies (never rows, read state, or starred articles) when read unstarred cached count `> 500` and `published_at < now - 30d`.
+  - `CleanOldRSSArticles` (`core/rss_store.go:761-790`) purges cached bodies (never rows, read state, or starred articles) per feed: when a feed's read, unstarred cached count exceeds `500`, it purges only the oldest `count - 500` excess rows (by `published_at ASC, id ASC`) with `published_at < now - 30d`.
 - [ ] **Failure visual marker**: `recordFeedFailure` increments `FailureCount`, sets `LastError`, `LastErrorAt`, `LastFetchedAt` (`core/rss_fetch.go:446-453`, `TestFetchFailureRecordsError`). Cleared on 2xx or 304. Sidebar shows an error indicator when `FailureCount > 0` with tooltip:
   - EN: `"Fetch failed (%d attempts): %s"` (or `LastError` for 1 failure) (`workspace_rss.go:135-137`)
   - 简体中文: `"抓取失败（连续失败 %d 次）：%s"` (`workspace_rss.go:130-132`)
