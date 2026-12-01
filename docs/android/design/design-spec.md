@@ -1,11 +1,11 @@
 # YouTube Reader — Android (Phone) Design Contract
 
 > **Target Form Factor:** Android Compact Phone (`WindowWidthSizeClass.COMPACT`, width `< 600dp`; reference viewport `390×844dp`)  
-> **Scope:** Videos & RSS v1 design contract (`docs/android-design/prototype.html` as visual reference)  
+> **Scope:** Videos & RSS v1 design contract (`docs/android/design/prototype.html` as visual reference)  
 > **Toolchain Baseline:** Jetpack Compose Material 3 Expressive `androidx.compose.material3:material3:1.5.0` (stable, 2026-11-18), Compose Core `1.13.0`, Android Target SDK `35+`  
 > **Primary Sources:**  
 > - Project Go tokens & state copy: `ui/theme.go`, `ui/typography.go`, `ui/states.go`, `ui/backfill.go`  
-> - Visual reference: `docs/android-design/prototype.html`  
+> - Visual reference: `docs/android/design/prototype.html`  
 > - Upstream public standards: Material 3 Expressive (`androidx.compose.material3:material3:1.5.0`) component & token specifications, Jetpack Compose (`1.13.0`) animation/state/performance guidance, and Android Edge-to-Edge & Predictive Back guidelines  
 > **Provenance:** The local agent skill set and `ui/theme.go` / `ui/typography.go` / `ui/states.go` / `ui/backfill.go` served as the working reference when authoring this contract; the local skill set is not part of this repository, and all rules and values below are self-contained.
 
@@ -48,7 +48,7 @@
 
 ### 1.3 不要求层（Non-binding — 仅作原型示意）
 
-1. `docs/android-design/prototype.html` 中的示例频道名、视频标题、RSS 摘要长度、未读计数等假数据。
+1. `docs/android/design/prototype.html` 中的示例频道名、视频标题、RSS 摘要长度、未读计数等假数据。
 2. 原型中为模拟缩略图使用的 CSS 渐变背景与占位图。
 3. 原型为在浏览器 `348×740px`（`~0.89x` 缩放）画框内排版而使用的临时 CSS 像素微调（例如 `.m3e-icon-btn` 的 `44px` 实为 `48dp` 缩放等效值）。
 
@@ -323,7 +323,7 @@ Android 客户端 UI 实现必须严格遵守本契约第 1 节「三层契约�
    - `Dark × English`
    - `Dark × 简体中文`
 2. **大字体与无障碍压测**：执行 `adb shell settings put system font_scale 1.3` 后复检关键列表、设置行、底部导航标签与对话框，确认无截断、无重叠（验收后恢复原 `font_scale`）。
-3. **原型逐屏对照与差异说明**：将上述截图与 `docs/android-design/prototype.html` 逐屏并排比对；**每一处视觉或布局差异必须逐条书面解释**（说明属于参考层微调还是实现偏差，实现偏差须在验收前修复）。
+3. **原型逐屏对照与差异说明**：将上述截图与 `docs/android/design/prototype.html` 逐屏并排比对；**每一处视觉或布局差异必须逐条书面解释**（说明属于参考层微调还是实现偏差，实现偏差须在验收前修复）。
 
 ---
 
