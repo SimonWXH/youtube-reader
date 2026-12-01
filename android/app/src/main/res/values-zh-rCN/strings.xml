@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">YouTube Reader</string>
+    <string name="home_title">YouTube 阅读器</string>
+    <string name="home_subtitle">安卓客户端</string>
+</resources>

@@ -19,3 +19,11 @@ youtube-reader-sync.json
 favorites-backup.json
 .env*
 *.sync-conflict-*
+
+# Android client (android/ is its own Gradle build)
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/local.properties
+android/.idea/
+android/captures/
