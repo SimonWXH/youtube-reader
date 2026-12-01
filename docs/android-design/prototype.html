@@ -377,6 +377,8 @@
     flex-direction: column;
     position: relative;
   }
+  .phone-body > * { flex-shrink: 0; }
+  .phone-body > .state-center { flex: 1; flex-shrink: 1; }
   .phone-body::-webkit-scrollbar { width: 3px; }
   .phone-body::-webkit-scrollbar-thumb { background: var(--yt-border); border-radius: 4px; }
 
@@ -439,13 +441,14 @@
   /* M3E Chip row */
   .chip-row {
     display: flex;
-    gap: 6px;
-    padding: 0 14px 10px;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px 8px;
     overflow-x: auto;
     flex-shrink: 0;
   }
   .m3e-chip {
-    height: 32px;
+    min-height: 44px; /* 48dp touch target wrapper at 0.89x; visual 32dp pill via inner/padding */
     padding: 0 12px;
     border-radius: var(--shape-sm);
     border: 1px solid var(--yt-border);
@@ -455,9 +458,14 @@
     font-weight: 500;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     white-space: nowrap;
     cursor: pointer;
+    flex-shrink: 0;
+  }
+  .m3e-chip.compact-visual {
+    min-height: 30px;
+    padding: 0 10px;
   }
   .m3e-chip.selected {
     background: var(--yt-accent-soft);
@@ -477,7 +485,8 @@
   }
   .m3e-btn-group-item {
     flex: 1;
-    height: 36px;
+    min-width: 44px;
+    min-height: 43px; /* >=48dp touch target at 0.89x scale */
     border: none;
     background: transparent;
     color: var(--yt-muted);
@@ -516,7 +525,7 @@
     gap: 3px;
     font-size: 11px;
     font-weight: 500;
-    color: var(--yt-ws-idle);
+    color: var(--yt-muted); /* 4.86:1 on Sidebar in light, 7.15:1 in dark */
     cursor: pointer;
   }
   .m3e-nav-pill {
@@ -584,6 +593,10 @@
     gap: 10px;
     align-items: flex-start;
   }
+  .video-meta-text {
+    flex: 1;
+    min-width: 0;
+  }
   .avatar-circle {
     width: 32px;
     height: 32px;
@@ -597,22 +610,37 @@
     color: #fff;
   }
   .video-title {
-    margin: 0 0 3px;
+    margin: 0 0 4px;
     font-size: 13.5px;
     font-weight: 600;
-    line-height: 1.3;
+    line-height: 1.35;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
   .video-sub {
     font-size: 11.5px;
+    line-height: 1.35;
     color: var(--yt-muted);
     display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
     font-variant-numeric: tabular-nums;
+  }
+  .meta-name {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .meta-time {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
   .unwatched-dot {
     width: 7px;
@@ -625,13 +653,45 @@
   /* Compact Video / RSS Row */
   .compact-row {
     margin: 0 14px 8px;
-    padding: 10px;
+    padding: 10px 12px;
+    min-height: 52px; /* >= 58dp at 0.89x */
     background: var(--yt-surface);
     border: 1px solid var(--yt-border-soft);
     border-radius: var(--shape-md);
     display: flex;
     gap: 10px;
     align-items: center;
+  }
+  .compact-row-body {
+    flex: 1;
+    min-width: 0;
+  }
+  .rss-title {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--yt-text);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    margin-bottom: 2px;
+  }
+  .compact-row.is-read .rss-title {
+    font-weight: 400;
+    color: var(--yt-muted);
+  }
+  .rss-sub {
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--yt-muted);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
   }
   .compact-thumb {
     width: 96px;
@@ -655,9 +715,9 @@
     flex-shrink: 0;
   }
 
-  /* M3E Buttons */
+  /* M3E Buttons (min-height 44px => >= 48dp touch target at 0.89x scale) */
   .m3e-btn {
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 18px;
     border-radius: var(--shape-full);
     font-size: 13px;
@@ -668,6 +728,7 @@
     justify-content: center;
     gap: 8px;
     cursor: pointer;
+    white-space: nowrap;
   }
   .m3e-btn.primary {
     background: var(--yt-accent);
@@ -683,9 +744,9 @@
     color: var(--yt-accent);
   }
   .m3e-btn.disabled {
-    background: var(--yt-surface-alt);
+    background: var(--yt-surface);
     border-color: var(--yt-border-soft);
-    color: var(--yt-faint);
+    color: var(--yt-faint); /* 4.82:1 on Surface in light, 5.57:1 in dark */
     cursor: not-allowed;
   }
 
@@ -774,34 +835,55 @@
   }
   .reader-scroll {
     flex: 1;
+    min-width: 0;
     overflow-y: auto;
-    padding: 10px 28px 24px 16px;
+    overflow-x: hidden;
+    padding: 10px 12px 24px 16px;
   }
-  .reader-scroll[data-size="sm"] { font-size: 13px; }
-  .reader-scroll[data-size="md"] { font-size: 15px; }
-  .reader-scroll[data-size="lg"] { font-size: 17px; }
-  .reader-h1 { font-size: 1.35em; font-weight: 700; line-height: 1.25; margin: 6px 0 8px; letter-spacing: -0.02em; }
-  .reader-h2 { font-size: 1.08em; font-weight: 600; margin: 14px 0 6px; }
-  .reader-p { margin: 0 0 10px; line-height: 1.55; }
+  .reader-scroll[data-size="sm"] { font-size: 13px; line-height: 1.615; }
+  .reader-scroll[data-size="md"] { font-size: 15px; line-height: 1.6; }
+  .reader-scroll[data-size="lg"] { font-size: 17px; line-height: 1.588; }
+  .reader-h1 { font-size: 1.4em; font-weight: 700; line-height: 1.28; margin: 6px 0 10px; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+  .reader-h2 { font-size: 1.15em; font-weight: 600; line-height: 1.35; margin: 18px 0 6px; overflow-wrap: anywhere; }
+  .reader-h3 { font-size: 1.03em; font-weight: 600; line-height: 1.38; margin: 14px 0 4px; overflow-wrap: anywhere; }
+  .reader-p { margin: 0 0 12px; overflow-wrap: anywhere; }
   .reader-quote {
-    margin: 10px 0;
-    padding: 8px 12px;
+    margin: 10px 0 12px;
+    padding: 10px 12px;
     background: var(--yt-surface-alt);
     border: 1px solid var(--yt-border-soft);
     border-radius: var(--shape-sm);
-    font-size: 0.92em;
+    font-size: 0.93em;
     color: var(--yt-muted);
+    overflow-wrap: anywhere;
   }
   .reader-code {
-    margin: 10px 0;
-    padding: 10px;
+    margin: 10px 0 12px;
+    padding: 10px 12px;
     border-radius: var(--shape-sm);
     background: var(--yt-sidebar);
     border: 1px solid var(--yt-border-soft);
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 11px;
+    font-size: 11.5px;
+    line-height: 1.5;
+    white-space: pre;
     overflow-x: auto;
+    max-width: 100%;
     color: var(--yt-text);
+  }
+  .reader-img-fail {
+    margin: 10px 0 12px;
+    padding: 14px 12px;
+    border-radius: var(--shape-sm);
+    background: var(--yt-surface-alt);
+    border: 1px solid var(--yt-border-soft);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--yt-muted);
   }
   .section-rail {
     width: 22px;
@@ -809,8 +891,10 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
+    justify-content: flex-start;
+    gap: 8px;
     flex-shrink: 0;
+    pointer-events: none; /* non-interactive progress rail; avoids back-gesture edge conflict */
   }
   .rail-pip {
     width: 6px;
@@ -894,13 +978,61 @@
   }
   .state-center {
     flex: 1;
-    padding: 28px 22px;
+    max-width: 300px; /* ~320dp at 0.89x */
+    margin: 0 auto;
+    padding: 24px 20px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     text-align: center;
     gap: 12px;
+  }
+  .state-reason-box {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: var(--shape-sm);
+    background: var(--yt-surface-alt);
+    border: 1px solid var(--yt-border-soft);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--yt-muted);
+    text-align: left;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .state-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+  }
+  .variant-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    max-width: 348px;
+    justify-content: center;
+  }
+  .variant-btn {
+    border: 1px solid var(--board-border);
+    background: var(--board-surface);
+    color: var(--board-muted);
+    font-size: 11px;
+    font-weight: 500;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .variant-btn.active {
+    background: var(--yt-accent);
+    border-color: var(--yt-accent);
+    color: var(--yt-accent-text);
   }
 
   /* ==========================================================================
@@ -1017,6 +1149,10 @@
     <div class="ctrl-group" role="group" aria-label="Edge-to-Edge Insets">
       <button type="button" class="ctrl-btn active" data-set-insets="on">Insets: ON</button>
       <button type="button" class="ctrl-btn" data-set-insets="off">Insets: OFF</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="Dataset">
+      <button type="button" class="ctrl-btn active" data-set-data="sample">Sample</button>
+      <button type="button" class="ctrl-btn" data-set-data="stress">Stress (40 / 100 / 20H2)</button>
     </div>
   </div>
 </header>
@@ -1313,65 +1449,67 @@
       <div class="phone">
         <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G 98%</span></div>
         <div class="phone-body">
-          <div class="m3e-top-bar">
-            <h3 class="m3e-title-lg" style="display:flex;align-items:center;gap:8px">
-              <svg width="20" height="14" viewBox="0 0 24 17"><rect width="24" height="17" rx="4" fill="var(--yt-ws-video)"/><polygon points="10,4.5 16,8.5 10,12.5" fill="#fff"/></svg>
-              <span>Videos</span>
-            </h3>
-            <div style="display:flex;gap:2px">
-              <button type="button" class="m3e-icon-btn" title="Add channel" aria-label="Add channel"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
-              <button type="button" class="m3e-icon-btn" title="Refresh" aria-label="Refresh"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+            <div class="m3e-top-bar">
+              <h3 class="m3e-title-lg" style="display:flex;align-items:center;gap:8px">
+                <svg width="20" height="14" viewBox="0 0 24 17"><rect width="24" height="17" rx="4" fill="var(--yt-ws-video)"/><polygon points="10,4.5 16,8.5 10,12.5" fill="#fff"/></svg>
+                <span>Videos</span>
+              </h3>
+              <div style="display:flex;gap:4px">
+                <button type="button" class="m3e-icon-btn" title="Add channel" aria-label="Add channel"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+                <button type="button" class="m3e-icon-btn" title="Refresh" aria-label="Refresh"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+              </div>
             </div>
-          </div>
 
-          <div class="m3e-search-pill">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <span class="en">Search videos or channels…</span>
-            <span class="zh">搜索视频或频道…</span>
-            <span class="trailing"><span class="m3e-chip selected" style="height:26px;font-size:11px"><span class="en">Unwatched</span><span class="zh">仅未看</span></span></span>
-          </div>
-
-          <div class="chip-row">
-            <button type="button" class="m3e-chip selected"><span class="en">All Channels ▾</span><span class="zh">全部频道 ▾</span></button>
-            <button type="button" class="m3e-chip"><span class="en">Engineering (14)</span><span class="zh">工程技术 (14)</span></button>
-            <button type="button" class="m3e-chip"><span class="en">Favorites</span><span class="zh">收藏</span></button>
-          </div>
-
-          <div class="m3e-banner warning">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex-shrink:0;margin-top:1px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-            <div style="flex:1">
-              <strong class="en">YouTube API quota reached</strong><strong class="zh">YouTube API 配额已达上限</strong><br>
-              <span class="en">Auto-refresh paused until 00:00 PT. Cached videos remain readable.</span>
-              <span class="zh">自动刷新已暂停至太平洋时间 00:00，已缓存视频仍可正常浏览。</span>
+            <div class="m3e-search-pill">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <span class="en">Search videos or channels…</span>
+              <span class="zh">搜索视频或频道…</span>
             </div>
-          </div>
 
-          <div class="video-card">
-            <div class="video-thumb" style="background:linear-gradient(135deg,#2f6699 0%,#173a5c 100%)">
-              <span class="video-duration">24:18</span>
+            <div class="chip-row">
+              <button type="button" class="m3e-chip selected"><span class="en">Unwatched</span><span class="zh">仅未看</span></button>
+              <button type="button" class="m3e-chip selected"><span class="en">All Channels</span><span class="zh">全部频道</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
+              <button type="button" class="m3e-chip"><span class="en">Engineering (14)</span><span class="zh">工程技术 (14)</span></button>
+              <button type="button" class="m3e-chip"><span class="en">Favorites</span><span class="zh">收藏</span></button>
             </div>
-            <div class="video-meta">
-              <div class="avatar-circle" style="background:#2f6699">AK</div>
-              <div style="flex:1">
-                <div class="video-title"><span class="en">Jetpack Compose Edge-to-Edge &amp; WindowInsetsRulers in Practice</span><span class="zh">Jetpack Compose Edge-to-Edge 与 WindowInsetsRulers 实战</span></div>
-                <div class="video-sub"><span class="unwatched-dot"></span><span>Android Developers · 2h ago</span></div>
+
+            <div class="m3e-banner warning">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex-shrink:0;margin-top:1px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <div style="flex:1;min-width:0">
+                <strong class="en">YouTube API quota reached</strong><strong class="zh">YouTube API 配额已达上限</strong><br>
+                <span class="en">Auto-refresh paused until 00:00 PT. Cached videos remain readable.</span>
+                <span class="zh">自动刷新已暂停至太平洋时间 00:00，已缓存视频仍可正常浏览。</span>
+              </div>
+            </div>
+
+            <div id="videos-list-container">
+              <div class="video-card">
+                <div class="video-thumb" style="background:linear-gradient(135deg,#2f6699 0%,#173a5c 100%)">
+                  <span class="video-duration">24:18</span>
+                </div>
+                <div class="video-meta">
+                  <div class="avatar-circle" style="background:#2f6699">AK</div>
+                  <div class="video-meta-text">
+                    <div class="video-title"><span class="en">Jetpack Compose Edge-to-Edge &amp; WindowInsetsRulers in Practice</span><span class="zh">Jetpack Compose Edge-to-Edge 与 WindowInsetsRulers 实战</span></div>
+                    <div class="video-sub"><span class="unwatched-dot"></span><span class="meta-name">Android Developers</span><span class="meta-time">· 2h ago</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="video-card">
+                <div class="video-thumb" style="background:linear-gradient(135deg,#397a5b 0%,#1d3328 100%)">
+                  <span class="video-duration">16:05</span>
+                </div>
+                <div class="video-meta">
+                  <div class="avatar-circle" style="background:#397a5b">3B</div>
+                  <div class="video-meta-text">
+                    <div class="video-title"><span class="en">Visualizing Spring Physics in Material 3 Expressive</span><span class="zh">可视化理解 Material 3 Expressive 弹簧物理动效</span></div>
+                    <div class="video-sub"><span class="unwatched-dot"></span><span class="meta-name">3Blue1Brown</span><span class="meta-time">· 6h ago</span></div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
-
-          <div class="video-card">
-            <div class="video-thumb" style="background:linear-gradient(135deg,#397a5b 0%,#1d3328 100%)">
-              <span class="video-duration">16:05</span>
-            </div>
-            <div class="video-meta">
-              <div class="avatar-circle" style="background:#397a5b">3B</div>
-              <div style="flex:1">
-                <div class="video-title"><span class="en">Visualizing Spring Physics in Material 3 Expressive</span><span class="zh">可视化理解 Material 3 Expressive 弹簧物理动效</span></div>
-                <div class="video-sub"><span class="unwatched-dot"></span><span>3Blue1Brown · 6h ago</span></div>
-              </div>
-            </div>
-          </div>
-        </div>
 
         <div class="m3e-short-nav">
           <div class="m3e-nav-item active"><div class="m3e-nav-pill"><svg width="18" height="18" viewBox="0 0 24 24" fill="var(--yt-ws-video)"><path d="M8 5v14l11-7z"/></svg></div><span>Videos</span></div>
@@ -1395,10 +1533,10 @@
               <div class="sheet-handle"></div>
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
                 <strong style="font-size:15px"><span class="en">Channels &amp; Groups</span><span class="zh">频道与分组</span></strong>
-                <button type="button" class="m3e-btn tonal" style="min-height:32px;padding:0 12px;font-size:12px">+ <span class="en">Add</span><span class="zh">添加</span></button>
+                <button type="button" class="m3e-btn tonal" style="padding:0 14px;font-size:12px">+ <span class="en">Add</span><span class="zh">添加</span></button>
               </div>
               <div class="sheet-row selected"><span><span class="en">All Unwatched</span><span class="zh">全部未看</span></span><span class="tnum">24</span></div>
-              <div class="sheet-row"><span>★ <span class="en">Favorites</span><span class="zh">收藏夹</span></span><span class="tnum">7</span></div>
+              <div class="sheet-row"><span style="display:inline-flex;align-items:center;gap:6px"><svg width="14" height="14" viewBox="0 0 24 24" fill="var(--yt-warning)"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg><span class="en">Favorites</span><span class="zh">收藏夹</span></span><span class="tnum">7</span></div>
               <div style="font-size:11px;font-weight:700;color:var(--yt-muted);padding:10px 10px 4px"><span class="en">ENGINEERING</span><span class="zh">工程技术</span></div>
               <div class="sheet-row">
                 <span style="display:flex;align-items:center;gap:10px"><span class="avatar-circle" style="width:24px;height:24px;font-size:10px;background:#2f6699">AD</span>Android Developers</span>
@@ -1501,57 +1639,58 @@
           <div style="padding:0 14px 10px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
             <div style="padding:10px;border-radius:var(--shape-md);background:var(--yt-accent-soft);color:var(--yt-on-accent-soft)">
               <div style="font-size:11px;font-weight:600"><span class="en">Today</span><span class="zh">今日</span></div>
-              <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums">12</div>
+              <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums" id="rss-today-count">12</div>
             </div>
             <div style="padding:10px;border-radius:var(--shape-md);background:var(--yt-surface);border:1px solid var(--yt-border-soft)">
               <div style="font-size:11px;color:var(--yt-muted);font-weight:600"><span class="en">All Unread</span><span class="zh">全部未读</span></div>
-              <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums">47</div>
+              <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums" id="rss-unread-count">47</div>
             </div>
             <div style="padding:10px;border-radius:var(--shape-md);background:var(--yt-surface);border:1px solid var(--yt-border-soft)">
               <div style="font-size:11px;color:var(--yt-muted);font-weight:600"><span class="en">Starred</span><span class="zh">星标</span></div>
-              <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums">9</div>
+              <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums" id="rss-starred-count">9</div>
             </div>
           </div>
 
           <!-- Group Filter -->
           <div class="chip-row">
-            <button type="button" class="m3e-chip selected"><span class="en">All Feeds ▾</span><span class="zh">全部订阅源 ▾</span></button>
+            <button type="button" class="m3e-chip selected"><span class="en">All Feeds</span><span class="zh">全部订阅源</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></button>
             <button type="button" class="m3e-chip"><span class="en">Engineering</span><span class="zh">工程</span></button>
             <button type="button" class="m3e-chip"><span class="en">Design</span><span class="zh">设计</span></button>
           </div>
 
           <!-- RSS Rows -->
-          <div class="compact-row">
-            <div class="feed-icon-sq" style="background:#2bb24c">A</div>
-            <div style="flex:1">
-              <div style="font-size:13px;font-weight:600;line-height:1.3"><span class="en">Introducing Material 3 Expressive 1.5.0</span><span class="zh">Material 3 Expressive 1.5.0 正式发布</span></div>
-              <div style="font-size:11px;color:var(--yt-muted)">Android Developers · 18m ago</div>
+          <div id="rss-list-container">
+            <div class="compact-row">
+              <div class="feed-icon-sq" style="background:#1d7a34">A</div>
+              <div class="compact-row-body">
+                <div class="rss-title"><span class="en">Introducing Material 3 Expressive 1.5.0</span><span class="zh">Material 3 Expressive 1.5.0 正式发布</span></div>
+                <div class="rss-sub"><span class="meta-name">Android Developers</span><span class="meta-time">· 18m ago</span></div>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0">
+                <span class="unwatched-dot"></span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--yt-warning)" aria-label="Starred"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              </div>
             </div>
-            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
-              <span class="unwatched-dot"></span>
-              <span style="color:var(--yt-warning);font-size:13px">★</span>
-            </div>
-          </div>
 
-          <div class="compact-row">
-            <div class="feed-icon-sq" style="background:#2f6699">G</div>
-            <div style="flex:1">
-              <div style="font-size:13px;font-weight:600;line-height:1.3"><span class="en">Go 1.24 Iterator Patterns &amp; Tooling</span><span class="zh">Go 1.24 迭代器模式与工具链更新</span></div>
-              <div style="font-size:11px;color:var(--yt-muted)">The Go Blog · 2h ago</div>
+            <div class="compact-row">
+              <div class="feed-icon-sq" style="background:#2f6699">G</div>
+              <div class="compact-row-body">
+                <div class="rss-title"><span class="en">Go 1.24 Iterator Patterns &amp; Tooling</span><span class="zh">Go 1.24 迭代器模式与工具链更新</span></div>
+                <div class="rss-sub"><span class="meta-name">The Go Blog</span><span class="meta-time">· 2h ago</span></div>
+              </div>
+              <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0">
+                <span class="unwatched-dot"></span>
+              </div>
             </div>
-            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
-              <span class="unwatched-dot"></span>
-              <span style="color:var(--yt-border);font-size:13px">☆</span>
-            </div>
-          </div>
 
-          <div class="compact-row" style="opacity:0.78">
-            <div class="feed-icon-sq" style="background:#8a6224">S</div>
-            <div style="flex:1">
-              <div style="font-size:13px;font-weight:500;line-height:1.3"><span class="en">Typography Hierarchy on Small Screens</span><span class="zh">小屏设备上的字体层级与排版节奏</span></div>
-              <div style="font-size:11px;color:var(--yt-muted)">Smashing Mag · Yesterday</div>
+            <div class="compact-row is-read">
+              <div class="feed-icon-sq" style="background:#8a6224">S</div>
+              <div class="compact-row-body">
+                <div class="rss-title"><span class="en">Typography Hierarchy on Small Screens</span><span class="zh">小屏设备上的字体层级与排版节奏</span></div>
+                <div class="rss-sub"><span class="meta-name">Smashing Mag</span><span class="meta-time">· Yesterday</span></div>
+              </div>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="var(--yt-warning)" aria-label="Starred" style="flex-shrink:0"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
             </div>
-            <span style="color:var(--yt-warning);font-size:13px">★</span>
           </div>
         </div>
 
@@ -1596,12 +1735,12 @@
         </div>
 
         <!-- 3-step text size bar -->
-        <div style="padding:0 16px 6px;display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--yt-muted)">
-          <span>Android Developers · Nov 28, 2026</span>
-          <div class="m3e-btn-group" style="width:108px">
-            <button type="button" class="m3e-btn-group-item" data-reader-size="sm" style="height:24px;font-size:10px">S</button>
-            <button type="button" class="m3e-btn-group-item active" data-reader-size="md" style="height:24px;font-size:11px">M</button>
-            <button type="button" class="m3e-btn-group-item" data-reader-size="lg" style="height:24px;font-size:12px">L</button>
+        <div style="padding:0 16px 6px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--yt-muted)">
+          <span class="meta-name">Android Developers · Nov 28, 2026</span>
+          <div class="m3e-btn-group" style="flex-shrink:0">
+            <button type="button" class="m3e-btn-group-item" data-reader-size="sm" aria-label="Small text">S</button>
+            <button type="button" class="m3e-btn-group-item active" data-reader-size="md" aria-label="Medium text">M</button>
+            <button type="button" class="m3e-btn-group-item" data-reader-size="lg" aria-label="Large text">L</button>
           </div>
         </div>
 
@@ -1620,12 +1759,12 @@
             </div>
           </article>
 
-          <!-- Right-side Section Rail (clear of gesture edge) -->
-          <aside class="section-rail" aria-label="Section rail">
-            <div class="rail-pip active" title="Title"></div>
-            <div class="rail-pip" title="Why Spatial"></div>
-            <div class="rail-pip" title="Code"></div>
-            <div class="rail-pip" title="Figure"></div>
+          <!-- Right-side Section Rail (non-interactive progress rail, clear of gesture edge) -->
+          <aside class="section-rail" id="reader-rail" aria-hidden="true">
+            <div class="rail-pip active"></div>
+            <div class="rail-pip"></div>
+            <div class="rail-pip"></div>
+            <div class="rail-pip"></div>
           </aside>
         </div>
         <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
@@ -1648,8 +1787,8 @@
               <span class="field-err"><span class="en">Channel not found. Check the @handle or URL.</span><span class="zh">未找到该频道，请检查 @handle 或链接。</span></span>
             </div>
             <div style="display:flex;justify-content:flex-end;gap:8px">
-              <button type="button" class="m3e-btn outlined" style="min-height:36px;padding:0 14px"><span class="en">Cancel</span><span class="zh">取消</span></button>
-              <button type="button" class="m3e-btn primary" style="min-height:36px;padding:0 14px"><span class="en">Add</span><span class="zh">添加</span></button>
+              <button type="button" class="m3e-btn outlined" style="padding:0 16px"><span class="en">Cancel</span><span class="zh">取消</span></button>
+              <button type="button" class="m3e-btn primary" style="padding:0 16px"><span class="en">Add</span><span class="zh">添加</span></button>
             </div>
           </div>
 
@@ -1658,12 +1797,12 @@
             <strong style="font-size:15px"><span class="en">Add RSS Feed</span><span class="zh">添加 RSS 订阅源</span></strong>
             <div class="m3e-field">
               <label><span class="en">Feed URL</span><span class="zh">订阅源地址</span></label>
-              <div class="m3e-input" style="color:var(--yt-faint)">https://blog.example.com/feed.xml</div>
+              <div class="m3e-input" style="color:var(--yt-muted)">https://blog.example.com/feed.xml</div>
               <span style="font-size:11px;color:var(--yt-warning)"><span class="en">Unavailable while offline. Reconnect to validate feed.</span><span class="zh">离线状态下不可用，联网后才能校验订阅源。</span></span>
             </div>
             <div style="display:flex;justify-content:flex-end;gap:8px">
-              <button type="button" class="m3e-btn outlined" style="min-height:36px;padding:0 14px"><span class="en">Cancel</span><span class="zh">取消</span></button>
-              <button type="button" class="m3e-btn disabled" disabled style="min-height:36px;padding:0 14px"><span class="en">Subscribe</span><span class="zh">订阅</span></button>
+              <button type="button" class="m3e-btn outlined" style="padding:0 16px"><span class="en">Cancel</span><span class="zh">取消</span></button>
+              <button type="button" class="m3e-btn disabled" disabled style="padding:0 16px"><span class="en">Subscribe</span><span class="zh">订阅</span></button>
             </div>
           </div>
         </div>
@@ -1686,11 +1825,11 @@
           <div class="settings-group">
             <div class="settings-row">
               <div><div style="font-weight:600">YouTube Data API Key</div><div class="mono-path">AIzaSyD••••••••••9kQ</div></div>
-              <span style="color:var(--yt-success);font-size:12px;font-weight:600">✓ <span class="en">Valid</span><span class="zh">有效</span></span>
+              <span style="color:var(--yt-success);font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg><span class="en">Valid</span><span class="zh">有效</span></span>
             </div>
             <div class="settings-row">
               <span><span class="en">Refresh Interval</span><span class="zh">刷新间隔</span></span>
-              <span class="m3e-chip selected" style="height:28px">30 min ▾</span>
+              <span class="m3e-chip selected">30 min <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
             </div>
           </div>
 
@@ -1698,19 +1837,19 @@
           <div class="settings-group">
             <div class="settings-row">
               <span><span class="en">Theme</span><span class="zh">主题</span></span>
-              <span class="m3e-chip" style="height:28px"><span class="en">System ▾</span><span class="zh">跟随系统 ▾</span></span>
+              <span class="m3e-chip"><span class="en">System</span><span class="zh">跟随系统</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>
             </div>
             <div class="settings-row">
               <span><span class="en">Language</span><span class="zh">界面语言</span></span>
-              <span class="m3e-chip selected" style="height:28px"><span class="en">English</span><span class="zh">简体中文</span></span>
+              <span class="m3e-chip selected"><span class="en">English</span><span class="zh">简体中文</span></span>
             </div>
           </div>
 
           <div style="padding:4px 16px 6px;font-size:11px;font-weight:700;color:var(--yt-accent)"><span class="en">SYNC</span><span class="zh">同步</span></div>
           <div class="settings-group">
             <div class="settings-row">
-              <div><div style="font-weight:600"><span class="en">Sync Directory</span><span class="zh">同步目录</span></div><div class="mono-path">/Documents/YouTubeReader</div></div>
-              <button type="button" class="m3e-btn tonal" style="min-height:32px;padding:0 12px;font-size:12px"><span class="en">Change</span><span class="zh">更改</span></button>
+              <div style="min-width:0"><div style="font-weight:600"><span class="en">Sync Directory</span><span class="zh">同步目录</span></div><div class="mono-path">/Documents/YouTubeReader</div></div>
+              <button type="button" class="m3e-btn tonal" style="padding:0 14px;font-size:12px"><span class="en">Change</span><span class="zh">更改</span></button>
             </div>
           </div>
         </div>
@@ -1737,18 +1876,28 @@
   </div>
 
   <div class="screens-grid">
-    <!-- 7A: Empty -->
+    <!-- 7A: Empty (All 6 Variants) -->
     <div class="screen-slot" data-lavish-annotate="true">
-      <div class="screen-caption"><strong>7A. Empty State (Setup)</strong><span>EmptySetup</span></div>
+      <div class="screen-caption"><strong>7A. Empty State (6 Variants)</strong><span id="empty-variant-label">EmptySetup</span></div>
+      <div class="variant-bar" role="group" aria-label="Empty variants">
+        <button type="button" class="variant-btn active" data-empty-variant="setup">Setup</button>
+        <button type="button" class="variant-btn" data-empty-variant="addChannels">No Channels</button>
+        <button type="button" class="variant-btn" data-empty-variant="noVideos">No Videos</button>
+        <button type="button" class="variant-btn" data-empty-variant="favorites">Favorites</button>
+        <button type="button" class="variant-btn" data-empty-variant="filtered">Filtered</button>
+        <button type="button" class="variant-btn" data-empty-variant="channel">Channel</button>
+      </div>
       <div class="phone">
         <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
         <div class="phone-body">
           <div class="m3e-top-bar"><h3 class="m3e-title-lg">Videos</h3></div>
-          <div class="state-center">
+          <div class="state-center" id="empty-state-body">
             <div style="width:56px;height:56px;border-radius:var(--shape-lg-inc);background:var(--yt-accent-soft);color:var(--yt-accent);display:flex;align-items:center;justify-content:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/></svg></div>
             <strong style="font-size:17px"><span class="en">Set up YouTube Reader</span><span class="zh">配置 YouTube Reader</span></strong>
             <p style="margin:0;font-size:13px;color:var(--yt-muted)"><span class="en">Add a YouTube Data API key in Settings to start following channels.</span><span class="zh">在设置中添加 YouTube Data API key 以开始订阅频道。</span></p>
-            <button type="button" class="m3e-btn primary"><span class="en">Open Settings…</span><span class="zh">打开设置…</span></button>
+            <div class="state-actions">
+              <button type="button" class="m3e-btn primary"><span class="en">Open Settings…</span><span class="zh">打开设置…</span></button>
+            </div>
           </div>
         </div>
         <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
@@ -1763,7 +1912,7 @@
         <div class="phone-body">
           <div class="m3e-top-bar">
             <h3 class="m3e-title-lg">Videos</h3>
-            <button type="button" class="m3e-btn outlined" style="min-height:32px;padding:0 12px;font-size:12px"><span class="en">Cancel</span><span class="zh">取消</span></button>
+            <button type="button" class="m3e-btn outlined" style="padding:0 14px;font-size:12px"><span class="en">Cancel</span><span class="zh">取消</span></button>
           </div>
           <div style="padding:0 14px 10px">
             <svg class="wavy-track" viewBox="0 0 320 10"><path d="M0 5 Q 10 0, 20 5 T 40 5 T 60 5 T 80 5 T 100 5 T 120 5 T 140 5 T 160 5 T 180 5" fill="none" stroke="var(--yt-accent)" stroke-width="3" stroke-linecap="round"/><line x1="186" y1="5" x2="320" y2="5" stroke="var(--yt-border)" stroke-width="3" stroke-linecap="round"/></svg>
@@ -1781,18 +1930,24 @@
       </div>
     </div>
 
-    <!-- 7C: Error -->
+    <!-- 7C: Error (3 Causes + 3-line Redacted Reason Box) -->
     <div class="screen-slot" data-lavish-annotate="true">
-      <div class="screen-caption"><strong>7C. Error State (Rejected Key)</strong><span>CauseRejectedKey</span></div>
+      <div class="screen-caption"><strong>7C. Error State (3 Causes)</strong><span id="error-variant-label">CauseRejectedKey</span></div>
+      <div class="variant-bar" role="group" aria-label="Error causes">
+        <button type="button" class="variant-btn active" data-error-variant="rejectedKey">Rejected Key</button>
+        <button type="button" class="variant-btn" data-error-variant="connection">Connection</button>
+        <button type="button" class="variant-btn" data-error-variant="quota">Quota Paused</button>
+      </div>
       <div class="phone">
         <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
         <div class="phone-body">
           <div class="m3e-top-bar"><h3 class="m3e-title-lg">Videos</h3></div>
-          <div class="state-center">
+          <div class="state-center" id="error-state-body">
             <div style="width:56px;height:56px;border-radius:var(--shape-lg-inc);background:var(--yt-danger-soft);color:var(--yt-danger);display:flex;align-items:center;justify-content:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
             <strong style="font-size:17px"><span class="en">Could not refresh subscriptions</span><span class="zh">无法刷新订阅</span></strong>
             <p style="margin:0;font-size:13px;color:var(--yt-muted)"><span class="en">The YouTube API rejected the key. Check it in Settings, then try again.</span><span class="zh">YouTube API 拒绝了当前密钥。请在设置中检查后重试。</span></p>
-            <div style="display:flex;gap:8px">
+            <div class="state-reason-box">HTTP 403 keyInvalid: Bad Request (redacted key AIza••••9kQ)</div>
+            <div class="state-actions">
               <button type="button" class="m3e-btn primary"><span class="en">Open Settings</span><span class="zh">打开设置</span></button>
               <button type="button" class="m3e-btn outlined"><span class="en">Retry</span><span class="zh">重试</span></button>
             </div>
@@ -1813,7 +1968,9 @@
             <div style="width:56px;height:56px;border-radius:var(--shape-lg-inc);background:var(--yt-warning-soft);color:var(--yt-warning);display:flex;align-items:center;justify-content:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/><line x1="2" y1="2" x2="22" y2="22"/></svg></div>
             <strong style="font-size:17px"><span class="en">You are offline</span><span class="zh">当前处于离线状态</span></strong>
             <p style="margin:0;font-size:13px;color:var(--yt-muted)"><span class="en">Videos you loaded before stay available. Reconnect to refresh.</span><span class="zh">已加载的视频仍可离线观看，恢复网络连接后可刷新。</span></p>
-            <button type="button" class="m3e-btn disabled" disabled><span class="en">Retry</span><span class="zh">重试</span></button>
+            <div class="state-actions">
+              <button type="button" class="m3e-btn disabled" disabled><span class="en">Retry</span><span class="zh">重试</span></button>
+            </div>
           </div>
         </div>
         <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
@@ -1907,11 +2064,147 @@
     // Native radio + single Submit handler (never fires on intermediate radio changes)
     const form = document.getElementById('decision-form');
     const resultEl = document.getElementById('submit-result');
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const data = new FormData(form);
-      const summary = ['q1', 'q2', 'q3', 'q4'].map(k => `${k.toUpperCase()}=${data.get(k)}`).join(' · ');
-      resultEl.textContent = (root.getAttribute('data-lang') === 'zh' ? '已记录选择: ' : 'Recorded: ') + summary;
+    if (form) {
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const data = new FormData(form);
+        const summary = ['q1', 'q2', 'q3', 'q4'].map(k => `${k.toUpperCase()}=${data.get(k)}`).join(' · ');
+        resultEl.textContent = (root.getAttribute('data-lang') === 'zh' ? '已记录选择: ' : 'Recorded: ') + summary;
+      });
+    }
+
+    // Stress-test dataset toggle (40 Videos / 100 Unread RSS / 20-H2 Longform Reader)
+    const videosContainer = document.getElementById('videos-list-container');
+    const rssContainer = document.getElementById('rss-list-container');
+    const readerArticle = document.getElementById('reader-article');
+    const readerRail = document.getElementById('reader-rail');
+    const rssTodayEl = document.getElementById('rss-today-count');
+    const rssUnreadEl = document.getElementById('rss-unread-count');
+    const rssStarredEl = document.getElementById('rss-starred-count');
+    const baseline = {
+      videos: videosContainer ? videosContainer.innerHTML : '',
+      rss: rssContainer ? rssContainer.innerHTML : '',
+      reader: readerArticle ? readerArticle.innerHTML : '',
+      rail: readerRail ? readerRail.innerHTML : '',
+      today: rssTodayEl ? rssTodayEl.textContent : '12',
+      unread: rssUnreadEl ? rssUnreadEl.textContent : '47',
+      starred: rssStarredEl ? rssStarredEl.textContent : '9'
+    };
+
+    function applyDataset(mode) {
+      if (mode === 'sample') {
+        if (videosContainer) videosContainer.innerHTML = baseline.videos;
+        if (rssContainer) rssContainer.innerHTML = baseline.rss;
+        if (readerArticle) readerArticle.innerHTML = baseline.reader;
+        if (readerRail) readerRail.innerHTML = baseline.rail;
+        if (rssTodayEl) rssTodayEl.textContent = baseline.today;
+        if (rssUnreadEl) rssUnreadEl.textContent = baseline.unread;
+        if (rssStarredEl) rssStarredEl.textContent = baseline.starred;
+        return;
+      }
+      if (videosContainer) {
+        const samples = [
+          { dur: '1:04:22', av: 'EX', bg: '#2f6699', titleEn: '【Mixed CJK/EN】Building Production Distributed Consensus with Raft & Paxos in Go 1.24：从零实现到高可用压测 🚀', titleZh: '【超长中英混排】Building Production Distributed Consensus with Raft & Paxos in Go 1.24：从零实现到高可用压测全流程 🚀', ch: 'VeryLongChannelNameWithoutSpacesOrBreaksInEngineeringAndSystems', time: '12m ago', unwatched: true, thumb: 'linear-gradient(135deg,#2f6699,#173a5c)' },
+          { dur: '08:15', av: 'NO', bg: '#a94b4b', titleEn: 'supercalifragilisticexpialidocious_unbroken_identifier_https://example.com/very/long/path/without/spaces', titleZh: '超长无空格标识符与全角标点测试（官方频道）｜https://example.com/very/long/path/without/spaces', ch: '全角标点测试（官方技术频道）｜每日更新', time: '2h ago', unwatched: true, thumb: 'var(--yt-surface-high)', missing: true },
+          { dur: '42:00', av: 'PT', bg: '#397a5b', titleEn: 'Portrait 9:16 Thumbnail & Emoji Stress Test 👨‍👩‍👧‍👦🎉✨', titleZh: '竖图 9:16 裁剪与 Emoji 混排压测 👨‍👩‍👧‍👦🎉✨', ch: 'Short', time: '3d ago', unwatched: false, thumb: 'linear-gradient(180deg,#397a5b,#1d3328)' }
+        ];
+        let html = '';
+        for (let i = 0; i < 40; i++) {
+          const s = samples[i % samples.length];
+          const dot = s.unwatched ? '<span class="unwatched-dot"></span>' : '';
+          const missingIcon = s.missing ? '<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--yt-muted)"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polygon points="5 3 19 12 5 21 5 3"/></svg></div>' : '';
+          html += `<div class="video-card"><div class="video-thumb" style="background:${s.thumb}">${missingIcon}<span class="video-duration">${s.dur}</span></div><div class="video-meta"><div class="avatar-circle" style="background:${s.bg}">${s.av}</div><div class="video-meta-text"><div class="video-title"><span class="en">#${i+1} ${s.titleEn}</span><span class="zh">#${i+1} ${s.titleZh}</span></div><div class="video-sub">${dot}<span class="meta-name">${s.ch}</span><span class="meta-time">· ${s.time}</span></div></div></div></div>`;
+        }
+        videosContainer.innerHTML = html;
+      }
+      if (rssContainer) {
+        if (rssTodayEl) rssTodayEl.textContent = '34';
+        if (rssUnreadEl) rssUnreadEl.textContent = '100';
+        if (rssStarredEl) rssStarredEl.textContent = '18';
+        const starSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="var(--yt-warning)" aria-label="Starred"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+        let html = '';
+        for (let i = 0; i < 100; i++) {
+          const isRead = i >= 100; // 100 unread + keep realistic mix? Spec asks >=100 unread: make 100 unread + 5 read
+          const feed = i % 2 === 0 ? 'Extremely Long Engineering Blog & Architecture Weekly Newsletter' : 'Go Blog';
+          const bg = i % 3 === 0 ? '#1d7a34' : (i % 3 === 1 ? '#2f6699' : '#8a6224');
+          const starred = i % 5 === 0 ? starSvg : '';
+          const titleEn = i % 4 === 0
+            ? `#${i+1} 【Deep Dive】Understanding Jetpack Compose Snapshot System & Recomposition Stability: https://developer.android.com/jetpack/compose/performance/stability 🚀`
+            : `#${i+1} Material 3 Expressive & Edge-to-Edge WindowInsets Guide`;
+          const titleZh = i % 4 === 0
+            ? `#${i+1} 【深度长文】理解 Jetpack Compose 快照系统与重组稳定性：https://developer.android.com/jetpack/compose/performance/stability 🚀`
+            : `#${i+1} Material 3 Expressive 与全面屏 Edge-to-Edge 指南`;
+          html += `<div class="compact-row"><div class="feed-icon-sq" style="background:${bg}">${feed[0]}</div><div class="compact-row-body"><div class="rss-title"><span class="en">${titleEn}</span><span class="zh">${titleZh}</span></div><div class="rss-sub"><span class="meta-name">${feed}</span><span class="meta-time">· ${i+1}m ago</span></div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0"><span class="unwatched-dot"></span>${starred}</div></div>`;
+        }
+        rssContainer.innerHTML = html;
+      }
+      if (readerArticle) {
+        let html = `<h1 class="reader-h1"><span class="en">Long-Form Stress Test: 20 Sections, Code &amp; Wide Media</span><span class="zh">长文压测：20 个二级标题、代码块与超宽图</span></h1>`;
+        html += `<p class="reader-p"><span class="en">This article tests 20 H2 headings, H3 subheadings, blockquotes, horizontal code scrolling, ultra-wide diagrams, and failed image fallbacks.</span><span class="zh">本文用于压测 20 个二级标题、三级标题、引用块、代码块横向滚动、超宽图以及图片加载失败占位。</span></p>`;
+        html += `<pre class="reader-code">val longConfig = MaterialExpressiveConfig(motionScheme = MotionScheme.expressive(), enablePredictiveBack = true, maxSectionRailPips = 12)</pre>`;
+        html += `<div style="border-radius:var(--shape-sm);overflow:hidden;border:1px solid var(--yt-border-soft);background:var(--yt-surface-alt);padding:8px;margin-bottom:12px"><svg viewBox="0 0 600 80" style="width:100%;height:auto;display:block"><path d="M10 65 C 80 10, 140 10, 220 45 S 420 70, 590 35" fill="none" stroke="var(--yt-accent)" stroke-width="3"/><line x1="10" y1="45" x2="590" y2="45" stroke="var(--yt-border)" stroke-dasharray="6 4"/></svg><div style="font-size:10.5px;color:var(--yt-muted);text-align:center">Ultra-wide 600×80 diagram scaled to Fit</div></div>`;
+        html += `<div class="reader-img-fail"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><div><span class="en">Failed to load image: Architecture diagram</span><span class="zh">图片加载失败：系统架构图</span></div><button type="button" class="m3e-btn outlined" style="font-size:12px"><span class="en">Open original image</span><span class="zh">在浏览器中打开原图</span></button></div>`;
+        for (let s = 1; s <= 20; s++) {
+          html += `<h2 class="reader-h2"><span class="en">${s}. Section Heading Level 2</span><span class="zh">${s}. 二级章节标题示例</span></h2>`;
+          if (s % 4 === 1) {
+            html += `<h3 class="reader-h3"><span class="en">${s}.1 Subsection Level 3</span><span class="zh">${s}.1 三级子标题</span></h3>`;
+            html += `<blockquote class="reader-quote"><span class="en">SectionRail caps visible pips at 12 when H2 count exceeds 12, sampling evenly across the article.</span><span class="zh">当二级标题超过 12 个时，SectionRail 最多显示 12 个均匀采样点，避免垂直溢出。</span></blockquote>`;
+          }
+          html += `<p class="reader-p"><span class="en">Body text at 1.6x line height for comfortable reading on a 390dp compact phone viewport.</span><span class="zh">正文采用 1.6 倍行高，在 390dp 紧凑手机视口下保持舒适的阅读节奏。</span></p>`;
+        }
+        readerArticle.innerHTML = html;
+        if (readerRail) {
+          let pips = '';
+          for (let p = 0; p < 12; p++) pips += `<div class="rail-pip${p === 0 ? ' active' : ''}"></div>`;
+          readerRail.innerHTML = pips;
+        }
+      }
+    }
+
+    document.querySelectorAll('[data-set-data]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-set-data]').forEach(b => b.classList.toggle('active', b === btn));
+        applyDataset(btn.dataset.setData);
+      });
+    });
+
+    // Empty 6-variant switcher
+    const emptyVariants = {
+      setup: { label: 'EmptySetup', titleEn: 'Set up YouTube Reader', titleZh: '配置 YouTube Reader', bodyEn: 'Add a YouTube Data API\u00A0key in Settings to start following channels.', bodyZh: '在设置中添加 YouTube Data API\u00A0key 以开始订阅频道。', btnEn: 'Open Settings…', btnZh: '打开设置…', cls: 'primary' },
+      addChannels: { label: 'EmptyAddChannels', titleEn: 'Add your channels', titleZh: '添加你的频道', bodyEn: 'Add a YouTube channel by link or @handle to get started.', bodyZh: '通过频道链接或 @handle 添加 YouTube 频道以开始使用。', btnEn: 'Add channel…', btnZh: '添加频道…', cls: 'primary' },
+      noVideos: { label: 'EmptyNoVideos', titleEn: 'No videos yet', titleZh: '暂无视频', bodyEn: 'Refresh to check your subscriptions for new videos.', bodyZh: '刷新以检查订阅频道的新视频。', btnEn: 'Refresh now', btnZh: '立即刷新', cls: 'primary' },
+      favorites: { label: 'EmptyFavorites', titleEn: 'No favorites yet', titleZh: '暂无收藏', bodyEn: 'Choose Favorite on a video to keep it here.', bodyZh: '在视频上点击收藏即可保留在这里。', btnEn: 'Browse videos', btnZh: '浏览视频', cls: 'tonal' },
+      filtered: { label: 'EmptyFiltered', titleEn: 'No videos match your filters', titleZh: '没有符合筛选条件的视频', bodyEn: 'Clear the search and filters to see every video here.', bodyZh: '清除搜索与筛选条件以查看全部视频。', btnEn: 'Clear filters', btnZh: '清除筛选', cls: 'outlined' },
+      channel: { label: 'EmptyChannel', titleEn: 'No recent videos from this channel', titleZh: '该频道近期无更新', bodyEn: 'This channel has not uploaded lately. Load its history to see earlier videos.', bodyZh: '这个频道最近没有上传。可以载入它的历史视频，查看更早的内容。', btnEn: 'Load history videos', btnZh: '立即抓取历史视频', cls: 'primary' }
+    };
+    document.querySelectorAll('[data-empty-variant]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-empty-variant]').forEach(b => b.classList.toggle('active', b === btn));
+        const v = emptyVariants[btn.dataset.emptyVariant];
+        document.getElementById('empty-variant-label').textContent = v.label;
+        const body = document.getElementById('empty-state-body');
+        const icon = body.firstElementChild.outerHTML;
+        body.innerHTML = `${icon}<strong style="font-size:17px"><span class="en">${v.titleEn}</span><span class="zh">${v.titleZh}</span></strong><p style="margin:0;font-size:13px;color:var(--yt-muted)"><span class="en">${v.bodyEn}</span><span class="zh">${v.bodyZh}</span></p><div class="state-actions"><button type="button" class="m3e-btn ${v.cls}"><span class="en">${v.btnEn}</span><span class="zh">${v.btnZh}</span></button></div>`;
+      });
+    });
+
+    // Error 3-cause switcher
+    const errorVariants = {
+      rejectedKey: { label: 'CauseRejectedKey', bodyEn: 'The YouTube API rejected the key. Check it in Settings, then try again.', bodyZh: 'YouTube API 拒绝了当前密钥。请在设置中检查后重试。', reason: 'HTTP 403 keyInvalid: Bad Request (redacted key AIza••••9kQ)', showSettings: true },
+      connection: { label: 'CauseConnection', bodyEn: 'Check your connection, then try again.', bodyZh: '请检查网络连接后重试。', reason: 'UnknownHostException: Unable to resolve host "www.googleapis.com": No address associated with hostname', showSettings: false },
+      quota: { label: 'CauseQuota', bodyEn: 'YouTube API quota reached. Try again after the pause ends.', bodyZh: 'YouTube API 配额已用尽，暂停结束后再试。', reason: 'HTTP 403 quotaExceeded: The request cannot be completed because you have exceeded your quota.', showSettings: false }
+    };
+    document.querySelectorAll('[data-error-variant]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-error-variant]').forEach(b => b.classList.toggle('active', b === btn));
+        const v = errorVariants[btn.dataset.errorVariant];
+        document.getElementById('error-variant-label').textContent = v.label;
+        const body = document.getElementById('error-state-body');
+        const icon = body.firstElementChild.outerHTML;
+        const settingsBtn = v.showSettings ? '<button type="button" class="m3e-btn primary"><span class="en">Open Settings</span><span class="zh">打开设置</span></button>' : '';
+        const retryCls = v.showSettings ? 'outlined' : 'primary';
+        body.innerHTML = `${icon}<strong style="font-size:17px"><span class="en">Could not refresh subscriptions</span><span class="zh">无法刷新订阅</span></strong><p style="margin:0;font-size:13px;color:var(--yt-muted)"><span class="en">${v.bodyEn}</span><span class="zh">${v.bodyZh}</span></p><div class="state-reason-box">${v.reason}</div><div class="state-actions">${settingsBtn}<button type="button" class="m3e-btn ${retryCls}"><span class="en">Retry</span><span class="zh">重试</span></button></div>`;
+      });
     });
   })();
 </script>

@@ -21,10 +21,10 @@
    - Compact (`< 600dp`) 单栏布局，底部采用 M3E `ShortNavigationBar`（高度 `64dp`，仅容纳图标与简短标签），固定 3 个顶级 destination：`Videos`、`RSS`、`Settings`（不可增减、不可滚动、不可重排；遵循 Material 3 Expressive 1.5.0 Navigation 规范）。
    - 频道树与订阅源分组（替代桌面端侧栏）通过 `ModalBottomSheet` 呈现，顶部带 `32dp × 4dp` 拖拽手柄与 `+ Add` 入口（遵循 Material 3 Expressive 1.5.0 Bottom Sheet 规范）。
 2. **每屏组件族与混合密度**：
-   - **Videos 时间线（Screen 1A）**：`TopAppBar` + `AppBarWithSearch`（或展开式 `SearchBar` + `Unwatched` 筛选）+ `FilterChip` 分组条 + 可选配额/状态内联横幅 + **单列 16:9 大卡片**（带时长角标、频道头像、2 行标题截断、未看蓝点）。Shorts 必须过滤。
+   - **Videos 时间线（Screen 1A）**：`TopAppBar` + `AppBarWithSearch` + `FilterChip` 分组条（`Unwatched` 置于芯片条首位，**禁止**内嵌进搜索胶囊）+ 可选配额/状态内联横幅 + **单列 16:9 大卡片**（带时长角标、频道头像、2 行标题截断、频道名单行省略而相对时间永不截断、未看蓝点）。Shorts 必须过滤。
    - **频道页与历史回溯（Screen 2）**：`TopAppBar`（含返回与更多）+ 频道摘要卡 + **紧凑视频行**（`96×54dp` 16:9 缩略图）+ 底部 `BackfillControl`（可用态为 `OutlinedButton`，绝不用 primary 实心填充按钮；加载态禁点；耗尽态退化为静态文案；依据 `ui/backfill.go`）。
-   - **RSS 时间线（Screen 3）**：`TopAppBar` + Smart Feeds 3 格摘要卡（`Today` / `All Unread` / `Starred`，等宽数字 `tnum`）+ `FilterChip` 分组条 + **紧凑两行条目**（`24dp` 源图标 + 标题 + 元信息 + 未读点/星标）。
-   - **RSS 阅读器（Screen 4）**：**全屏独立 destination**（隐藏底部 `ShortNavigationBar`），顶部悬浮 6 图标 `HorizontalFloatingToolbar`（已读 / 星标 / 原文切换 / `Aa` 字号 / 分享 / 更多）+ 3 档字号切换（`S` / `M` / `L` connected `ButtonGroup`）+ 正文阅读区 + 右侧章节跳转 `SectionRail`（避让系统边缘返回手势区），支持**系统预测性返回（Predictive Back）**。
+   - **RSS 时间线（Screen 3）**：`TopAppBar` + Smart Feeds 3 格摘要卡（`Today` / `All Unread` / `Starred`，等宽数字 `tnum`）+ `FilterChip` 分组条 + **紧凑两行条目**（`24dp` 源图标 + 最多 2 行标题 + 源名省略与相对时间固定 + 未读蓝点 + 仅已星标条目显示实心 `Warning` 星标，**禁止**用 `opacity` 降低已读行对比度）。
+   - **RSS 阅读器（Screen 4）**：**全屏独立 destination**（隐藏底部 `ShortNavigationBar`），顶部悬浮 6 图标 `HorizontalFloatingToolbar`（已读 / 星标 / 原文切换 / `Aa` 字号 / 分享 / 更多）+ 3 档字号切换（`S` / `M` / `L` connected `ButtonGroup`，每项热区 `≥ 48×48dp`）+ 正文阅读区（代码块独立横向滚动、超宽图 `Fit` 限高 `360dp`、失败图 `OutlinedCard` 占位）+ 右侧非交互 `SectionRail`（仅映射 `H2`、上限 `12` 采样点、避让系统边缘返回手势区），支持**系统预测性返回（Predictive Back）**。
    - **添加订阅对话框（Screen 5）**：`AlertDialog` / `BasicAlertDialog`，字段级校验错误必须行内显示（`OutlinedTextField` `isError` + `supportingText`），离线时主操作按钮禁用并附原因说明。
    - **设置页（Screen 6）**：最小集 5 项核心控制（YouTube Data API Key 状态、刷新间隔、主题、界面语言、同步目录）。
 3. **四态表现**：
@@ -75,7 +75,7 @@
 | `BorderSoft` | `#e8e8e4` | `#303237` | `outlineVariant` | 卡片细边、列表分隔线、`HorizontalDivider` |
 | `Text` | `#1f2023` | `#f2f2f3` | `onBackground` / `onSurface` | 标题、正文、主图标前景 |
 | `Muted` | `#666970` | `#a8acb3` | `onSurfaceVariant` | 次要文案、时间戳、元数据、未激活导航图标 |
-| `Faint` | `#6f7278` | `#9a9ea6` | `ExtendedColors.faint` (on `Surface` 满足 4.5:1) | 仅用于禁用态标签与“已载入全部历史视频”弱提示（依据 `ui/theme.go` L68 注释） |
+| `Faint` | `#6f7278` | `#9a9ea6` | `ExtendedColors.faint` | **仅用于禁用态控件标签**（浅色 `Surface` `#ffffff` 上 `4.82:1`，但 `SurfaceAlt` `#f5f5f3` 上仅 `4.42:1`；禁用描边按钮底色须用 `Surface`）。可读弱提示（如 `All earlier videos loaded`）改用 `Muted` |
 | `Accent` | `#2f6699` | `#7fb1e8` | `primary` | 主按钮填充、未看圆点、选中边框、链接、Wavy 进度条 |
 | `AccentText` | `#ffffff` | `#101820` | `onPrimary` | `primary` 填充上的文字与图标 |
 | `AccentSoft` | `#e7f0f8` | `#26384c` | `primaryContainer` / `secondaryContainer` | 导航激活胶囊指示器、选中 `FilterChip`、`SmartFeed` 选中卡 |
@@ -89,8 +89,21 @@
 | `Focus` | `#2f6699` | `#9cc7f5` | `ExtendedColors.focusRing` | 键盘/D-Pad 焦点环（外接键盘场景） |
 | `ModalScrim` | `rgba(0,0,0,0.32)` | `rgba(0,0,0,0.44)` | `scrim` (M3E 标准 32% / Dark 44%) | `ModalBottomSheet` 与 `AlertDialog` 遮罩 |
 | `WorkspaceVideo` | `#ff0033` | `#ff5b74` | `ExtendedColors.workspaceVideo` | Videos 图标专属品牌色（深色微提亮，依据 `ui/theme.go` L87） |
-| `WorkspaceRSS` | `#2bb24c` | `#2bb24c` | `ExtendedColors.workspaceRss` | RSS 图标专属品牌色（浅/深保持 `#2bb24c`） |
-| `WorkspaceDockIdle` | `#7a7a7a` | `#919294` | `ExtendedColors.navIdle` | 未选中底部导航文字与图标默认色 |
+| `WorkspaceRSS` | `#2bb24c` | `#2bb24c` | `ExtendedColors.workspaceRss` | RSS 图标专属品牌色（浅/深保持 `#2bb24c`；白字 monogram 占位须改用 `#1d7a34` 以满足 ≥ 4.5:1） |
+| `WorkspaceDockIdle` | `#7a7a7a` | `#919294` | `ExtendedColors.navIdle` | 仅作桌面 Dock 历史值记录；Android `ShortNavigationBarItem` 未选中态**必须**使用 `Muted`（`onSurfaceVariant`），因 `#7a7a7a` 在浅色 `Sidebar` 上仅 `3.79:1` |
+
+### 2.3 实测对比度矩阵（WCAG 2.1 AA 算术核验）
+
+| 前景 / 背景色对 | Light 实测 | Dark 实测 | 判定与绑定约束 |
+|---|---|---|---|
+| `Text` on `App` / `Sidebar` / `Surface` / `SurfaceAlt` | `15.19` / `14.39` / `16.29` / `14.92:1` | `15.57` / `14.56` / `13.37` / `12.14:1` | 全部 ≥ 4.5:1，通过 |
+| `Muted` on `App` / `Sidebar` / `Surface` / `SurfaceAlt` | `5.13` / `4.86` / `5.50` / `5.04:1` | `7.64` / `7.15` / `6.57` / `5.96:1` | 全部 ≥ 4.5:1，通过（可用于底栏未选中态与已读 RSS 标题） |
+| `Faint` on `Surface` vs `SurfaceAlt` | `4.82:1` / **`4.42:1`** | `5.57` / `5.06:1` | 浅色 `SurfaceAlt` 低于 `4.5:1`，`Faint` 仅限禁用态标签 |
+| `WorkspaceDockIdle` on `Sidebar` | **`3.79:1`** | `5.23:1` | 浅色不达标，Android 底栏禁用此值，改用 `Muted` |
+| `Accent` on `Surface` / `App` / `AccentSoft` | `6.03` / `5.62` / `5.23:1` | `6.67` / `7.76` / `5.34:1` | 全部 ≥ 4.5:1，通过 |
+| `OnAccentSoft` on `AccentSoft` | `10.14:1` | `9.50:1` | 通过 |
+| `Danger` on `DangerSoft` / `Warning` on `WarningSoft` / `Success` on `SuccessSoft` | `4.77` / `4.94` / `4.53:1` | `5.81` / `6.30` / `6.99:1` | 全部 ≥ 4.5:1，通过 |
+| `#ffffff` on `WorkspaceRSS` (`#2bb24c`) vs `#1d7a34` | **`2.77:1`** / `5.38:1` | — | `#2bb24c` 仅作图标填充色，白字 RSS monogram 须用 `#1d7a34` |
 
 ---
 
@@ -161,6 +174,24 @@
 - **Channel Page（Screen 2）**：频道摘要卡内边距 `16dp`，底部 `12dp`；回溯控制区上边距 `16dp`（带 `1dp` `outlineVariant` 顶部分隔线）。
 - **RSS Reader（Screen 4）**：悬浮 `HorizontalFloatingToolbar` 距状态栏 `8dp`；字号切换栏左右 `16dp`；正文左 `16dp`、右 `28–32dp`（给 `22dp` 宽 `SectionRail` 留位）；底部 `contentPadding` 含 `navigationBars` inset + `24dp`。
 
+### 4.3 实测体量、极端内容排版与阅读器长文降级契约（绑定层）
+
+在 `390×844dp`（可用内容高约 `782dp`）下以 **40 条视频**、**100 条未读 RSS** 与 **20 个 H2 长文** 实测后的绑定规则：
+
+1. **一屏密度与实测高度**：
+   - **Videos 单列 16:9 卡**：顶栏 `64dp` + 搜索栏 `52dp` + 芯片行 `48dp` + 底栏 `64dp` 后，列表可视区 `554dp`（带配额横幅 `490dp`）。每卡宽 `358dp`（`16:9` 缩略图高 `201.4dp` + `meta` 内边距 `24dp` + 2 行标题 `40dp` + 元信息 `20dp` = **`285.4dp`**，1 行标题 `265.4dp`，含 `12dp` 间距步长 `~297dp`），一屏可见 **~1.85 张卡**（1 张完整 + 第 2 张约 85%）。
+   - **RSS 紧凑两行**：顶栏 `64dp` + Smart Feeds `72dp` + 芯片行 `48dp` + 底栏 `64dp` 后，列表可视区 `534dp`。单行标题行高 **`58dp`**（双行 `78dp`，含 `8dp` 间距步长 `66–86dp`），一屏稳定可见 **6–8 条**。
+2. **截断与极端内容处理（禁止顶乱版式或出现半行）**：
+   - **中英混排长标题 / 无空格长词 / URL**：Videos 标题与 RSS 标题统一 **`maxLines = 2`**、`overflow = TextOverflow.Ellipsis`、`14sp / 20sp`（整数倍行高避免半行裁切），并启用 `LineBreak.Paragraph` 软断行；`Row` 内文字父容器必须带 `Modifier.weight(1f)`（或 `minWidth = 0`），禁止长单词撑出屏幕。
+   - **超长频道名 / Feed 名**：元信息行内频道名/源名设置 `Modifier.weight(1f, fill = false)` + `maxLines = 1` + `TextOverflow.Ellipsis`；相对时间（`· 2h ago`）设为独立 `Text(softWrap = false)`，**永不截断或被挤出**。
+   - **缩略图异常（缺图 / 竖图 9:16 / 方图 1:1 / 超宽 21:9 / 加载失败）**：统一锁定 `aspectRatio(16f / 9f)` + `ContentScale.Crop` 居中裁切；缺图或失败时渲染 `surfaceContainerHigh` 底色 + 居中 `24dp` `PlayArrow` 图标，时长角标（`tnum`）固定右下角 `8dp`。
+   - **Emoji 与全角标点**：行高 `20sp`（`1.43×`）预留足够上下行距，混排 Emoji（如 `🚀`、`👨‍👩‍👧‍👦`）时不裁切上沿或下沿。
+   - **已读/未读与星标快扫**：**禁止**用 `opacity` 降低已读行对比度；未读行用 `7dp` `Accent` 圆点 + `SemiBold (600)` `Text` 标题；已读行无圆点 + `Normal (400)` `Muted` 标题；**仅已星标条目**显示 `Warning` 实心星标，未星标不显示空心星标。
+3. **长文阅读器与 `SectionRail` 降级**：
+   - **阅读列宽与行高**：`390dp` 屏下正文列宽 `346dp`（`16dp` 左、`28dp` 右）；3 档字号实测行高比分别为 Small `13/21sp` (`1.615×`)、Default `15/24sp` (`1.60×`)、Large `17/27sp` (`1.588×`)。
+   - **`SectionRail` 降级规则**：仅映射 `H2`（忽略 `H3/H4`）；`< 2` 个 `H2` 时隐藏；`2–12` 个 `H2` 时 `1:1` 显示；**`> 12` 个 `H2`（如 20–40 节）时上限封顶 `12` 个均匀采样圆点**，按滚动进度映射激活态。`SectionRail` 为非交互视觉指示器，避免在系统右侧返回区放置 `< 48dp` 小热区。
+   - **代码块与媒体**：代码块强制不折行 + 容器内 `horizontalScroll`；超宽图 `fillMaxWidth()` + `heightIn(max = 360.dp)` + `ContentScale.Fit`；图片加载失败显示 `surfaceContainer` 占位卡（`8dp` 圆角）+ `BrokenImage` + 最多 2 行 `alt` + `48dp` 触控区 `"Open original image"` 按钮。
+
 ---
 
 ## 5. 组件清单（按屏）(Component Inventory by Screen)
@@ -230,7 +261,7 @@
    - 否则 → `PaneEmpty`（`EmptyFavorites` / `EmptyChannel` / `EmptyNoVideos`）
 2. **居中状态容器几何**（`statePane`）：
    - 水平居中，最大内容宽度 **`320dp`**（防止句子在横屏或大字体下撑满全宽），外边距 `32dp`，元素垂直间距 `12dp`。
-   - 结构顺序：`56×56dp` 图标容器（`20dp` 圆角，内部 `24–32dp` 图标，标记 `RoleNone` 装饰性）→ 主标题 → 说明句 → 可选错误原因盒（最多 3 行）→ 单一主操作按钮（Error 态可并排 `Open Settings` + `Retry`）。
+   - 结构顺序：`56×56dp` 图标容器（`20dp` 圆角，内部 `24–32dp` 图标，标记 `RoleNone` 装饰性）→ 主标题 → 说明句 → 可选错误原因盒（最多 3 行）→ 操作按钮区（Error 态使用 `FlowRow(8.dp)` 居中排布 `Open Settings` + `Retry`，确保 `font_scale = 1.3` 下自动折行不裁切）。
 3. **频道历史回溯控制**（`ui/backfill.go`）：
    - 仅使用 `OutlinedButton`（`Load 50 earlier videos`），下方附 `11–12sp` 配额说明（`Reads 50 earlier uploads for 2 quota units`）。
    - 加载中保持占位并禁用（`Loading earlier videos…`）；全部加载完毕后在同一高度占位替换为静态文案（`All earlier videos loaded`），避免列表末尾跳动。
@@ -240,11 +271,11 @@
 | 类别 / Key | English (Default) | 简体中文 | 来源 |
 |---|---|---|---|
 | **底部导航** | `Videos` / `RSS` / `Settings` | `Videos` / `RSS` / `设置` | `prototype.html` |
-| **频道抽屉** | `Channels & Groups` / `All Unwatched` / `Favorites` / `Add` | `频道与分组` / `全部未读` / `收藏夹` / `添加` | `prototype.html` |
+| **频道抽屉** | `Channels & Groups` / `All Unwatched` / `Favorites` / `Add` | `频道与分组` / `全部未看` / `收藏夹` / `添加` | `prototype.html` |
 | **搜索与筛选** | `Search videos or channels…` / `Unwatched` / `All Channels` | `搜索视频或频道…` / `仅未看` / `全部频道` | `prototype.html` |
 | **Smart Feeds** | `Today` / `All Unread` / `Starred` | `今日` / `全部未读` / `星标` | `prototype.html` |
-| **Empty: Setup** | `Set up YouTube Reader` / `Add a YouTube Data API key in Settings to start following channels.` / `Open Settings…` | `配置 YouTube Reader` / `在设置中添加 YouTube Data API key 以开始订阅频道。` / `打开设置…` | `ui/states.go` L175–180 |
-| **Empty: Import** | `Import your channels` / `Choose an OPML file from your Mac to import channel groups.` *(Android 适配见 Open Questions)* / `Import OPML` | `导入你的频道` / `选择 OPML 文件以导入频道分组。` / `导入 OPML` | `ui/states.go` L181–186 |
+| **Empty: Setup** | `Set up YouTube Reader` / `Add a YouTube Data API\u00A0key in Settings to start following channels.` / `Open Settings…` | `配置 YouTube Reader` / `在设置中添加 YouTube Data API\u00A0key 以开始订阅频道。` / `打开设置…` | `ui/states.go` L175–180 |
+| **Empty: Add Channels (v1)** | `Add your channels` / `Add a YouTube channel by link or @handle to get started.` / `Add channel…` | `添加你的频道` / `通过频道链接或 @handle 添加 YouTube 频道以开始使用。` / `添加频道…` | `platform-mapping.md` L66（v1 延后 OPML） |
 | **Empty: No Videos** | `No videos yet` / `Refresh to check your subscriptions for new videos.` / `Refresh now` | `暂无视频` / `刷新以检查订阅频道的新视频。` / `立即刷新` | `ui/states.go` L187–192 |
 | **Empty: Favorites** | `No favorites yet` / `Choose Favorite on a video to keep it here.` / `Browse videos` | `暂无收藏` / `在视频上点击收藏即可保留在这里。` / `浏览视频` | `ui/states.go` L193–198 |
 | **Empty: Filtered** | `No videos match your filters` / `Clear the search and filters to see every video here.` / `Clear filters` | `没有符合筛选条件的视频` / `清除搜索与筛选条件以查看全部视频。` / `清除筛选` | `ui/states.go` L199–204 |
@@ -330,6 +361,22 @@ Android 客户端 UI 实现必须严格遵守本契约第 1 节「三层契约�
 ## Open questions
 
 1. **视频点击后的播放/详情体验（Videos 跳转目标）**：`prototype.html` 完整定义了 Videos 列表、频道页与 RSS 阅读器，但尚未定义在 Android 上点击某张 16:9 视频卡片后的目标页（是跳转外部 YouTube App / 系统浏览器，还是应用内全屏视频详情页 + 简介/标记已看/收藏 + 内嵌播放器）。需在编写 Android 视频详情页前定稿。
-2. **Android OPML 导入入口文案与交互**：`ui/states.go` L184 仍写着 `"Choose an OPML file from your Mac to import channel groups."`，在 Android 端应适配为系统文件选择器（SAF `ActivityResultContracts.OpenDocument`），双语文案需将 `"from your Mac"` 改为平台中性或 `"from your device"` / `“从设备中选择 OPML 文件”`。
-3. **Android 12+ Dynamic Color（壁纸取色）策略**：本契约 v1 绑定 `ui/theme.go` 固定色板以保持双端品牌一致，未启用 `dynamicLightColorScheme` / `dynamicDarkColorScheme`；后续是否要在设置页提供「跟随壁纸配色 / Material You」开关（默认关闭）？
-4. **同步目录在 Android 上的存储语义**：设置页第 5 项为 `Sync Directory`（原型示意 `/Documents/YouTubeReader`），在 Android Scoped Storage 下需明确是通过 SAF 选择授权目录（`OpenDocumentTree`）还是仅展示应用私有/云同步状态。
+2. **Android 12+ Dynamic Color（壁纸取色）策略**：本契约 v1 绑定 `ui/theme.go` 固定色板以保持双端品牌一致，未启用 `dynamicLightColorScheme` / `dynamicDarkColorScheme`；后续是否要在设置页提供「跟随壁纸配色 / Material You」开关（默认关闭）？
+3. **同步目录在 Android 上的存储语义**：设置页第 5 项为 `Sync Directory`（原型示意 `/Documents/YouTubeReader`），在 Android Scoped Storage 下需明确是通过 SAF 选择授权目录（`OpenDocumentTree`）还是仅展示应用私有/云同步状态。
+
+---
+
+## 11. `impeccable` 复审记录
+
+按 `impeccable` Critique Rubric 与 Craft Floor 逐条核验本轮规范与 `prototype.html`：
+
+- **Cognitive Load Checklist**：`0` 项失败（单屏单一焦点、分组 `≤ 4`、明确主次层级、`ModalBottomSheet` 渐进披露）。
+- **Nielsen 10 Heuristics**：系统状态可见性 `4/4`、贴合现实语言 `4/4`、用户控制与自由 `4/4`、一致性与标准 `4/4`、防错 `4/4`、识别而非回忆 `4/4`、使用效率 `3/4`（键盘快捷键留待平板/v2）、极简美学 `4/4`、错误恢复 `4/4`、帮助与提示 `3/4`。
+- **Craft Floor 修复项**：
+  1. 修复底栏未选中态浅色对比度不足（`#7a7a7a` `3.79:1` → `Muted #666970` `4.86:1`）。
+  2. 修复已读 RSS 行透明降对比（移除 `opacity: 0.78`，改为字重 `400` + `Muted` `5.50:1`）。
+  3. 修复绿色 RSS monogram 白字对比度（`#2bb24c` `2.77:1` → `#1d7a34` `5.38:1`）。
+  4. 移除 RSS 未星标行低对比 `☆`（`1.42:1`），并将全部 UI 符号（`★`/`✓`/`▾`/`⚙`）替换为统一描边 SVG / Material Symbols。
+  5. 补齐所有按钮、`FilterChip`、阅读器 `S/M/L` `ButtonGroup` 触控热区至 `≥ 48×48dp`，移除搜索栏内嵌套小芯片，将 `SectionRail` 定为非交互指示器。
+- **保留不修项与理由**：
+  - 原型看板外框保留章节编号（`1.`–`5.`）：属于设计规范看板的工程索引（非 App 内部 UI），保留以维持规范与原型一一对应；App 手机界面内部零 kicker/编号。
