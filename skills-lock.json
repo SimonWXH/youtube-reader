@@ -1,12 +1,61 @@
 {
   "version": 2,
   "skills": {
+    "adaptive": {
+      "source": "android/skills",
+      "commit": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+      "sourceType": "github",
+      "skillPath": "jetpack-compose/adaptive/SKILL.md",
+      "computedHash": "b0fc3ff25b9a3e05fab585a6c62418c3cb79ab1e91c4573b88f7944de46f2ee2"
+    },
+    "apple-design": {
+      "source": "dickwu/apple-design-skill",
+      "commit": "ab027f02f51572fcf494cbc182dd26b888a1d2bd",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "062014578059df4f38873a2469e4ce5a29e4f5625745ff2ee191a9a5d3276efa"
+    },
+    "compose-animations": {
+      "source": "chrisbanes/skills",
+      "commit": "47a65a24cd3c7859087cb26041bc43e91cb2cd67",
+      "sourceType": "github",
+      "skillPath": "skills/compose-animations/SKILL.md",
+      "computedHash": "68acb77046efe5c8f1006e0466963a694b026ba16086a0ef54f87266b9f81f30"
+    },
+    "compose-component-design": {
+      "source": "chrisbanes/skills",
+      "commit": "47a65a24cd3c7859087cb26041bc43e91cb2cd67",
+      "sourceType": "github",
+      "skillPath": "skills/compose-component-design/SKILL.md",
+      "computedHash": "834339beb676fb17e6c99ce69418314b9bbb7bc6f071c5bd8293fb414431747a"
+    },
+    "compose-performance": {
+      "source": "chrisbanes/skills",
+      "commit": "47a65a24cd3c7859087cb26041bc43e91cb2cd67",
+      "sourceType": "github",
+      "skillPath": "skills/compose-performance/SKILL.md",
+      "computedHash": "53a13cc44aa7f053e18527c4a0a4ff735fcd2206e788cc57bbfc477d88d4feda"
+    },
+    "compose-state-and-effects": {
+      "source": "chrisbanes/skills",
+      "commit": "47a65a24cd3c7859087cb26041bc43e91cb2cd67",
+      "sourceType": "github",
+      "skillPath": "skills/compose-state-and-effects/SKILL.md",
+      "computedHash": "014876335d01bf3f04966a1d9e1e955cfb0eeb76985a6e0821f416aa405d674b"
+    },
     "domain-modeling": {
       "source": "mattpocock/skills",
       "commit": "abeeaf95660ba9e8b7c753eb38f441ca707a8823",
       "sourceType": "github",
       "skillPath": "skills/engineering/domain-modeling/SKILL.md",
       "computedHash": "b78689833404148c769077355e12dbe5ad996a158a1e21e58ddf169e439d9d8c"
+    },
+    "edge-to-edge": {
+      "source": "android/skills",
+      "commit": "7f7b21730a605d112ca9f79b6e40105ce7b670ee",
+      "sourceType": "github",
+      "skillPath": "system/edge-to-edge/SKILL.md",
+      "computedHash": "954c391ab845f97ce160c04c3944d6c6da3c7ad0385970353b314ee2a3aabea2"
     },
     "grill-me": {
       "source": "mattpocock/skills",
@@ -22,6 +71,76 @@
       "skillPath": "skills/productivity/grilling/SKILL.md",
       "computedHash": "485451958784497cd4c4dbea13cb5bbb579da58fac0d0e45f3bcb310fab68ac7"
     },
+    "m3e": {
+      "source": "mfskys/M3E-Skills",
+      "commit": "547d66a16a7392af2cdc39fd87dab2cc6ef35101",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "22ed39b433c771cbc04d546d8bcd53ec4ee2f157d0c3cc5b6c5d8589af4bbdc8"
+    },
+    "mygo-community": {
+      "source": "transmit-bug/mygo-skills",
+      "commit": "f1232d9d7eac162a794cc202de5305272ceaa9be",
+      "sourceType": "github",
+      "skillPath": "skills/mygo-community/SKILL.md",
+      "computedHash": "dbd58f8aa58877437b03ff66ecd1521922eb9fa357d8d4be272907c12e2d231a"
+    },
+    "mygo-components": {
+      "source": "transmit-bug/mygo-skills",
+      "commit": "f1232d9d7eac162a794cc202de5305272ceaa9be",
+      "sourceType": "github",
+      "skillPath": "skills/mygo-components/SKILL.md",
+      "computedHash": "9baeb7bd9d25c8e66dd2566915fb822860ce7df98a5cab488ed108a4e49c159d"
+    },
+    "mygo-desktop": {
+      "source": "transmit-bug/mygo-skills",
+      "commit": "f1232d9d7eac162a794cc202de5305272ceaa9be",
+      "sourceType": "github",
+      "skillPath": "skills/mygo-desktop/SKILL.md",
+      "computedHash": "a350a11f4119076fe9fe57ae09f8560f09fa2f102d1faeb2f1819ff0e0a3a1b6"
+    },
+    "mygo-drawing": {
+      "source": "transmit-bug/mygo-skills",
+      "commit": "f1232d9d7eac162a794cc202de5305272ceaa9be",
+      "sourceType": "github",
+      "skillPath": "skills/mygo-drawing/SKILL.md",
+      "computedHash": "c0df17ce2cf6abb7a20053763f1a06e0f52794118e17460dbaadd272c9886ab2"
+    },
+    "mygo-mobile": {
+      "source": "transmit-bug/mygo-skills",
+      "commit": "f1232d9d7eac162a794cc202de5305272ceaa9be",
+      "sourceType": "github",
+      "skillPath": "skills/mygo-mobile/SKILL.md",
+      "computedHash": "89df71efe18ba895b4c75f7a929eb1a21420a4c2a3545e37c08afb20c795db16"
+    },
+    "mygo-motion": {
+      "source": "transmit-bug/mygo-skills",
+      "commit": "f1232d9d7eac162a794cc202de5305272ceaa9be",
+      "sourceType": "github",
+      "skillPath": "skills/mygo-motion/SKILL.md",
+      "computedHash": "7f4ef9eb28e816339cffc9e67c76820570500294f641338e8eb21d1a8334487d"
+    },
+    "mygo-plugins": {
+      "source": "transmit-bug/mygo-skills",
+      "commit": "f1232d9d7eac162a794cc202de5305272ceaa9be",
+      "sourceType": "github",
+      "skillPath": "skills/mygo-plugins/SKILL.md",
+      "computedHash": "3966f704d4422917b2f50e330c798d17043f9ef474fc260fc7e822c97115221e"
+    },
+    "mygo-usage": {
+      "source": "transmit-bug/mygo-skills",
+      "commit": "f1232d9d7eac162a794cc202de5305272ceaa9be",
+      "sourceType": "github",
+      "skillPath": "skills/mygo-usage/SKILL.md",
+      "computedHash": "a8f47c0584b93bb53749a1c6f6caa86e697d17e45f3061800df78d50e51486cd"
+    },
+    "mygo-web": {
+      "source": "transmit-bug/mygo-skills",
+      "commit": "f1232d9d7eac162a794cc202de5305272ceaa9be",
+      "sourceType": "github",
+      "skillPath": "skills/mygo-web/SKILL.md",
+      "computedHash": "9280b66dd868ea21f5920352e88801cce329023d5cc0021d6df099776a29038e"
+    },
     "prototype": {
       "source": "mattpocock/skills",
       "commit": "abeeaf95660ba9e8b7c753eb38f441ca707a8823",
@@ -35,6 +154,13 @@
       "sourceType": "github",
       "skillPath": "skills/engineering/research/SKILL.md",
       "computedHash": "7662666af51f8b1672ed7d88360d4b82656da21bb7b11c49e956eeb3036b85d5"
+    },
+    "swiftui-expert-skill": {
+      "source": "AvdLee/SwiftUI-Agent-Skill",
+      "commit": "62bd760f005093d1e2e4de5db156e456a5f96400",
+      "sourceType": "github",
+      "skillPath": "skills/swiftui-expert-skill/SKILL.md",
+      "computedHash": "187f7d0b9b9103f0935460c1b8060a77131c5ef24fa0d6757f5f5afdd23b7966"
     },
     "wayfinder": {
       "source": "mattpocock/skills",
