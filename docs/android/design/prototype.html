@@ -1009,9 +1009,9 @@
   }
   .state-center {
     flex: 1;
-    max-width: 300px; /* ~320dp at 0.89x */
+    max-width: 285px; /* 320dp at 0.89x */
     margin: 0 auto;
-    padding: 24px 20px;
+    padding: 24px 0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1602,25 +1602,25 @@
         <div class="phone-body">
           <div class="m3e-top-bar">
             <button type="button" class="m3e-icon-btn" aria-label="Back"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
-            <strong style="font-size:15px;flex:1">Android Developers</strong>
+            <strong style="font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">Android Developers</strong>
             <button type="button" class="m3e-icon-btn" aria-label="More"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="1.75"/><circle cx="19" cy="12" r="1.75"/><circle cx="5" cy="12" r="1.75"/></svg></button>
           </div>
 
           <div style="margin:0 14px 12px;padding:14px;border-radius:var(--shape-lg);background:var(--yt-surface-alt);display:flex;align-items:center;gap:12px">
             <div class="avatar-circle" style="width:44px;height:44px;background:#2f6699;font-size:15px">AD</div>
-            <div style="flex:1">
-              <div style="font-weight:700;font-size:15px">Android Developers</div>
+            <div class="compact-row-body">
+              <div class="rss-title" style="font-weight:700;font-size:15px">Android Developers</div>
               <div style="font-size:12px;color:var(--yt-muted)"><span class="en">Engineering · 8 unwatched</span><span class="zh">工程技术 · 8 个未看</span></div>
             </div>
           </div>
 
           <div class="compact-row">
             <div class="compact-thumb" style="background:linear-gradient(135deg,#2f6699,#173a5c)"><span class="video-duration" style="font-size:10px;right:4px;bottom:4px">24:18</span></div>
-            <div style="flex:1"><div style="font-size:12.5px;font-weight:600">Edge-to-Edge &amp; WindowInsets</div><div style="font-size:11px;color:var(--yt-muted)"><span class="unwatched-dot" style="display:inline-block;margin-right:4px"></span>2h ago</div></div>
+            <div class="compact-row-body"><div class="rss-title" style="font-size:12.5px;font-weight:600">Edge-to-Edge &amp; WindowInsets</div><div style="font-size:11px;color:var(--yt-muted)"><span class="unwatched-dot" style="display:inline-block;margin-right:4px"></span>2h ago</div></div>
           </div>
           <div class="compact-row">
             <div class="compact-thumb" style="background:linear-gradient(135deg,#2bb24c,#1b5e2d)"><span class="video-duration" style="font-size:10px;right:4px;bottom:4px">19:40</span></div>
-            <div style="flex:1"><div style="font-size:12.5px;font-weight:600">Material 3 Expressive in Compose</div><div style="font-size:11px;color:var(--yt-muted)">4d ago</div></div>
+            <div class="compact-row-body"><div class="rss-title" style="font-size:12.5px;font-weight:600">Material 3 Expressive in Compose</div><div style="font-size:11px;color:var(--yt-muted)">4d ago</div></div>
           </div>
 
           <!-- Backfill Available State -->
