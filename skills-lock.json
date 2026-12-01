@@ -8,13 +8,6 @@
       "skillPath": "jetpack-compose/adaptive/SKILL.md",
       "computedHash": "b0fc3ff25b9a3e05fab585a6c62418c3cb79ab1e91c4573b88f7944de46f2ee2"
     },
-    "apple-design": {
-      "source": "dickwu/apple-design-skill",
-      "commit": "ab027f02f51572fcf494cbc182dd26b888a1d2bd",
-      "sourceType": "github",
-      "skillPath": "SKILL.md",
-      "computedHash": "062014578059df4f38873a2469e4ce5a29e4f5625745ff2ee191a9a5d3276efa"
-    },
     "compose-animations": {
       "source": "chrisbanes/skills",
       "commit": "47a65a24cd3c7859087cb26041bc43e91cb2cd67",
@@ -154,13 +147,6 @@
       "sourceType": "github",
       "skillPath": "skills/engineering/research/SKILL.md",
       "computedHash": "7662666af51f8b1672ed7d88360d4b82656da21bb7b11c49e956eeb3036b85d5"
-    },
-    "swiftui-expert-skill": {
-      "source": "AvdLee/SwiftUI-Agent-Skill",
-      "commit": "62bd760f005093d1e2e4de5db156e456a5f96400",
-      "sourceType": "github",
-      "skillPath": "skills/swiftui-expert-skill/SKILL.md",
-      "computedHash": "187f7d0b9b9103f0935460c1b8060a77131c5ef24fa0d6757f5f5afdd23b7966"
     },
     "wayfinder": {
       "source": "mattpocock/skills",
