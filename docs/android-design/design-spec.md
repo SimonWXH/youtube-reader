@@ -5,9 +5,9 @@
 > **Toolchain Baseline:** Jetpack Compose Material 3 Expressive `androidx.compose.material3:material3:1.5.0` (stable, 2026-11-18), Compose Core `1.13.0`, Android Target SDK `35+`  
 > **Primary Sources:**  
 > - Project Go tokens & state copy: `ui/theme.go`, `ui/typography.go`, `ui/states.go`, `ui/backfill.go`  
-> - M3E Skill & References: `.agents/skills/m3e/SKILL.md`, `references/design-tokens.md`, `references/m3-vs-m3e-diff.md`, `references/m3e/motion-physics.en.md`, `references/recipes/foundations.md`, `references/recipes/navigation.md`, `references/recipes/app-bars.md`, `references/recipes/button-groups.md`, `references/recipes/buttons.md`, `references/recipes/containers.md`, `references/recipes/feedback.md`  
-> - Edge-to-Edge & Compose Skills: `.agents/skills/edge-to-edge/SKILL.md`, `compose-component-design/SKILL.md`, `compose-animations/SKILL.md`, `compose-state-and-effects/SKILL.md`, `compose-performance/SKILL.md`  
-> - Impeccable Craft & Native Android Rubric: `/Users/simon/.agents/skills/impeccable/SKILL.md`, `reference/android.md`, `reference/craft-floor.md`
+> - Visual reference: `docs/android-design/prototype.html`  
+> - Upstream public standards: Material 3 Expressive (`androidx.compose.material3:material3:1.5.0`) component & token specifications, Jetpack Compose (`1.13.0`) animation/state/performance guidance, and Android Edge-to-Edge & Predictive Back guidelines  
+> **Provenance:** The local agent skill set and `ui/theme.go` / `ui/typography.go` / `ui/states.go` / `ui/backfill.go` served as the working reference when authoring this contract; the local skill set is not part of this repository, and all rules and values below are self-contained.
 
 ---
 
@@ -18,8 +18,8 @@
 ### 1.1 绑定层（Binding — 实现必须严格照做）
 
 1. **信息架构与导航骨架**：
-   - Compact (`< 600dp`) 单栏布局，底部采用 M3E `ShortNavigationBar`，固定 3 个顶级 destination：`Videos`、`RSS`、`Settings`（不可增减、不可滚动、不可重排；依据 `recipes/navigation.md §6.1–6.2`）。
-   - 频道树与订阅源分组（替代桌面端侧栏）通过 `ModalBottomSheet` 呈现，顶部带 `32dp × 4dp` 拖拽手柄与 `+ Add` 入口（依据 `recipes/containers.md §1, §5.4`）。
+   - Compact (`< 600dp`) 单栏布局，底部采用 M3E `ShortNavigationBar`（高度 `64dp`，仅容纳图标与简短标签），固定 3 个顶级 destination：`Videos`、`RSS`、`Settings`（不可增减、不可滚动、不可重排；遵循 Material 3 Expressive 1.5.0 Navigation 规范）。
+   - 频道树与订阅源分组（替代桌面端侧栏）通过 `ModalBottomSheet` 呈现，顶部带 `32dp × 4dp` 拖拽手柄与 `+ Add` 入口（遵循 Material 3 Expressive 1.5.0 Bottom Sheet 规范）。
 2. **每屏组件族与混合密度**：
    - **Videos 时间线（Screen 1A）**：`TopAppBar` + `AppBarWithSearch`（或展开式 `SearchBar` + `Unwatched` 筛选）+ `FilterChip` 分组条 + 可选配额/状态内联横幅 + **单列 16:9 大卡片**（带时长角标、频道头像、2 行标题截断、未看蓝点）。Shorts 必须过滤。
    - **频道页与历史回溯（Screen 2）**：`TopAppBar`（含返回与更多）+ 频道摘要卡 + **紧凑视频行**（`96×54dp` 16:9 缩略图）+ 底部 `BackfillControl`（可用态为 `OutlinedButton`，绝不用 primary 实心填充按钮；加载态禁点；耗尽态退化为静态文案；依据 `ui/backfill.go`）。
@@ -33,9 +33,9 @@
 4. **双语词条**：
    - 支持 **English（默认）** 与 **简体中文**，设置页内即时切换；禁止硬编码单语或使用 em dash（`—`）、伪造百分比、感叹号（依据 `ui/states.go` `StateCopy` 规则）。
 5. **颜色角色映射**：
-   - 100% 映射自 `ui/theme.go` 浅/深两套调色板，**禁止自创品牌色**，**禁止在组件内写死 raw hex**（依据 `impeccable/reference/android.md` Color & theming）。
+   - 100% 映射自 `ui/theme.go` 浅/深两套调色板，**禁止自创品牌色**，**禁止在组件内写死 raw hex**（所有组件统一读取 `MaterialTheme.colorScheme` 与扩展颜色槽位）。
 6. **Inset 与触控下限**：
-   - 全屏 `enableEdgeToEdge()` + `adjustResize`，所有可交互触控目标 `≥ 48×48dp` 且间距 `≥ 8dp`（依据 `impeccable/reference/android.md` Touch targets、`recipes/foundations.md §3.2`）。
+   - 全屏 `enableEdgeToEdge()` + `adjustResize`（遵循 Android Edge-to-Edge 指南），所有可交互触控目标 **`≥ 48×48dp`** 且相邻热区间距 **`≥ 8dp`**（遵循 Android Accessibility 触控目标指南）。
 7. **动效类别**：
    - 主题级启用 `MaterialExpressiveTheme(motionScheme = MotionScheme.expressive())`；空间位移用 `*SpatialSpec`，颜色/透明度用 `*EffectsSpec`，并严格响应系统 Reduce Motion。
 
@@ -43,7 +43,7 @@
 
 1. **具体间距**：在 `ui/theme.go` 4pt 基准 9 档（`4/8/12/16/20/24/32/40/48dp`）内按视觉密度微调。
 2. **字号阶梯**：对应 M3E `Typography` 槽位（含 `*Emphasized`）与 `ui/typography.go` 的 `sp` 映射，允许在遵循系统字体缩放（`sp`）的前提下对行高与字距做平台适配。
-3. **图标字形**：统一使用 **Material Symbols**（或 `material-icons-core` 显式声明，`m3e/SKILL.md` Workflow §2），激活态用 Filled、未激活态用 Outlined（`recipes/navigation.md §6.4`）。
+3. **图标字形**：统一使用 **Material Symbols**（或显式声明 `material-icons-core` 矢量图标），底部导航激活态用 Filled、未激活态用 Outlined（遵循 Material 3 Expressive 1.5.0 Navigation 图标状态规范）。
 4. **形状层级**：遵循 M3E 8 档 `ShapeTokens`，允许在 `12dp` (`medium`) 与 `16dp` (`large`) 之间依据卡片容器语义选用，但同一层级必须全应用一致。
 
 ### 1.3 不要求层（Non-binding — 仅作原型示意）
@@ -60,7 +60,7 @@
 
 - 所有色值唯一来源为 `ui/theme.go` `NewTokens(base, prefersDark)`。
 - **严禁自创任何品牌色**；默认不启用系统壁纸动态取色（`dynamicLightColorScheme` / `dynamicDarkColorScheme`），确保与 macOS 端视觉识别一致（关于后续是否提供 Dynamic Color 开关见 `## Open questions`）。
-- **浅色 vs 深色 Surface 层级反转说明**：在 `ui/theme.go` 中，浅色模式下卡片 `Surface` (`#ffffff`) 最亮、背景 `App` (`#f7f7f5`) 略暗、侧栏 `Sidebar` (`#f1f1ee`) 更暗；而在深色模式下，`App` (`#191a1c`) 最暗、`Sidebar` (`#1f2023`) 抬升、`Surface` (`#25272b`) 更亮、`SurfaceAlt` (`#2c2e33`) 更高。这与 M3E `design-tokens.md §1.1` 的 **Surface Container Roles**（深色模式下 `surfaceContainerLowest` Tone 4 最暗，向上递增至 `surfaceContainerHigh` Tone 17）在方向上完全吻合，但在具体槽位命名上需按Appearance分别绑定，不可简单反转。
+- **浅色 vs 深色 Surface 层级反转说明**：在 `ui/theme.go` 中，浅色模式下卡片 `Surface` (`#ffffff`) 最亮、背景 `App` (`#f7f7f5`) 略暗、侧栏 `Sidebar` (`#f1f1ee`) 更暗；而在深色模式下，`App` (`#191a1c`) 最暗、`Sidebar` (`#1f2023`) 抬升、`Surface` (`#25272b`) 更亮、`SurfaceAlt` (`#2c2e33`) 更高。这与 Material 3 Expressive 1.5.0 **Surface Container Roles**（深色模式下 `surfaceContainerLowest` Tone 4 最暗，向上递增至 `surfaceContainerHigh` Tone 17）在方向上完全吻合，但在具体槽位命名上需按 Appearance 分别绑定，不可简单反转。
 
 ### 2.2 `ui/theme.go` → M3E `ColorScheme` 完整映射表
 
@@ -100,7 +100,7 @@
 
 - **字体族**：Android 系统默认 `FontFamily.SansSerif`（Roboto + 系统 Noto Sans CJK SC，不加载第三方展示字体），代码与文件路径使用 `FontFamily.Monospace`（对应 `ui/typography.go` `SFFont` / `MonoFont`）。
 - **单位与字重硬约束**：
-  - 所有字号与行高必须使用 **`sp`**（禁止 `dp` 或固定 `px`），确保响应系统字体缩放（`impeccable/reference/android.md` Typography）。
+  - 所有字号与行高必须使用 **`sp`**（禁止 `dp` 或固定 `px`），确保响应系统字体缩放（遵循 Android Accessibility 字体缩放规范）。
   - 字重仅限 **`Normal (400)` / `Medium (500)` / `SemiBold (600)`**，禁止 `Light (300)` 或 `Thin (100)`（依据 `ui/typography.go` L12–14）。
   - 最小字号软下限 `11sp`，绝对底线 `10sp`（依据 `ui/typography.go` L29）。
   - 计数、时长、时间戳、配额数字必须开启 `fontFeatureSettings = "tnum"`（等宽数字，`Tabular: true`）。
@@ -117,13 +117,13 @@
 | `MonospacePath` | `bodySmall` (`Monospace`) | `11.5–12sp / 16sp / Normal` | API Key 掩码、同步目录路径 |
 | **阅读器 3 档字号阶梯** (`ArticleType`) | `ArticleTitle` / `Heading1..4` / `ArticleBody` / `ArticleQuote` / `ArticleCode` | **Small**: 正文 `13/21sp`、标题 `21/27sp`<br>**Default (M)**: 正文 `15/24sp`、标题 `21/27sp`、`H1–H4` `22/20/18/16sp`<br>**Large**: 正文 `17/27sp`、标题 `27/34sp`、`H1–H4` `24/22/20/18sp` | 全屏 RSS 阅读器正文（`1.6×` 行高，代码比正文小 1 档，依据 `ui/typography.go` L165–217） |
 
-### 3.2 M3E 8 档形状阶梯 (`ShapeTokens.kt`)
+### 3.2 M3E 8 档形状阶梯 (`ShapeTokens`)
 
-依据 `m3e/references/design-tokens.md §3`（`material3 1.5.0` 8 档完整形状表）与 `ui/theme.go` 圆角规范：
+依据 Material 3 Expressive (`material3 1.5.0`) `Shapes` Token 定义与 `ui/theme.go` 圆角规范：
 
 | M3E Shape Token | 圆角值 | `ui/theme.go` 对应 | 组件落地规则 |
 |---|---|---|---|
-| `CornerNone` | `0dp` | — | `TopAppBar`、`ShortNavigationBar` 容器、全屏阅读器底层（依据 `recipes/app-bars.md §2`、`recipes/navigation.md §2`：App bar 与底部栏不可带圆角，以免暗示可展开） |
+| `CornerNone` | `0dp` | — | `TopAppBar`、`ShortNavigationBar` 容器、全屏阅读器底层（App bar 与底部导航栏不可带圆角，以免暗示可展开或悬浮） |
 | `extraSmall` | `4dp` | `RadiusCheck (3)` | 视频时长角标、RSS 源小图标 (`24dp`)、骨架屏文本条、`Snackbar`、`PlainTooltip` |
 | `small` | `8dp` | `RadiusNotice (8)` | 未选中 `FilterChip`、紧凑列表缩略图 (`96×54dp`)、阅读器引用块与代码块、输入框 (`OutlinedTextField`) |
 | `medium` | `12dp` | `RadiusWindow (12)` | 紧凑 RSS/视频行容器、Smart Feed 卡片、Sheet 列表行、方形按钮 (`XS/S`) |
@@ -140,7 +140,7 @@
 
 ### 4.1 4pt 基准 9 档网格 (`ui/theme.go`)
 
-沿用 `ui/theme.go` `Space(n) = 4 * n` 基准网格，与 M3E 8dp 自适应布局系统（`m3-vs-m3e-diff.md §4.1`）对齐：
+沿用 `ui/theme.go` `Space(n) = 4 * n` 基准网格，与 Material 3 Expressive 8dp 自适应布局系统（4dp 微距辅助网格）对齐：
 
 | 档位 | 值 | 语义名称 (`ui/theme.go`) | 典型用途 |
 |---|---|---|---|
@@ -165,20 +165,20 @@
 
 ## 5. 组件清单（按屏）(Component Inventory by Screen)
 
-> **版本与弃用约束**：所有组件必须使用 `material3 1.5.0` 正式 M3E API。严禁使用 `m3e/SKILL.md`「Deprecated in M3E」及 `recipes/` 中标记为 ⚠️ 不再推荐的基线组件。
+> **版本与弃用约束**：所有组件必须使用 `androidx.compose.material3:material3:1.5.0` 正式 M3E API。严禁使用在 Material 3 Expressive 1.5.0 中已弃用、重命名或不再推荐的基线组件。
 
-| 屏幕 | 使用的 M3E 正式组件 | 取代的已弃用/旧组件 | 规范出处条款号 |
+| 屏幕 | 使用的 M3E 正式组件 | 取代的已弃用/旧组件 | 规范来源 |
 |---|---|---|---|
-| **全局导航外壳** | `ShortNavigationBar` + `ShortNavigationBarItem` | 基线 `NavigationBar` / `NavigationBarItem` | `m3e/SKILL.md` Deprecated 表；`recipes/navigation.md §0, §1, §5.1` |
-| **1A. Videos 工作区** | `TopAppBar`（`pinnedScrollBehavior`）<br>`AppBarWithSearch` / `SearchBar` + `SearchBarState`<br>`FilterChip`（横向滚动）<br>`OutlinedCard` / `Card`（16:9 主卡片）<br>`Surface`（内联配额警告横幅） | `MediumTopAppBar` / `LargeTopAppBar`<br>`TopSearchBar`（已移除） | `m3e/SKILL.md` Renamed 表；`recipes/app-bars.md §0, §3`；`m3-vs-m3e-diff.md §1.4`；`recipes/containers.md §0–1` |
-| **1B. 分组与频道抽屉** | `ModalBottomSheet`（`SheetDefaults.DragHandle()` `32×4dp`）<br>`FilledTonalButton`（`+ Add`）<br>`ListItem`（`≥ 48dp` 触控） | `ModalNavigationDrawer` / `PermanentNavigationDrawer` / `DismissibleNavigationDrawer` | `m3e/SKILL.md` Deprecated 表；`recipes/navigation.md §0`；`recipes/containers.md §0, §5.4` |
-| **2. 频道页与历史回溯** | `TopAppBar`（`Icons.AutoMirrored.Filled.ArrowBack`）<br>`Surface`（`surfaceContainer`，频道摘要卡）<br>`OutlinedCard` / `ListItem`（紧凑视频行）<br>`OutlinedButton`（`BackfillControl`，严禁 Primary 填充） | 48dp 固定高度旧按钮；24dp 小按钮内边距（改用 16dp） | `recipes/buttons.md §0.1, §0.3, §1`；`recipes/foundations.md §2.4`；`ui/backfill.go` L16–18 |
-| **3. RSS 时间线** | `TopAppBar`<br>3 格 `Card` / `OutlinedCard`（Smart Feeds）<br>`FilterChip`<br>`OutlinedCard` / `ListItem`（紧凑两行）<br>`Badge`（6dp 未看圆点） | 传统分隔线堆砌列表 | `recipes/containers.md §1`；`recipes/feedback.md §2, §5.6` |
-| **4. RSS 全屏阅读器** | `HorizontalFloatingToolbar`（6 图标悬浮胶囊）<br>Connected `ButtonGroup`（`FlowRow` + `ToggleButton` + `connected*ButtonShapes()`，用于 `S/M/L` 字号）<br>右侧自绘 `SectionRail`（需 `≥ 24dp` 避让或可点击跳转） | `BottomAppBar`（80dp，已淘汰）<br>`SegmentedButton` / `SingleChoiceSegmentedButtonRow`（已淘汰） | `m3e/SKILL.md` Deprecated 表；`recipes/app-bars.md §0, §5.4`；`recipes/button-groups.md §0, §2, §5.2` |
-| **5. 添加订阅对话框** | `AlertDialog` / `BasicAlertDialog`<br>`OutlinedTextField`（`isError` + `supportingText` 行内校验）<br>`OutlinedButton`（否定/取消放左）+ `Button`（确认放右） | 弹窗内再套弹窗报错；模糊的确认按钮顺序 | `recipes/containers.md §5.2, §5.3` |
-| **6. 设置页** | `TopAppBar`<br>`Surface` + `HorizontalDivider`（分组设置卡）<br>`ListItem`（`≥ 48dp`）<br>`FilterChip` / `ExposedDropdownMenuBox`（间隔/主题/语言）<br>`FilledTonalButton`（更改同步目录） | `ExposedDropdownMenu` 旧导入路径（需用 1.5.0 新签名） | `m3-vs-m3e-diff.md §3 Notes`；`recipes/containers.md §0`；`recipes/feedback.md §5.7` |
+| **全局导航外壳** | `ShortNavigationBar` + `ShortNavigationBarItem`（`64dp` 高） | 基线 `NavigationBar` / `NavigationBarItem` | Material 3 Expressive 1.5.0 Navigation |
+| **1A. Videos 工作区** | `TopAppBar`（`pinnedScrollBehavior`）<br>`AppBarWithSearch` / `SearchBar` + `SearchBarState`<br>`FilterChip`（横向滚动，`32dp` 高，选中态形变 `8dp→16dp`）<br>`OutlinedCard` / `Card`（16:9 主卡片，`16dp` 圆角）<br>`Surface`（内联配额警告横幅） | `MediumTopAppBar` / `LargeTopAppBar`<br>`TopSearchBar`（已移除） | Material 3 Expressive 1.5.0 App Bars & Containers |
+| **1B. 分组与频道抽屉** | `ModalBottomSheet`（`SheetDefaults.DragHandle()` `32×4dp`）<br>`FilledTonalButton`（`+ Add`）<br>`ListItem`（`≥ 48dp` 触控） | `ModalNavigationDrawer` / `PermanentNavigationDrawer` / `DismissibleNavigationDrawer` | Material 3 Expressive 1.5.0 Bottom Sheets |
+| **2. 频道页与历史回溯** | `TopAppBar`（`Icons.AutoMirrored.Filled.ArrowBack`）<br>`Surface`（`surfaceContainer`，频道摘要卡）<br>`OutlinedCard` / `ListItem`（紧凑视频行）<br>`OutlinedButton`（`BackfillControl`，`40dp` S 档高、`16dp` 水平内边距，严禁 Primary 填充） | 48dp 固定高度旧按钮；24dp 小按钮内边距 | Material 3 Expressive 1.5.0 Buttons；`ui/backfill.go` L16–18 |
+| **3. RSS 时间线** | `TopAppBar`<br>3 格 `Card` / `OutlinedCard`（Smart Feeds）<br>`FilterChip`<br>`OutlinedCard` / `ListItem`（紧凑两行）<br>`Badge`（6dp 未看圆点） | 传统分隔线堆砌列表 | Material 3 Expressive 1.5.0 Cards & Badges |
+| **4. RSS 全屏阅读器** | `HorizontalFloatingToolbar`（6 图标悬浮胶囊）<br>Connected `ButtonGroup`（`FlowRow` + `ToggleButton` + `connected*ButtonShapes()`，用于 `S/M/L` 字号）<br>右侧自绘 `SectionRail`（需 `≥ 24dp` 避让或可点击跳转） | `BottomAppBar`（80dp，已淘汰）<br>`SegmentedButton` / `SingleChoiceSegmentedButtonRow`（已淘汰） | Material 3 Expressive 1.5.0 Floating Toolbar & Button Groups |
+| **5. 添加订阅对话框** | `AlertDialog` / `BasicAlertDialog`<br>`OutlinedTextField`（`isError` + `supportingText` 行内校验）<br>`OutlinedButton`（否定/取消放左）+ `Button`（确认放右） | 弹窗内再套弹窗报错；模糊的确认按钮顺序 | Material 3 Expressive 1.5.0 Dialogs |
+| **6. 设置页** | `TopAppBar`<br>`Surface` + `HorizontalDivider`（分组设置卡）<br>`ListItem`（`≥ 48dp`）<br>`FilterChip` / `ExposedDropdownMenuBox`（间隔/主题/语言，使用 1.5.0 签名）<br>`FilledTonalButton`（更改同步目录） | `ExposedDropdownMenu` 旧导入路径 | Material 3 Expressive 1.5.0 Lists & Menus |
 | **7A. Empty（空态）** | `Surface`（居中 `320dp` 限宽列）+ `Icon`（`32dp`）+ `Button`（主操作） | 插画/假卡片占位 | `ui/states.go` L15–17, L410–446 |
-| **7B. Loading（加载态）** | `LinearWavyProgressIndicator()`（不确定态，无参数）+ 静态 12 张 `SkeletonCard`（无脉冲动画） | `WavyProgressIndicator`（已重命名） | `m3e/SKILL.md` Renamed 表；`recipes/feedback.md §1, §2, §5.2`；`ui/states.go` L21–26, L32–33 |
+| **7B. Loading（加载态）** | `LinearWavyProgressIndicator()`（不确定态，无参数）+ 静态 12 张 `SkeletonCard`（无脉冲动画） | `WavyProgressIndicator`（已重命名） | Material 3 Expressive 1.5.0 Progress Indicators；`ui/states.go` L21–26, L32–33 |
 | **7C. Error（错误态）** | 内联 `Surface`（`semantics { liveRegion = LiveRegionMode.Polite }`）+ `Button`（`Open Settings`）+ `OutlinedButton`（`Retry`） | 阻塞式 `AlertDialog`（仅配额暂停等不可逆/全局故障才用弹窗） | `ui/states.go` L27–29, L373–393 |
 | **7D. Offline（离线态）** | 内联警告横幅 / 居中 `OfflinePane` + 禁用 `Button(enabled = false)`（保留 `"Retry"` 文案与说明） | 隐藏重试按钮导致用户不知恢复路径 | `ui/states.go` L30–31, L249–252, L346–361 |
 
@@ -188,27 +188,27 @@
 
 ### 6.1 主题级配置与物理模型
 
-- 根主题必须使用 `MaterialExpressiveTheme(motionScheme = MotionScheme.expressive())`（依据 `m3e/SKILL.md` Workflow §1、`design-tokens.md §4.3`）。
-- 业务组件通过 **`MaterialTheme.motionScheme`** 读取动画规范（**禁止**使用已移除的 `LocalMotionScheme`，依据 `m3e/SKILL.md` Renamed 表）。
-- **核心物理原则**（依据 `m3e/references/m3e/motion-physics.en.md §1, §4`）：
+- 根主题必须使用 `MaterialExpressiveTheme(motionScheme = MotionScheme.expressive())`（Material 3 Expressive 1.5.0 弹簧物理方案）。
+- 业务组件通过 **`MaterialTheme.motionScheme`** 读取动画规范（**禁止**使用已移除的 `LocalMotionScheme`）。
+- **核心物理原则**（遵循 Material 3 Expressive 弹簧物理模型）：
   - **禁止用固定时长截断弹簧**：绝不将 `spring` 包裹在 `tween(300)` 中，也不为弹簧人为添加 `delay`。手势被打断时由弹簧物理自动继承初速度（velocity handoff）。
   - **仅在多步精确编排或非物理退化场景**（如旧版兼容性/微弱闪烁保护）才允许引用固定时长（参考 M3 `Short1–Short4` `50–200ms`、`Medium1–Medium4` `250–400ms`，或 `ui/theme.go` `MotionInteraction = 120ms` / `MotionPopover = 180ms` / `MotionLayout = 240ms`）。
 
 ### 6.2 动效分类与 `MotionScheme` 规格映射
 
-依据 `design-tokens.md §4.4` 与 `compose-animations/SKILL.md` API choice：
+依据 Material 3 Expressive 1.5.0 `MotionScheme` 与 Jetpack Compose Animation 选型规范：
 
 | 动效类别 | 涉及属性 | 指定 `MotionScheme` Spec | Compose API 选用 | 典型场景 |
 |---|---|---|---|---|
-| **Spatial（空间位移/尺寸/形变）**<br>*允许轻微过冲回弹* | 位置、缩放、高度、圆角形变 | `fastSpatialSpec<T>()` | `animateDpAsState` / `Modifier.animateContentSize` | `FilterChip` 选中圆角切换（`8dp ↔ 16dp`）、`ButtonGroup` 按压形变、`ToggleButton` |
+| **Spatial（空间位移/尺寸/形变）**<br>*允许轻微过冲回弹（低阻尼弹簧）* | 位置、缩放、高度、圆角形变 | `fastSpatialSpec<T>()` | `animateDpAsState` / `Modifier.animateContentSize` | `FilterChip` 选中圆角切换（`8dp ↔ 16dp`）、`ButtonGroup` 按压形变、`ToggleButton` |
 | **Spatial（局部覆盖）** | 弹层展开/收起、列表重排 | `defaultSpatialSpec<T>()` | `ModalBottomSheet` 内部驱动、`AnimatedVisibility` | `ModalBottomSheet` 展开/拖拽吸附、`HorizontalFloatingToolbar` 显隐 |
 | **Spatial（全屏级转场）** | 页面入场/退场、预测性返回 | `slowSpatialSpec<T>()` | Navigation Compose + `PredictiveBackHandler` | 视频/RSS 列表 → 全屏 RSS 阅读器、频道页转场 |
-| **Effects（颜色与透明度）**<br>*严格无回弹（临界阻尼）* | `Color`、`alpha` | `fastEffectsSpec<T>()` | `animateColorAsState` / `animateFloatAsState` | 按钮 hover/press 颜色层、未看点淡出、星标激活着色 |
+| **Effects（颜色与透明度）**<br>*严格无回弹（临界阻尼 `dampingRatio = 1.0`）* | `Color`、`alpha` | `fastEffectsSpec<T>()` | `animateColorAsState` / `animateFloatAsState` | 按钮 hover/press 颜色层、未看点淡出、星标激活着色 |
 | **Effects（大面积内容切换）** | 跨状态交叉淡入淡出 | `defaultEffectsSpec<T>()` / `slowEffectsSpec<T>()` | `AnimatedContent`（必须指定 `contentKey`）/ `Crossfade` | 四态切换（Loading → Content / Empty / Error）、语言切换 |
 
 ### 6.3 Reduce Motion 退化行为
 
-依据 `recipes/foundations.md §4`、`motion-physics.en.md §4`、`impeccable/reference/android.md` 与 `ui/states.go` L32：
+依据 Material 3 Expressive 无障碍动效规范与 `ui/states.go` L32：
 - 当系统开启“移除动画 / Reduce Motion”（`LocalMotionDurationScale` 或系统 `ANIMATOR_DURATION_SCALE == 0f`）时：
   1. **Spatial 位移、缩放、形变与 `LinearWavyProgressIndicator` 波浪振幅动画**：立即关闭或降级为**瞬时切换（instant snap）**，不执行弹簧回弹。
   2. **Effects 颜色与透明度**：允许保留极短的平滑过渡或直接 Crossfade，避免生硬闪烁（对齐 `ui/theme.go` L25–26：跳过位移与宽度动画，保留色彩平滑）。
@@ -262,13 +262,13 @@
 
 ## 8. 每屏的 Inset 与触控要求 (Insets, Touch Targets & Predictive Back)
 
-### 8.1 全局 Edge-to-Edge 基线（依据 `edge-to-edge/SKILL.md`）
+### 8.1 全局 Edge-to-Edge 基线（依据 Android Edge-to-Edge 官方指南）
 
-1. **Activity 初始化**：`onCreate` 中必须在 `setContent` 之前调用 `enableEdgeToEdge()`（Step 2.1）。
-2. **Manifest 键盘模式**：所有包含输入（搜索、添加订阅）的 Activity 必须设置 `android:windowSoftInputMode="adjustResize"`，禁止使用已弃用的 `SOFT_INPUT_ADJUST_RESIZE`（Step 2.2 / IME）。
+1. **Activity 初始化**：`onCreate` 中必须在 `setContent` 之前调用 `enableEdgeToEdge()`。
+2. **Manifest 键盘模式**：所有包含输入（搜索、添加订阅）的 Activity 必须设置 `android:windowSoftInputMode="adjustResize"`，禁止使用已弃用的 `SOFT_INPUT_ADJUST_RESIZE`。
 3. **系统栏图标与对比度**：
    - 浅色模式设置 `isAppearanceLightStatusBars = true`、`isAppearanceLightNavigationBars = true`；深色模式设为 `false`（`ComponentActivity.enableEdgeToEdge()` 默认自动处理，若用 `WindowCompat` 需在主题 `SideEffect` 中显式同步）。
-   - 使用 `ShortNavigationBar` 的页面必须设置 `window.isNavigationBarContrastEnforced = false`（API 29+），防止系统在三键/手势导航栏下方强加半透明遮罩破坏底栏一体色（`edge-to-edge/SKILL.md` L332–337）。
+   - 使用 `ShortNavigationBar` 的页面必须设置 `window.isNavigationBarContrastEnforced = false`（API 29+），防止系统在三键/手势导航栏下方强加半透明遮罩破坏底栏一体色。
 4. **触控下限**：所有按钮、图标按钮（含顶部栏与悬浮 6 图标胶囊 `HorizontalFloatingToolbar`）、Chip、设置行、BottomSheet 行，触控热区必须 **`≥ 48×48dp`**，相邻热区间距 **`≥ 8dp`**（视觉图标可为 `20–24dp`，通过 `minimumInteractiveComponentSize()` 或容器尺寸补足）。
 
 ### 8.2 分屏 Inset 与手势契约
@@ -286,24 +286,24 @@
 ## 9. 实现陷阱与禁止清单 (Implementation Guardrails & Anti-Patterns)
 
 1. **禁止使用已弃用/不推荐的 M3 组件**：
-   - 严禁生成 `NavigationBar`、`NavigationDrawer`、`NavigationRail`（基线）、`SegmentedButton`、`Single/MultiChoiceSegmentedButtonRow`、`BottomAppBar`、`MediumTopAppBar`、`LargeTopAppBar`、`SmallFloatingActionButton`（40dp）、`TopSearchBar`、`SplitButton(...)`、`LocalMotionScheme`、`WavyProgressIndicator`（`m3e/SKILL.md` Deprecated & Renamed 表）。
+   - 严禁生成 Material 3 Expressive 1.5.0 中已弃用或重命名的基线组件：`NavigationBar`、`NavigationDrawer`、`NavigationRail`（基线）、`SegmentedButton`、`Single/MultiChoiceSegmentedButtonRow`、`BottomAppBar`、`MediumTopAppBar`、`LargeTopAppBar`、`SmallFloatingActionButton`（40dp）、`TopSearchBar`、`SplitButton(...)`、`LocalMotionScheme`、`WavyProgressIndicator`。
 2. **禁止自创颜色与硬编码色值**：
    - Composable 内严禁出现 `Color(0xFF...)` 字面量；所有颜色必须通过 `MaterialTheme.colorScheme.*` 或 `LocalExtendedColors.current.*` 读取。
 3. **禁止错误传递 Insets 导致双重 Padding 或裁切**：
-   - 严禁对 `LazyColumn` 的父容器使用 `Modifier.padding(innerPadding)`（会裁切滚动内容，无法滑入系统栏背后，依据 `edge-to-edge/SKILL.md` Lists）；必须将 `innerPadding` 传给 `LazyColumn(contentPadding = innerPadding)` 并配合 `consumeWindowInsets(innerPadding)`。
-   - 严禁在使用 `contentWindowInsets = WindowInsets.safeDrawing` 的 `Scaffold` 内再叠加 `Modifier.imePadding()`（会导致 IME 双倍留白，依据 `edge-to-edge/SKILL.md` IME WRONG 示例）。
+   - 严禁对 `LazyColumn` 的父容器使用 `Modifier.padding(innerPadding)`（会裁切滚动内容，无法滑入系统栏背后，遵循 Android Edge-to-Edge 列表规范）；必须将 `innerPadding` 传给 `LazyColumn(contentPadding = innerPadding)` 并配合 `consumeWindowInsets(innerPadding)`。
+   - 严禁在使用 `contentWindowInsets = WindowInsets.safeDrawing` 的 `Scaffold` 内再叠加 `Modifier.imePadding()`（会导致 IME 双倍留白）。
 4. **禁止硬编码 LTR 方向**：
-   - 严禁使用 `padding(left = ..., right = ...)`，必须使用 `start` / `end`；方向性图标必须使用 `Icons.AutoMirrored.*`（`recipes/foundations.md §2.4`）。
+   - 严禁使用 `padding(left = ..., right = ...)`，必须使用 `start` / `end`；方向性图标必须使用 `Icons.AutoMirrored.*`（遵循 Android RTL 布局规范）。
 5. **列表与状态切换必须稳定 Key**：
    - `LazyColumn` / `LazyRow` 必须为每项提供稳定且唯一的 `key`（如 `video.id`、`entry.id`、`channel.id`）。
-   - `AnimatedContent` 在切换不同条目或状态时，不得将不同条目折叠为同一个 `contentKey`，渲染 lambda 必须读取入参 `targetState` 而非外部变量（`compose-animations/SKILL.md` Procedure 4）。
+   - `AnimatedContent` 在切换不同条目或状态时，不得将不同条目折叠为同一个 `contentKey`，渲染 lambda 必须读取入参 `targetState` 而非外部变量（遵循 Jetpack Compose `AnimatedContent` 状态规范）。
 6. **进度条 Lambda 陷阱**：
-   - M3 1.3+ / 1.5.0 中确定进度必须写 `LinearWavyProgressIndicator(progress = { value })`，写 `progress = value` 会编译失败（`recipes/feedback.md §5.1`）。
+   - Material 3 1.3+ / 1.5.0 中确定进度必须写 `LinearWavyProgressIndicator(progress = { value })`，写 `progress = value` 会编译失败。
 7. **性能与状态所有权陷阱**：
-   - 严禁在 Composition 阶段直接读取帧率级变化的滚动/动画 `State`；动画颜色/偏移必须下沉至 `drawBehind` / `graphicsLayer`（`compose-performance/SKILL.md`、`compose-animations/SKILL.md` Procedure 5）。
-   - 严禁将 `LazyListState`、`SheetState` 等 Compose 运行时对象放进 ViewModel / 业务 StateHolder；每个页面必须拆分出无依赖、可 `@Preview` 的纯渲染 Composable（`compose-state-and-effects/SKILL.md` Procedure 4, 8）。
+   - 严禁在 Composition 阶段直接读取帧率级变化的滚动/动画 `State`；动画颜色/偏移必须下沉至 `drawBehind` / `graphicsLayer`（遵循 Jetpack Compose 性能与动画阶段分离规范）。
+   - 严禁将 `LazyListState`、`SheetState` 等 Compose 运行时对象放进 ViewModel / 业务 StateHolder；每个页面必须拆分出无依赖、可 `@Preview` 的纯渲染 Composable（遵循 Jetpack Compose 状态提升规范）。
 8. **禁止用 Unicode 符号或 Emoji 充当图标系统**：
-   - 不得用 `⚙`、`←`、`★` 等字符代替图标，必须使用统一描边与字重的 Material Symbols 矢量图标（`impeccable/reference/craft-floor.md`）。
+   - 不得用 `⚙`、`←`、`★` 等字符代替图标，必须使用统一描边与字重的 Material Symbols 矢量图标。
 
 ---
 
@@ -315,7 +315,7 @@ Android 客户端 UI 实现必须严格遵守本契约第 1 节「三层契约�
 
 ### 10.2 验收方式（Verification Protocol）
 
-实现完成后，必须在 **`390×844dp`**（Compact Phone 基准尺寸，真机或模拟器）下执行以下视觉与交互核验（依据 `impeccable/reference/android.md` Verifying the build）：
+实现完成后，必须在 **`390×844dp`**（Compact Phone 基准尺寸，真机或模拟器）下执行以下视觉与交互核验：
 
 1. **四维矩阵逐屏截图**：使用 `adb exec-out screencap -p` 采集全部 7 屏（1A, 1B, 2, 3, 4, 5, 6）及四态（7A–7D），覆盖以下 4 组完整组合（切换深色命令：`adb shell cmd uimode night yes/no`）：
    - `Light × English`
