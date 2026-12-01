@@ -274,8 +274,8 @@
 | **频道抽屉** | `Channels & Groups` / `All Unwatched` / `Favorites` / `Add` | `频道与分组` / `全部未看` / `收藏夹` / `添加` | `prototype.html` |
 | **搜索与筛选** | `Search videos or channels…` / `Unwatched` / `All Channels` | `搜索视频或频道…` / `仅未看` / `全部频道` | `prototype.html` |
 | **Smart Feeds** | `Today` / `All Unread` / `Starred` | `今日` / `全部未读` / `星标` | `prototype.html` |
-| **Empty: Setup** | `Set up YouTube Reader` / `Add a YouTube Data API\u00A0key in Settings to start following channels.` / `Open Settings…` | `配置 YouTube Reader` / `在设置中添加 YouTube Data API\u00A0key 以开始订阅频道。` / `打开设置…` | `ui/states.go` L175–180 |
-| **Empty: Add Channels (v1)** | `Add your channels` / `Add a YouTube channel by link or @handle to get started.` / `Add channel…` | `添加你的频道` / `通过频道链接或 @handle 添加 YouTube 频道以开始使用。` / `添加频道…` | `platform-mapping.md` L66（v1 延后 OPML） |
+| **Empty: Setup** | `Set up YouTube Reader` / `Add a YouTube Data API key in Settings to start following channels.` / `Open Settings…` | `配置 YouTube Reader` / `在设置中添加 YouTube Data API key 以开始订阅频道。` / `打开设置…` | `ui/states.go` L175–180 |
+| **Empty: Add Channels (v1)** | `Add your channels` / `Add a YouTube channel by link or handle to get started.` / `Add channel…` | `添加你的频道` / `通过频道链接或 handle 添加 YouTube 频道以开始使用。` / `添加频道…` | `platform-mapping.md` L66（v1 延后 OPML） |
 | **Empty: No Videos** | `No videos yet` / `Refresh to check your subscriptions for new videos.` / `Refresh now` | `暂无视频` / `刷新以检查订阅频道的新视频。` / `立即刷新` | `ui/states.go` L187–192 |
 | **Empty: Favorites** | `No favorites yet` / `Choose Favorite on a video to keep it here.` / `Browse videos` | `暂无收藏` / `在视频上点击收藏即可保留在这里。` / `浏览视频` | `ui/states.go` L193–198 |
 | **Empty: Filtered** | `No videos match your filters` / `Clear the search and filters to see every video here.` / `Clear filters` | `没有符合筛选条件的视频` / `清除搜索与筛选条件以查看全部视频。` / `清除筛选` | `ui/states.go` L199–204 |
