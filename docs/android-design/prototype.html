@@ -1189,7 +1189,7 @@
             <div class="phone-body">
               <div class="m3e-top-bar">
                 <strong style="font-size:16px">Videos</strong>
-                <span class="m3e-chip selected" style="height:28px;font-size:11px">All Videos ▾</span>
+                <span class="m3e-chip compact-visual selected" style="font-size:11px">All Videos ▾</span>
               </div>
               <div class="video-card" style="margin-bottom:8px">
                 <div class="video-thumb" style="background:linear-gradient(135deg,#2f6699,#173a5c)"><span class="video-duration">18:42</span></div>
@@ -1248,9 +1248,9 @@
                 <span class="m3e-icon-btn" style="min-width:34px;min-height:34px">⚙</span>
               </div>
               <div class="chip-row" style="padding-bottom:8px">
-                <span class="m3e-chip selected" style="height:26px;font-size:11px">All</span>
-                <span class="m3e-chip" style="height:26px;font-size:11px">Engineering</span>
-                <span class="m3e-chip" style="height:26px;font-size:11px">Design</span>
+                <span class="m3e-chip compact-visual selected" style="font-size:11px">All</span>
+                <span class="m3e-chip compact-visual" style="font-size:11px">Engineering</span>
+                <span class="m3e-chip compact-visual" style="font-size:11px">Design</span>
               </div>
               <div class="video-card">
                 <div class="video-thumb" style="background:linear-gradient(135deg,#2bb24c,#1b5e2d)"><span class="video-duration">24:10</span></div>
@@ -1357,7 +1357,7 @@
                 <div class="sheet-handle"></div>
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
                   <span style="font-size:11px;color:var(--yt-muted)">Preview Sheet</span>
-                  <span class="m3e-chip" style="height:24px;font-size:10px">Expand ⤢</span>
+                  <span class="m3e-chip compact-visual" style="font-size:10px">Expand ⤢</span>
                 </div>
                 <div style="font-size:14px;font-weight:700;margin-bottom:6px">Bottom Sheet Preview</div>
                 <div style="font-size:11.5px;color:var(--yt-muted)">Skim article in 80% sheet, tap Expand to promote to full-screen.</div>
@@ -1769,7 +1769,7 @@
         </div>
         <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
       </div>
-      <p class="screen-note"><span class="en">6-icon pill (Read/Star/Original/Aa/Share/⋯), interactive S/M/L text size, right section rail.</span><span class="zh">顶部六图标 pill、可交互 S/M/L 三步字号、右侧章节跳转 rail。</span></p>
+      <p class="screen-note"><span class="en">6-icon pill (Read/Star/Original/Aa/Share/⋯), interactive S/M/L text size, right section rail.</span><span class="zh">顶部六图标 pill、可交互 S/M/L 三步字号、右侧章节进度 rail。</span></p>
     </div>
 
     <!-- SCREEN 5: Add Channel & Add RSS Dialogs (Error + Disabled) -->
@@ -2123,18 +2123,22 @@
         if (rssStarredEl) rssStarredEl.textContent = '18';
         const starSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="var(--yt-warning)" aria-label="Starred"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
         let html = '';
-        for (let i = 0; i < 100; i++) {
-          const isRead = i >= 100; // 100 unread + keep realistic mix? Spec asks >=100 unread: make 100 unread + 5 read
+        for (let i = 0; i < 105; i++) {
+          const isRead = i >= 100;
           const feed = i % 2 === 0 ? 'Extremely Long Engineering Blog & Architecture Weekly Newsletter' : 'Go Blog';
           const bg = i % 3 === 0 ? '#1d7a34' : (i % 3 === 1 ? '#2f6699' : '#8a6224');
           const starred = i % 5 === 0 ? starSvg : '';
+          const unreadDot = isRead ? '' : '<span class="unwatched-dot"></span>';
+          const trailing = (unreadDot || starred)
+            ? `<div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0">${unreadDot}${starred}</div>`
+            : '';
           const titleEn = i % 4 === 0
             ? `#${i+1} 【Deep Dive】Understanding Jetpack Compose Snapshot System & Recomposition Stability: https://developer.android.com/jetpack/compose/performance/stability 🚀`
             : `#${i+1} Material 3 Expressive & Edge-to-Edge WindowInsets Guide`;
           const titleZh = i % 4 === 0
             ? `#${i+1} 【深度长文】理解 Jetpack Compose 快照系统与重组稳定性：https://developer.android.com/jetpack/compose/performance/stability 🚀`
             : `#${i+1} Material 3 Expressive 与全面屏 Edge-to-Edge 指南`;
-          html += `<div class="compact-row"><div class="feed-icon-sq" style="background:${bg}">${feed[0]}</div><div class="compact-row-body"><div class="rss-title"><span class="en">${titleEn}</span><span class="zh">${titleZh}</span></div><div class="rss-sub"><span class="meta-name">${feed}</span><span class="meta-time">· ${i+1}m ago</span></div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0"><span class="unwatched-dot"></span>${starred}</div></div>`;
+          html += `<div class="compact-row${isRead ? ' is-read' : ''}"><div class="feed-icon-sq" style="background:${bg}">${feed[0]}</div><div class="compact-row-body"><div class="rss-title"><span class="en">${titleEn}</span><span class="zh">${titleZh}</span></div><div class="rss-sub"><span class="meta-name">${feed}</span><span class="meta-time">· ${i+1}m ago</span></div></div>${trailing}</div>`;
         }
         rssContainer.innerHTML = html;
       }
