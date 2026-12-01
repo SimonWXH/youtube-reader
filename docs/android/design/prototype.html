@@ -443,14 +443,14 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 43px; /* 48dp chip row at 0.89x; the 32dp pill is centred inside */
+    min-height: 43px; /* 48dp band at 0.89x; the 28px pill (32dp) is centred inside */
     margin: 0 0 8px;
     padding: 0 14px;
     overflow-x: auto;
     flex-shrink: 0;
   }
   .m3e-chip {
-    height: 32px;
+    height: 28px; /* 32dp at 0.89x */
     padding: 0 12px;
     position: relative;
     border-radius: var(--shape-sm);
@@ -472,11 +472,11 @@
     left: 0;
     right: 0;
     top: 50%;
-    height: 43px; /* 48dp minimum-interactive wrapper; does not change the 32dp pill */
+    height: 43px; /* 43px = 48dp hit band; the pill stays 28px (32dp at 0.89x) */
     transform: translateY(-50%);
   }
   .m3e-chip.compact-visual {
-    height: 30px;
+    height: 26px;
     padding: 0 10px;
   }
   .m3e-chip.compact-visual::after { display: none; }
@@ -728,9 +728,9 @@
     flex-shrink: 0;
   }
 
-  /* M3E Buttons: 40px visible pill (40dp S tier at 0.89x) with a 43px hit area (48dp) */
+  /* M3E Buttons: 36px visible pill (40dp S tier at 0.89x) with a 43px hit band (48dp) */
   .m3e-btn {
-    min-height: 40px;
+    min-height: 36px; /* 40dp at 0.89x */
     padding: 0 18px;
     position: relative;
     border-radius: var(--shape-full);
@@ -769,7 +769,7 @@
     left: 0;
     right: 0;
     top: 50%;
-    height: 43px; /* 48dp minimum-interactive wrapper; the visible pill stays 40dp */
+    height: 43px; /* 43px = 48dp hit band; the pill stays 36px (40dp at 0.89x) */
     transform: translateY(-50%);
   }
 
@@ -2156,16 +2156,18 @@
         videosContainer.innerHTML = html;
       }
       if (rssContainer) {
-        if (rssTodayEl) rssTodayEl.textContent = '34';
         const starSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="var(--yt-warning)" aria-label="Starred"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
         let html = '';
+        let todayCount = 0;
         let unreadCount = 0;
         let starredCount = 0;
         for (let i = 0; i < 105; i++) {
           const isRead = i >= 100;
+          const minutesAgo = i + 1;
           const feed = i % 2 === 0 ? 'Extremely Long Engineering Blog & Architecture Weekly Newsletter' : 'Go Blog';
           const bg = i % 3 === 0 ? '#1d7a34' : (i % 3 === 1 ? '#2f6699' : '#8a6224');
           const starred = i % 5 === 0 ? starSvg : '';
+          if (minutesAgo <= 24 * 60) todayCount++;
           if (starred) starredCount++;
           if (!isRead) unreadCount++;
           const unreadDot = isRead ? '' : '<span class="unwatched-dot"></span>';
@@ -2178,9 +2180,10 @@
           const titleZh = i % 4 === 0
             ? `#${i+1} 【深度长文】理解 Jetpack Compose 快照系统与重组稳定性：https://developer.android.com/jetpack/compose/performance/stability 🚀`
             : `#${i+1} Material 3 Expressive 与全面屏 Edge-to-Edge 指南`;
-          html += `<div class="compact-row${isRead ? ' is-read' : ''}"><div class="feed-icon-sq" style="background:${bg}">${feed[0]}</div><div class="compact-row-body"><div class="rss-title"><span class="en">${titleEn}</span><span class="zh">${titleZh}</span></div><div class="rss-sub"><span class="meta-name">${feed}</span><span class="meta-time">· ${i+1}m ago</span></div></div>${trailing}</div>`;
+          html += `<div class="compact-row${isRead ? ' is-read' : ''}"><div class="feed-icon-sq" style="background:${bg}">${feed[0]}</div><div class="compact-row-body"><div class="rss-title"><span class="en">${titleEn}</span><span class="zh">${titleZh}</span></div><div class="rss-sub"><span class="meta-name">${feed}</span><span class="meta-time">· ${minutesAgo}m ago</span></div></div>${trailing}</div>`;
         }
         rssContainer.innerHTML = html;
+        if (rssTodayEl) rssTodayEl.textContent = String(todayCount);
         if (rssUnreadEl) rssUnreadEl.textContent = String(unreadCount);
         if (rssStarredEl) rssStarredEl.textContent = String(starredCount);
       }
@@ -2189,7 +2192,7 @@
         html += `<p class="reader-p"><span class="en">This article tests 20 H2 headings, H3 subheadings, blockquotes, horizontal code scrolling, ultra-wide diagrams, and failed image fallbacks.</span><span class="zh">本文用于压测 20 个二级标题、三级标题、引用块、代码块横向滚动、超宽图以及图片加载失败占位。</span></p>`;
         html += `<pre class="reader-code">val longConfig = MaterialExpressiveConfig(motionScheme = MotionScheme.expressive(), enablePredictiveBack = true, maxSectionRailPips = 12)</pre>`;
         html += `<div style="border-radius:var(--shape-sm);overflow:hidden;border:1px solid var(--yt-border-soft);background:var(--yt-surface-alt);padding:8px;margin-bottom:12px"><svg viewBox="0 0 600 80" style="width:100%;height:auto;display:block"><path d="M10 65 C 80 10, 140 10, 220 45 S 420 70, 590 35" fill="none" stroke="var(--yt-accent)" stroke-width="3"/><line x1="10" y1="45" x2="590" y2="45" stroke="var(--yt-border)" stroke-dasharray="6 4"/></svg><div style="font-size:10.5px;color:var(--yt-muted);text-align:center">Ultra-wide 600×80 diagram scaled to Fit</div></div>`;
-        html += `<div class="reader-img-fail"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><div class="reader-img-alt"><span class="en">Failed to load image: Architecture diagram</span><span class="zh">图片加载失败：系统架构图</span></div><button type="button" class="m3e-btn outlined" style="font-size:12px"><span class="en">Open original image</span><span class="zh">在浏览器中打开原图</span></button></div>`;
+        html += `<div class="reader-img-fail"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg><div class="reader-img-alt"><span class="en">Failed to load image: ProductionDistributedConsensusAndReplicationPipelineArchitecturehttps://cdn.example.com/assets/2026/12/architecture-diagram-without-any-supported-line-break-opportunities-final-v3.png</span><span class="zh">图片加载失败：生产环境分布式共识与复制流水线系统架构图超长说明文字无法自动换行https://cdn.example.com/assets/2026/12/architecture-diagram-without-any-supported-line-break-opportunities-final-v3.png</span></div><button type="button" class="m3e-btn outlined" style="font-size:12px"><span class="en">Open original image</span><span class="zh">在浏览器中打开原图</span></button></div>`;
         for (let s = 1; s <= 20; s++) {
           html += `<h2 class="reader-h2"><span class="en">${s}. Section Heading Level 2</span><span class="zh">${s}. 二级章节标题示例</span></h2>`;
           if (s % 4 === 1) {
