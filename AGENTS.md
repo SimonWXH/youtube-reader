@@ -31,13 +31,14 @@ The rules below are settled decisions for this repository, not suggestions. Foll
   1. Quit the running app cleanly (`kill -TERM <pid>` if unresponsive).
   2. Run `make build` for a fresh bundle.
   3. Replace `/Applications/YouTube Reader.app` with `dist/darwin-arm64/YouTube Reader.app` via `ditto`.
-  4. Verify the installed binary carries the expected change before reporting completion.
+  4. Verify the installed binary carries the expected change (matching hash or a literal unique to it) before reporting completion.
   5. Batch multiple landed changes into one rebuild and install cycle.
+- A change is not "shipped", "done", or "delivered" until step 4 passes; when a PR has only just merged, report it as merged and not yet installed.
 
 ## Delivery and PR rules
 
 - Delivery posture: `no-mistakes +yolo`.
-- Every pull request runs automated build and test checks via GitHub Actions CI (`.github/workflows/ci.yml`).
+- Every pull request reports the required `verify` check via GitHub Actions CI (`.github/workflows/ci.yml`); Markdown-only changes skip build and tests. When handing off or reporting a PR, state its real check result and merge state, including pending, failing, cancelled, or never-reported checks.
 - Single-purpose PRs: one pull request does one thing; never bundle independent features, fixes or refactors.
 
 ## Maintaining this file
