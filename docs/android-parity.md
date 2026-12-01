@@ -81,7 +81,8 @@ This document is the platform-independent behavioral specification for the nativ
   - Probes canonical URL; if `Content-Type` contains `xml` or `json`, treats it as a direct feed.
   - Otherwise parses HTML for `<link rel="alternate">` whose `type` contains `rss`, `atom`, or `json`, resolving relative `href` against the page URL.
 - [ ] **URL canonicalization & `feed://` scheme**: `CanonicalURL` (`core/rss_model.go:354-391`, `TestCanonicalURL`) prepends `https://` if missing, converts `//` -> `https://`, lowercases scheme & host, strips `:80`/`:443`, strips trailing `/`, removes `utm_*`, `fbclid`, `gclid`, `msclkid`, and drops `#fragment`.
-  - `normalizeRawURL` (`core/opml.go:172-187`) converts `feed:http://` -> `http://`, `feed:https://` -> `https://`, `feed://` -> `http://`. (Note: macOS `add_rss_dialog.go:209` passes input directly to `ResolveRSSSource`; Android should apply `normalizeRawURL` before `CanonicalURL` in the Add RSS flow too.)
+  - `normalizeRawURL` (`core/opml.go:172-187`) converts `feed:http://` -> `http://`, `feed:https://` -> `https://`, `feed://` -> `http://`.
+  - **Android requirement**: Add RSS input MUST normalize `feed://`, `feed:http://`, and `feed:https://` via `normalizeRawURL` before `CanonicalURL`. (macOS `add_rss_dialog.go:209` currently passes input through unnormalized; this is a **mac-side follow-up fix**, not behavior to copy.)
 - [ ] **HTTP fetching & conditional requests**: `RSSFetcher.FetchFeed` (`core/rss_fetch.go:149-381`) uses timeout `25s`, max body `10MB`, concurrency `4`, up to `2` retries (`50ms * 2^attempt` backoff), `If-None-Match` (`ETag`), and `If-Modified-Since` (`Last-Modified`).
   - `304 Not Modified` resets `FailureCount = 0`, clears `LastError`, updates `LastFetchedAt`, and skips parsing/DB writes (`core/rss_fetch.go:207-214`, `TestFetch304NotModifiedNoParsing`).
 - [ ] **Supported formats**: RSS, Atom, and JSON Feed (`gofeed.NewParser()`, `core/rss_fetch.go:227-228`, `TestFetchRSS20`, `TestFetchAtom`, `TestFetchJSONFeed`).
@@ -117,6 +118,7 @@ This document is the platform-independent behavioral specification for the nativ
   - **All Unread (`all`)**: Count is `RSSTotalUnreadCount` across all non-deleted feeds (`core/rss_store.go:728-736`). List freezes unread membership on view entry (`rssUnreadMembership`, `app.go:1771-1801`) so marking an article read while reading does not immediately remove its row until navigating away.
   - **Starred (`starred`)**: Sidebar badge shows `RSSStarredTotal` (all starred articles in non-deleted feeds, `core/rss_store.go:739-747`, `workspace_rss.go:270`); column header unread count shows `art.Starred && !art.Read` (`workspace.go:619-627`).
 - [ ] **Android delta**: Identical Smart Feed definitions, count queries, and single-transaction bulk read.
+- [ ] **RSS cross-device read sync *(depends on mac-side RSS sync task)***: Adding RSS read records (and RSS sync state load/merge/apply) to `youtube-reader-sync.json` is a separate mac-side prerequisite task that must land before Android integrates RSS sync (see §9.1).
 
 ---
 
@@ -125,8 +127,8 @@ This document is the platform-independent behavioral specification for the nativ
 - [ ] **Single group membership**: A YouTube channel or RSS feed belongs to at most 1 group (`GroupIDs` length 0 or 1). `MoveChannelToGroup` (`app.go:580-727`) and `MoveRSSFeedToGroup` (`app_rss.go:497-558`) remove the source from all other groups and update both the source's `GroupIDs` and the group's `ChannelIDs`/`FeedIDs`.
 - [ ] **Case-insensitive title sorting**: `ChannelSortKey(title, id)` lowercases trimmed title (falling back to lowercased `id` if blank), leaving CJK/symbols in Unicode code-point order, breaking ties by raw `id` (`core/order.go:20-59`, `TestSortChannelIDsOrdersTitlesCaseInsensitively`). `SortAllGroupChannels()` runs on load without bumping `UpdatedAt` (`core/order.go:64-85`, `app.go:406`). Unordered RSS feeds sort by `strings.ToLower(DisplayName())` (`app_rss.go:72-74`).
 - [ ] **New group duplicate naming**:
-  - **RSS**: `uniqueRSSGroupName` (`app_rss.go:201-224`) checks active groups case-insensitively and appends `" 2"`, `" 3"`, ... (`"<name> <n>"`).
-  - **YouTube**: `CreateGroup` (`app.go:732-760`) generates a random `NewGroupID()` (`"group-" + 4 random bytes`, `core/core.go:381-389`), allowing duplicate group names without ID collisions.
+  - **Unified rule (YouTube & RSS)**: Both workspaces enforce case-insensitive unique group names using the `" 2"`, `" 3"` suffix rule (`"<name> <n>"`, matching `uniqueRSSGroupName`, `app_rss.go:201-224`).
+  - **macOS divergence (do not copy)**: macOS YouTube `CreateGroup` (`app.go:732-760`) currently allows duplicate group names via random `NewGroupID()`; this is a **mac-side follow-up fix**, not behavior to copy.
 - [ ] **Drag-and-drop move/reorder drop rules (macOS)**:
   - Group drag: midpoint check (`y >= H/2` -> `index + 1`, else `index`; no-op if `to == from || to == from+1`) (`sidebar.go:645-735`, `workspace_rss.go:821-886`).
   - Channel/feed drop onto group -> moves into group; drop onto ungrouped area -> ungroups (`""`); RSS feed-on-feed drop -> inserts before target (`workspace_rss.go:775-815`).
@@ -155,7 +157,7 @@ This document is the platform-independent behavioral specification for the nativ
 - [ ] **Definition of "new"**: A video is new iff `!existingIDs[v.ID] && !notifiedIDs[v.ID] && !state.IsRead(v.ID)` — never stored in SQLite, never recorded in `notified`, and never marked read (`core/refresh.go:150-159`, `TestRefreshDoesNotNotifyReadVideos`).
 - [ ] **Announced record retention**: `notified` table (`core/store.go:45,244-256,283-292`) retains announced `videoID`s for `45 * 24h` (`notifiedVideoRetention`, `core/refresh.go:34`), exceeding the 30-day upload window so retention-evicted videos are never re-announced (`TestRefreshDoesNotRenotifyRetentionDroppedVideos`). Older DBs without `notified` seed it from existing `videos` on first open (`core/store.go:35,83-88`, `TestOpenStoreSeedsAnnouncedVideosFromAnOlderStore`).
 - [ ] **Click routing ID**: `ChannelNotificationID(channelID) = "ytreader-channel-" + channelID` (`core/notification.go:8-26`, `TestChannelNotificationIDRoundTrip`).
-- [ ] **Android delta**: `NotificationIDs` is local-only (not synced). Android uses `NotificationManager` (with runtime `POST_NOTIFICATIONS` permission on API 33+) and deep-links to the channel on tap.
+- [ ] **Android delta**: `NotificationIDs` is local-only (not synced). Android v1 implements periodic background refresh via `WorkManager` (subject to Android's system minimum 15-minute periodic interval), including `NotificationChannel` setup, runtime `POST_NOTIFICATIONS` permission (API 33+), and deep-linking to the channel on notification tap.
 
 ---
 
@@ -184,8 +186,11 @@ This document is the platform-independent behavioral specification for the nativ
     }
   }
   ```
+- [ ] **RSS sync in `youtube-reader-sync.json` *(depends on mac-side RSS sync task)***:
+  - Currently, `youtube-reader-sync.json` holds only YouTube `SyncState` (`core/core.go:145-153`). RSS state will be added to `youtube-reader-sync.json` in a separate mac-side task (adding RSS read records to the payload and implementing load/merge/apply).
+  - **Ordering constraint**: That mac-side task must land before Android integrates RSS sync. Android RSS-sync items (reading/merging/writing RSS read records in `youtube-reader-sync.json`) depend on it.
 - [ ] **Never synced**:
-  - Local SQLite database (`videos.sqlite`: `videos`, `notified`, `next_page_token`, `queue`, `rss_feeds`, `rss_groups`, `rss_articles`, `rss_read_states`, `rss_notes`).
+  - Local SQLite database (`videos.sqlite`: `videos`, `notified`, `next_page_token`, `queue`, `rss_articles` content/bodies, `rss_notes`).
   - `settings.json` (`apiKey`, `refreshMinutes`, `syncPath`, `backupPath`, `showShorts`, `notificationChannelIDs`, `lastRefresh`, `recentFailures`, `quotaPausedUntil`, `lastHandoffID`, `groupOrder`, `rssGroupOrder`, `rssUngroupedOrder`, `expandedGroups`, `rssExpandedGroups`, `lastSelectedDestination`, `activeWorkspace`, `workspaceOrder`, and all window/pane dimensions).
 
 ### 9.2 Read-Modify-Write, IDs, Atomicity & Conflict Merge (macOS)
@@ -216,15 +221,6 @@ Explicitly **excluded** from Android v1 (phone form factor):
 - **`Read Later` (`read_later`) & `WeChat Notes` (`wechat_notes`) workspaces**: Already unimplemented placeholders on macOS (`workspace.go:19-20`).
 - **Tablets, foldables, Android Auto, Wear OS, Android TV**: v1 targets phone layout and navigation only.
 - **Menu bar, global/keyboard shortcuts**: Desktop-only input & chrome (`rss_shortcuts.go`, `toolbar.go`).
-- **Login-item background helper (`ytreader-helper`)**: macOS-specific LaunchAgent/helper binary (`helper_install.go`); Android uses in-app refresh (or `WorkManager` if background refresh is enabled).
+- **Login-item background helper (`ytreader-helper`)**: macOS-specific LaunchAgent/helper binary (`helper_install.go`); Android v1 uses `WorkManager` periodic background refresh (15-minute system minimum interval) instead.
 - **Window geometry & desktop pane persistence**: `WindowWidth/Height/X/Y`, `SidebarWidth`, `DetailsWidth`, `RSSListWidth`, `MaxGridColumns` (`core/core.go:77-89,119`) do not apply to single-window phone UI.
 - **RSS full-text extraction queue & OPML import/export**: Deferred to `v2` (see §4.2).
-
----
-
-## Open questions
-
-1. **RSS cross-device sync in v1**: Captain's intent specifies sharing only `youtube-reader-sync.json` in v1, which on macOS contains only YouTube `SyncState` (channels, groups, video read states, video favorites), while RSS feeds/groups/read states/stars live solely in local SQLite (`core/rss_model.go` defines `RSSSyncState` separately, not wired into `youtube-reader-sync.json`). Confirm that RSS stays local-only on Android v1 (matching macOS today) rather than extending `youtube-reader-sync.json`.
-2. **Android background refresh**: On macOS, `ytreader-helper` refreshes periodically in the background. On Android v1, should background refresh be implemented via `WorkManager` (respecting Android's 15-minute minimum periodic interval) or deferred to `v2` (manual / foreground refresh only in v1)?
-3. **`feed://` scheme in Add RSS dialog**: `core/opml.go:172-187` normalizes `feed://`, `feed:http://`, and `feed:https://`, whereas macOS `add_rss_dialog.go:209` passes input straight to `ResolveRSSSource`. Confirm Android v1 should normalize `feed://` in the Add RSS input as well.
-4. **YouTube vs RSS duplicate group names**: macOS `CreateGroup` (YouTube) allows duplicate group names (random `NewGroupID()`), while `CreateRSSGroup` (RSS) appends `" 2"`, `" 3"` to deduplicate names case-insensitively. Confirm Android v1 should preserve this exact behavior per workspace.
