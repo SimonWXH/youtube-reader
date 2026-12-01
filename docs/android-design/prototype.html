@@ -1,0 +1,1919 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light" data-lang="en" data-insets="on">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YouTube Reader — Android Phone M3E Design Board</title>
+<style>
+  /* ==========================================================================
+     1. THEME TOKENS (Exact hex baseline from ui/theme.go -> M3E ColorScheme)
+     ========================================================================== */
+  :root {
+    /* Board chrome */
+    --board-bg: #ecece8;
+    --board-surface: #ffffff;
+    --board-border: #d4d4ce;
+    --board-text: #1a1b1e;
+    --board-muted: #5c5f66;
+
+    /* ui/theme.go Light Tokens */
+    --yt-app: #f7f7f5;            /* background / surface */
+    --yt-sidebar: #f1f1ee;        /* surfaceContainerLow */
+    --yt-surface: #ffffff;        /* surfaceContainerLowest */
+    --yt-surface-alt: #f5f5f3;    /* surfaceContainer */
+    --yt-surface-high: #ebebea;   /* surfaceContainerHigh */
+    --yt-border: #d9d9d4;         /* outline */
+    --yt-border-soft: #e8e8e4;    /* outlineVariant */
+    --yt-text: #1f2023;           /* onSurface / onBackground */
+    --yt-muted: #666970;          /* onSurfaceVariant */
+    --yt-faint: #6f7278;          /* disabled label */
+    --yt-accent: #2f6699;         /* primary */
+    --yt-accent-text: #ffffff;    /* onPrimary */
+    --yt-accent-soft: #e7f0f8;    /* primaryContainer */
+    --yt-on-accent-soft: #173a5c; /* onPrimaryContainer */
+    --yt-danger: #a94b4b;         /* error */
+    --yt-danger-soft: #f9ebeb;    /* errorContainer */
+    --yt-warning: #8a6224;        /* warning */
+    --yt-warning-soft: #fbf3e4;   /* warningContainer */
+    --yt-success: #397a5b;        /* success */
+    --yt-success-soft: #e8f4ee;   /* successContainer */
+    --yt-focus: #2f6699;
+    --yt-scrim: rgba(0, 0, 0, 0.32);
+    --yt-ws-video: #ff0033;
+    --yt-ws-rss: #2bb24c;
+    --yt-ws-idle: #7a7a7a;
+    --yt-sys-bar-fg: #1f2023;
+    --yt-gesture-pill: rgba(31, 32, 35, 0.36);
+
+    /* M3E Shape Scale (ShapeTokens.kt) */
+    --shape-xs: 4px;
+    --shape-sm: 8px;
+    --shape-md: 12px;
+    --shape-lg: 16px;
+    --shape-lg-inc: 20px;
+    --shape-xl: 28px;
+    --shape-xl-inc: 32px;
+    --shape-xxl: 48px;
+    --shape-full: 9999px;
+
+    /* M3E Motion */
+    --ease-spring: cubic-bezier(0.22, 1.2, 0.36, 1);
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  [data-theme="dark"] {
+    --board-bg: #121315;
+    --board-surface: #1b1c1f;
+    --board-border: #2e3036;
+    --board-text: #f0f1f3;
+    --board-muted: #9fa3ab;
+
+    /* ui/theme.go Dark Tokens */
+    --yt-app: #191a1c;
+    --yt-sidebar: #1f2023;
+    --yt-surface: #25272b;
+    --yt-surface-alt: #2c2e33;
+    --yt-surface-high: #33363c;
+    --yt-border: #3a3d43;
+    --yt-border-soft: #303237;
+    --yt-text: #f2f2f3;
+    --yt-muted: #a8acb3;
+    --yt-faint: #9a9ea6;
+    --yt-accent: #7fb1e8;
+    --yt-accent-text: #101820;
+    --yt-accent-soft: #26384c;
+    --yt-on-accent-soft: #d5e7fa;
+    --yt-danger: #e78a8a;
+    --yt-danger-soft: #3c2224;
+    --yt-warning: #d4ab6a;
+    --yt-warning-soft: #382d1d;
+    --yt-success: #8dc7a9;
+    --yt-success-soft: #1d3328;
+    --yt-focus: #9cc7f5;
+    --yt-scrim: rgba(0, 0, 0, 0.48);
+    --yt-ws-video: #ff5b74;
+    --yt-ws-rss: #2bb24c;
+    --yt-ws-idle: #919294;
+    --yt-sys-bar-fg: #f2f2f3;
+    --yt-gesture-pill: rgba(242, 242, 243, 0.38);
+  }
+
+  * { box-sizing: border-box; }
+  ::selection { background: var(--yt-accent-soft); color: var(--yt-on-accent-soft); }
+
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    background: var(--board-bg);
+    color: var(--board-text);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Bilingual visibility helpers */
+  [data-lang="en"] .zh { display: none !important; }
+  [data-lang="zh"] .en { display: none !important; }
+
+  /* ==========================================================================
+     2. BOARD CHROME & STICKY TOOLBAR
+     ========================================================================== */
+  .board-header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: var(--board-surface);
+    border-bottom: 1px solid var(--board-border);
+    padding: 12px 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .board-title-wrap h1 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+  .board-title-wrap p {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--board-muted);
+  }
+  .board-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .ctrl-group {
+    display: inline-flex;
+    background: var(--board-bg);
+    padding: 3px;
+    border-radius: 10px;
+    border: 1px solid var(--board-border);
+    gap: 2px;
+  }
+  .ctrl-btn {
+    border: none;
+    background: transparent;
+    color: var(--board-muted);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 140ms var(--ease-standard), color 140ms var(--ease-standard);
+  }
+  .ctrl-btn.active {
+    background: var(--yt-accent);
+    color: var(--yt-accent-text);
+  }
+  .board-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 24px;
+    background: var(--board-surface);
+    border-bottom: 1px solid var(--board-border);
+  }
+  .board-nav a {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--yt-accent);
+    text-decoration: none;
+    padding: 4px 10px;
+    border-radius: var(--shape-full);
+    background: var(--yt-accent-soft);
+  }
+  .board-nav a:hover { opacity: 0.85; }
+
+  .board-main {
+    max-width: 1520px;
+    margin: 0 auto;
+    padding: 28px 24px 80px;
+    display: flex;
+    flex-direction: column;
+    gap: 48px;
+  }
+
+  .section-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-bottom: 18px;
+  }
+  .section-head h2 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  .section-head p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--board-muted);
+    max-width: 72ch;
+  }
+
+  /* ==========================================================================
+     3. PHONE CHASSIS & EDGE-TO-EDGE INSET SYSTEM
+     ========================================================================== */
+  .screens-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(348px, 1fr));
+    gap: 28px;
+    align-items: start;
+  }
+  .screen-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: center;
+  }
+  .screen-caption {
+    width: 100%;
+    max-width: 348px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .screen-caption strong {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .screen-caption span {
+    font-size: 11px;
+    color: var(--board-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .screen-note {
+    width: 100%;
+    max-width: 348px;
+    font-size: 12px;
+    color: var(--board-muted);
+    margin: 0;
+  }
+
+  /* Phone viewport: 348x740px (~390x830dp scaled 0.89x, Compact < 600dp) */
+  .phone {
+    position: relative;
+    width: 348px;
+    height: 740px;
+    border-radius: 38px;
+    background: var(--yt-app);
+    color: var(--yt-text);
+    border: 6px solid #2b2d31;
+    box-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.25);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+  }
+  [data-theme="dark"] .phone {
+    border-color: #3f4249;
+    box-shadow: 0 22px 48px -12px rgba(0, 0, 0, 0.65);
+  }
+  /* Compact phone variant for Q1-Q4 comparisons */
+  .phone.compact {
+    width: 286px;
+    height: 540px;
+    border-radius: 30px;
+    border-width: 5px;
+  }
+
+  /* Edge-to-Edge System Status Bar (Top Inset ~34px) */
+  .sys-status-bar {
+    height: 34px;
+    padding: 8px 20px 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--yt-sys-bar-fg);
+    position: relative;
+    z-index: 20;
+    flex-shrink: 0;
+  }
+  .sys-camera-hole {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #111;
+    position: absolute;
+    left: 50%;
+    top: 10px;
+    transform: translateX(-50%);
+  }
+  .sys-icons {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  /* Edge-to-Edge Gesture Navigation Bar (Bottom Inset ~22px) */
+  .sys-gesture-bar {
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    z-index: 20;
+    flex-shrink: 0;
+  }
+  .sys-gesture-pill {
+    width: 104px;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--yt-gesture-pill);
+  }
+
+  /* Edge-to-Edge Inset Visualizer Overlay (toggled via Show Insets) */
+  [data-insets="on"] .sys-status-bar::after {
+    content: "statusBars";
+    position: absolute;
+    left: 52px;
+    top: 9px;
+    font-size: 9px;
+    font-weight: 600;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgba(47, 102, 153, 0.16);
+    color: var(--yt-accent);
+    pointer-events: none;
+  }
+  [data-insets="on"] .sys-status-bar {
+    background: linear-gradient(to bottom, rgba(47, 102, 153, 0.10), transparent);
+    border-bottom: 1px dashed rgba(47, 102, 153, 0.35);
+  }
+  [data-insets="on"] .sys-gesture-bar {
+    background: rgba(47, 102, 153, 0.10);
+    border-top: 1px dashed rgba(47, 102, 153, 0.35);
+  }
+  [data-insets="on"] .sys-gesture-bar::after {
+    content: "navigationBars";
+    position: absolute;
+    right: 12px;
+    top: 4px;
+    font-size: 9px;
+    font-weight: 600;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgba(47, 102, 153, 0.16);
+    color: var(--yt-accent);
+    pointer-events: none;
+  }
+
+  /* Phone Scrollable Body */
+  .phone-body {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .phone-body::-webkit-scrollbar { width: 3px; }
+  .phone-body::-webkit-scrollbar-thumb { background: var(--yt-border); border-radius: 4px; }
+
+  /* ==========================================================================
+     4. M3E COMPONENTS (Strict 48dp min touch targets, M3E shapes & roles)
+     ========================================================================== */
+  .m3e-top-bar {
+    padding: 6px 12px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    background: var(--yt-app);
+  }
+  .m3e-title-lg {
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin: 0;
+  }
+  .m3e-icon-btn {
+    min-width: 44px;
+    min-height: 44px; /* >=48dp at 0.89x scale */
+    border-radius: var(--shape-full);
+    border: none;
+    background: transparent;
+    color: var(--yt-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    position: relative;
+  }
+  .m3e-icon-btn.tonal {
+    background: var(--yt-surface-alt);
+  }
+  .m3e-icon-btn:hover { background: var(--yt-surface-high); }
+
+  /* AppBarWithSearch / SearchBar pill */
+  .m3e-search-pill {
+    margin: 0 14px 10px;
+    height: 44px;
+    border-radius: var(--shape-xl);
+    background: var(--yt-surface-alt);
+    border: 1px solid var(--yt-border-soft);
+    padding: 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--yt-muted);
+    font-size: 13px;
+  }
+  .m3e-search-pill .trailing {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* M3E Chip row */
+  .chip-row {
+    display: flex;
+    gap: 6px;
+    padding: 0 14px 10px;
+    overflow-x: auto;
+    flex-shrink: 0;
+  }
+  .m3e-chip {
+    height: 32px;
+    padding: 0 12px;
+    border-radius: var(--shape-sm);
+    border: 1px solid var(--yt-border);
+    background: var(--yt-surface);
+    color: var(--yt-text);
+    font-size: 12px;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .m3e-chip.selected {
+    background: var(--yt-accent-soft);
+    border-color: transparent;
+    color: var(--yt-on-accent-soft);
+    border-radius: var(--shape-lg); /* M3E shape morph on selection */
+  }
+
+  /* M3E Connected ButtonGroup */
+  .m3e-btn-group {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    background: var(--yt-surface-alt);
+    border-radius: var(--shape-xl);
+    border: 1px solid var(--yt-border-soft);
+  }
+  .m3e-btn-group-item {
+    flex: 1;
+    height: 36px;
+    border: none;
+    background: transparent;
+    color: var(--yt-muted);
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: var(--shape-sm);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .m3e-btn-group-item.active {
+    background: var(--yt-accent);
+    color: var(--yt-accent-text);
+    border-radius: var(--shape-xl);
+  }
+
+  /* M3E ShortNavigationBar */
+  .m3e-short-nav {
+    background: var(--yt-sidebar);
+    border-top: 1px solid var(--yt-border-soft);
+    padding: 6px 12px 4px;
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .m3e-nav-item {
+    min-width: 72px;
+    min-height: 44px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--yt-ws-idle);
+    cursor: pointer;
+  }
+  .m3e-nav-pill {
+    width: 56px;
+    height: 28px;
+    border-radius: var(--shape-full);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .m3e-nav-item.active { color: var(--yt-text); font-weight: 600; }
+  .m3e-nav-item.active .m3e-nav-pill { background: var(--yt-accent-soft); }
+
+  /* M3E Inline Notice / Quota Banner */
+  .m3e-banner {
+    margin: 0 14px 10px;
+    padding: 10px 12px;
+    border-radius: var(--shape-lg);
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .m3e-banner.warning {
+    background: var(--yt-warning-soft);
+    color: var(--yt-warning);
+    border: 1px solid rgba(138, 98, 36, 0.25);
+  }
+  .m3e-banner.danger {
+    background: var(--yt-danger-soft);
+    color: var(--yt-danger);
+    border: 1px solid rgba(169, 75, 75, 0.28);
+  }
+
+  /* Video Card */
+  .video-card {
+    margin: 0 14px 12px;
+    background: var(--yt-surface);
+    border: 1px solid var(--yt-border-soft);
+    border-radius: var(--shape-lg);
+    overflow: hidden;
+  }
+  .video-thumb {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: var(--yt-surface-high);
+    overflow: hidden;
+  }
+  .video-duration {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    padding: 2px 6px;
+    border-radius: var(--shape-xs);
+    background: rgba(16, 18, 20, 0.84);
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .video-meta {
+    padding: 10px 12px 12px;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+  }
+  .avatar-circle {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 600;
+    flex-shrink: 0;
+    color: #fff;
+  }
+  .video-title {
+    margin: 0 0 3px;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .video-sub {
+    font-size: 11.5px;
+    color: var(--yt-muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .unwatched-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--yt-accent);
+    flex-shrink: 0;
+  }
+
+  /* Compact Video / RSS Row */
+  .compact-row {
+    margin: 0 14px 8px;
+    padding: 10px;
+    background: var(--yt-surface);
+    border: 1px solid var(--yt-border-soft);
+    border-radius: var(--shape-md);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .compact-thumb {
+    width: 96px;
+    height: 54px;
+    border-radius: var(--shape-sm);
+    background: var(--yt-surface-high);
+    flex-shrink: 0;
+    position: relative;
+    overflow: hidden;
+  }
+  .feed-icon-sq {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--shape-xs);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: #fff;
+    flex-shrink: 0;
+  }
+
+  /* M3E Buttons */
+  .m3e-btn {
+    min-height: 40px;
+    padding: 0 18px;
+    border-radius: var(--shape-full);
+    font-size: 13px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+  }
+  .m3e-btn.primary {
+    background: var(--yt-accent);
+    color: var(--yt-accent-text);
+  }
+  .m3e-btn.tonal {
+    background: var(--yt-accent-soft);
+    color: var(--yt-on-accent-soft);
+  }
+  .m3e-btn.outlined {
+    background: var(--yt-surface);
+    border-color: var(--yt-border);
+    color: var(--yt-accent);
+  }
+  .m3e-btn.disabled {
+    background: var(--yt-surface-alt);
+    border-color: var(--yt-border-soft);
+    color: var(--yt-faint);
+    cursor: not-allowed;
+  }
+
+  /* M3E ModalBottomSheet */
+  .sheet-scrim {
+    position: absolute;
+    inset: 34px 0 22px 0;
+    background: var(--yt-scrim);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    z-index: 15;
+  }
+  .m3e-sheet {
+    background: var(--yt-sidebar);
+    border-radius: var(--shape-xl) var(--shape-xl) 0 0;
+    padding: 10px 14px 14px;
+    max-height: 80%;
+    overflow-y: auto;
+    border-top: 1px solid var(--yt-border-soft);
+  }
+  .sheet-handle {
+    width: 34px;
+    height: 4px;
+    border-radius: 99px;
+    background: var(--yt-border);
+    margin: 0 auto 12px;
+  }
+  .sheet-row {
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: var(--shape-md);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 13px;
+  }
+  .sheet-row.selected {
+    background: var(--yt-accent-soft);
+    color: var(--yt-on-accent-soft);
+    font-weight: 600;
+  }
+  .tnum { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--yt-muted); }
+
+  /* M3E HorizontalFloatingToolbar (6-icon pill in RSS Reader) */
+  .reader-pill-wrap {
+    padding: 6px 12px;
+    display: flex;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .m3e-floating-pill {
+    background: var(--yt-surface);
+    border: 1px solid var(--yt-border-soft);
+    border-radius: var(--shape-full);
+    padding: 2px 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    box-shadow: 0 6px 18px -6px rgba(0,0,0,0.18);
+  }
+  .pill-icon-btn {
+    width: 43px;
+    height: 43px; /* >=48dp at 0.89x scale */
+    border-radius: 50%;
+    border: none;
+    background: transparent;
+    color: var(--yt-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .pill-icon-btn.active {
+    background: var(--yt-accent-soft);
+    color: var(--yt-accent);
+  }
+
+  /* RSS Reader Article & Section Rail */
+  .reader-layout {
+    flex: 1;
+    display: flex;
+    position: relative;
+    overflow: hidden;
+  }
+  .reader-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 28px 24px 16px;
+  }
+  .reader-scroll[data-size="sm"] { font-size: 13px; }
+  .reader-scroll[data-size="md"] { font-size: 15px; }
+  .reader-scroll[data-size="lg"] { font-size: 17px; }
+  .reader-h1 { font-size: 1.35em; font-weight: 700; line-height: 1.25; margin: 6px 0 8px; letter-spacing: -0.02em; }
+  .reader-h2 { font-size: 1.08em; font-weight: 600; margin: 14px 0 6px; }
+  .reader-p { margin: 0 0 10px; line-height: 1.55; }
+  .reader-quote {
+    margin: 10px 0;
+    padding: 8px 12px;
+    background: var(--yt-surface-alt);
+    border: 1px solid var(--yt-border-soft);
+    border-radius: var(--shape-sm);
+    font-size: 0.92em;
+    color: var(--yt-muted);
+  }
+  .reader-code {
+    margin: 10px 0;
+    padding: 10px;
+    border-radius: var(--shape-sm);
+    background: var(--yt-sidebar);
+    border: 1px solid var(--yt-border-soft);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    overflow-x: auto;
+    color: var(--yt-text);
+  }
+  .section-rail {
+    width: 22px;
+    padding: 16px 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .rail-pip {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--yt-border);
+  }
+  .rail-pip.active {
+    width: 8px;
+    height: 20px;
+    border-radius: 99px;
+    background: var(--yt-accent);
+  }
+
+  /* Dialogs */
+  .m3e-dialog {
+    margin: auto 16px;
+    background: var(--yt-surface);
+    border-radius: var(--shape-xl);
+    padding: 18px;
+    border: 1px solid var(--yt-border-soft);
+    box-shadow: 0 18px 38px -10px rgba(0,0,0,0.32);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .m3e-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .m3e-field label { font-size: 11.5px; font-weight: 600; color: var(--yt-muted); }
+  .m3e-input {
+    height: 44px;
+    padding: 0 12px;
+    border-radius: var(--shape-sm);
+    border: 1px solid var(--yt-border);
+    background: var(--yt-app);
+    color: var(--yt-text);
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+  }
+  .m3e-input.error { border-color: var(--yt-danger); border-width: 1.5px; }
+  .field-err { font-size: 11px; color: var(--yt-danger); }
+
+  /* Settings List */
+  .settings-group {
+    margin: 0 14px 14px;
+    background: var(--yt-surface);
+    border: 1px solid var(--yt-border-soft);
+    border-radius: var(--shape-lg);
+    overflow: hidden;
+  }
+  .settings-row {
+    min-height: 48px;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-bottom: 1px solid var(--yt-border-soft);
+    font-size: 13px;
+  }
+  .settings-row:last-child { border-bottom: none; }
+  .mono-path {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    color: var(--yt-muted);
+  }
+
+  /* M3E Wavy Progress & Loading */
+  .wavy-track {
+    width: 100%;
+    height: 10px;
+    overflow: hidden;
+  }
+  .skeleton-box {
+    background: var(--yt-surface-high);
+    border-radius: var(--shape-sm);
+  }
+  .state-center {
+    flex: 1;
+    padding: 28px 22px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 12px;
+  }
+
+  /* ==========================================================================
+     5. DECISIONS FORM (Q1-Q4 Native Radios + Single Submit)
+     ========================================================================== */
+  .decision-block {
+    background: var(--board-surface);
+    border: 1px solid var(--board-border);
+    border-radius: 18px;
+    padding: 20px;
+    margin-bottom: 24px;
+  }
+  .decision-block h3 { margin: 0 0 4px; font-size: 16px; }
+  .decision-block .q-desc { margin: 0 0 16px; font-size: 13px; color: var(--board-muted); }
+  .options-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 18px;
+  }
+  .option-card {
+    border: 1.5px solid var(--board-border);
+    border-radius: 14px;
+    padding: 14px;
+    background: var(--board-bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+    transition: border-color 140ms ease, background 140ms ease;
+  }
+  .option-card:has(input:checked) {
+    border-color: var(--yt-accent);
+    background: var(--yt-accent-soft);
+  }
+  .option-radio-label {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--board-text);
+  }
+  .option-radio-label input[type="radio"] {
+    margin-top: 3px;
+    accent-color: var(--yt-accent);
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+  .submit-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 16px 20px;
+    background: var(--board-surface);
+    border: 1px solid var(--board-border);
+    border-radius: 14px;
+  }
+  .submit-result {
+    font-size: 13px;
+    color: var(--yt-success);
+    font-weight: 500;
+  }
+
+  /* Token table */
+  .token-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--board-surface);
+    border: 1px solid var(--board-border);
+    border-radius: 12px;
+    overflow: hidden;
+    font-size: 12.5px;
+  }
+  .token-table th, .token-table td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--board-border);
+    text-align: left;
+  }
+  .token-table th { background: var(--board-bg); font-weight: 600; }
+  .swatch {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border-radius: 4px;
+    border: 1px solid rgba(128,128,128,0.35);
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+</style>
+</head>
+<body data-lavish-annotate="true">
+
+<header class="board-header">
+  <div class="board-title-wrap">
+    <h1>YouTube Reader — Android (Phone) M3E Prototype</h1>
+    <p>
+      <span class="en">Compact Phone Only (&lt;600dp) · Videos &amp; RSS v1 · Edge-to-Edge · ui/theme.go Token Baseline</span>
+      <span class="zh">仅手机单栏形态 (&lt;600dp) · 首版 Videos &amp; RSS · Edge-to-Edge · 复用 ui/theme.go 色板</span>
+    </p>
+  </div>
+  <div class="board-controls">
+    <div class="ctrl-group" role="group" aria-label="Theme">
+      <button type="button" class="ctrl-btn active" data-set-theme="light">Light / 浅色</button>
+      <button type="button" class="ctrl-btn" data-set-theme="dark">Dark / 深色</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="Language">
+      <button type="button" class="ctrl-btn active" data-set-lang="en">English</button>
+      <button type="button" class="ctrl-btn" data-set-lang="zh">简体中文</button>
+    </div>
+    <div class="ctrl-group" role="group" aria-label="Edge-to-Edge Insets">
+      <button type="button" class="ctrl-btn active" data-set-insets="on">Insets: ON</button>
+      <button type="button" class="ctrl-btn" data-set-insets="off">Insets: OFF</button>
+    </div>
+  </div>
+</header>
+
+<nav class="board-nav">
+  <a href="#decisions"><span class="en">1. Finalized Decisions (Q1–Q4)</span><span class="zh">1. 已定稿决策 (Q1–Q4)</span></a>
+  <a href="#core-screens"><span class="en">2. Videos, Channel &amp; RSS</span><span class="zh">2. Videos / 频道页 / RSS</span></a>
+  <a href="#reader-modals"><span class="en">3. Reader, Dialogs &amp; Settings</span><span class="zh">3. 阅读器 / 对话框 / 设置</span></a>
+  <a href="#four-states"><span class="en">4. Empty / Loading / Error / Offline</span><span class="zh">4. 四态（空/加载/错误/离线）</span></a>
+  <a href="#bilingual-tokens"><span class="en">5. Bilingual &amp; M3E Tokens</span><span class="zh">5. 双语对照与 M3E Token 映射</span></a>
+</nav>
+
+<main class="board-main">
+
+<!-- ========================================================================
+     SECTION 1: CAPTAIN DECISIONS (Q1-Q4) WITH REAL MOCKUP COMPARISONS
+     ======================================================================== -->
+<section id="decisions">
+  <div class="section-head">
+    <h2><span class="en">1. Finalized Design Decisions (Q1–Q4)</span><span class="zh">1. 已定稿的四个设计决策（方案对比归档）</span></h2>
+    <p><span class="en">All four decisions are locked to the pre-selected recommended options: ShortNavigationBar + ModalBottomSheet, Hybrid Density, Full-Screen Reader + Predictive Back, and Full M3E Expressive.</span><span class="zh">四个决策已全部锁定为推荐项：底部短导航 + 分组底部抽屉、Videos/RSS 混合密度、阅读器全屏 + 预测性返回、全套 M3E Expressive。</span></p>
+  </div>
+
+  <form id="decision-form">
+    <!-- Q1 -->
+    <div class="decision-block" data-lavish-annotate="true">
+      <h3>Q1 · <span class="en">Information Architecture &amp; Navigation Skeleton</span><span class="zh">信息架构与导航骨架</span></h3>
+      <p class="q-desc"><span class="en">How should Videos / RSS workspaces and channel/feed groups be structured on a single-pane phone?</span><span class="zh">手机单栏下，Videos / RSS 两个工作区与分组/频道目录如何组织？</span></p>
+      <div class="options-row">
+        <!-- Q1-A -->
+        <label class="option-card" data-lavish-annotate="true">
+          <div class="phone compact">
+            <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G 98%</span></div>
+            <div class="phone-body">
+              <div class="m3e-top-bar">
+                <strong style="font-size:16px">Videos</strong>
+                <span class="m3e-chip selected" style="height:28px;font-size:11px">All Videos ▾</span>
+              </div>
+              <div class="video-card" style="margin-bottom:8px">
+                <div class="video-thumb" style="background:linear-gradient(135deg,#2f6699,#173a5c)"><span class="video-duration">18:42</span></div>
+                <div class="video-meta" style="padding:8px">
+                  <div class="avatar-circle" style="width:26px;height:26px;background:#2f6699;font-size:10px">AK</div>
+                  <div><div class="video-title" style="font-size:12px">Android Edge-to-Edge Deep Dive</div><div class="video-sub" style="font-size:10px"><span class="unwatched-dot"></span>Andrei K · 2h ago</div></div>
+                </div>
+              </div>
+              <div class="compact-row"><div class="compact-thumb" style="width:76px;height:44px"></div><div><div style="font-size:11.5px;font-weight:600">Compose 1.13 Performance</div><div style="font-size:10px;color:var(--yt-muted)">Kotlin Conf · 5h ago</div></div></div>
+            </div>
+            <div class="m3e-short-nav" style="padding:4px 8px">
+              <div class="m3e-nav-item active" style="min-height:38px"><div class="m3e-nav-pill" style="height:24px"><svg width="16" height="16" viewBox="0 0 24 24" fill="var(--yt-ws-video)"><path d="M8 5v14l11-7z"/></svg></div><span style="font-size:10px">Videos</span></div>
+              <div class="m3e-nav-item" style="min-height:38px"><div class="m3e-nav-pill" style="height:24px"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="6.18" cy="17.82" r="2.18"/><path d="M4 4.44v2.83c7.03 0 12.73 5.7 12.73 12.73h2.83c0-8.59-6.97-15.56-15.56-15.56zm0 5.66v2.83c3.9 0 7.07 3.17 7.07 7.07h2.83c0-5.47-4.43-9.9-9.9-9.9z"/></svg></div><span style="font-size:10px">RSS</span></div>
+              <div class="m3e-nav-item" style="min-height:38px"><div class="m3e-nav-pill" style="height:24px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div><span style="font-size:10px">Settings</span></div>
+            </div>
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+          </div>
+          <span class="option-radio-label"><input type="radio" name="q1" value="A_ShortNavigationBar_Sheet" checked><span><strong>A (Recommended):</strong> ShortNavigationBar + ModalBottomSheet for groups/channels</span></span>
+        </label>
+
+        <!-- Q1-B -->
+        <label class="option-card" data-lavish-annotate="true">
+          <div class="phone compact">
+            <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G 98%</span></div>
+            <div class="phone-body" style="position:relative">
+              <div style="display:flex;height:100%">
+                <div style="width:176px;background:var(--yt-sidebar);border-right:1px solid var(--yt-border);padding:10px 8px;display:flex;flex-direction:column;gap:4px">
+                  <div style="font-size:11px;font-weight:700;color:var(--yt-muted);padding:4px 6px">WORKSPACES</div>
+                  <div class="sheet-row selected" style="min-height:34px;font-size:12px"><span>Videos</span><span class="tnum">24</span></div>
+                  <div class="sheet-row" style="min-height:34px;font-size:12px"><span>RSS</span><span class="tnum">18</span></div>
+                  <div style="font-size:11px;font-weight:700;color:var(--yt-muted);padding:8px 6px 2px">GROUPS</div>
+                  <div class="sheet-row" style="min-height:32px;font-size:11.5px"><span>▾ Engineering</span><span class="tnum">14</span></div>
+                  <div class="sheet-row" style="min-height:30px;font-size:11px;padding-left:18px"><span>Fireship</span><span class="tnum">4</span></div>
+                  <div class="sheet-row" style="min-height:30px;font-size:11px;padding-left:18px"><span>3Blue1Brown</span><span class="tnum">2</span></div>
+                </div>
+                <div style="flex:1;background:var(--yt-scrim);padding:10px 8px">
+                  <div style="background:var(--yt-surface);border-radius:10px;height:110px;opacity:0.55"></div>
+                </div>
+              </div>
+            </div>
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+          </div>
+          <span class="option-radio-label"><input type="radio" name="q1" value="B_ModalWideNavigationRail"><span><strong>B:</strong> ModalWideNavigationRail (slide-over drawer for workspaces &amp; tree)</span></span>
+        </label>
+
+        <!-- Q1-C -->
+        <label class="option-card" data-lavish-annotate="true">
+          <div class="phone compact">
+            <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G 98%</span></div>
+            <div class="phone-body">
+              <div class="m3e-top-bar" style="padding-bottom:6px">
+                <div class="m3e-btn-group" style="flex:1">
+                  <button type="button" class="m3e-btn-group-item active" style="height:30px;font-size:11px">Videos</button>
+                  <button type="button" class="m3e-btn-group-item" style="height:30px;font-size:11px">RSS</button>
+                </div>
+                <span class="m3e-icon-btn" style="min-width:34px;min-height:34px">⚙</span>
+              </div>
+              <div class="chip-row" style="padding-bottom:8px">
+                <span class="m3e-chip selected" style="height:26px;font-size:11px">All</span>
+                <span class="m3e-chip" style="height:26px;font-size:11px">Engineering</span>
+                <span class="m3e-chip" style="height:26px;font-size:11px">Design</span>
+              </div>
+              <div class="video-card">
+                <div class="video-thumb" style="background:linear-gradient(135deg,#2bb24c,#1b5e2d)"><span class="video-duration">24:10</span></div>
+                <div class="video-meta" style="padding:8px">
+                  <div class="avatar-circle" style="width:26px;height:26px;background:#2bb24c;font-size:10px">M3</div>
+                  <div><div class="video-title" style="font-size:12px">Material 3 Expressive Motion</div><div class="video-sub" style="font-size:10px"><span class="unwatched-dot"></span>Android Dev · 1h ago</div></div>
+                </div>
+              </div>
+            </div>
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+          </div>
+          <span class="option-radio-label"><input type="radio" name="q1" value="C_TopButtonGroup"><span><strong>C:</strong> Top App Bar ButtonGroup switch + FilterChip groups (no bottom bar)</span></span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Q2 -->
+    <div class="decision-block" data-lavish-annotate="true">
+      <h3>Q2 · <span class="en">List Density</span><span class="zh">列表密度</span></h3>
+      <p class="q-desc"><span class="en">Card density vs compact rows across Videos and RSS timelines.</span><span class="zh">Videos 与 RSS 列表的视觉密度对比。</span></p>
+      <div class="options-row">
+        <label class="option-card" data-lavish-annotate="true">
+          <div class="phone compact">
+            <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
+            <div class="phone-body" style="padding-top:8px">
+              <div class="video-card"><div class="video-thumb" style="background:linear-gradient(135deg,#2f6699,#1f2023)"><span class="video-duration">14:20</span></div><div class="video-meta" style="padding:8px"><div class="avatar-circle" style="width:26px;height:26px;background:#2f6699;font-size:10px">YT</div><div><div class="video-title" style="font-size:12px">Large 16:9 Card (Videos)</div><div class="video-sub" style="font-size:10px">Channel · 2h ago</div></div></div></div>
+              <div class="video-card" style="padding:10px"><div style="font-size:11px;color:var(--yt-muted);margin-bottom:4px">CSS-Tricks · 1h ago</div><div style="font-size:12.5px;font-weight:600;margin-bottom:4px">Large RSS Article Card</div><div style="font-size:11px;color:var(--yt-muted)">Two-line excerpt preview for every RSS item…</div></div>
+            </div>
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+          </div>
+          <span class="option-radio-label"><input type="radio" name="q2" value="A_LargeCards"><span><strong>A:</strong> Large single-column cards for both Videos &amp; RSS</span></span>
+        </label>
+
+        <label class="option-card" data-lavish-annotate="true">
+          <div class="phone compact">
+            <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
+            <div class="phone-body" style="padding-top:8px">
+              <div class="compact-row"><div class="compact-thumb" style="background:linear-gradient(135deg,#2f6699,#173a5c)"></div><div><div style="font-size:12px;font-weight:600">Compact Video Row</div><div style="font-size:10px;color:var(--yt-muted)">Channel · 14:20</div></div></div>
+              <div class="compact-row"><div class="compact-thumb" style="background:linear-gradient(135deg,#444,#222)"></div><div><div style="font-size:12px;font-weight:600">Second Compact Video</div><div style="font-size:10px;color:var(--yt-muted)">Channel · 22:05</div></div></div>
+              <div class="compact-row"><div class="feed-icon-sq" style="background:#2bb24c">R</div><div><div style="font-size:12px;font-weight:600">Compact RSS Headline Row</div><div style="font-size:10px;color:var(--yt-muted)">Blog · 45m ago</div></div></div>
+              <div class="compact-row"><div class="feed-icon-sq" style="background:#2f6699">G</div><div><div style="font-size:12px;font-weight:600">Go 1.24 Release Notes</div><div style="font-size:10px;color:var(--yt-muted)">go.dev · 3h ago</div></div></div>
+            </div>
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+          </div>
+          <span class="option-radio-label"><input type="radio" name="q2" value="B_CompactRows"><span><strong>B:</strong> Compact rows everywhere (high scan density)</span></span>
+        </label>
+
+        <label class="option-card" data-lavish-annotate="true">
+          <div class="phone compact">
+            <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
+            <div class="phone-body" style="padding-top:8px">
+              <div class="video-card"><div class="video-thumb" style="background:linear-gradient(135deg,#2f6699,#173a5c)"><span class="video-duration">14:20</span></div><div class="video-meta" style="padding:8px"><div class="avatar-circle" style="width:26px;height:26px;background:#2f6699;font-size:10px">AK</div><div><div class="video-title" style="font-size:12px">Videos: 16:9 Visual Card</div><div class="video-sub" style="font-size:10px"><span class="unwatched-dot"></span>Channel · 2h ago</div></div></div></div>
+              <div class="compact-row"><div class="feed-icon-sq" style="background:#2bb24c">R</div><div style="flex:1"><div style="font-size:12px;font-weight:600">RSS: Dense 2-Line Row</div><div style="font-size:10px;color:var(--yt-muted)">Feed · 1h ago</div></div><span class="unwatched-dot"></span></div>
+              <div class="compact-row"><div class="feed-icon-sq" style="background:#8a6224">D</div><div style="flex:1"><div style="font-size:12px;font-weight:600">Second RSS Row</div><div style="font-size:10px;color:var(--yt-muted)">Feed · 3h ago</div></div></div>
+            </div>
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+          </div>
+          <span class="option-radio-label"><input type="radio" name="q2" value="C_Hybrid" checked><span><strong>C (Recommended):</strong> Hybrid — Videos 16:9 cards, RSS compact rows</span></span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Q3 -->
+    <div class="decision-block" data-lavish-annotate="true">
+      <h3>Q3 · <span class="en">Reader Presentation</span><span class="zh">阅读器形态</span></h3>
+      <p class="q-desc"><span class="en">How an RSS article or video detail opens from the phone list.</span><span class="zh">从列表点击进入 RSS 阅读器/视频详情的呈现形态。</span></p>
+      <div class="options-row">
+        <label class="option-card" data-lavish-annotate="true">
+          <div class="phone compact">
+            <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
+            <div class="phone-body" style="padding:8px 14px">
+              <div style="display:flex;justify-content:center;margin-bottom:8px">
+                <div class="m3e-floating-pill" style="transform:scale(0.86)"><span class="pill-icon-btn">←</span><span class="pill-icon-btn active">✓</span><span class="pill-icon-btn">★</span><span class="pill-icon-btn">↗</span><span class="pill-icon-btn">⋯</span></div>
+              </div>
+              <div style="font-size:10px;color:var(--yt-muted)">Android Developers · Nov 28</div>
+              <div style="font-size:15px;font-weight:700;margin:4px 0 8px">Full-Screen Edge-to-Edge Reader</div>
+              <div style="font-size:12px;line-height:1.5;color:var(--yt-text)">Maximum reading width, zero chrome distraction, predictive back gesture returns smoothly to timeline.</div>
+            </div>
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+          </div>
+          <span class="option-radio-label"><input type="radio" name="q3" value="A_FullScreen" checked><span><strong>A (Recommended):</strong> Full-screen destination with Predictive Back</span></span>
+        </label>
+
+        <label class="option-card" data-lavish-annotate="true">
+          <div class="phone compact">
+            <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
+            <div class="phone-body" style="padding:10px 12px;background:var(--yt-sidebar)">
+              <div style="background:var(--yt-surface);border-radius:20px;padding:12px;border:1px solid var(--yt-border);height:100%;display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--yt-muted)"><span>Expanding Card</span><span>✕</span></div>
+                <div style="font-size:14px;font-weight:700">Container Transform Detail</div>
+                <div style="font-size:11.5px;color:var(--yt-muted)">List card morphs into a floating elevated container before filling viewport.</div>
+              </div>
+            </div>
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+          </div>
+          <span class="option-radio-label"><input type="radio" name="q3" value="B_CardExpand"><span><strong>B:</strong> Card container-transform expansion</span></span>
+        </label>
+
+        <label class="option-card" data-lavish-annotate="true">
+          <div class="phone compact">
+            <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
+            <div class="phone-body" style="background:var(--yt-scrim);justify-content:flex-end">
+              <div class="m3e-sheet" style="height:78%">
+                <div class="sheet-handle"></div>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                  <span style="font-size:11px;color:var(--yt-muted)">Preview Sheet</span>
+                  <span class="m3e-chip" style="height:24px;font-size:10px">Expand ⤢</span>
+                </div>
+                <div style="font-size:14px;font-weight:700;margin-bottom:6px">Bottom Sheet Preview</div>
+                <div style="font-size:11.5px;color:var(--yt-muted)">Skim article in 80% sheet, tap Expand to promote to full-screen.</div>
+              </div>
+            </div>
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+          </div>
+          <span class="option-radio-label"><input type="radio" name="q3" value="C_BottomSheetUpgrade"><span><strong>C:</strong> ModalBottomSheet preview + upgrade to full-screen</span></span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Q4 -->
+    <div class="decision-block" data-lavish-annotate="true">
+      <h3>Q4 · <span class="en">M3E Expressiveness Level</span><span class="zh">M3E 表达程度</span></h3>
+      <p class="q-desc"><span class="en">How far should shape variety, container grouping, and M3E components go?</span><span class="zh">形状混搭、容器分组与 M3E 动效/组件的使用深度。</span></p>
+      <div class="options-row">
+        <label class="option-card" data-lavish-annotate="true">
+          <div class="phone compact">
+            <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
+            <div class="phone-body" style="padding:10px 14px;gap:10px">
+              <div style="font-size:16px;font-weight:600">Conservative M3</div>
+              <div style="padding:10px;border-radius:12px;border:1px solid var(--yt-border);background:var(--yt-surface);font-size:12px">Uniform 12dp card radius, baseline chips, standard linear progress.</div>
+              <div style="height:4px;background:var(--yt-accent-soft);border-radius:2px;overflow:hidden"><div style="width:60%;height:100%;background:var(--yt-accent)"></div></div>
+              <button type="button" class="m3e-btn primary" style="border-radius:12px;width:100%">Standard Action</button>
+            </div>
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+          </div>
+          <span class="option-radio-label"><input type="radio" name="q4" value="A_ConservativeM3"><span><strong>A:</strong> Conservative M3 (uniform 12dp radii, minimal shape tension)</span></span>
+        </label>
+
+        <label class="option-card" data-lavish-annotate="true">
+          <div class="phone compact">
+            <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
+            <div class="phone-body" style="padding:10px 14px;gap:10px">
+              <div style="font-size:17px;font-weight:700">Moderate Expressive</div>
+              <div style="padding:12px;border-radius:20px;background:var(--yt-surface-alt);font-size:12px">SurfaceContainer grouping, mixed 16dp/20dp cards &amp; pill chips, calm motion.</div>
+              <div class="m3e-btn-group">
+                <button type="button" class="m3e-btn-group-item active" style="height:30px">Unread</button>
+                <button type="button" class="m3e-btn-group-item" style="height:30px">All</button>
+              </div>
+            </div>
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+          </div>
+          <span class="option-radio-label"><input type="radio" name="q4" value="B_ModerateExpressive"><span><strong>B:</strong> Moderate Expressive (shapes + surfaceContainer blocks)</span></span>
+        </label>
+
+        <label class="option-card" data-lavish-annotate="true">
+          <div class="phone compact">
+            <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
+            <div class="phone-body" style="padding:10px 14px;gap:10px">
+              <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em">Full M3E Expressive</div>
+              <div style="padding:12px;border-radius:28px;background:var(--yt-accent-soft);color:var(--yt-on-accent-soft);font-size:12px">MotionScheme.expressive() springs, ButtonGroup morph, HorizontalFloatingToolbar, WavyProgress.</div>
+              <svg class="wavy-track" viewBox="0 0 240 10"><path d="M0 5 Q 10 0, 20 5 T 40 5 T 60 5 T 80 5 T 100 5 T 120 5 T 140 5" fill="none" stroke="var(--yt-accent)" stroke-width="3" stroke-linecap="round"/><line x1="145" y1="5" x2="240" y2="5" stroke="var(--yt-border)" stroke-width="3" stroke-linecap="round"/></svg>
+              <div class="m3e-floating-pill" style="align-self:center"><span class="pill-icon-btn active">✓</span><span class="pill-icon-btn">★</span><span class="pill-icon-btn">Aa</span><span class="pill-icon-btn">↗</span></div>
+            </div>
+            <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+          </div>
+          <span class="option-radio-label"><input type="radio" name="q4" value="C_FullExpressive" checked><span><strong>C (Recommended):</strong> Full M3E (MotionScheme.expressive + FloatingToolbar + Wavy)</span></span>
+        </label>
+      </div>
+    </div>
+
+    <div class="submit-bar">
+      <div>
+        <strong><span class="en">Locked Contract Decisions (Q1–Q4)</span><span class="zh">已锁定契约决策 (Q1–Q4)</span></strong>
+        <div style="font-size:12px;color:var(--board-muted)"><span class="en">Q1: ShortNavigationBar + ModalBottomSheet · Q2: Hybrid Density · Q3: Full-Screen + Predictive Back · Q4: Full M3E Expressive</span><span class="zh">Q1: 底部短导航 + 分组抽屉 · Q2: 混合密度 · Q3: 全屏阅读器 + 预测性返回 · Q4: 全套 M3E Expressive</span></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <span id="submit-result" class="submit-result"><span class="en">✓ Finalized</span><span class="zh">✓ 已定稿</span></span>
+      </div>
+    </div>
+  </form>
+</section>
+
+<!-- ========================================================================
+     SECTION 2: CORE SCREENS (VIDEOS, CHANNEL PAGE, RSS TIMELINE)
+     ======================================================================== -->
+<section id="core-screens">
+  <div class="section-head">
+    <h2><span class="en">2. Core Workspaces &amp; Channel Page</span><span class="zh">2. 核心工作区与频道页</span></h2>
+    <p><span class="en">Single-pane phone screens with explicit statusBar &amp; navigationBar insets, >=48dp touch targets, and ui/theme.go tokens.</span><span class="zh">手机单栏界面：显式绘制状态栏与手势条 inset、触控目标 ≥48dp、严格复用 ui/theme.go 色板。</span></p>
+  </div>
+
+  <div class="screens-grid">
+    <!-- SCREEN 1A: Videos Workspace + Quota Paused -->
+    <div class="screen-slot" data-lavish-annotate="true">
+      <div class="screen-caption"><strong>1A. Videos Workspace (Quota Paused)</strong><span>390×844dp</span></div>
+      <div class="phone">
+        <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G 98%</span></div>
+        <div class="phone-body">
+          <div class="m3e-top-bar">
+            <h3 class="m3e-title-lg" style="display:flex;align-items:center;gap:8px">
+              <svg width="20" height="14" viewBox="0 0 24 17"><rect width="24" height="17" rx="4" fill="var(--yt-ws-video)"/><polygon points="10,4.5 16,8.5 10,12.5" fill="#fff"/></svg>
+              <span>Videos</span>
+            </h3>
+            <div style="display:flex;gap:2px">
+              <button type="button" class="m3e-icon-btn" title="Add channel" aria-label="Add channel"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+              <button type="button" class="m3e-icon-btn" title="Refresh" aria-label="Refresh"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+            </div>
+          </div>
+
+          <div class="m3e-search-pill">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <span class="en">Search videos or channels…</span>
+            <span class="zh">搜索视频或频道…</span>
+            <span class="trailing"><span class="m3e-chip selected" style="height:26px;font-size:11px"><span class="en">Unwatched</span><span class="zh">仅未看</span></span></span>
+          </div>
+
+          <div class="chip-row">
+            <button type="button" class="m3e-chip selected"><span class="en">All Channels ▾</span><span class="zh">全部频道 ▾</span></button>
+            <button type="button" class="m3e-chip"><span class="en">Engineering (14)</span><span class="zh">工程技术 (14)</span></button>
+            <button type="button" class="m3e-chip"><span class="en">Favorites</span><span class="zh">收藏</span></button>
+          </div>
+
+          <div class="m3e-banner warning">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="flex-shrink:0;margin-top:1px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <div style="flex:1">
+              <strong class="en">YouTube API quota reached</strong><strong class="zh">YouTube API 配额已达上限</strong><br>
+              <span class="en">Auto-refresh paused until 00:00 PT. Cached videos remain readable.</span>
+              <span class="zh">自动刷新已暂停至太平洋时间 00:00，已缓存视频仍可正常浏览。</span>
+            </div>
+          </div>
+
+          <div class="video-card">
+            <div class="video-thumb" style="background:linear-gradient(135deg,#2f6699 0%,#173a5c 100%)">
+              <span class="video-duration">24:18</span>
+            </div>
+            <div class="video-meta">
+              <div class="avatar-circle" style="background:#2f6699">AK</div>
+              <div style="flex:1">
+                <div class="video-title"><span class="en">Jetpack Compose Edge-to-Edge &amp; WindowInsetsRulers in Practice</span><span class="zh">Jetpack Compose Edge-to-Edge 与 WindowInsetsRulers 实战</span></div>
+                <div class="video-sub"><span class="unwatched-dot"></span><span>Android Developers · 2h ago</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="video-card">
+            <div class="video-thumb" style="background:linear-gradient(135deg,#397a5b 0%,#1d3328 100%)">
+              <span class="video-duration">16:05</span>
+            </div>
+            <div class="video-meta">
+              <div class="avatar-circle" style="background:#397a5b">3B</div>
+              <div style="flex:1">
+                <div class="video-title"><span class="en">Visualizing Spring Physics in Material 3 Expressive</span><span class="zh">可视化理解 Material 3 Expressive 弹簧物理动效</span></div>
+                <div class="video-sub"><span class="unwatched-dot"></span><span>3Blue1Brown · 6h ago</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="m3e-short-nav">
+          <div class="m3e-nav-item active"><div class="m3e-nav-pill"><svg width="18" height="18" viewBox="0 0 24 24" fill="var(--yt-ws-video)"><path d="M8 5v14l11-7z"/></svg></div><span>Videos</span></div>
+          <div class="m3e-nav-item"><div class="m3e-nav-pill"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="6.18" cy="17.82" r="2.18"/><path d="M4 4.44v2.83c7.03 0 12.73 5.7 12.73 12.73h2.83c0-8.59-6.97-15.56-15.56-15.56zm0 5.66v2.83c3.9 0 7.07 3.17 7.07 7.07h2.83c0-5.47-4.43-9.9-9.9-9.9z"/></svg></div><span>RSS</span></div>
+          <div class="m3e-nav-item"><div class="m3e-nav-pill"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div><span><span class="en">Settings</span><span class="zh">设置</span></span></div>
+        </div>
+        <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+      </div>
+      <p class="screen-note"><span class="en">Shorts filtered out; Warning banner uses ui/theme.go Warning (#8a6224 / #d4ab6a).</span><span class="zh">已过滤 Shorts；配额暂停横幅复用 ui/theme.go Warning 色值。</span></p>
+    </div>
+
+    <!-- SCREEN 1B: Videos — Group & Channel Sheet -->
+    <div class="screen-slot" data-lavish-annotate="true">
+      <div class="screen-caption"><strong>1B. Videos — Groups &amp; Channels Sheet</strong><span>ModalBottomSheet</span></div>
+      <div class="phone">
+        <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G 98%</span></div>
+        <div class="phone-body" style="background:var(--yt-app)">
+          <div class="m3e-top-bar"><h3 class="m3e-title-lg">Videos</h3></div>
+          <div class="sheet-scrim">
+            <div class="m3e-sheet">
+              <div class="sheet-handle"></div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                <strong style="font-size:15px"><span class="en">Channels &amp; Groups</span><span class="zh">频道与分组</span></strong>
+                <button type="button" class="m3e-btn tonal" style="min-height:32px;padding:0 12px;font-size:12px">+ <span class="en">Add</span><span class="zh">添加</span></button>
+              </div>
+              <div class="sheet-row selected"><span><span class="en">All Unwatched</span><span class="zh">全部未看</span></span><span class="tnum">24</span></div>
+              <div class="sheet-row"><span>★ <span class="en">Favorites</span><span class="zh">收藏夹</span></span><span class="tnum">7</span></div>
+              <div style="font-size:11px;font-weight:700;color:var(--yt-muted);padding:10px 10px 4px"><span class="en">ENGINEERING</span><span class="zh">工程技术</span></div>
+              <div class="sheet-row">
+                <span style="display:flex;align-items:center;gap:10px"><span class="avatar-circle" style="width:24px;height:24px;font-size:10px;background:#2f6699">AD</span>Android Developers</span>
+                <span class="tnum">8</span>
+              </div>
+              <div class="sheet-row">
+                <span style="display:flex;align-items:center;gap:10px"><span class="avatar-circle" style="width:24px;height:24px;font-size:10px;background:#a94b4b">FS</span>Fireship</span>
+                <span class="tnum">4</span>
+              </div>
+              <div style="font-size:11px;font-weight:700;color:var(--yt-muted);padding:10px 10px 4px"><span class="en">SCIENCE &amp; DESIGN</span><span class="zh">科学与设计</span></div>
+              <div class="sheet-row">
+                <span style="display:flex;align-items:center;gap:10px"><span class="avatar-circle" style="width:24px;height:24px;font-size:10px;background:#397a5b">3B</span>3Blue1Brown</span>
+                <span class="tnum">2</span>
+              </div>
+              <div class="sheet-row">
+                <span style="display:flex;align-items:center;gap:10px"><span class="avatar-circle" style="width:24px;height:24px;font-size:10px;background:#8a6224">VP</span>Veritasium</span>
+                <span class="tnum">10</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+      </div>
+      <p class="screen-note"><span class="en">Replaces desktop sidebar; sheet respects navigationBars bottom inset.</span><span class="zh">替代桌面侧栏；BottomSheet 底部安全避让手势条。</span></p>
+    </div>
+
+    <!-- SCREEN 2: Channel Page + Load 50 earlier videos -->
+    <div class="screen-slot" data-lavish-annotate="true">
+      <div class="screen-caption"><strong>2. Channel Page &amp; Backfill</strong><span>ui/backfill.go</span></div>
+      <div class="phone">
+        <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G 98%</span></div>
+        <div class="phone-body">
+          <div class="m3e-top-bar">
+            <button type="button" class="m3e-icon-btn" aria-label="Back"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg></button>
+            <strong style="font-size:15px;flex:1">Android Developers</strong>
+            <button type="button" class="m3e-icon-btn" aria-label="More"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="1.75"/><circle cx="19" cy="12" r="1.75"/><circle cx="5" cy="12" r="1.75"/></svg></button>
+          </div>
+
+          <div style="margin:0 14px 12px;padding:14px;border-radius:var(--shape-lg);background:var(--yt-surface-alt);display:flex;align-items:center;gap:12px">
+            <div class="avatar-circle" style="width:44px;height:44px;background:#2f6699;font-size:15px">AD</div>
+            <div style="flex:1">
+              <div style="font-weight:700;font-size:15px">Android Developers</div>
+              <div style="font-size:12px;color:var(--yt-muted)"><span class="en">Engineering · 8 unwatched</span><span class="zh">工程技术 · 8 个未看</span></div>
+            </div>
+          </div>
+
+          <div class="compact-row">
+            <div class="compact-thumb" style="background:linear-gradient(135deg,#2f6699,#173a5c)"><span class="video-duration" style="font-size:10px;right:4px;bottom:4px">24:18</span></div>
+            <div style="flex:1"><div style="font-size:12.5px;font-weight:600">Edge-to-Edge &amp; WindowInsets</div><div style="font-size:11px;color:var(--yt-muted)"><span class="unwatched-dot" style="display:inline-block;margin-right:4px"></span>2h ago</div></div>
+          </div>
+          <div class="compact-row">
+            <div class="compact-thumb" style="background:linear-gradient(135deg,#2bb24c,#1b5e2d)"><span class="video-duration" style="font-size:10px;right:4px;bottom:4px">19:40</span></div>
+            <div style="flex:1"><div style="font-size:12.5px;font-weight:600">Material 3 Expressive in Compose</div><div style="font-size:11px;color:var(--yt-muted)">4d ago</div></div>
+          </div>
+
+          <!-- Backfill Available State -->
+          <div style="padding:14px 16px 8px;display:flex;flex-direction:column;align-items:center;gap:6px;border-top:1px solid var(--yt-border-soft);margin-top:6px">
+            <button type="button" class="m3e-btn outlined">
+              <span class="en">Load 50 earlier videos</span>
+              <span class="zh">载入更早视频 (50 条)</span>
+            </button>
+            <span style="font-size:11px;color:var(--yt-muted)">
+              <span class="en">Reads 50 earlier uploads for 2 quota units</span>
+              <span class="zh">载入 50 条更早的视频，消耗 2 个配额单位</span>
+            </span>
+          </div>
+
+          <!-- Backfill Exhausted State Preview -->
+          <div style="margin:8px 14px 14px;padding:10px 12px;border-radius:var(--shape-md);background:var(--yt-surface-alt);text-align:center;border:1px dashed var(--yt-border)">
+            <div style="font-size:10.5px;color:var(--yt-muted);margin-bottom:2px"><span class="en">When earliest video is reached:</span><span class="zh">已加载完毕时的降级文案：</span></div>
+            <div style="font-size:12.5px;font-weight:500;color:var(--yt-muted)">
+              <span class="en">All earlier videos loaded</span>
+              <span class="zh">已载入全部历史视频</span>
+            </div>
+          </div>
+        </div>
+        <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+      </div>
+      <p class="screen-note"><span class="en">Exact copy &amp; rules from ui/backfill.go (outlined button, never primary fill above videos).</span><span class="zh">严格遵循 ui/backfill.go 规则：描边按钮 + 配额提示 + 耗尽降级文案。</span></p>
+    </div>
+
+    <!-- SCREEN 3: RSS Timeline -->
+    <div class="screen-slot" data-lavish-annotate="true">
+      <div class="screen-caption"><strong>3. RSS Timeline &amp; Smart Feeds</strong><span>RSS Workspace</span></div>
+      <div class="phone">
+        <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G 98%</span></div>
+        <div class="phone-body">
+          <div class="m3e-top-bar">
+            <h3 class="m3e-title-lg" style="display:flex;align-items:center;gap:8px">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="var(--yt-ws-rss)"><circle cx="6.18" cy="17.82" r="2.18"/><path d="M4 4.44v2.83c7.03 0 12.73 5.7 12.73 12.73h2.83c0-8.59-6.97-15.56-15.56-15.56zm0 5.66v2.83c3.9 0 7.07 3.17 7.07 7.07h2.83c0-5.47-4.43-9.9-9.9-9.9z"/></svg>
+              <span>RSS</span>
+            </h3>
+            <div style="display:flex;gap:2px">
+              <button type="button" class="m3e-icon-btn" title="Add RSS feed" aria-label="Add RSS feed"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></button>
+              <button type="button" class="m3e-icon-btn" title="Refresh" aria-label="Refresh"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg></button>
+            </div>
+          </div>
+
+          <!-- Smart Feeds -->
+          <div style="padding:0 14px 10px;display:grid;grid-template-columns:repeat(3,1fr);gap:8px">
+            <div style="padding:10px;border-radius:var(--shape-md);background:var(--yt-accent-soft);color:var(--yt-on-accent-soft)">
+              <div style="font-size:11px;font-weight:600"><span class="en">Today</span><span class="zh">今日</span></div>
+              <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums">12</div>
+            </div>
+            <div style="padding:10px;border-radius:var(--shape-md);background:var(--yt-surface);border:1px solid var(--yt-border-soft)">
+              <div style="font-size:11px;color:var(--yt-muted);font-weight:600"><span class="en">All Unread</span><span class="zh">全部未读</span></div>
+              <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums">47</div>
+            </div>
+            <div style="padding:10px;border-radius:var(--shape-md);background:var(--yt-surface);border:1px solid var(--yt-border-soft)">
+              <div style="font-size:11px;color:var(--yt-muted);font-weight:600"><span class="en">Starred</span><span class="zh">星标</span></div>
+              <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums">9</div>
+            </div>
+          </div>
+
+          <!-- Group Filter -->
+          <div class="chip-row">
+            <button type="button" class="m3e-chip selected"><span class="en">All Feeds ▾</span><span class="zh">全部订阅源 ▾</span></button>
+            <button type="button" class="m3e-chip"><span class="en">Engineering</span><span class="zh">工程</span></button>
+            <button type="button" class="m3e-chip"><span class="en">Design</span><span class="zh">设计</span></button>
+          </div>
+
+          <!-- RSS Rows -->
+          <div class="compact-row">
+            <div class="feed-icon-sq" style="background:#2bb24c">A</div>
+            <div style="flex:1">
+              <div style="font-size:13px;font-weight:600;line-height:1.3"><span class="en">Introducing Material 3 Expressive 1.5.0</span><span class="zh">Material 3 Expressive 1.5.0 正式发布</span></div>
+              <div style="font-size:11px;color:var(--yt-muted)">Android Developers · 18m ago</div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+              <span class="unwatched-dot"></span>
+              <span style="color:var(--yt-warning);font-size:13px">★</span>
+            </div>
+          </div>
+
+          <div class="compact-row">
+            <div class="feed-icon-sq" style="background:#2f6699">G</div>
+            <div style="flex:1">
+              <div style="font-size:13px;font-weight:600;line-height:1.3"><span class="en">Go 1.24 Iterator Patterns &amp; Tooling</span><span class="zh">Go 1.24 迭代器模式与工具链更新</span></div>
+              <div style="font-size:11px;color:var(--yt-muted)">The Go Blog · 2h ago</div>
+            </div>
+            <div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+              <span class="unwatched-dot"></span>
+              <span style="color:var(--yt-border);font-size:13px">☆</span>
+            </div>
+          </div>
+
+          <div class="compact-row" style="opacity:0.78">
+            <div class="feed-icon-sq" style="background:#8a6224">S</div>
+            <div style="flex:1">
+              <div style="font-size:13px;font-weight:500;line-height:1.3"><span class="en">Typography Hierarchy on Small Screens</span><span class="zh">小屏设备上的字体层级与排版节奏</span></div>
+              <div style="font-size:11px;color:var(--yt-muted)">Smashing Mag · Yesterday</div>
+            </div>
+            <span style="color:var(--yt-warning);font-size:13px">★</span>
+          </div>
+        </div>
+
+        <div class="m3e-short-nav">
+          <div class="m3e-nav-item"><div class="m3e-nav-pill"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div><span>Videos</span></div>
+          <div class="m3e-nav-item active"><div class="m3e-nav-pill"><svg width="16" height="16" viewBox="0 0 24 24" fill="var(--yt-ws-rss)"><circle cx="6.18" cy="17.82" r="2.18"/><path d="M4 4.44v2.83c7.03 0 12.73 5.7 12.73 12.73h2.83c0-8.59-6.97-15.56-15.56-15.56zm0 5.66v2.83c3.9 0 7.07 3.17 7.07 7.07h2.83c0-5.47-4.43-9.9-9.9-9.9z"/></svg></div><span>RSS</span></div>
+          <div class="m3e-nav-item"><div class="m3e-nav-pill"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></div><span><span class="en">Settings</span><span class="zh">设置</span></span></div>
+        </div>
+        <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+      </div>
+      <p class="screen-note"><span class="en">Smart Feeds with tabular counts, unread dots, and star toggles.</span><span class="zh">Smart Feeds（今日/全部未读/星标）配等宽计数、未读点与星标。</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================================
+     SECTION 3: RSS READER, DIALOGS & SETTINGS
+     ======================================================================== -->
+<section id="reader-modals">
+  <div class="section-head">
+    <h2><span class="en">3. RSS Reader, Add Dialogs &amp; Settings</span><span class="zh">3. RSS 阅读器、添加订阅对话框与设置</span></h2>
+    <p><span class="en">6-icon floating pill toolbar, 3-step text size, section rail, error/disabled form states, and minimal Settings.</span><span class="zh">顶部六图标 pill、三步字号、右侧 section rail、错误与不可用态表单、设置最小集。</span></p>
+  </div>
+
+  <div class="screens-grid">
+    <!-- SCREEN 4: RSS Reader -->
+    <div class="screen-slot" data-lavish-annotate="true">
+      <div class="screen-caption"><strong>4. RSS Reader (Interactive Aa)</strong><span>6-Icon Pill + Rail</span></div>
+      <div class="phone">
+        <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G 98%</span></div>
+
+        <!-- 6-icon pill: Read / Star / Original / Aa / Share / More -->
+        <div class="reader-pill-wrap">
+          <div class="m3e-floating-pill" role="toolbar" aria-label="Reader actions">
+            <button type="button" class="pill-icon-btn active" title="Mark Read / 已读" aria-label="Mark Read"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></button>
+            <button type="button" class="pill-icon-btn" title="Star / 星标" aria-label="Star"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>
+            <button type="button" class="pill-icon-btn" title="Original Web / 原文切换" aria-label="Original Web"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"/></svg></button>
+            <button type="button" class="pill-icon-btn" id="aa-cycle-btn" title="Text Size / 字号" aria-label="Text Size" style="font-size:13px;font-weight:700;letter-spacing:-0.02em">Aa</button>
+            <button type="button" class="pill-icon-btn" title="Share / 分享" aria-label="Share"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg></button>
+            <button type="button" class="pill-icon-btn" title="More / 更多" aria-label="More"><svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="12" r="1.75"/><circle cx="19" cy="12" r="1.75"/><circle cx="5" cy="12" r="1.75"/></svg></button>
+          </div>
+        </div>
+
+        <!-- 3-step text size bar -->
+        <div style="padding:0 16px 6px;display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--yt-muted)">
+          <span>Android Developers · Nov 28, 2026</span>
+          <div class="m3e-btn-group" style="width:108px">
+            <button type="button" class="m3e-btn-group-item" data-reader-size="sm" style="height:24px;font-size:10px">S</button>
+            <button type="button" class="m3e-btn-group-item active" data-reader-size="md" style="height:24px;font-size:11px">M</button>
+            <button type="button" class="m3e-btn-group-item" data-reader-size="lg" style="height:24px;font-size:12px">L</button>
+          </div>
+        </div>
+
+        <div class="reader-layout">
+          <article class="reader-scroll" id="reader-article" data-size="md">
+            <h1 class="reader-h1"><span class="en">Spring Physics in Material 3 Expressive</span><span class="zh">Material 3 Expressive 中的弹簧物理动效</span></h1>
+            <p class="reader-p"><span class="en">M3E replaces fixed duration easing curves with spring-based MotionScheme presets so interrupted gestures retain velocity.</span><span class="zh">M3E 使用基于弹簧物理的 MotionScheme 预设替代固定时长曲线，使被打断的手势保留自然初速度。</span></p>
+            <h2 class="reader-h2"><span class="en">Why Spatial vs Effects</span><span class="zh">Spatial 与 Effects 的分工</span></h2>
+            <blockquote class="reader-quote"><span class="en">Spatial specs animate position and shape with slight overshoot; Effects specs animate color and opacity without bounce.</span><span class="zh">Spatial 规范用于位置与形变（允许轻微回弹）；Effects 规范用于颜色与透明度（禁止回弹）。</span></blockquote>
+            <pre class="reader-code">MaterialExpressiveTheme(
+  motionScheme = MotionScheme.expressive()
+)</pre>
+            <div style="border-radius:var(--shape-md);overflow:hidden;border:1px solid var(--yt-border-soft);background:var(--yt-surface-alt);padding:10px;text-align:center">
+              <svg width="220" height="64" viewBox="0 0 220 64"><path d="M10 52 C 40 10, 60 10, 85 36 S 130 48, 210 34" fill="none" stroke="var(--yt-accent)" stroke-width="2.5"/><line x1="10" y1="34" x2="210" y2="34" stroke="var(--yt-border)" stroke-dasharray="4 3"/></svg>
+              <div style="font-size:10.5px;color:var(--yt-muted)"><span class="en">Figure 1 · Damped spring response curve</span><span class="zh">图 1 · 阻尼弹簧响应曲线</span></div>
+            </div>
+          </article>
+
+          <!-- Right-side Section Rail (clear of gesture edge) -->
+          <aside class="section-rail" aria-label="Section rail">
+            <div class="rail-pip active" title="Title"></div>
+            <div class="rail-pip" title="Why Spatial"></div>
+            <div class="rail-pip" title="Code"></div>
+            <div class="rail-pip" title="Figure"></div>
+          </aside>
+        </div>
+        <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+      </div>
+      <p class="screen-note"><span class="en">6-icon pill (Read/Star/Original/Aa/Share/⋯), interactive S/M/L text size, right section rail.</span><span class="zh">顶部六图标 pill、可交互 S/M/L 三步字号、右侧章节跳转 rail。</span></p>
+    </div>
+
+    <!-- SCREEN 5: Add Channel & Add RSS Dialogs (Error + Disabled) -->
+    <div class="screen-slot" data-lavish-annotate="true">
+      <div class="screen-caption"><strong>5. Add Channel &amp; RSS Dialogs</strong><span>Error &amp; Disabled</span></div>
+      <div class="phone">
+        <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G 98%</span></div>
+        <div class="phone-body" style="background:var(--yt-scrim);padding:10px 0;gap:12px;justify-content:center">
+          <!-- Dialog 1: Add YouTube Channel (Error State) -->
+          <div class="m3e-dialog">
+            <strong style="font-size:15px"><span class="en">Add YouTube Channel</span><span class="zh">添加 YouTube 频道</span></strong>
+            <div class="m3e-field">
+              <label><span class="en">Channel URL or @handle</span><span class="zh">频道链接或 @handle</span></label>
+              <div class="m3e-input error">https://youtube.com/invalid-url</div>
+              <span class="field-err"><span class="en">Channel not found. Check the @handle or URL.</span><span class="zh">未找到该频道，请检查 @handle 或链接。</span></span>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px">
+              <button type="button" class="m3e-btn outlined" style="min-height:36px;padding:0 14px"><span class="en">Cancel</span><span class="zh">取消</span></button>
+              <button type="button" class="m3e-btn primary" style="min-height:36px;padding:0 14px"><span class="en">Add</span><span class="zh">添加</span></button>
+            </div>
+          </div>
+
+          <!-- Dialog 2: Add RSS Feed (Disabled / Offline Unavailable State) -->
+          <div class="m3e-dialog">
+            <strong style="font-size:15px"><span class="en">Add RSS Feed</span><span class="zh">添加 RSS 订阅源</span></strong>
+            <div class="m3e-field">
+              <label><span class="en">Feed URL</span><span class="zh">订阅源地址</span></label>
+              <div class="m3e-input" style="color:var(--yt-faint)">https://blog.example.com/feed.xml</div>
+              <span style="font-size:11px;color:var(--yt-warning)"><span class="en">Unavailable while offline. Reconnect to validate feed.</span><span class="zh">离线状态下不可用，联网后才能校验订阅源。</span></span>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px">
+              <button type="button" class="m3e-btn outlined" style="min-height:36px;padding:0 14px"><span class="en">Cancel</span><span class="zh">取消</span></button>
+              <button type="button" class="m3e-btn disabled" disabled style="min-height:36px;padding:0 14px"><span class="en">Subscribe</span><span class="zh">订阅</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+      </div>
+      <p class="screen-note"><span class="en">Shows both Add Channel (Error) and Add RSS (Disabled/Offline) with imePadding note.</span><span class="zh">同时展示添加频道（错误态）与添加 RSS（离线不可用态）。</span></p>
+    </div>
+
+    <!-- SCREEN 6: Minimal Settings -->
+    <div class="screen-slot" data-lavish-annotate="true">
+      <div class="screen-caption"><strong>6. Settings (Minimal Set)</strong><span>5 Core Controls</span></div>
+      <div class="phone">
+        <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G 98%</span></div>
+        <div class="phone-body">
+          <div class="m3e-top-bar">
+            <h3 class="m3e-title-lg"><span class="en">Settings</span><span class="zh">设置</span></h3>
+          </div>
+
+          <div style="padding:4px 16px 6px;font-size:11px;font-weight:700;color:var(--yt-accent)"><span class="en">YOUTUBE API &amp; REFRESH</span><span class="zh">YOUTUBE API 与刷新</span></div>
+          <div class="settings-group">
+            <div class="settings-row">
+              <div><div style="font-weight:600">YouTube Data API Key</div><div class="mono-path">AIzaSyD••••••••••9kQ</div></div>
+              <span style="color:var(--yt-success);font-size:12px;font-weight:600">✓ <span class="en">Valid</span><span class="zh">有效</span></span>
+            </div>
+            <div class="settings-row">
+              <span><span class="en">Refresh Interval</span><span class="zh">刷新间隔</span></span>
+              <span class="m3e-chip selected" style="height:28px">30 min ▾</span>
+            </div>
+          </div>
+
+          <div style="padding:4px 16px 6px;font-size:11px;font-weight:700;color:var(--yt-accent)"><span class="en">APPEARANCE &amp; LANGUAGE</span><span class="zh">外观与语言</span></div>
+          <div class="settings-group">
+            <div class="settings-row">
+              <span><span class="en">Theme</span><span class="zh">主题</span></span>
+              <span class="m3e-chip" style="height:28px"><span class="en">System ▾</span><span class="zh">跟随系统 ▾</span></span>
+            </div>
+            <div class="settings-row">
+              <span><span class="en">Language</span><span class="zh">界面语言</span></span>
+              <span class="m3e-chip selected" style="height:28px"><span class="en">English</span><span class="zh">简体中文</span></span>
+            </div>
+          </div>
+
+          <div style="padding:4px 16px 6px;font-size:11px;font-weight:700;color:var(--yt-accent)"><span class="en">SYNC</span><span class="zh">同步</span></div>
+          <div class="settings-group">
+            <div class="settings-row">
+              <div><div style="font-weight:600"><span class="en">Sync Directory</span><span class="zh">同步目录</span></div><div class="mono-path">/Documents/YouTubeReader</div></div>
+              <button type="button" class="m3e-btn tonal" style="min-height:32px;padding:0 12px;font-size:12px"><span class="en">Change</span><span class="zh">更改</span></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="m3e-short-nav">
+          <div class="m3e-nav-item"><div class="m3e-nav-pill"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div><span>Videos</span></div>
+          <div class="m3e-nav-item"><div class="m3e-nav-pill"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="6.18" cy="17.82" r="2.18"/><path d="M4 4.44v2.83c7.03 0 12.73 5.7 12.73 12.73h2.83c0-8.59-6.97-15.56-15.56-15.56zm0 5.66v2.83c3.9 0 7.07 3.17 7.07 7.07h2.83c0-5.47-4.43-9.9-9.9-9.9z"/></svg></div><span>RSS</span></div>
+          <div class="m3e-nav-item active"><div class="m3e-nav-pill"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.31-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.31-.07.63-.07.94s.02.63.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg></div><span><span class="en">Settings</span><span class="zh">设置</span></span></div>
+        </div>
+        <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+      </div>
+      <p class="screen-note"><span class="en">Minimal set: API key, refresh interval, theme, language, sync directory.</span><span class="zh">设置最小集：API key、刷新间隔、主题、语言、同步目录。</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================================
+     SECTION 4: FOUR STATES (EMPTY, LOADING, ERROR, OFFLINE)
+     ======================================================================== -->
+<section id="four-states">
+  <div class="section-head">
+    <h2><span class="en">4. Four Required States (Empty / Loading / Error / Offline)</span><span class="zh">4. 四态界面（空 / 加载 / 错误 / 离线）</span></h2>
+    <p><span class="en">Copy aligned with ui/states.go, M3E LoadingIndicator / WavyProgressIndicator, and clear recovery actions.</span><span class="zh">文案对齐 ui/states.go，采用 M3E 加载指示器与明确恢复操作。</span></p>
+  </div>
+
+  <div class="screens-grid">
+    <!-- 7A: Empty -->
+    <div class="screen-slot" data-lavish-annotate="true">
+      <div class="screen-caption"><strong>7A. Empty State (Setup)</strong><span>EmptySetup</span></div>
+      <div class="phone">
+        <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
+        <div class="phone-body">
+          <div class="m3e-top-bar"><h3 class="m3e-title-lg">Videos</h3></div>
+          <div class="state-center">
+            <div style="width:56px;height:56px;border-radius:var(--shape-lg-inc);background:var(--yt-accent-soft);color:var(--yt-accent);display:flex;align-items:center;justify-content:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/></svg></div>
+            <strong style="font-size:17px"><span class="en">Set up YouTube Reader</span><span class="zh">配置 YouTube Reader</span></strong>
+            <p style="margin:0;font-size:13px;color:var(--yt-muted)"><span class="en">Add a YouTube Data API key in Settings to start following channels.</span><span class="zh">在设置中添加 YouTube Data API key 以开始订阅频道。</span></p>
+            <button type="button" class="m3e-btn primary"><span class="en">Open Settings…</span><span class="zh">打开设置…</span></button>
+          </div>
+        </div>
+        <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+      </div>
+    </div>
+
+    <!-- 7B: Loading -->
+    <div class="screen-slot" data-lavish-annotate="true">
+      <div class="screen-caption"><strong>7B. Loading State (M3E Wavy)</strong><span>LoadingGridLabel</span></div>
+      <div class="phone">
+        <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
+        <div class="phone-body">
+          <div class="m3e-top-bar">
+            <h3 class="m3e-title-lg">Videos</h3>
+            <button type="button" class="m3e-btn outlined" style="min-height:32px;padding:0 12px;font-size:12px"><span class="en">Cancel</span><span class="zh">取消</span></button>
+          </div>
+          <div style="padding:0 14px 10px">
+            <svg class="wavy-track" viewBox="0 0 320 10"><path d="M0 5 Q 10 0, 20 5 T 40 5 T 60 5 T 80 5 T 100 5 T 120 5 T 140 5 T 160 5 T 180 5" fill="none" stroke="var(--yt-accent)" stroke-width="3" stroke-linecap="round"/><line x1="186" y1="5" x2="320" y2="5" stroke="var(--yt-border)" stroke-width="3" stroke-linecap="round"/></svg>
+          </div>
+          <div class="video-card" aria-hidden="true">
+            <div class="skeleton-box" style="width:100%;aspect-ratio:16/9"></div>
+            <div class="video-meta"><div class="skeleton-box" style="width:32px;height:32px;border-radius:50%"></div><div style="flex:1;display:flex;flex-direction:column;gap:6px"><div class="skeleton-box" style="height:14px;width:86%"></div><div class="skeleton-box" style="height:11px;width:54%"></div></div></div>
+          </div>
+          <div class="video-card" aria-hidden="true">
+            <div class="skeleton-box" style="width:100%;aspect-ratio:16/9"></div>
+            <div class="video-meta"><div class="skeleton-box" style="width:32px;height:32px;border-radius:50%"></div><div style="flex:1;display:flex;flex-direction:column;gap:6px"><div class="skeleton-box" style="height:14px;width:72%"></div><div class="skeleton-box" style="height:11px;width:48%"></div></div></div>
+          </div>
+        </div>
+        <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+      </div>
+    </div>
+
+    <!-- 7C: Error -->
+    <div class="screen-slot" data-lavish-annotate="true">
+      <div class="screen-caption"><strong>7C. Error State (Rejected Key)</strong><span>CauseRejectedKey</span></div>
+      <div class="phone">
+        <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">5G</span></div>
+        <div class="phone-body">
+          <div class="m3e-top-bar"><h3 class="m3e-title-lg">Videos</h3></div>
+          <div class="state-center">
+            <div style="width:56px;height:56px;border-radius:var(--shape-lg-inc);background:var(--yt-danger-soft);color:var(--yt-danger);display:flex;align-items:center;justify-content:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
+            <strong style="font-size:17px"><span class="en">Could not refresh subscriptions</span><span class="zh">无法刷新订阅</span></strong>
+            <p style="margin:0;font-size:13px;color:var(--yt-muted)"><span class="en">The YouTube API rejected the key. Check it in Settings, then try again.</span><span class="zh">YouTube API 拒绝了当前密钥。请在设置中检查后重试。</span></p>
+            <div style="display:flex;gap:8px">
+              <button type="button" class="m3e-btn primary"><span class="en">Open Settings</span><span class="zh">打开设置</span></button>
+              <button type="button" class="m3e-btn outlined"><span class="en">Retry</span><span class="zh">重试</span></button>
+            </div>
+          </div>
+        </div>
+        <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+      </div>
+    </div>
+
+    <!-- 7D: Offline -->
+    <div class="screen-slot" data-lavish-annotate="true">
+      <div class="screen-caption"><strong>7D. Offline State</strong><span>OfflineTitle</span></div>
+      <div class="phone">
+        <div class="sys-status-bar"><span>9:41</span><div class="sys-camera-hole"></div><span class="sys-icons">No Net</span></div>
+        <div class="phone-body">
+          <div class="m3e-top-bar"><h3 class="m3e-title-lg">Videos</h3></div>
+          <div class="state-center">
+            <div style="width:56px;height:56px;border-radius:var(--shape-lg-inc);background:var(--yt-warning-soft);color:var(--yt-warning);display:flex;align-items:center;justify-content:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/><line x1="2" y1="2" x2="22" y2="22"/></svg></div>
+            <strong style="font-size:17px"><span class="en">You are offline</span><span class="zh">当前处于离线状态</span></strong>
+            <p style="margin:0;font-size:13px;color:var(--yt-muted)"><span class="en">Videos you loaded before stay available. Reconnect to refresh.</span><span class="zh">已加载的视频仍可离线观看，恢复网络连接后可刷新。</span></p>
+            <button type="button" class="m3e-btn disabled" disabled><span class="en">Retry</span><span class="zh">重试</span></button>
+          </div>
+        </div>
+        <div class="sys-gesture-bar"><div class="sys-gesture-pill"></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========================================================================
+     SECTION 5: BILINGUAL VERIFICATION & M3E TOKEN MAPPING
+     ======================================================================== -->
+<section id="bilingual-tokens">
+  <div class="section-head">
+    <h2><span class="en">5. Bilingual Side-by-Side &amp; ui/theme.go → M3E Token Map</span><span class="zh">5. 双语对照与 ui/theme.go → M3E Token 映射</span></h2>
+    <p><span class="en">Every color derives directly from ui/theme.go light/dark tokens; zero invented brand colors.</span><span class="zh">所有色值均直接映射自项目 ui/theme.go 浅色与深色 token，未自创任何品牌色。</span></p>
+  </div>
+
+  <table class="token-table">
+    <thead>
+      <tr>
+        <th>ui/theme.go Token</th>
+        <th>M3E ColorScheme Role</th>
+        <th>Light Hex</th>
+        <th>Dark Hex</th>
+        <th>Bilingual Copy Sample (EN / 简体中文)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><code>App</code></td><td><code>background</code> / <code>surface</code></td><td><span class="swatch" style="background:#f7f7f5"></span>#f7f7f5</td><td><span class="swatch" style="background:#191a1c"></span>#191a1c</td><td>Videos / 视频 · RSS / RSS</td></tr>
+      <tr><td><code>Sidebar</code></td><td><code>surfaceContainerLow</code></td><td><span class="swatch" style="background:#f1f1ee"></span>#f1f1ee</td><td><span class="swatch" style="background:#1f2023"></span>#1f2023</td><td>All Unread / 全部未读</td></tr>
+      <tr><td><code>Surface</code></td><td><code>surfaceContainerLowest</code></td><td><span class="swatch" style="background:#ffffff"></span>#ffffff</td><td><span class="swatch" style="background:#25272b"></span>#25272b</td><td>Load 50 earlier videos / 载入更早视频 (50 条)</td></tr>
+      <tr><td><code>SurfaceAlt</code></td><td><code>surfaceContainer</code></td><td><span class="swatch" style="background:#f5f5f3"></span>#f5f5f3</td><td><span class="swatch" style="background:#2c2e33"></span>#2c2e33</td><td>All earlier videos loaded / 已载入全部历史视频</td></tr>
+      <tr><td><code>Accent</code></td><td><code>primary</code></td><td><span class="swatch" style="background:#2f6699"></span>#2f6699</td><td><span class="swatch" style="background:#7fb1e8"></span>#7fb1e8</td><td>Open Settings… / 打开设置…</td></tr>
+      <tr><td><code>AccentSoft</code></td><td><code>primaryContainer</code></td><td><span class="swatch" style="background:#e7f0f8"></span>#e7f0f8</td><td><span class="swatch" style="background:#26384c"></span>#26384c</td><td>Today · Starred / 今日 · 星标</td></tr>
+      <tr><td><code>Danger</code></td><td><code>error</code></td><td><span class="swatch" style="background:#a94b4b"></span>#a94b4b</td><td><span class="swatch" style="background:#e78a8a"></span>#e78a8a</td><td>Could not refresh subscriptions / 无法刷新订阅</td></tr>
+      <tr><td><code>Warning</code></td><td><code>ExtendedColors.warning</code> (custom semantic)</td><td><span class="swatch" style="background:#8a6224"></span>#8a6224</td><td><span class="swatch" style="background:#d4ab6a"></span>#d4ab6a</td><td>YouTube API quota reached / YouTube API 配额已达上限</td></tr>
+      <tr><td><code>Success</code></td><td><code>ExtendedColors.success</code> (custom semantic)</td><td><span class="swatch" style="background:#397a5b"></span>#397a5b</td><td><span class="swatch" style="background:#8dc7a9"></span>#8dc7a9</td><td>Valid / 有效</td></tr>
+      <tr><td><code>WorkspaceVideo / RSS</code></td><td><code>ExtendedColors.workspace*</code> (adaptive glyphs)</td><td><span class="swatch" style="background:#ff0033"></span>#ff0033 / <span class="swatch" style="background:#2bb24c"></span>#2bb24c</td><td><span class="swatch" style="background:#ff5b74"></span>#ff5b74 / <span class="swatch" style="background:#2bb24c"></span>#2bb24c</td><td>Videos · RSS</td></tr>
+    </tbody>
+  </table>
+</section>
+
+</main>
+
+<script>
+  (function () {
+    const root = document.documentElement;
+
+    document.querySelectorAll('[data-set-theme]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        root.setAttribute('data-theme', btn.dataset.setTheme);
+        document.querySelectorAll('[data-set-theme]').forEach(b => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    document.querySelectorAll('[data-set-lang]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        root.setAttribute('data-lang', btn.dataset.setLang);
+        document.querySelectorAll('[data-set-lang]').forEach(b => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    document.querySelectorAll('[data-set-insets]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        root.setAttribute('data-insets', btn.dataset.setInsets);
+        document.querySelectorAll('[data-set-insets]').forEach(b => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    // Interactive 3-step RSS Reader text size (S / M / L)
+    const article = document.getElementById('reader-article');
+    const sizeBtns = document.querySelectorAll('[data-reader-size]');
+    const sizes = ['sm', 'md', 'lg'];
+    sizeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        const s = btn.dataset.readerSize;
+        article.setAttribute('data-size', s);
+        sizeBtns.forEach(b => b.classList.toggle('active', b === btn));
+      });
+    });
+    const aaBtn = document.getElementById('aa-cycle-btn');
+    if (aaBtn) {
+      aaBtn.addEventListener('click', () => {
+        const cur = article.getAttribute('data-size') || 'md';
+        const next = sizes[(sizes.indexOf(cur) + 1) % sizes.length];
+        article.setAttribute('data-size', next);
+        sizeBtns.forEach(b => b.classList.toggle('active', b.dataset.readerSize === next));
+      });
+    }
+
+    // Native radio + single Submit handler (never fires on intermediate radio changes)
+    const form = document.getElementById('decision-form');
+    const resultEl = document.getElementById('submit-result');
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const data = new FormData(form);
+      const summary = ['q1', 'q2', 'q3', 'q4'].map(k => `${k.toUpperCase()}=${data.get(k)}`).join(' · ');
+      resultEl.textContent = (root.getAttribute('data-lang') === 'zh' ? '已记录选择: ' : 'Recorded: ') + summary;
+    });
+  })();
+</script>
+</body>
+</html>
