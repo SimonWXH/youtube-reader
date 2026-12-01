@@ -1,0 +1,28 @@
+# Version catalog for the Android client.
+#
+# The Compose line is pinned as a whole by `composeBom`: BOM 2026.11.01 maps
+# Compose 1.13.0 and material3 1.5.0. material3 1.5.0 is the first stable line
+# with the full Material 3 Expressive API (`MaterialExpressiveTheme`,
+# `MotionScheme.expressive()`), and Compose 1.13 requires compileSdk 37 with
+# AGP 9.1.2 or newer. See `android/README.md` for the full reasoning.
+[versions]
+agp = "9.5.3"
+kotlin = "2.4.21"
+composeBom = "2026.11.01"
+activityCompose = "1.13.0"
+junit = "4.13.2"
+
+[libraries]
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-compose-ui = { module = "androidx.compose.ui:ui" }
+junit = { module = "junit:junit", version.ref = "junit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+# AGP 9 compiles Kotlin itself, so there is no `org.jetbrains.kotlin.android`
+# plugin here. The Compose compiler plugin stays, and its version is the Kotlin
+# version the whole build uses: declaring it aligns AGP's Kotlin Gradle plugin
+# to the same release.
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

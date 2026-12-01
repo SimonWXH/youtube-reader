@@ -1,0 +1,100 @@
+# CI for the Android client.
+#
+# The Android counterpart of `.github/workflows/ci.yml`. It builds, lints and
+# unit-tests `android/` on Linux, and it is deliberately a separate workflow:
+# its own trigger, its own concurrency group and no shared job, so a failure on
+# one platform can neither block nor cancel the other. Each platform reports
+# its own required check on a pull request - `verify` for the macOS app, and
+# `android` for this one.
+#
+# Triggers match the macOS gate: `pull_request`, plus `workflow_dispatch` to
+# validate a branch or `main` on demand. There is no `push` trigger, for the
+# same reason as in `ci.yml`: merges here are squash merges, so the commit that
+# lands on `main` carries the tree this job already built and tested.
+#
+# Runner: `ubuntu-latest`. Android builds do not need macOS, and a Linux runner
+# is cheaper and faster than the macOS arm64 runner the app job requires.
+#   - The image ships a JDK and an Android SDK, but neither the SDK platform
+#     this build compiles against nor a build-tools version it can rely on, so
+#     both are installed explicitly below. Relying on the image would make the
+#     gate drift with the image and fail with AGP's opaque "failed to find
+#     target" instead of a useful message.
+#   - JDK 21 is the version the build is verified against, and Gradle comes
+#     from the wrapper committed in `android/`, so CI and a developer's machine
+#     run the same Gradle.
+#   - `gradle/actions/setup-gradle` keeps the Gradle user home and the
+#     configuration cache warm between runs.
+#
+# Cost: one job, no matrix, no emulator. The unit tests are plain JVM tests, so
+# no device image is downloaded or booted; `assembleDebug` proves the app
+# compiles and packages without one.
+
+name: Android
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # `compileSdk = 37` minor 1 (see `android/README.md`) and build-tools
+      # 37.0.0 are what this build needs beyond the runner image. The licenses
+      # are accepted in the image; `yes` lets sdkmanager re-accept them, and the
+      # explicit install makes a missing package a clear failure instead of an
+      # AGP error halfway through configuration.
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "${sdkmanager}" ]; then
+            echo "::error::sdkmanager not found at ${sdkmanager}; the runner image no longer ships the Android command-line tools where this job expects them."
+            exit 1
+          fi
+          yes | "${sdkmanager}" --install "platforms;android-37.1" "build-tools;37.0.0"
+
+      - name: Lint, test and assemble
+        working-directory: android
+        run: ./gradlew --no-daemon lint testDebugUnitTest assembleDebug
+
+      # A failed Gradle run says which task failed but not where to look, and
+      # the lint and test reports live in build output the job would otherwise
+      # throw away.
+      - name: Upload lint and test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-reports
+          path: |
+            android/app/build/reports/**
+            android/app/build/test-results/**
+          if-no-files-found: ignore
+
+      - name: Summarize a failed run
+        if: failure()
+        run: |
+          {
+            echo "## Android verification failed"
+            echo
+            echo "The \`android\` job runs \`./gradlew --no-daemon lint testDebugUnitTest assembleDebug\` in \`android/\`."
+            echo "Read the failing task's log above; the lint report (\`lint-results-debug.txt\`) and the unit-test"
+            echo "results are attached to this run as the \`android-reports\` artifact."
+          } >> "${GITHUB_STEP_SUMMARY}"
