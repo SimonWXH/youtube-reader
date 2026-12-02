@@ -2167,7 +2167,7 @@
           const feed = i % 2 === 0 ? 'Extremely Long Engineering Blog & Architecture Weekly Newsletter' : 'Go Blog';
           const bg = i % 3 === 0 ? '#1d7a34' : (i % 3 === 1 ? '#2f6699' : '#8a6224');
           const starred = i % 5 === 0 ? starSvg : '';
-          if (minutesAgo <= 24 * 60) todayCount++;
+          if (!isRead && minutesAgo <= 24 * 60) todayCount++;
           if (starred) starredCount++;
           if (!isRead) unreadCount++;
           const unreadDot = isRead ? '' : '<span class="unwatched-dot"></span>';
@@ -2231,12 +2231,12 @@
 
     // Empty 6-variant switcher
     const emptyVariants = {
-      setup: { label: 'EmptySetup', titleEn: 'Set up YouTube Reader', titleZh: '配置 YouTube Reader', bodyEn: 'Add a YouTube Data API key in Settings to start following channels.', bodyZh: '在设置中添加 YouTube Data API key 以开始订阅频道。', btnEn: 'Open Settings…', btnZh: '打开设置…', cls: 'primary' },
-      addChannels: { label: 'EmptyAddChannels', titleEn: 'Add your channels', titleZh: '添加你的频道', bodyEn: 'Add a YouTube channel by link or handle to get started.', bodyZh: '通过频道链接或 handle 添加 YouTube 频道以开始使用。', btnEn: 'Add channel…', btnZh: '添加频道…', cls: 'primary' },
-      noVideos: { label: 'EmptyNoVideos', titleEn: 'No videos yet', titleZh: '暂无视频', bodyEn: 'Refresh to check your subscriptions for new videos.', bodyZh: '刷新以检查订阅频道的新视频。', btnEn: 'Refresh now', btnZh: '立即刷新', cls: 'primary' },
-      favorites: { label: 'EmptyFavorites', titleEn: 'No favorites yet', titleZh: '暂无收藏', bodyEn: 'Choose Favorite on a video to keep it here.', bodyZh: '在视频上点击收藏即可保留在这里。', btnEn: 'Browse videos', btnZh: '浏览视频', cls: 'tonal' },
-      filtered: { label: 'EmptyFiltered', titleEn: 'No videos match your filters', titleZh: '没有符合筛选条件的视频', bodyEn: 'Clear the search and filters to see every video here.', bodyZh: '清除搜索与筛选条件以查看全部视频。', btnEn: 'Clear filters', btnZh: '清除筛选', cls: 'outlined' },
-      channel: { label: 'EmptyChannel', titleEn: 'No recent videos from this channel', titleZh: '该频道近期无更新', bodyEn: 'This channel has not uploaded lately. Load its history to see earlier videos.', bodyZh: '这个频道最近没有上传。可以载入它的历史视频，查看更早的内容。', btnEn: 'Load history videos', btnZh: '立即抓取历史视频', cls: 'primary' }
+      setup: { label: 'EmptySetup', titleEn: 'Set up YouTube Reader', titleZh: '配置 YouTube Reader', bodyEn: 'Add a YouTube Data API key in Settings to start following channels.', bodyZh: '在设置中添加 YouTube Data API key 以开始订阅频道。', btnEn: 'Open Settings…', btnZh: '打开设置…', cls: 'primary', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/></svg>' },
+      addChannels: { label: 'EmptyAddChannels', titleEn: 'Add your channels', titleZh: '添加你的频道', bodyEn: 'Add a YouTube channel by link or handle to get started.', bodyZh: '通过频道链接或 handle 添加 YouTube 频道以开始使用。', btnEn: 'Add channel…', btnZh: '添加频道…', cls: 'primary', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M4 13h4l2 3h4l2-3h4"/><line x1="12" y1="3" x2="12" y2="11"/><polyline points="8.5 7.5 12 11 15.5 7.5"/></svg>' },
+      noVideos: { label: 'EmptyNoVideos', titleEn: 'No videos yet', titleZh: '暂无视频', bodyEn: 'Refresh to check your subscriptions for new videos.', bodyZh: '刷新以检查订阅频道的新视频。', btnEn: 'Refresh now', btnZh: '立即刷新', cls: 'primary', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor" stroke="none"/></svg>' },
+      favorites: { label: 'EmptyFavorites', titleEn: 'No favorites yet', titleZh: '暂无收藏', bodyEn: 'Choose Favorite on a video to keep it here.', bodyZh: '在视频上点击收藏即可保留在这里。', btnEn: 'Browse videos', btnZh: '浏览视频', cls: 'tonal', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' },
+      filtered: { label: 'EmptyFiltered', titleEn: 'No videos match your filters', titleZh: '没有符合筛选条件的视频', bodyEn: 'Clear the search and filters to see every video here.', bodyZh: '清除搜索与筛选条件以查看全部视频。', btnEn: 'Clear filters', btnZh: '清除筛选', cls: 'outlined', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' },
+      channel: { label: 'EmptyChannel', titleEn: 'No recent videos from this channel', titleZh: '该频道近期无更新', bodyEn: 'This channel has not uploaded lately. Load its history to see earlier videos.', bodyZh: '这个频道最近没有上传。可以载入它的历史视频，查看更早的内容。', btnEn: 'Load history videos', btnZh: '立即抓取历史视频', cls: 'primary', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor" stroke="none"/></svg>' }
     };
     document.querySelectorAll('[data-empty-variant]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -2244,6 +2244,7 @@
         const v = emptyVariants[btn.dataset.emptyVariant];
         document.getElementById('empty-variant-label').textContent = v.label;
         const body = document.getElementById('empty-state-body');
+        body.firstElementChild.innerHTML = v.icon;
         const icon = body.firstElementChild.outerHTML;
         body.innerHTML = `${icon}<strong style="font-size:17px"><span class="en">${v.titleEn}</span><span class="zh">${v.titleZh}</span></strong><p style="margin:0;font-size:13px;color:var(--yt-muted)"><span class="en">${v.bodyEn}</span><span class="zh">${v.bodyZh}</span></p><div class="state-actions"><button type="button" class="m3e-btn ${v.cls}"><span class="en">${v.btnEn}</span><span class="zh">${v.btnZh}</span></button></div>`;
       });
