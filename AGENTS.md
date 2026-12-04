@@ -1,47 +1,65 @@
 # AGENTS.md
 
-The rules below are settled decisions for this repository, not suggestions. Follow them; do not re-derive or contradict them.
+下面这些是本仓库已经定下来的决定，不是建议。照着做，不要重新推导，也不要与之相悖。
 
-## Overview and architecture
+## 项目概览
 
-- YouTube Reader is an open-source, two-platform YouTube subscription reader for daily personal use: a native macOS client in Go/MyGo plus a native Android client.
-- Core model: local-first, YouTube Data API v3 integration, channel avatars, standard long-form videos (Shorts filtered out), with optional RSS aggregation.
-- All work stays inside the public repository `SimonWXH/youtube-reader`.
-- Dual-platform by default: every feature is expected on both macOS and Android, with synced data (read state, favorites, and later notes and annotations). Shipping on one platform first is fine when that is the stated plan, but its data model and interactions must not block the other platform or the sync model later.
+- YouTube Reader 是一个开源的、双平台的 YouTube 订阅阅读器，供个人日常使用：macOS 原生客户端用 Go/MyGo，Android 用原生客户端。
+- 核心模型：本地优先，接 YouTube Data API v3，带频道头像，只处理标准长视频（过滤掉 Shorts），可选接入 RSS 聚合。
+- 所有工作只发生在公开仓库 `SimonWXH/youtube-reader` 内。
+- 默认双平台：每个功能都期望在 macOS 和 Android 上都有，并且数据同步。在计划明确的前提下可以先只上一个平台，但它的数据模型和交互不能挡住另一个平台，也不能挡住后续的同步模型。
 
-## Quality bar and design principles
+## 开工前：技能与隔离副本
 
-- Commercial-grade bar: treat this as commercial-grade software despite personal use, holding UI/UX standards above comparable utility apps, and make the owner's near-obsessive standard the acceptance bar - every detail must be right, not merely functional.
-- Pixel perfection across the shipping UI: spacing, alignment, borders, typography, dark mode, window resizing, button styles, the status popover, the detail pane, the settings screen, the top-right refresh and settings controls, and every control state - hover, pressed, focused, active, disabled, loading, empty, error.
-- Bilingual interfaces: English and 简体中文, with an in-app language switch in settings, defaulting to English.
+- 隔离副本不携带本机第三方技能，开工前先从主克隆的 `.agents/skills/` 整个复制到副本的同一路径（派工方会给出主克隆完整路径），随后 `git status` 必须仍然干净。
+- 只复制第三方技能；项目自写的技能（`youtube-reader-build-and-run`、`youtube-reader-android-design`）是跟踪文件，副本自带。
 
-## Build, test, and package (macOS)
+## 代码仓库布局
 
-- Built with the MyGo toolchain and macOS Command Line Tools; there is no Xcode project.
-- `make build`: compiles the helper into `resources/darwin`, builds the app with `mygo build`, and signs `dist/darwin-arm64/YouTube Reader.app` via `Scripts/sign-app.sh` (using the `SIGN_IDENTITY` identity when installed, or ad-hoc fallback).
-- `make test`: `go vet ./...` and `go test ./...`.
-- `make dmg`: packages the signed bundle and an `/Applications` symlink into a compressed disk image.
-- `make run`: builds the app bundle and launches it via `open`.
-- `make clean`: removes `dist/` and the staged helper binary.
-- Local signing identity: ad-hoc signatures change on every build, causing macOS to treat each reinstall as a new background item and re-prompt that `ytreader-helper` can run in the background. Signing with a stable local self-signed Code Signing certificate (CN `YouTube Reader Local Signing`) lets macOS recognize reinstalls as the same program; CI, other clones without that certificate, and public release DMGs remain ad-hoc signed. On a new development machine, create that certificate in the local keychain first (see `README.md` build instructions).
+- 仓库根目录是 macOS 端的扁平 Go 包（`app.go`、`detail.go`、`addsubscription.go`、`app_rss.go`、`backfill.go` 等），入口与界面都在这一层。
+- `core/`：数据模型、频道引用、收藏、回填、本地存储与平台相关的锁文件，可独立测试。
+- `android/`：独立的 Gradle 工程，含 `:app` 模块，构建命令必须在该目录内执行。
+- `assets/`、`resources/darwin`：图标与打包资源；`dist/`：构建产物，不入库。
+- `Scripts/`：签名等打包脚本；`.github/workflows/`：`ci.yml`（macOS）、`android.yml`、`release.yml`。
+- `docs/android/`：Android 设计文档与对照记录，见 `youtube-reader-android-design` 技能。
 
-## Local app delivery
+## 核心术语
 
-- A merged pull request is not delivery: this project ships as a locally built Mac app. After landing changes:
-  1. Quit the running app cleanly (`kill -TERM <pid>` if unresponsive).
-  2. Run `make build` for a fresh bundle.
-  3. Replace `/Applications/YouTube Reader.app` with `dist/darwin-arm64/YouTube Reader.app` via `ditto`.
-  4. Verify the installed binary carries the expected change (matching hash or a literal unique to it) before reporting completion.
-  5. Batch multiple landed changes into one rebuild and install cycle.
-- A change is not "shipped", "done", or "delivered" until step 4 passes; when a PR has only just merged, report it as merged and not yet installed.
+- **频道 / 订阅**：一个 YouTube 频道及其在本地的订阅条目，是应用的一等对象。
+- **ChannelRef**：粘贴进来的一段频道引用。在询问 YouTube 之前，它可能是频道 ID、handle、旧式用户名，或一个指向频道主页的视频。
+- **刷新**：只读取最近 30 天的上传，因此长期不发片的频道刷新后可能一无所获。
+- **回填（backfill）**：按需向更早的历史继续翻页读取，并把读到的内容入库。
+- **已读 / 收藏**：单条视频在两个平台之间同步的阅读状态与收藏标记。
+- **RSS 聚合**：在 Data API 之外的补充数据源，用于订阅源内容的聚合。
+- **双语词条**：界面文案以英文与简体中文成对存在，设置里可切换，默认英文。
 
-## Delivery and PR rules
+## 重要组件逻辑
 
-- Delivery posture: `no-mistakes +yolo`.
-- Every pull request reports the required `verify` check via GitHub Actions CI (`.github/workflows/ci.yml`); Markdown-only changes skip build and tests. When handing off or reporting a PR, state its real check result and merge state, including pending, failing, cancelled, or never-reported checks.
-- Single-purpose PRs: one pull request does one thing; never bundle independent features, fixes or refactors.
+- 抓取路径分两种：主动刷新只看近期上传；历史内容靠回填按页补。两条路径写的是同一个本地库，不能出现只存在于内存的中间状态。
+- 本地库是唯一权威：界面读的是本地模型，网络结果先落库再反映到界面，所以断网时界面不应变成空白。
+- 同一时刻只允许一个实例写入本地库，跨平台用文件锁（`core/flock_*.go`）保证。
+- 数据模型必须同时容纳 macOS 与 Android，新增字段要考虑另一端读到旧数据时的行为。
 
-## Maintaining this file
+## 端到端测试流程
 
-- Keep this file to knowledge useful to almost every future agent session; do not restate what the codebase already shows - point to the authoritative file or command.
-- Prefer rewriting or pruning existing entries over appending new ones, and keep entries concise while preserving this bar for all agents.
+- 单测与静态检查是门槛：macOS 侧 `make test`，Android 侧 `lint testDebugUnitTest assembleDebug`；具体命令见 `youtube-reader-build-and-run` 技能。
+- 打包验证由 CI 完成（`make dmg` 加 `hdiutil verify`），本地不重复，除非改动本身触及打包。
+- 交付验收：装进 `/Applications` 后，用既有本地数据核对关键路径（订阅列表、详情、已读与收藏、刷新与回填的翻页、语言切换）。**不把“联网真实抓取一次订阅”列为必做步骤**；只有任务说明明确要求时才做，并把结果写进交付说明。
+- Android 侧验收：390x844 下逐屏截图对照，浅色/深色 × 中/英，标准见 `youtube-reader-android-design` 技能。
+- 构建、打包、签名与本地安装的具体命令见 `youtube-reader-build-and-run` 技能。
+
+## 开发约定与质量标准
+
+- 商业级标准：虽然是个人使用，仍按商业级软件对待，UI/UX 水准要高于同类工具，以项目所有者近乎苛刻的标准作为验收线，每个细节都必须对，而不仅仅是能用。
+- 上线界面做到像素级完整：间距、对齐、边框、字体、深色模式、窗口缩放、按钮样式、状态弹层、详情面板、设置页，以及每一个控件的状态（悬停、按下、聚焦、激活、禁用、加载中、空状态、错误）。
+- 界面双语：英文与简体中文，设置里提供语言开关，默认英文。
+- 单一目的 PR：一个 PR 只做一件事，绝不把相互独立的功能、修复或重构捆在一起。
+- 交付姿态：`no-mistakes +yolo`；每个 PR 都要通过 CI 报出必需的 `verify` 检查，纯 Markdown 改动跳过构建与测试。交接或汇报 PR 时，要说清真实的检查结果与合并状态。
+- 合并 PR 不等于交付：本地构建、安装、验证都完成才算，步骤见 `youtube-reader-build-and-run` 技能。
+- Android 端的设计决策不得脱离 `youtube-reader-android-design` 技能的契约。
+
+## 维护本文件
+
+- 本文件只保留对以后几乎每个 agent 会话都有用的知识；不要重复代码本身已经说明的东西，指向权威文件、命令或技能即可。
+- 只在与特定任务类型相关时才需要的操作步骤，应该放进项目级技能，而不是堆在这里。
+- 优先改写或删减已有条目，而不是不断追加。
