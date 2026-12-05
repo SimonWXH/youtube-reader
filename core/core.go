@@ -197,15 +197,6 @@ func MergeSync(states ...SyncState) SyncState {
 	has := false
 	rssStates := make([]RSSSyncState, 0, len(states))
 	for _, s := range states {
-		// Clone before normalizing: a merge must never mutate either input,
-		// including the RSS maps an older caller may still be using.
-		if s.RSS != nil {
-			rss := s.RSS.Clone()
-			if rss.DeviceID == "" {
-				rss.DeviceID = s.DeviceID
-			}
-			s.RSS = rss
-		}
 		normalizeSync(&s)
 		rssStates = append(rssStates, *s.RSS)
 		if !has {

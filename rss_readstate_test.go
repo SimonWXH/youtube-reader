@@ -1244,3 +1244,51 @@ func TestRSSSyncSaveWritesTheFileWhenTheStoreFails(t *testing.T) {
 		t.Fatal("the sync file lost this device's own video read")
 	}
 }
+
+// TestRSSReloadSucceedsWhenTheStoreCannotTakeTheSyncedRead covers the reload's
+// answer to a store that refuses the apply's write: absorbing another device's
+// read is local bookkeeping, so a busy or read-only store must neither fail the
+// reload nor skip the unread counts that follow it.
+func TestRSSReloadSucceedsWhenTheStoreCannotTakeTheSyncedRead(t *testing.T) {
+	a := newTestApp(t, t.TempDir())
+	t.Cleanup(func() { a.Close() })
+	ctx := context.Background()
+	now := time.Now().UnixMilli()
+
+	feed := core.RSSFeed{ID: "feed-ro", FeedURL: "https://feeds.example.com/ro.xml", Title: "Read only", UpdatedAt: now}
+	if err := a.Store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatalf("save the feed: %v", err)
+	}
+	if err := a.Store.SaveRSSArticles(ctx, []core.RSSArticle{{
+		ID: "art-ro", FeedID: feed.ID, Title: "An article", Link: "https://feeds.example.com/ro/0",
+		PublishedAt: time.Now().Add(-time.Hour).Format(time.RFC3339),
+		Snippet:     "A snippet long enough to fill both summary lines of the row.",
+		UpdatedAt:   now,
+	}}); err != nil {
+		t.Fatalf("save the article: %v", err)
+	}
+	if err := a.ReloadRSS(); err != nil {
+		t.Fatalf("reload rss: %v", err)
+	}
+
+	a.Sync.DeviceID = a.DeviceID
+	a.Sync.MarkRSSReads([]string{"art-ro"}, now)
+	if _, err := a.Store.DB().Query(ctx, `PRAGMA query_only = ON`); err != nil {
+		t.Fatalf("make the store refuse writes: %v", err)
+	}
+
+	a.RSCCountReloads = 0
+	if err := a.ReloadRSS(); err != nil {
+		t.Fatalf("a store that cannot take the read failed the reload: %v", err)
+	}
+	if a.RSCCountReloads == 0 {
+		t.Fatal("the reload skipped the unread counts after the store refused the read")
+	}
+	stored, err := a.Store.GetRSSArticle(ctx, "art-ro")
+	if err != nil || stored == nil || stored.Read {
+		t.Fatalf("the store took a read it refused: %v %+v", err, stored)
+	}
+	if !a.Sync.IsRSSRead("art-ro") {
+		t.Fatal("the merged read left the sync state after the store refused it")
+	}
+}

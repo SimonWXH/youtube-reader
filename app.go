@@ -1103,9 +1103,7 @@ func (a *App) SaveSync() error {
 			a.Sync = core.MergeSync(current, a.Sync)
 		}
 	}
-	if err := a.applySyncedRSSReads(now); err != nil {
-		log.Printf("apply synced RSS reads: %v", err)
-	}
+	a.applySyncedRSSReads(now)
 	if a.Sync.UpdatedAt < now {
 		a.Sync.UpdatedAt = now
 	}

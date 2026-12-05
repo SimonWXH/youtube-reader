@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"sort"
@@ -98,13 +99,13 @@ func (a *App) ReloadRSS() error {
 	a.RSSGroups = orderRSSGroups(groups, a.settingsSnapshot().RSSGroupOrder)
 	a.RSSArticles = articles
 	a.selectedRSSCache = nil
-	applyErr := a.applySyncedRSSReads(a.clockNow().UnixMilli())
+	a.applySyncedRSSReads(a.clockNow().UnixMilli())
 	// A reload follows a fetch settling or a refresh rather than the reader
 	// changing the view, so the unread column keeps the rows it already has and
 	// gains the articles the library has gained.
 	a.mergeRSSUnreadMembership()
 	a.reloadRSSCounts()
-	return applyErr
+	return nil
 }
 
 // applySyncedRSSReads makes the merged sync file's read vector visible in the
@@ -112,10 +113,12 @@ func (a *App) ReloadRSS() error {
 // reads the library still shows unread are written, which is the whole diff a
 // sync load can add, so a reload never rewrites the read history it already
 // holds. It only marks articles read, so a stale or older file can never bring
-// one back unread.
-func (a *App) applySyncedRSSReads(now int64) error {
+// one back unread. A store that refuses the write is logged: the read stays in
+// the merged state and the next pass takes it in, so it never fails the work
+// that asked for it.
+func (a *App) applySyncedRSSReads(now int64) {
 	if a.Store == nil || a.Sync.RSS == nil {
-		return nil
+		return
 	}
 	synced := make(map[string]bool, 8)
 	ids := make([]string, 0, 8)
@@ -131,10 +134,11 @@ func (a *App) applySyncedRSSReads(now int64) error {
 		ids = append(ids, art.ID)
 	}
 	if len(ids) == 0 {
-		return nil
+		return
 	}
 	if _, err := a.Store.MarkRSSArticlesRead(context.Background(), core.RSSReadScope{ArticleIDs: ids}, a.DeviceID, true, now); err != nil {
-		return err
+		log.Printf("apply synced RSS reads: %v", err)
+		return
 	}
 	for i := range a.RSSArticles {
 		if !synced[a.RSSArticles[i].ID] {
@@ -150,7 +154,6 @@ func (a *App) applySyncedRSSReads(now int64) error {
 		art.UpdatedAt = now
 	}
 	a.reloadRSSCounts()
-	return nil
 }
 
 // reloadRSSCounts reloads the unread and starred totals the RSS sidebar shows.
