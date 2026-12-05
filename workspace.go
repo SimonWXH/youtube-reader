@@ -794,12 +794,14 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 		Transition(mui.Fade).Role(ui.RoleListItem).Label(art.Title)
 
 	row.ContextMenu(func(m *ui.Menu) {
-		readLabel := "Mark as Read"
-		if zh {
-			readLabel = "标记为已读"
-		}
-		if m.Item(readLabel).Chosen() {
-			w.markRSSArticleRead(c, art)
+		if !art.Read {
+			readLabel := "Mark as Read"
+			if zh {
+				readLabel = "标记为已读"
+			}
+			if m.Item(readLabel).Chosen() {
+				w.markRSSArticleRead(c, art)
+			}
 		}
 		starLabel := "Star"
 		if zh {

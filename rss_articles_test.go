@@ -419,8 +419,8 @@ func TestRSSArticlesUIInteraction(t *testing.T) {
 	if _, ok := tt.Find("Unread: Quantum Computing Advances"); ok {
 		t.Error("the read article still shows its unread dot")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Read (M)"); !ok {
-		t.Fatalf("the reader's read action offers the one way forward: %v", rssHeaderActionNames(t, tt))
+	if info := rssHeaderAction(t, tt, "Mark as Read (M)"); !info.Disabled || info.Description != "Read" {
+		t.Fatalf("the reader's read action on the read article = %+v, want it disabled and describing Read", info)
 	}
 	listed := false
 	for _, art := range a.VisibleRSSArticles() {
@@ -473,31 +473,32 @@ func TestRSSArticlesUIInteraction(t *testing.T) {
 		t.Fatalf("a read article stayed read, unread count = %d, want 0", got)
 	}
 
-	// 8. The row's menu offers only the one read action and keeps the row's
-	// place in the column. There is no unread command for the menu to offer.
+	// 8. The row's menu of a read article has no read command left to offer,
+	// only the star, and the row keeps its place in the column.
 	if err := tt.RightClick("Quantum Computing Advances"); err != nil {
 		t.Fatalf("right-click article row: %v", err)
 	}
 	items := tt.Menu()
-	if !slices.Contains(items, "Mark as Read") {
-		t.Fatalf("the read row's menu %q has no read entry", items)
+	if slices.Contains(items, "Mark as Read") {
+		t.Fatalf("the read row's menu %q still offers a read it already has", items)
 	}
 	if slices.Contains(items, "Mark as Unread") {
 		t.Fatalf("the read row's menu %q still offers unread", items)
 	}
-	if err := tt.ChooseMenuItem("Mark as Read"); err != nil {
-		t.Fatalf("choose 'Mark as Read': %v", err)
+	if !slices.Contains(items, "Star") {
+		t.Fatalf("the read row's menu %q has no star entry", items)
 	}
+	tt.CloseMenu()
 	tt.Frame()
 	storedMenu, err := a.Store.GetRSSArticle(ctx, "art-1")
 	if err != nil || storedMenu == nil || !storedMenu.Read {
-		t.Fatalf("art-1 should still be read via context menu: %v %+v", err, storedMenu)
+		t.Fatalf("art-1 should still be read: %v %+v", err, storedMenu)
 	}
 	if got := a.RSSUnreadCount(""); got != 0 {
-		t.Fatalf("unread count after the menu's read = %d, want 0", got)
+		t.Fatalf("unread count = %d, want 0", got)
 	}
 	if !tt.HasText("0 unread") {
-		t.Fatalf("header should show '0 unread' after the menu's read: texts = %v", tt.Texts())
+		t.Fatalf("header should show '0 unread': texts = %v", tt.Texts())
 	}
 	listed = false
 	for _, art := range a.VisibleRSSArticles() {
@@ -506,27 +507,26 @@ func TestRSSArticlesUIInteraction(t *testing.T) {
 		}
 	}
 	if !listed {
-		t.Error("the article left the column the menu kept it in")
+		t.Error("the article left the column")
 	}
 	if _, ok := tt.Find("Unread: Quantum Computing Advances"); ok {
 		t.Error("the read article still shows its unread dot")
 	}
 	if a.SelectedRSSArticleID != "art-1" {
-		t.Fatalf("marking the open article read moved the selection to %q", a.SelectedRSSArticleID)
+		t.Fatalf("opening the menu on the open article moved the selection to %q", a.SelectedRSSArticleID)
 	}
 
-	// 9. The reader's own control keeps the article read: it offers the same
-	// one-way command whether the row is read or not.
-	if err := tt.Click("Mark as Read (M)"); err != nil {
-		t.Fatalf("click the reader's read action: %v", err)
+	// 9. The reader's own control states the read instead of offering it again:
+	// on an article already read it is disabled and names the state.
+	if info := rssHeaderAction(t, tt, "Mark as Read (M)"); !info.Disabled || info.Description != "Read" {
+		t.Fatalf("the reader's read control on the read article = %+v, want it disabled and describing Read", info)
 	}
-	tt.Frame()
 	storedMenu, err = a.Store.GetRSSArticle(ctx, "art-1")
 	if err != nil || storedMenu == nil || !storedMenu.Read {
-		t.Fatalf("art-1 should stay read via the reader control: %v %+v", err, storedMenu)
+		t.Fatalf("art-1 should stay read: %v %+v", err, storedMenu)
 	}
 	if got := a.RSSUnreadCount(""); got != 0 {
-		t.Fatalf("unread count after the reader's read = %d, want 0", got)
+		t.Fatalf("unread count = %d, want 0", got)
 	}
 	if _, ok := tt.Find("Unread: Quantum Computing Advances"); ok {
 		t.Error("the read article still shows its unread dot")
@@ -896,31 +896,29 @@ func TestRSSScenariosEndToEnd(t *testing.T) {
 			t.Errorf("store did not persist Read=true and ReadAt > 0: %+v", stored)
 		}
 
-		// The row's own menu offers only the read action; choosing it keeps
-		// the store, the count and the row's dot where they are.
+		// The row's own menu of a read article offers no read command, so the
+		// store, the count and the row's dot stay where they are.
 		if err := tt.RightClick("Go 1.25 Runtime Scheduler and Memory Management Enhancements"); err != nil {
 			t.Fatalf("right-click article row: %v", err)
 		}
 		menu := tt.Menu()
-		if !slices.Contains(menu, "Mark as Read") {
-			t.Fatalf("the row's menu %q has no read entry", menu)
+		if slices.Contains(menu, "Mark as Read") {
+			t.Fatalf("the row's menu %q still offers a read it already has", menu)
 		}
 		if slices.Contains(menu, "Mark as Unread") {
 			t.Fatalf("the row's menu %q still offers unread", menu)
 		}
-		if err := tt.ChooseMenuItem("Mark as Read"); err != nil {
-			t.Fatalf("choose 'Mark as Read': %v", err)
-		}
+		tt.CloseMenu()
 		tt.Frame()
 
 		if count := a.RSSUnreadCount(""); count != 0 {
-			t.Fatalf("after the menu's read, in-memory unread count = %d, want 0", count)
+			t.Fatalf("after the menu, in-memory unread count = %d, want 0", count)
 		}
 		if !tt.HasText("0 unread") {
 			t.Errorf("header should show '0 unread', texts = %v", tt.Texts())
 		}
 		if a.SelectedRSSArticleID != "art-103" {
-			t.Fatalf("the menu's read moved the selection to %q", a.SelectedRSSArticleID)
+			t.Fatalf("the menu moved the selection to %q", a.SelectedRSSArticleID)
 		}
 		storedRead, err := a.Store.GetRSSArticle(ctx, "art-103")
 		if err != nil || storedRead == nil || !storedRead.Read || storedRead.ReadAt == 0 {
@@ -930,13 +928,12 @@ func TestRSSScenariosEndToEnd(t *testing.T) {
 			t.Errorf("the read article still shows its unread dot")
 		}
 
-		// The reader's own control also keeps the article read.
-		if err := tt.Click("Mark as Read (M)"); err != nil {
-			t.Fatalf("click the reader's read action: %v", err)
+		// The reader's own control states the read instead of taking it back.
+		if info := rssHeaderAction(t, tt, "Mark as Read (M)"); !info.Disabled || info.Description != "Read" {
+			t.Fatalf("the reader's read control on the read article = %+v, want it disabled and describing Read", info)
 		}
-		tt.Frame()
 		if count := a.RSSUnreadCount(""); count != 0 {
-			t.Fatalf("after the reader's read, unread count = %d, want 0", count)
+			t.Fatalf("after the reader control, unread count = %d, want 0", count)
 		}
 		storedRead, err = a.Store.GetRSSArticle(ctx, "art-103")
 		if err != nil || storedRead == nil || !storedRead.Read || storedRead.ReadAt == 0 {

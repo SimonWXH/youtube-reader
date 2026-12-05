@@ -988,23 +988,28 @@ func rssActionFace(el ui.Element, t mui.Tokens) func(p *ui.Painter, r ui.Rect) {
 	}
 }
 
-// rssReadAction marks the open article read. A hollow circle shows an unread
-// article and a filled accent circle one already read, the pair NetNewsWire's
-// list uses; both offer the one way forward, never a way back to unread.
+// rssReadAction is the open article's read state. A hollow circle offers the one
+// way forward while the article is unread; once it is read the box takes the
+// disabled face and a filled circle, and says the state, because no press can
+// change it.
 func (w *Window) rssReadAction(c *ui.Context, t mui.Tokens, art core.RSSArticle) ui.Element {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
-	label, glyph := "Mark as Read (M)", "circle"
+	label := "Mark as Read (M)"
 	if zh {
 		label = "标记为已读 (M)"
 	}
-	color := t.Muted
+	spec := rssHeaderActionSpec{key: "rss-reader-read", label: label, glyph: "circle"}
 	if art.Read {
-		glyph, color = "largecircle.fill.circle", t.Accent
+		spec.glyph = "largecircle.fill.circle"
+		spec.disabled = true
+		spec.tooltip = "Read"
+		if zh {
+			spec.tooltip = "已读"
+		}
+	} else {
+		spec.onClick = func() { w.markRSSArticleRead(c, art) }
 	}
-	return w.rssHeaderAction(c, t, rssHeaderActionSpec{
-		key: "rss-reader-read", label: label, glyph: glyph, color: color,
-		onClick: func() { w.markRSSArticleRead(c, art) },
-	})
+	return w.rssHeaderAction(c, t, spec)
 }
 
 // rssStarAction is the header's star toggle: it fills and takes the accent while

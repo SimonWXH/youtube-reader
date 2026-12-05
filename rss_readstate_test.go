@@ -247,8 +247,8 @@ func TestRSSRestoredSelectionMarksNothingRead(t *testing.T) {
 	if _, ok := tt.Find("Unread: The Quiet Return of the Open Feed"); !ok {
 		t.Fatalf("the restored article lost its unread dot: %v", tt.Texts())
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Read (M)"); !ok {
-		t.Fatalf("the reader control does not offer the read: %q", rssHeaderActionNames(t, tt))
+	if info := rssHeaderAction(t, tt, "Mark as Read (M)"); info.Disabled {
+		t.Fatalf("the reader control on the unread article = %+v, want it enabled", info)
 	}
 	saveRSSReadStateScreenshot(t, tt, "10-restored-selection-keeps-unread.png")
 
@@ -281,8 +281,8 @@ func TestRSSReaderToolbarAndListAgreeOnTheReadState(t *testing.T) {
 	if _, ok := tt.Find("Unread: The Quiet Return of the Open Feed"); ok {
 		t.Fatal("the list still draws the unread dot of an opened article")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Read (M)"); !ok {
-		t.Fatalf("the reader control offers the one-way read: %q", rssHeaderActionNames(t, tt))
+	if info := rssHeaderAction(t, tt, "Mark as Read (M)"); !info.Disabled || info.Description != "Read" {
+		t.Fatalf("the reader control on the read article = %+v, want it disabled and describing Read", info)
 	}
 	if got := a.RSSTotalUnread; got != before-1 {
 		t.Fatalf("the unread total = %d after opening an article, want %d", got, before-1)
@@ -294,15 +294,15 @@ func TestRSSReaderToolbarAndListAgreeOnTheReadState(t *testing.T) {
 	if _, ok := tt.Find("Unread: The Quiet Return of the Open Feed"); ok {
 		t.Fatal("M brought the article back to unread")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Read (M)"); !ok {
-		t.Fatalf("the reader control still offers the read: %q", rssHeaderActionNames(t, tt))
+	if info := rssHeaderAction(t, tt, "Mark as Read (M)"); !info.Disabled || info.Description != "Read" {
+		t.Fatalf("the reader control after M = %+v, want it disabled and describing Read", info)
 	}
 	if got := a.RSSTotalUnread; got != before-1 {
 		t.Fatalf("the unread total = %d after M, want %d", got, before-1)
 	}
 	saveRSSReadStateScreenshot(t, tt, "03a-M-keeps-read.png")
 
-	// The toolbar control is that same one-way action.
+	// The toolbar control states the read rather than offering it again.
 	if err := tt.Click("Mark as Read (M)"); err != nil {
 		t.Fatalf("click the reader's read control: %v", err)
 	}
@@ -310,8 +310,8 @@ func TestRSSReaderToolbarAndListAgreeOnTheReadState(t *testing.T) {
 	if _, ok := tt.Find("Unread: The Quiet Return of the Open Feed"); ok {
 		t.Fatal("the list drew an unread dot after the read control")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Read (M)"); !ok {
-		t.Fatalf("the reader control still offers the read: %q", rssHeaderActionNames(t, tt))
+	if info := rssHeaderAction(t, tt, "Mark as Read (M)"); !info.Disabled || info.Description != "Read" {
+		t.Fatalf("the reader control after the press = %+v, want it disabled and describing Read", info)
 	}
 	if got := a.RSSTotalUnread; got != before-1 {
 		t.Fatalf("the unread total = %d after the toolbar read, want %d", got, before-1)
