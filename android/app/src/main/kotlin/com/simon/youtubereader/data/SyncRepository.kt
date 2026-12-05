@@ -200,8 +200,9 @@ class SyncRepository(private val context: Context) {
         name == SyncFile.SYNC_FILE_NAME || isConflictCopy(name) || name.startsWith("base~") && name.endsWith(".json")
 
     private fun isConflictCopy(name: String): Boolean {
-        if (name == SyncFile.SYNC_FILE_NAME) return false
-        return name.contains(".sync-conflict-")
+        val syncName = SyncFile.SYNC_FILE_NAME
+        return name.startsWith("$syncName.sync-conflict-") ||
+            (name.startsWith("${syncName.removeSuffix(".json")}.sync-conflict-") && name.endsWith(".json"))
     }
 
     private data class Document(val name: String, val uri: Uri)

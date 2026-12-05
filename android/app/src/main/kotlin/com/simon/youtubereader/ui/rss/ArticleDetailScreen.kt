@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -31,6 +32,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -51,11 +54,15 @@ import androidx.compose.ui.zIndex
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.ArticleItem
 
+/** Space the bottom floating toolbar occupies, shared by the scroll padding and the snackbar. */
+private val FloatingToolbarSpace = 96.dp
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ArticleDetailScreen(
     article: ArticleItem,
     isRead: Boolean,
+    snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onMarkRead: () -> Unit,
     modifier: Modifier = Modifier,
@@ -76,6 +83,14 @@ fun ArticleDetailScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .navigationBarsPadding()
+                    .padding(bottom = FloatingToolbarSpace),
+            )
+        },
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.article_detail_title)) },
@@ -159,7 +174,7 @@ fun ArticleDetailScreen(
             }
             Spacer(Modifier.height(16.dp))
             Text(stringResource(R.string.original_unavailable), style = bodyStyle)
-            Spacer(Modifier.height(96.dp))
+            Spacer(Modifier.height(FloatingToolbarSpace))
         }
         }
     }

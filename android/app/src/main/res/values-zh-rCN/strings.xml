@@ -3,10 +3,10 @@
     <string name="app_name">YouTube Reader</string>
 
     <!-- Navigation -->
-    <string name="nav_videos">Videos</string>
+    <string name="nav_videos">视频</string>
     <string name="nav_rss">RSS</string>
     <string name="nav_settings">设置</string>
-    <string name="title_videos">Videos</string>
+    <string name="title_videos">视频</string>
     <string name="title_rss">RSS 文章</string>
     <string name="title_settings">设置</string>
 

@@ -1,6 +1,5 @@
 package com.simon.youtubereader.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -31,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
@@ -248,10 +246,6 @@ fun AppRoot(
     }
 
     if (detailOpen) {
-        BackHandler(enabled = true) {
-            detailVideoId = null
-            detailArticleId = null
-        }
         var backProgress by remember { mutableFloatStateOf(0f) }
         PredictiveBackHandler(enabled = true) { progress ->
             try {
@@ -282,6 +276,7 @@ fun AppRoot(
                     VideoDetailScreen(
                         video = video,
                         isRead = currentSnapshot.readVideoIds.contains(video.id),
+                        snackbarHostState = snackbarHostState,
                         onBack = { detailVideoId = null },
                         onMarkRead = { markVideoRead(video.id) },
                     )
@@ -294,6 +289,7 @@ fun AppRoot(
                     ArticleDetailScreen(
                         article = article,
                         isRead = currentSnapshot.readArticleIds.contains(article.id),
+                        snackbarHostState = snackbarHostState,
                         onBack = { detailArticleId = null },
                         onMarkRead = { markArticleRead(article.id) },
                     )
@@ -301,10 +297,6 @@ fun AppRoot(
                     detailArticleId = null
                 }
             }
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
         }
     }
 }

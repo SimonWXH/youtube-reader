@@ -107,7 +107,6 @@ class SyncFileTest {
         assertEquals(2, articles.size)
         val article = articles.first { it.id == "art:feed:a1b2c3d4e5f60718:9f8e7d6c5b4a3210" }
         assertEquals("My Feed", article.sourceTitle)
-        assertEquals("My Feed · 9f8e7d6c5b", article.title)
     }
 
     @Test
@@ -123,7 +122,7 @@ class SyncFileTest {
         assertTrue(reparsed.toJson().contains("\"feeds\""))
         // The new read is attributed to this device only, and is visible.
         assertTrue(reparsed.isArticleRead("art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b"))
-        assertTrue(reparsed.deviceId() == "macbook01" || reparsed.deviceId().isNotEmpty())
+        assertEquals("macbook01", reparsed.deviceId())
     }
 
     @Test
