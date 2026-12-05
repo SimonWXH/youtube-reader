@@ -22,7 +22,6 @@ import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.ArticleItem
 import com.simon.youtubereader.data.SyncLoadResult
@@ -77,13 +78,14 @@ fun AppRoot(
     onPickFolder: () -> Unit,
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.Videos) }
-    var detailVideoId by remember { mutableStateOf<String?>(null) }
-    var detailArticleId by remember { mutableStateOf<String?>(null) }
+    var detailVideoId by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailArticleId by rememberSaveable { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf(Status.Loading) }
     var snapshot by remember { mutableStateOf<SyncSnapshot?>(null) }
     var reason by remember { mutableStateOf<String?>(null) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var unreadOnly by rememberSaveable { mutableStateOf(false) }
+    var videoQuery by rememberSaveable { mutableStateOf("") }
+    var videoUnreadOnly by rememberSaveable { mutableStateOf(false) }
+    var articleQuery by rememberSaveable { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val readDoneLabel = stringResource(R.string.action_read_done)
@@ -91,7 +93,7 @@ fun AppRoot(
     val detailOpen = detailVideoId != null || detailArticleId != null
 
     suspend fun reload() {
-        status = Status.Loading
+        if (snapshot == null) status = Status.Loading
         when (val result = repository.load()) {
             is SyncLoadResult.Success -> {
                 snapshot = result.file.snapshot()
@@ -118,25 +120,24 @@ fun AppRoot(
         }
     }
 
-    LaunchedEffect(Unit) { reload() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { reload() } }
 
     fun workspaceState(): WorkspaceUiState {
         val base = WorkspaceUiState(
             status = status,
             snapshot = snapshot,
-            query = query,
-            unreadOnly = unreadOnly,
+            query = if (destination == Destination.Rss) articleQuery else videoQuery,
+            unreadOnly = destination == Destination.Videos && videoUnreadOnly,
             reason = reason,
         )
         val current = snapshot
         if (status != Status.Ready || current == null) return base
         val videos = current.videos.filter { video ->
-            (!unreadOnly || !current.readVideoIds.contains(video.id)) &&
-                matchesQuery(query, video.id, video.title, video.channelTitle)
+            (!videoUnreadOnly || !current.readVideoIds.contains(video.id)) &&
+                matchesQuery(videoQuery, video.id, video.title, video.channelTitle)
         }
         val articles = current.articles.filter { article ->
-            (!unreadOnly || !current.readArticleIds.contains(article.id)) &&
-                matchesQuery(query, article.id, article.title, article.sourceTitle)
+            matchesQuery(articleQuery, article.id, article.title, article.sourceTitle)
         }
         val state = base.copy(videos = videos, articles = articles)
         val (total, matching) = if (destination == Destination.Videos) {
@@ -221,19 +222,18 @@ fun AppRoot(
                     state = state,
                     onOpenVideo = { detailVideoId = it },
                     onChooseFolder = onPickFolder,
-                    onRetry = { scope.launch { reload() } },
-                    onQueryChange = { query = it },
-                    onUnreadOnlyChange = { unreadOnly = it },
-                    onClearFilters = { query = ""; unreadOnly = false },
+                    onRefresh = { scope.launch { reload() } },
+                    onQueryChange = { videoQuery = it },
+                    onUnreadOnlyChange = { videoUnreadOnly = it },
+                    onClearFilters = { videoQuery = ""; videoUnreadOnly = false },
                 )
                 Destination.Rss -> RssScreen(
                     state = state,
                     onOpenArticle = { detailArticleId = it },
                     onChooseFolder = onPickFolder,
-                    onRetry = { scope.launch { reload() } },
-                    onQueryChange = { query = it },
-                    onUnreadOnlyChange = { unreadOnly = it },
-                    onClearFilters = { query = ""; unreadOnly = false },
+                    onRefresh = { scope.launch { reload() } },
+                    onQueryChange = { articleQuery = it },
+                    onClearFilters = { articleQuery = "" },
                 )
                 Destination.Settings -> SettingsScreen(
                     repository = repository,

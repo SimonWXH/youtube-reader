@@ -4,10 +4,10 @@
 
     <!-- Navigation -->
     <string name="nav_videos">Videos</string>
-    <string name="nav_rss">RSS</string>
+    <string name="nav_rss">Read history</string>
     <string name="nav_settings">Settings</string>
     <string name="title_videos">Videos</string>
-    <string name="title_rss">RSS articles</string>
+    <string name="title_rss">RSS read history</string>
     <string name="title_settings">Settings</string>
 
     <!-- Search and filters -->
@@ -15,28 +15,30 @@
     <string name="filter_unwatched">Unwatched</string>
     <string name="filter_all">All</string>
     <string name="clear_filters">Clear filters</string>
+    <string name="clear_search">Clear search</string>
 
     <!-- Empty, error and offline states -->
     <string name="empty_setup_title">Set up your sync folder</string>
-    <string name="empty_setup_body">Choose the folder that holds youtube-reader-sync.json to read videos and RSS articles from your Mac.</string>
+    <string name="empty_setup_body">Choose the folder that holds youtube-reader-sync.json to read videos and RSS read history from your Mac.</string>
     <string name="action_choose_folder">Choose folder</string>
     <string name="empty_videos_title">No videos yet</string>
     <string name="empty_videos_body">Videos favorited on your Mac appear here after the sync folder is set.</string>
     <string name="empty_filtered_videos_title">No videos match your filters</string>
     <string name="empty_filtered_videos_body">Clear the search or the Unwatched filter to see every video.</string>
-    <string name="empty_rss_title">No articles yet</string>
-    <string name="empty_rss_body">Article reading state from your Mac appears here after the sync folder is set.</string>
-    <string name="empty_filtered_rss_title">No articles match your filters</string>
-    <string name="empty_filtered_rss_body">Clear the search or the Unwatched filter to see every article.</string>
+    <string name="empty_rss_title">No read articles yet</string>
+    <string name="empty_rss_body">Articles marked read on your Mac appear here after the sync folder is set.</string>
+    <string name="empty_filtered_rss_title">No articles match your search</string>
+    <string name="empty_filtered_rss_body">Clear the search to see every article.</string>
     <string name="error_sync_title">Could not load the sync file</string>
     <string name="error_sync_body">Check the chosen folder and try again.</string>
-    <string name="error_save_read">Could not save the read state.</string>
+    <string name="error_save_read">Read state was not saved. Try again.</string>
     <string name="offline_title">Sync folder unavailable</string>
     <string name="offline_body">The saved folder permission was revoked. Choose the folder again to continue.</string>
     <string name="action_retry">Retry</string>
+    <string name="action_refresh">Refresh</string>
     <string name="action_back">Back</string>
     <string name="loading_videos">Loading videos</string>
-    <string name="loading_articles">Loading articles</string>
+    <string name="loading_articles">Loading read history</string>
 
     <!-- Video list and detail -->
     <string name="video_unwatched">Unwatched</string>

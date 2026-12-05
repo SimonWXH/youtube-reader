@@ -16,9 +16,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
@@ -49,7 +51,7 @@ fun VideosScreen(
     state: WorkspaceUiState,
     onOpenVideo: (String) -> Unit,
     onChooseFolder: () -> Unit,
-    onRetry: () -> Unit,
+    onRefresh: () -> Unit,
     onQueryChange: (String) -> Unit,
     onUnreadOnlyChange: (Boolean) -> Unit,
     onClearFilters: () -> Unit,
@@ -64,6 +66,11 @@ fun VideosScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.title_videos)) },
+            actions = {
+                IconButton(onClick = onRefresh) {
+                    Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
+                }
+            },
             scrollBehavior = scrollBehavior,
         )
         Row(
@@ -115,7 +122,7 @@ fun VideosScreen(
                 body = stringResource(R.string.error_sync_body),
                 reason = state.reason,
                 primaryLabel = stringResource(R.string.action_retry),
-                onPrimary = onRetry,
+                onPrimary = onRefresh,
             )
             Status.EmptySetup -> StatePane(
                 icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },

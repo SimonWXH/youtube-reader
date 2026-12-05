@@ -63,26 +63,33 @@ class SyncRepository(private val context: Context) {
 
     /** Persist read/write access to a directory chosen through ACTION_OPEN_DOCUMENT_TREE. */
     fun persistTree(uri: Uri) {
-        resolver.takePersistableUriPermission(
-            uri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-        )
+        try {
+            resolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        } catch (_: SecurityException) {
+            // Keep the folder for this session; it reads as revoked next launch.
+        }
         prefs.edit().putString(KEY_TREE_URI, uri.toString()).apply()
     }
 
     suspend fun load(): SyncLoadResult = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val tree = treeUri
-            if (tree == null) return@withContext SyncLoadResult.NoDirectory
-            if (!hasPermission) return@withContext SyncLoadResult.PermissionRevoked
-            val documents = listDocuments(tree)
-            val merged = readMerged(documents)
-                ?: return@withContext if (documents.none { isSyncSource(it.name) }) {
-                    SyncLoadResult.MissingFile
-                } else {
-                    SyncLoadResult.Error("Could not read the sync file")
-                }
-            SyncLoadResult.Success(merged)
+            try {
+                val tree = treeUri ?: return@withContext SyncLoadResult.NoDirectory
+                if (!hasPermission) return@withContext SyncLoadResult.PermissionRevoked
+                val sources = syncSources(listDocuments(tree))
+                val merged = readMerged(sources)
+                    ?: return@withContext if (sources.isEmpty()) {
+                        SyncLoadResult.MissingFile
+                    } else {
+                        SyncLoadResult.Error("Could not read the sync file")
+                    }
+                SyncLoadResult.Success(merged)
+            } catch (e: Exception) {
+                SyncLoadResult.Error(e.message ?: "Could not read the sync file")
+            }
         }
     }
 
@@ -101,8 +108,13 @@ class SyncRepository(private val context: Context) {
                 if (tree == null || !hasPermission) return@withContext Result.failure(IllegalStateException("No sync directory"))
                 val documents = listDocuments(tree)
                 val main = documents.firstOrNull { it.name == SyncFile.SYNC_FILE_NAME }
+                val sources = syncSources(documents)
 
-                val snapshot = readMerged(documents) ?: SyncFile.empty(deviceId)
+                val merged = readMerged(sources)
+                if (merged == null && sources.isNotEmpty()) {
+                    return@withContext Result.failure(IllegalStateException("Could not read the sync file"))
+                }
+                val snapshot = merged ?: SyncFile.empty(deviceId)
                 change(snapshot)
                 snapshot.prepareForWrite(deviceId, System.currentTimeMillis())
 
@@ -121,13 +133,15 @@ class SyncRepository(private val context: Context) {
         }
     }
 
+    private fun syncSources(documents: List<Document>): List<Document> =
+        documents.filter { isSyncSource(it.name) }
+
     /**
      * Merge every sync document in the tree, main first so a conflict or base
      * copy only wins a record at least as new as the main file's. A corrupt
      * copy must not block the rest, so it is skipped.
      */
-    private fun readMerged(documents: List<Document>): SyncFile? {
-        val sources = documents.filter { isSyncSource(it.name) }
+    private fun readMerged(sources: List<Document>): SyncFile? {
         val main = sources.firstOrNull { it.name == SyncFile.SYNC_FILE_NAME }
         var merged: SyncFile? = null
         for (document in listOfNotNull(main) + sources.filter { it !== main }) {

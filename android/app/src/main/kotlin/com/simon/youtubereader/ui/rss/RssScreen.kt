@@ -3,22 +3,21 @@ package com.simon.youtubereader.ui.rss
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -46,9 +45,8 @@ fun RssScreen(
     state: WorkspaceUiState,
     onOpenArticle: (String) -> Unit,
     onChooseFolder: () -> Unit,
-    onRetry: () -> Unit,
+    onRefresh: () -> Unit,
     onQueryChange: (String) -> Unit,
-    onUnreadOnlyChange: (Boolean) -> Unit,
     onClearFilters: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -61,33 +59,23 @@ fun RssScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.title_rss)) },
+            actions = {
+                IconButton(onClick = onRefresh) {
+                    Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
+                }
+            },
             scrollBehavior = scrollBehavior,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = state.unreadOnly,
-                onClick = { onUnreadOnlyChange(!state.unreadOnly) },
-                label = { Text(stringResource(R.string.filter_unwatched)) },
-                modifier = Modifier.height(48.dp),
-            )
-            FilterChip(
-                selected = !state.unreadOnly,
-                onClick = { onUnreadOnlyChange(false) },
-                label = { Text(stringResource(R.string.filter_all)) },
-                modifier = Modifier.height(48.dp),
-            )
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = onQueryChange,
-                placeholder = { Text(stringResource(R.string.search_hint)) },
-                singleLine = true,
-                modifier = Modifier.weight(1f).height(56.dp),
-            )
-        }
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = onQueryChange,
+            placeholder = { Text(stringResource(R.string.search_hint)) },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .height(56.dp),
+        )
 
         when (state.status) {
             Status.Loading -> StatePane(
@@ -108,7 +96,7 @@ fun RssScreen(
                 body = stringResource(R.string.error_sync_body),
                 reason = state.reason,
                 primaryLabel = stringResource(R.string.action_retry),
-                onPrimary = onRetry,
+                onPrimary = onRefresh,
             )
             Status.EmptySetup -> StatePane(
                 icon = { Icon(Icons.Filled.Article, null, Modifier.size(32.dp)) },
@@ -121,7 +109,7 @@ fun RssScreen(
                 icon = { Icon(Icons.Filled.Article, null, Modifier.size(32.dp)) },
                 title = stringResource(R.string.empty_filtered_rss_title),
                 body = stringResource(R.string.empty_filtered_rss_body),
-                primaryLabel = stringResource(R.string.clear_filters),
+                primaryLabel = stringResource(R.string.clear_search),
                 onPrimary = onClearFilters,
             )
             Status.Ready -> {

@@ -4,9 +4,14 @@ The Android client of YouTube Reader. This directory is its own Gradle build -
 run every command here, not from the repository root, so the Go/MyGo macOS app
 and this client stay independent.
 
-What is in place today is the skeleton only: one `:app` module, one placeholder
-screen, a theme, an app icon and a JVM unit test. No product UI, no network, no
-storage yet.
+What ships today is the V1 vertical slice: the Videos and RSS lists and their
+detail screens read `youtube-reader-sync.json` from a folder you grant through
+the Storage Access Framework, and marking a video read writes the same
+cross-device read record the macOS client reads back. RSS is a mirror of the
+read state the Mac syncs - article bodies never travel in the sync file, so
+there is nothing to fetch and nothing to mark unread here. `Read Later` and
+`WeChat Notes` remain settings placeholders, and no YouTube Data API request is
+made from the phone.
 
 ## Requirements
 
