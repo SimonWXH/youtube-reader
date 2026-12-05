@@ -118,7 +118,7 @@ This document is the platform-independent behavioral specification for the nativ
   - **All Unread (`all`)**: Count is `RSSTotalUnreadCount` across all non-deleted feeds (`core/rss_store.go:728-736`). List freezes unread membership on view entry (`rssUnreadMembership`, `app.go:1771-1801`) so marking an article read while reading does not immediately remove its row until navigating away.
   - **Starred (`starred`)**: Sidebar badge shows `RSSStarredTotal` (all starred articles in non-deleted feeds, `core/rss_store.go:739-747`, `workspace_rss.go:270`); column header unread count shows `art.Starred && !art.Read` (`workspace.go:619-627`).
 - [ ] **Android delta**: Identical Smart Feed definitions, count queries, and single-transaction bulk read.
-- [x] **RSS cross-device read sync (macOS contract landed)**: `rss.readStates` in `youtube-reader-sync.json` carries `articleID -> deviceID -> {read, updatedAt}`. `SyncState.MarkRSSRead` writes a local read through the existing save path; `MergeSync` / `MergeRSSSync` union by stable article id with monotonic absorption; `ReloadRSS` applies the merged reads to SQLite and the article column. Android reads and writes the same shape (§9.1).
+- [x] **RSS cross-device read sync (macOS contract landed)**: `rss.readStates` in `youtube-reader-sync.json` carries `articleID -> deviceID -> {read, updatedAt}`. `SyncState.MarkRSSReads` records this device's read in memory and `SaveSync` writes it out on the existing save path; `MergeSync` / `MergeRSSSync` union by stable article id with monotonic absorption; `ReloadRSS` applies the merged reads to SQLite and the article column. Android reads and writes the same shape (§9.1).
 
 ---
 

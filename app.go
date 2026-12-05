@@ -1104,7 +1104,7 @@ func (a *App) SaveSync() error {
 		}
 	}
 	if err := a.applySyncedRSSReads(now); err != nil {
-		return err
+		log.Printf("apply synced RSS reads: %v", err)
 	}
 	if a.Sync.UpdatedAt < now {
 		a.Sync.UpdatedAt = now

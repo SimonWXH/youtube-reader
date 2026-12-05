@@ -283,15 +283,10 @@ func (s *RSSSyncState) IsRead(articleID string) bool {
 	return false
 }
 
-// MarkRead marks an article as read for the local device. The article and
-// device IDs live in the map keys, so the serialized record only needs the
-// read flag and its timestamp.
-func (s *RSSSyncState) MarkRead(articleID string, now int64) {
-	s.markRead(articleID, now, false)
-}
-
 // MarkReads records a batch of articles in one map growth, so a bulk read of a
-// large feed does not rehash the read vector once per article.
+// large feed does not rehash the read vector once per article. The article and
+// device IDs live in the map keys, so the serialized record only needs the read
+// flag and its timestamp.
 func (s *RSSSyncState) MarkReads(articleIDs []string, now int64) {
 	if len(articleIDs) == 0 {
 		return
@@ -303,14 +298,14 @@ func (s *RSSSyncState) MarkReads(articleIDs []string, now int64) {
 	}
 	s.ReadStates = grown
 	for _, id := range articleIDs {
-		s.markRead(id, now, true)
+		s.markRead(id, now)
 	}
 	if now > s.UpdatedAt {
 		s.UpdatedAt = now
 	}
 }
 
-func (s *RSSSyncState) markRead(articleID string, now int64, batched bool) {
+func (s *RSSSyncState) markRead(articleID string, now int64) {
 	s.Normalize()
 	if s.ReadStates[articleID] == nil {
 		s.ReadStates[articleID] = make(map[string]RSSReadRecord)
@@ -318,9 +313,6 @@ func (s *RSSSyncState) markRead(articleID string, now int64, batched bool) {
 	s.ReadStates[articleID][s.DeviceID] = RSSReadRecord{
 		Read:      true,
 		UpdatedAt: now,
-	}
-	if !batched && now > s.UpdatedAt {
-		s.UpdatedAt = now
 	}
 }
 

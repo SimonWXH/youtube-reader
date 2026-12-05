@@ -268,8 +268,10 @@ func (s *SyncState) MergeRSSReads(other *RSSSyncState) {
 	}
 }
 
-// MarkRSSReads records a batch of local reads in one map growth, so a bulk
-// read of a large feed does not rehash the read vector once per article.
+// MarkRSSReads records a batch of local reads in one map growth, so a bulk read
+// of a large feed does not rehash the read vector once per article. Unread is
+// deliberately not expressible here: once any device reads an article, no
+// later write can take that read back.
 func (s *SyncState) MarkRSSReads(articleIDs []string, now int64) {
 	if s == nil || len(articleIDs) == 0 {
 		return
@@ -287,20 +289,6 @@ func (s *SyncState) IsRSSRead(articleID string) bool {
 		return false
 	}
 	return s.RSS.IsRead(articleID)
-}
-
-// MarkRSSRead records this device's read for an article in the shared sync file.
-// Unread is deliberately not expressible here: once any device reads an
-// article, no later write can take that read back.
-func (s *SyncState) MarkRSSRead(articleID string, now int64) {
-	if s == nil {
-		return
-	}
-	normalizeSync(s)
-	s.RSS.MarkRead(articleID, now)
-	if now > s.UpdatedAt {
-		s.UpdatedAt = now
-	}
 }
 
 func (s *SyncState) IsRead(videoID string) bool {

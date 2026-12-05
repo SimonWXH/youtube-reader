@@ -117,7 +117,7 @@ func TestRSSSyncStateMonotonicReadAbsorption(t *testing.T) {
 
 	// Device 1 marked article-1 as read
 	s1 := NewRSSSyncState("device-mac")
-	s1.MarkRead("art-1", now)
+	s1.MarkReads([]string{"art-1"}, now)
 
 	// Device 2 has article-1 unread with a newer timestamp
 	s2 := NewRSSSyncState("device-android")
@@ -187,7 +187,7 @@ func TestRSSSyncStateExcludesArticleContent(t *testing.T) {
 		Title:     "Tech Blog",
 		UpdatedAt: 1000,
 	}
-	syncState.MarkRead("art-1", 1000)
+	syncState.MarkReads([]string{"art-1"}, 1000)
 	syncState.SetFavorite("art-1", true, 1000)
 
 	raw, err := json.Marshal(syncState)
@@ -207,7 +207,7 @@ func TestRSSSyncStateExcludesArticleContent(t *testing.T) {
 func TestMergeRSSSyncUnionAndUnknownArticleIDs(t *testing.T) {
 	a := NewRSSSyncState("device-a")
 	b := NewRSSSyncState("device-b")
-	a.MarkRead("art:known", 100)
+	a.MarkReads([]string{"art:known"}, 100)
 	b.ReadStates["art:unknown"] = map[string]RSSReadRecord{
 		"device-b": {Read: true, UpdatedAt: 200},
 	}
@@ -228,7 +228,7 @@ func TestMergeRSSSyncUnionAndUnknownArticleIDs(t *testing.T) {
 func TestMergeRSSSyncIsPure(t *testing.T) {
 	a := NewRSSSyncState("device-a")
 	b := NewRSSSyncState("device-b")
-	a.MarkRead("art:1", 100)
+	a.MarkReads([]string{"art:1"}, 100)
 	b.ReadStates["art:1"] = map[string]RSSReadRecord{
 		"device-b": {Read: false, UpdatedAt: 999},
 	}
@@ -245,7 +245,7 @@ func TestMergeRSSSyncIsPure(t *testing.T) {
 	if got := b.ReadStates["art:1"]["device-b"]; got != beforeB {
 		t.Fatalf("merge mutated the second input: %+v", got)
 	}
-	merged.MarkRead("art:only-merged", 1)
+	merged.MarkReads([]string{"art:only-merged"}, 1)
 	if a.IsRead("art:only-merged") || b.IsRead("art:only-merged") {
 		t.Fatal("merged state still shares an input map")
 	}
@@ -253,7 +253,7 @@ func TestMergeRSSSyncIsPure(t *testing.T) {
 
 func TestRSSReadRecordUsesMapKeys(t *testing.T) {
 	s := NewRSSSyncState("device-a")
-	s.MarkRead("art:stable", 42)
+	s.MarkReads([]string{"art:stable"}, 42)
 	raw, err := json.Marshal(s)
 	if err != nil {
 		t.Fatal(err)

@@ -98,15 +98,13 @@ func (a *App) ReloadRSS() error {
 	a.RSSGroups = orderRSSGroups(groups, a.settingsSnapshot().RSSGroupOrder)
 	a.RSSArticles = articles
 	a.selectedRSSCache = nil
-	if err := a.applySyncedRSSReads(a.clockNow().UnixMilli()); err != nil {
-		return err
-	}
+	applyErr := a.applySyncedRSSReads(a.clockNow().UnixMilli())
 	// A reload follows a fetch settling or a refresh rather than the reader
 	// changing the view, so the unread column keeps the rows it already has and
 	// gains the articles the library has gained.
 	a.mergeRSSUnreadMembership()
 	a.reloadRSSCounts()
-	return nil
+	return applyErr
 }
 
 // applySyncedRSSReads makes the merged sync file's read vector visible in the

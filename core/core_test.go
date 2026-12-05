@@ -126,13 +126,13 @@ func TestSyncMerge(t *testing.T) {
 func TestSyncMergeRSSReads(t *testing.T) {
 	a := newSyncState("A")
 	b := newSyncState("B")
-	a.MarkRSSRead("art:1", 10)
+	a.MarkRSSReads([]string{"art:1"}, 10)
 	// A newer unread record from B must never take a read back, and a stale
 	// record from B must not replace A's newer read either.
 	b.RSS.ReadStates["art:1"] = map[string]RSSReadRecord{
 		"B": {Read: false, UpdatedAt: 999},
 	}
-	b.MarkRSSRead("art:2", 20)
+	b.MarkRSSReads([]string{"art:2"}, 20)
 
 	merged := MergeSync(a, b)
 	for _, id := range []string{"art:1", "art:2"} {
@@ -147,7 +147,7 @@ func TestSyncMergeRSSReads(t *testing.T) {
 		t.Fatal("an unknown article must not read as read")
 	}
 
-	merged.MarkRSSRead("art:only-merged", 30)
+	merged.MarkRSSReads([]string{"art:only-merged"}, 30)
 	if a.IsRSSRead("art:only-merged") || b.IsRSSRead("art:only-merged") {
 		t.Fatal("MergeSync shared an RSS map with its inputs")
 	}
@@ -167,7 +167,7 @@ func TestSyncFileWithoutRSSSectionLoadsAndSavesReads(t *testing.T) {
 	if state.RSS == nil || len(state.RSS.ReadStates) != 0 {
 		t.Fatalf("legacy file did not load with an empty RSS vector: %+v", state.RSS)
 	}
-	state.MarkRSSRead("art:shared", 100)
+	state.MarkRSSReads([]string{"art:shared"}, 100)
 	if err := SaveSyncAtomic(path, state); err != nil {
 		t.Fatal(err)
 	}
@@ -184,12 +184,12 @@ func TestSyncConflictMergeIncludesRSSReads(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sync.json")
 	main := newSyncState("A")
-	main.MarkRSSRead("art:main", 10)
+	main.MarkRSSReads([]string{"art:main"}, 10)
 	if err := SaveSyncAtomic(path, main); err != nil {
 		t.Fatal(err)
 	}
 	conflict := newSyncState("B")
-	conflict.MarkRSSRead("art:conflict", 20)
+	conflict.MarkRSSReads([]string{"art:conflict"}, 20)
 	data, err := json.Marshal(conflict)
 	if err != nil {
 		t.Fatal(err)
@@ -212,7 +212,7 @@ func TestSyncLoadAttributesRSSReadsToTheLoadingDevice(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "youtube-reader-sync.json")
 	a := newSyncState("A")
-	a.MarkRSSRead("art:from-a", 10)
+	a.MarkRSSReads([]string{"art:from-a"}, 10)
 	if err := SaveSyncAtomic(path, a); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestSyncLoadAttributesRSSReadsToTheLoadingDevice(t *testing.T) {
 	if b.RSS.DeviceID != "B" {
 		t.Fatalf("the loaded RSS device id = %q, want the loading device %q", b.RSS.DeviceID, "B")
 	}
-	b.MarkRSSRead("art:from-b", 20)
+	b.MarkRSSReads([]string{"art:from-b"}, 20)
 	if err := SaveSyncAtomic(path, b); err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestSyncFileRSSShapeMatchesTheAndroidContract(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "youtube-reader-sync.json")
 	state := newSyncState("A")
-	state.MarkRSSRead("art:shape", 10)
+	state.MarkRSSReads([]string{"art:shape"}, 10)
 	if err := SaveSyncAtomic(path, state); err != nil {
 		t.Fatal(err)
 	}
