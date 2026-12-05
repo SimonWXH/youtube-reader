@@ -140,20 +140,48 @@ fun relativeTime(iso: String, now: Long = System.currentTimeMillis()): String {
     }
 }
 
+/** Decoded thumbnails, so a recycled list row does not re-download and re-decode. */
+private object ThumbnailCache {
+    private val bitmaps = object : android.util.LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
+    }
+
+    fun get(url: String): android.graphics.Bitmap? = bitmaps.get(url)
+
+    fun put(url: String, bitmap: android.graphics.Bitmap) {
+        bitmaps.put(url, bitmap)
+    }
+}
+
 /** Decode a remote thumbnail without adding an image-loading dependency. */
 @Composable
 fun NetworkThumbnail(url: String, modifier: Modifier = Modifier) {
     val loadedBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, url) {
-        value = if (url.isBlank()) null else withContext(Dispatchers.IO) {
+        val cached = ThumbnailCache.get(url)
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        value = null
+        if (url.isBlank()) return@produceState
+        value = withContext(Dispatchers.IO) {
+            val connection = try {
+                (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                }
+            } catch (_: Exception) {
+                null
+            } ?: return@withContext null
             try {
-                val connection = URL(url).openConnection() as HttpURLConnection
-                connection.connectTimeout = 4000
-                connection.readTimeout = 4000
+                if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
                 connection.inputStream.use { BitmapFactory.decodeStream(it) }
             } catch (_: Exception) {
                 null
+            } finally {
+                connection.disconnect()
             }
-        }
+        }?.also { ThumbnailCache.put(url, it) }
     }
     val bitmap = loadedBitmap
     Surface(

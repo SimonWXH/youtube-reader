@@ -59,12 +59,7 @@ fun VideosScreen(
     val listState = rememberLazyListState()
     val snapshot = state.snapshot
     val readIds = snapshot?.readVideoIds.orEmpty()
-    val videos = snapshot?.videos.orEmpty().filter { video ->
-        val matches = state.query.isBlank() ||
-            video.title.contains(state.query, ignoreCase = true) ||
-            video.channelTitle.contains(state.query, ignoreCase = true)
-        (!state.unreadOnly || !readIds.contains(video.id)) && matches
-    }
+    val videos = state.videos
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -129,7 +124,7 @@ fun VideosScreen(
                 primaryLabel = stringResource(R.string.action_choose_folder),
                 onPrimary = onChooseFolder,
             )
-            Status.EmptyContent, Status.Ready -> {
+            Status.Ready -> {
                 if (videos.isEmpty()) {
                     StatePane(
                         icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },

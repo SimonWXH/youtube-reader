@@ -81,7 +81,7 @@ fun ArticleDetailScreen(
                 title = { Text(stringResource(R.string.article_detail_title)) },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.padding(12.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_retry))
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
                     }
                 },
             )

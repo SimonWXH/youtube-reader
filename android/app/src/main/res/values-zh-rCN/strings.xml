@@ -34,6 +34,7 @@
     <string name="offline_title">同步文件夹不可用</string>
     <string name="offline_body">已保存的文件夹权限已被撤销。请重新选择文件夹以继续。</string>
     <string name="action_retry">重试</string>
+    <string name="action_back">返回</string>
     <string name="loading_videos">正在加载视频</string>
     <string name="loading_articles">正在加载文章</string>
 

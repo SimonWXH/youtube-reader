@@ -20,7 +20,6 @@ data class ArticleItem(
     val id: String,
     val sourceTitle: String,
     val title: String,
-    val publishedAt: String,
 )
 
 /** Everything the UI needs, read from one sync file. */
@@ -34,11 +33,13 @@ data class SyncSnapshot(
 /**
  * A thin, lossless view over `youtube-reader-sync.json`.
  *
- * The backing [JSONObject] is kept intact: unknown fields (including the
- * reserved `rss.feeds`, `rss.groups`, `rss.favorites` and `rss.notes` sections)
- * survive every read/merge/write cycle. Only the read vectors are touched and
- * only ever in the monotonic "read wins" direction, so a file written here is
- * exactly the shape the macOS client writes and can be read back by it.
+ * The backing [JSONObject] is kept intact: unknown fields survive every
+ * read/merge/write cycle. [mergeFrom] follows the macOS `MergeSync` contract
+ * (last write wins by record `updatedAt` for groups, channels, favorites and the
+ * reserved `rss.feeds`/`rss.groups`/`rss.favorites`/`rss.notes` maps, monotonic
+ * "read wins" absorption for both read vectors), and only read states are ever
+ * written back. A file written here is exactly the shape the macOS client
+ * writes and can be read back by it.
  */
 class SyncFile internal constructor(private val root: JSONObject) {
 
@@ -91,13 +92,14 @@ class SyncFile internal constructor(private val root: JSONObject) {
             val feedId = articleFeedId(id)
             val feed = feeds?.optJSONObject(feedId)
             val source = feed?.let {
-                it.optString("customTitle", "").ifEmpty { it.optString("title", "") }
+                it.optString("customTitle", "")
+                    .ifEmpty { it.optString("title", "") }
+                    .ifEmpty { it.optString("feedUrl", "") }
             }.orEmpty()
             ArticleItem(
                 id = id,
                 sourceTitle = source,
                 title = articleTitle(id, source),
-                publishedAt = "",
             )
         }
 
@@ -114,13 +116,21 @@ class SyncFile internal constructor(private val root: JSONObject) {
     fun isArticleRead(articleId: String): Boolean =
         isRead(root.optJSONObject(KEY_RSS)?.optJSONObject(KEY_READ_STATES), articleId)
 
-    /** Absorb another file's read vectors. A read never turns back into unread. */
+    /**
+     * Absorb another sync document exactly as macOS `MergeSync` does, so a
+     * write cycle never drops a record another file carried. A read never turns
+     * back into unread.
+     */
     fun mergeFrom(other: SyncFile) {
-        absorbReads(root, KEY_READ_STATES, other.root.optJSONObject(KEY_READ_STATES), fullRecords = true)
+        mergeRecords(root, KEY_GROUPS, other.root)
+        mergeRecords(root, KEY_CHANNELS, other.root)
+        mergeRecords(root, KEY_FAVORITES, other.root)
+        absorbReads(root, KEY_READ_STATES, other.root.optJSONObject(KEY_READ_STATES))
         val otherRss = other.root.optJSONObject(KEY_RSS)
         if (otherRss != null) {
             val rss = ensureObject(root, KEY_RSS)
-            absorbReads(rss, KEY_READ_STATES, otherRss.optJSONObject(KEY_READ_STATES), fullRecords = false)
+            for (key in RSS_RECORD_MAPS) mergeRecords(rss, key, otherRss)
+            absorbReads(rss, KEY_READ_STATES, otherRss.optJSONObject(KEY_READ_STATES))
             val otherRssUpdated = optLong(otherRss, KEY_UPDATED_AT)
             if (otherRssUpdated > optLong(rss, KEY_UPDATED_AT)) {
                 rss.put(KEY_UPDATED_AT, otherRssUpdated)
@@ -158,8 +168,10 @@ class SyncFile internal constructor(private val root: JSONObject) {
         private const val KEY_UPDATED_AT = "updatedAt"
         private const val KEY_READ_STATES = "readStates"
         private const val KEY_RSS = "rss"
+        private const val KEY_GROUPS = "groups"
         private const val KEY_CHANNELS = "channels"
         private const val KEY_FAVORITES = "favorites"
+        private val RSS_RECORD_MAPS = listOf("feeds", "groups", "favorites", "notes")
 
         fun parse(text: String): SyncFile = SyncFile(JSONObject(text))
 
@@ -202,11 +214,23 @@ class SyncFile internal constructor(private val root: JSONObject) {
             return states.keys().asSequence().filter { isRead(states, it) }.toSet()
         }
 
+        /** Keep the record with the higher `updatedAt`, as macOS `MergeSync` does. */
+        private fun mergeRecords(targetParent: JSONObject, key: String, source: JSONObject) {
+            val incoming = source.optJSONObject(key) ?: return
+            val target = ensureObject(targetParent, key)
+            for (id in incoming.keys()) {
+                val record = incoming.optJSONObject(id) ?: continue
+                val current = target.optJSONObject(id)
+                if (current == null || optLong(record, KEY_UPDATED_AT) >= optLong(current, KEY_UPDATED_AT)) {
+                    target.put(id, record)
+                }
+            }
+        }
+
         private fun absorbReads(
             targetParent: JSONObject,
             key: String,
             source: JSONObject?,
-            fullRecords: Boolean,
         ) {
             if (source == null) return
             val target = ensureObject(targetParent, key)
@@ -244,9 +268,9 @@ class SyncFile internal constructor(private val root: JSONObject) {
             perDevice.put(deviceId, record)
         }
 
-        /** `art:<feedID>:<hash>`; feed ids themselves contain no colon. */
+        /** `art:<feedID>:<hash>`, where a feed id is itself `feed:<16 hex>`. */
         private fun articleFeedId(articleId: String): String =
-            articleId.removePrefix("art:").substringBefore(':')
+            articleId.removePrefix("art:").substringBeforeLast(':')
 
         private fun articleTitle(articleId: String, sourceTitle: String): String {
             val suffix = articleId.substringAfterLast(':', articleId)

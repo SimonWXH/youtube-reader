@@ -68,8 +68,14 @@ android/
     src/main/kotlin/com/simon/youtubereader/
       MainActivity.kt           enableEdgeToEdge() + setContent
       VersionLabel.kt           build caption formatting (the unit-tested seam)
+      data/SyncFile.kt          lossless view over youtube-reader-sync.json + MergeSync
+      data/SyncRepository.kt    SAF tree, serialized read-merge-write cycles
       ui/Theme.kt               MaterialExpressiveTheme + MotionScheme.expressive()
-      ui/home/HomeScreen.kt     placeholder screen, insets from Scaffold
+      ui/AppRoot.kt             destination shell, filtered workspace state, detail overlays
+      ui/Common.kt              shared state panes, read dot, relative time, thumbnails
+      ui/videos/                video list and video detail
+      ui/rss/                   article list and article detail
+      ui/settings/              sync folder, language, theme, device id
     src/main/res/values/        English strings, light theme
     src/main/res/values-zh-rCN/ 简体中文 strings
     src/main/res/values-night/  dark theme window background

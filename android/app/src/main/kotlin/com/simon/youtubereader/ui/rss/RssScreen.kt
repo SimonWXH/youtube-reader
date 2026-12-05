@@ -56,13 +56,7 @@ fun RssScreen(
     val listState = rememberLazyListState()
     val snapshot = state.snapshot
     val readIds = snapshot?.readArticleIds.orEmpty()
-    val articles = snapshot?.articles.orEmpty().filter { article ->
-        val matches = state.query.isBlank() ||
-            article.title.contains(state.query, ignoreCase = true) ||
-            article.sourceTitle.contains(state.query, ignoreCase = true) ||
-            article.id.contains(state.query, ignoreCase = true)
-        (!state.unreadOnly || !readIds.contains(article.id)) && matches
-    }
+    val articles = state.articles
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -130,7 +124,7 @@ fun RssScreen(
                 primaryLabel = stringResource(R.string.clear_filters),
                 onPrimary = onClearFilters,
             )
-            Status.EmptyContent, Status.Ready -> {
+            Status.Ready -> {
                 if (articles.isEmpty()) {
                     StatePane(
                         icon = { Icon(Icons.Filled.Article, null, Modifier.size(32.dp)) },

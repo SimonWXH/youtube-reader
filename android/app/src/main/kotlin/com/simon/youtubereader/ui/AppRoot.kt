@@ -31,13 +31,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import com.simon.youtubereader.R
+import com.simon.youtubereader.data.ArticleItem
 import com.simon.youtubereader.data.SyncLoadResult
 import com.simon.youtubereader.data.SyncRepository
 import com.simon.youtubereader.data.SyncSnapshot
+import com.simon.youtubereader.data.VideoItem
 import com.simon.youtubereader.ui.rss.ArticleDetailScreen
 import com.simon.youtubereader.ui.rss.RssScreen
 import com.simon.youtubereader.ui.settings.SettingsScreen
@@ -48,15 +51,23 @@ import kotlinx.coroutines.launch
 
 enum class Destination { Videos, Rss, Settings }
 
-enum class Status { Loading, Ready, EmptySetup, EmptyContent, FilteredEmpty, Error, Offline }
+enum class Status { Loading, Ready, EmptySetup, FilteredEmpty, Error, Offline }
 
 data class WorkspaceUiState(
     val status: Status,
     val snapshot: SyncSnapshot? = null,
+    val videos: List<VideoItem> = emptyList(),
+    val articles: List<ArticleItem> = emptyList(),
     val query: String = "",
     val unreadOnly: Boolean = false,
     val reason: String? = null,
 )
+
+/** The one search predicate every destination shares. */
+private fun matchesQuery(query: String, id: String, vararg fields: String): Boolean =
+    query.isBlank() ||
+        id.contains(query, ignoreCase = true) ||
+        fields.any { it.contains(query, ignoreCase = true) }
 
 /** Root shell: three fixed destinations, detail overlays and predictive back. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
@@ -119,18 +130,23 @@ fun AppRoot(
             unreadOnly = unreadOnly,
             reason = reason,
         )
-        if (status != Status.Ready || snapshot == null) return base
-        val items = if (destination == Destination.Videos) snapshot!!.videos else snapshot!!.articles
-        val filtered = items.filter { item ->
-            val id = if (item is com.simon.youtubereader.data.VideoItem) item.id else (item as com.simon.youtubereader.data.ArticleItem).id
-            val read = if (destination == Destination.Videos) snapshot!!.readVideoIds.contains(id) else snapshot!!.readArticleIds.contains(id)
-            val matchesQuery = query.isBlank() ||
-                id.contains(query, ignoreCase = true) ||
-                (item is com.simon.youtubereader.data.VideoItem && (item.title.contains(query, ignoreCase = true) || item.channelTitle.contains(query, ignoreCase = true))) ||
-                (item is com.simon.youtubereader.data.ArticleItem && (item.title.contains(query, ignoreCase = true) || item.sourceTitle.contains(query, ignoreCase = true)))
-            (!unreadOnly || !read) && matchesQuery
+        val current = snapshot
+        if (status != Status.Ready || current == null) return base
+        val videos = current.videos.filter { video ->
+            (!unreadOnly || !current.readVideoIds.contains(video.id)) &&
+                matchesQuery(query, video.id, video.title, video.channelTitle)
         }
-        return if (items.isNotEmpty() && filtered.isEmpty()) base.copy(status = Status.FilteredEmpty) else base
+        val articles = current.articles.filter { article ->
+            (!unreadOnly || !current.readArticleIds.contains(article.id)) &&
+                matchesQuery(query, article.id, article.title, article.sourceTitle)
+        }
+        val state = base.copy(videos = videos, articles = articles)
+        val (total, matching) = if (destination == Destination.Videos) {
+            current.videos.size to videos.size
+        } else {
+            current.articles.size to articles.size
+        }
+        return if (total > 0 && matching == 0) state.copy(status = Status.FilteredEmpty) else state
     }
 
     fun markVideoRead(id: String) {
@@ -159,7 +175,7 @@ fun AppRoot(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { if (!detailOpen) SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (!detailOpen) {
                 ShortNavigationBar {
@@ -285,6 +301,10 @@ fun AppRoot(
                     detailArticleId = null
                 }
             }
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }

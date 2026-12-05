@@ -59,16 +59,16 @@ class SyncFileTest {
         "deviceId": "macbook01",
         "updatedAt": 1700000000000,
         "feeds": {
-          "feed-abc": {
-            "id": "feed-abc", "title": "Example Feed", "customTitle": "My Feed",
+          "feed:a1b2c3d4e5f60718": {
+            "id": "feed:a1b2c3d4e5f60718", "title": "Example Feed", "customTitle": "My Feed",
             "feedUrl": "https://example.com/feed.xml", "updatedAt": 1600000000000
           }
         },
         "readStates": {
-          "art:feed-abc:deadbeef01": {
+          "art:feed:a1b2c3d4e5f60718:9f8e7d6c5b4a3210": {
             "macbook01": {"read": true, "updatedAt": 1699500000000}
           },
-          "art:feed-abc:cafebabe02": {
+          "art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b": {
             "macbook01": {"read": false, "updatedAt": 1699500000000}
           }
         },
@@ -95,25 +95,25 @@ class SyncFileTest {
         val file = SyncFile.parse(fixture)
         assertTrue(file.isVideoRead("vid-read"))
         assertFalse(file.isVideoRead("vid-unread"))
-        assertTrue(file.isArticleRead("art:feed-abc:deadbeef01"))
-        assertFalse(file.isArticleRead("art:feed-abc:cafebabe02"))
+        assertTrue(file.isArticleRead("art:feed:a1b2c3d4e5f60718:9f8e7d6c5b4a3210"))
+        assertFalse(file.isArticleRead("art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b"))
         assertEquals(setOf("vid-read"), file.snapshot().readVideoIds)
-        assertEquals(setOf("art:feed-abc:deadbeef01"), file.snapshot().readArticleIds)
+        assertEquals(setOf("art:feed:a1b2c3d4e5f60718:9f8e7d6c5b4a3210"), file.snapshot().readArticleIds)
     }
 
     @Test
     fun articleListDerivesSourceFromRssFeeds() {
         val articles = SyncFile.parse(fixture).snapshot().articles
         assertEquals(2, articles.size)
-        val article = articles.first { it.id == "art:feed-abc:deadbeef01" }
+        val article = articles.first { it.id == "art:feed:a1b2c3d4e5f60718:9f8e7d6c5b4a3210" }
         assertEquals("My Feed", article.sourceTitle)
-        assertTrue(article.title.startsWith("My Feed"))
+        assertEquals("My Feed · 9f8e7d6c5b", article.title)
     }
 
     @Test
     fun preservesUnknownSectionsAcrossMarkAndSerialize() {
         val file = SyncFile.parse(fixture)
-        file.markArticleRead("art:feed-abc:cafebabe02", "android01", 1700000001000L)
+        file.markArticleRead("art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b", "android01", 1700000001000L)
         val reparsed = SyncFile.parse(file.toJson())
 
         // Unknown fields survive untouched.
@@ -122,17 +122,17 @@ class SyncFileTest {
         assertTrue(reparsed.toJson().contains("\"keep\":\"me\""))
         assertTrue(reparsed.toJson().contains("\"feeds\""))
         // The new read is attributed to this device only, and is visible.
-        assertTrue(reparsed.isArticleRead("art:feed-abc:cafebabe02"))
+        assertTrue(reparsed.isArticleRead("art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b"))
         assertTrue(reparsed.deviceId() == "macbook01" || reparsed.deviceId().isNotEmpty())
     }
 
     @Test
     fun markArticleWritesOnlyReadAndUpdatedAt() {
         val file = SyncFile.parse(fixture)
-        file.markArticleRead("art:feed-abc:cafebabe02", "android01", 1700000001000L)
+        file.markArticleRead("art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b", "android01", 1700000001000L)
         val record = org.json.JSONObject(file.toJson())
             .getJSONObject("rss").getJSONObject("readStates")
-            .getJSONObject("art:feed-abc:cafebabe02").getJSONObject("android01")
+            .getJSONObject("art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b").getJSONObject("android01")
         assertTrue(record.getBoolean("read"))
         assertEquals(1700000001000L, record.getLong("updatedAt"))
         assertEquals(2, record.keys().asSequence().count()) // no articleId/deviceId keys
@@ -157,6 +157,46 @@ class SyncFileTest {
     }
 
     @Test
+    fun mergeKeepsEveryRecordsFileLikeTheMac() {
+        val main = SyncFile.parse(
+            """
+            {"schemaVersion":1,"deviceID":"android","updatedAt":1000,
+             "groups":{},"readStates":{},
+             "channels":{"UC-1":{"id":"UC-1","title":"Main title","updatedAt":900}},
+             "favorites":{"vid-main":{"videoID":"vid-main","favoritedAt":900,
+               "video":{"id":"vid-main","channelID":"UC-1","channelTitle":"","title":"Main video"},
+               "updatedAt":900}},
+             "rss":{"schemaVersion":1,"deviceId":"android","updatedAt":1000,"feeds":{},"readStates":{}}}
+            """.trimIndent()
+        )
+        val conflict = SyncFile.parse(
+            """
+            {"schemaVersion":1,"deviceID":"mac","updatedAt":500,
+             "groups":{"group-1":{"id":"group-1","name":"Tech","updatedAt":400}},
+             "channels":{"UC-1":{"id":"UC-1","title":"Stale title","updatedAt":100},
+                         "UC-2":{"id":"UC-2","title":"Second channel","updatedAt":400}},
+             "readStates":{},
+             "favorites":{"vid-other":{"videoID":"vid-other","favoritedAt":400,
+               "video":{"id":"vid-other","channelID":"UC-2","channelTitle":"","title":"Another video"},
+               "updatedAt":400}},
+             "rss":{"schemaVersion":1,"deviceId":"mac","updatedAt":500,
+                    "feeds":{"feed:a1b2c3d4e5f60718":{"id":"feed:a1b2c3d4e5f60718","title":"Example","updatedAt":400}},
+                    "readStates":{"art:feed:a1b2c3d4e5f60718:9f8e7d6c5b4a3210":{"mac":{"read":true,"updatedAt":300}}}}}
+            """.trimIndent()
+        )
+
+        main.mergeFrom(conflict)
+        val snapshot = main.snapshot()
+
+        // LWW by updatedAt: the newer channel record stays, the extra channel arrives.
+        assertEquals(listOf("vid-main", "vid-other"), snapshot.videos.map { it.id }.sorted())
+        assertEquals("Main title", snapshot.videos.first { it.id == "vid-main" }.channelTitle)
+        assertEquals("Second channel", snapshot.videos.first { it.id == "vid-other" }.channelTitle)
+        // The conflict copy's feed and read record survive, so the feed name resolves.
+        assertEquals("Example", snapshot.articles.single().sourceTitle)
+    }
+
+    @Test
     fun mergeIsMonotonicAndNeverDowngradesARead() {
         val local = SyncFile.parse(fixture)
         val newer = SyncFile.parse(
@@ -165,12 +205,12 @@ class SyncFileTest {
              "readStates":{"vid-unread":{"other":{"videoID":"vid-unread","deviceID":"other","read":true,"updatedAt":1799000000000}}},
              "favorites":{},"channels":{},"groups":{},
              "rss":{"schemaVersion":1,"deviceId":"other","updatedAt":1800000000000,
-                    "readStates":{"art:feed-abc:cafebabe02":{"other":{"read":true,"updatedAt":1799000000000}}}}}
+                    "readStates":{"art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b":{"other":{"read":true,"updatedAt":1799000000000}}}}}
             """.trimIndent()
         )
         local.mergeFrom(newer)
         assertTrue(local.isVideoRead("vid-unread"))
-        assertTrue(local.isArticleRead("art:feed-abc:cafebabe02"))
+        assertTrue(local.isArticleRead("art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b"))
 
         // A stale file with read:false must not take a read back.
         val stale = SyncFile.parse(

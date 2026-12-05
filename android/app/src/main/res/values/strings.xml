@@ -34,6 +34,7 @@
     <string name="offline_title">Sync folder unavailable</string>
     <string name="offline_body">The saved folder permission was revoked. Choose the folder again to continue.</string>
     <string name="action_retry">Retry</string>
+    <string name="action_back">Back</string>
     <string name="loading_videos">Loading videos</string>
     <string name="loading_articles">Loading articles</string>
 

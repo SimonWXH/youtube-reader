@@ -76,15 +76,13 @@ class SyncRepository(private val context: Context) {
             if (tree == null) return@withContext SyncLoadResult.NoDirectory
             if (!hasPermission) return@withContext SyncLoadResult.PermissionRevoked
             val documents = listDocuments(tree)
-            val main = documents.firstOrNull { it.name == SyncFile.SYNC_FILE_NAME }
-                ?: return@withContext SyncLoadResult.MissingFile
-            val text = readText(main.uri)
-            if (text == null) return@withContext SyncLoadResult.Error("Could not read the sync file")
-            try {
-                SyncLoadResult.Success(SyncFile.parse(text))
-            } catch (e: Exception) {
-                SyncLoadResult.Error("Invalid sync file: ${e.message ?: "parse error"}")
-            }
+            val merged = readMerged(documents)
+                ?: return@withContext if (documents.none { isSyncSource(it.name) }) {
+                    SyncLoadResult.MissingFile
+                } else {
+                    SyncLoadResult.Error("Could not read the sync file")
+                }
+            SyncLoadResult.Success(merged)
         }
     }
 
@@ -104,18 +102,7 @@ class SyncRepository(private val context: Context) {
                 val documents = listDocuments(tree)
                 val main = documents.firstOrNull { it.name == SyncFile.SYNC_FILE_NAME }
 
-                var merged: SyncFile? = null
-                for (document in documents) {
-                    if (!isSyncSource(document.name)) continue
-                    val text = readText(document.uri) ?: continue
-                    try {
-                        val parsed = SyncFile.parse(text)
-                        if (merged == null) merged = parsed else merged!!.mergeFrom(parsed)
-                    } catch (_: Exception) {
-                        // A corrupt conflict/base copy must not block a valid main file.
-                    }
-                }
-                val snapshot = merged ?: SyncFile.empty(deviceId)
+                val snapshot = readMerged(documents) ?: SyncFile.empty(deviceId)
                 change(snapshot)
                 snapshot.prepareForWrite(deviceId, System.currentTimeMillis())
 
@@ -132,6 +119,28 @@ class SyncRepository(private val context: Context) {
                 Result.failure(e)
             }
         }
+    }
+
+    /**
+     * Merge every sync document in the tree, main first so a conflict or base
+     * copy only wins a record at least as new as the main file's. A corrupt
+     * copy must not block the rest, so it is skipped.
+     */
+    private fun readMerged(documents: List<Document>): SyncFile? {
+        val sources = documents.filter { isSyncSource(it.name) }
+        val main = sources.firstOrNull { it.name == SyncFile.SYNC_FILE_NAME }
+        var merged: SyncFile? = null
+        for (document in listOfNotNull(main) + sources.filter { it !== main }) {
+            val text = readText(document.uri) ?: continue
+            val parsed = try {
+                SyncFile.parse(text)
+            } catch (_: Exception) {
+                continue
+            }
+            val previous = merged
+            if (previous == null) merged = parsed else previous.mergeFrom(parsed)
+        }
+        return merged
     }
 
     private fun listDocuments(tree: Uri): List<Document> {
