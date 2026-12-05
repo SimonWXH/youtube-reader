@@ -1,12 +1,10 @@
 package core
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 )
@@ -255,30 +253,6 @@ func (s *RSSSyncState) Clone() *RSSSyncState {
 		cloned.Notes[id] = note
 	}
 	return &cloned
-}
-
-// ApplyRSSReadStates writes every article the merged sync says is read into
-// the local store. It only ever marks read: a sync load cannot downgrade a
-// local article, and article IDs the store does not hold are left alone.
-func ApplyRSSReadStates(ctx context.Context, store *Store, state *RSSSyncState, deviceID string, now int64) ([]string, error) {
-	if store == nil || state == nil {
-		return nil, nil
-	}
-	state.Normalize()
-	ids := make([]string, 0, len(state.ReadStates))
-	for articleID := range state.ReadStates {
-		if state.IsRead(articleID) {
-			ids = append(ids, articleID)
-		}
-	}
-	sort.Strings(ids)
-	if len(ids) == 0 {
-		return nil, nil
-	}
-	if _, err := store.MarkRSSArticlesRead(ctx, RSSReadScope{ArticleIDs: ids}, deviceID, true, now); err != nil {
-		return nil, err
-	}
-	return ids, nil
 }
 
 // IsRead reports whether the given article has been marked read on any device.

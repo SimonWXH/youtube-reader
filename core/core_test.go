@@ -208,6 +208,57 @@ func TestSyncConflictMergeIncludesRSSReads(t *testing.T) {
 	}
 }
 
+func TestSyncLoadAttributesRSSReadsToTheLoadingDevice(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "youtube-reader-sync.json")
+	a := newSyncState("A")
+	a.MarkRSSRead("art:from-a", 10)
+	if err := SaveSyncAtomic(path, a); err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := LoadSyncWithConflicts(path, "B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.RSS.DeviceID != "B" {
+		t.Fatalf("the loaded RSS device id = %q, want the loading device %q", b.RSS.DeviceID, "B")
+	}
+	b.MarkRSSRead("art:from-b", 20)
+	if err := SaveSyncAtomic(path, b); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		RSS struct {
+			ReadStates map[string]map[string]RSSReadRecord `json:"readStates"`
+		} `json:"rss"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := payload.RSS.ReadStates["art:from-b"]["B"]; !ok {
+		t.Fatalf("the second device's read is recorded as %+v, want it under %q", payload.RSS.ReadStates["art:from-b"], "B")
+	}
+	if _, ok := payload.RSS.ReadStates["art:from-a"]["A"]; !ok {
+		t.Fatalf("the first device's read left its own key: %+v", payload.RSS.ReadStates["art:from-a"])
+	}
+
+	again, err := LoadSyncWithConflicts(path, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"art:from-a", "art:from-b"} {
+		if !again.IsRSSRead(id) {
+			t.Fatalf("the round trip lost %q: %+v", id, again.RSS.ReadStates)
+		}
+	}
+}
+
 func TestSyncRenameGroup(t *testing.T) {
 	s := newSyncState("A")
 	s.Groups["g"] = ChannelGroup{ID: "g", Name: "Tech", ChannelIDs: []string{"UC_1"}, UpdatedAt: 10}

@@ -770,9 +770,7 @@ func SaveSyncAtomic(path string, state SyncState) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	// Compact JSON keeps a bulk read's sync write from allocating a second
-	// indented copy of a large read vector. The file stays atomic and readable.
-	data, err := json.Marshal(state)
+	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -841,6 +839,7 @@ func LoadSyncWithConflicts(path string, deviceID string) (SyncState, error) {
 	}
 	merged := MergeSync(states...)
 	merged.DeviceID = deviceID
+	merged.RSS.DeviceID = deviceID
 	return merged, nil
 }
 

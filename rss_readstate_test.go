@@ -621,6 +621,16 @@ func TestRSSBulkMarkReadLoadsNoArticleBodies(t *testing.T) {
 	}
 
 	bodyBytes := uint64(len(body)) * uint64(count)
+	// The shared sync file keeps the reads this device already carried, so the
+	// pass below writes the library and not a fresh copy of the sync payload.
+	// What this test guards is whether the library pass loaded any article
+	// bodies, and the file's own JSON write is not part of that answer.
+	a.Sync.DeviceID = a.DeviceID
+	synced := make([]string, 0, count)
+	for i := 0; i < count; i++ {
+		synced = append(synced, fmt.Sprintf("art-heavy-%05d", i))
+	}
+	a.Sync.MarkRSSReads(synced, now)
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	changed, err := a.MarkRSSReadScope(core.RSSReadScope{FeedIDs: []string{feed.ID}}, true)
@@ -1052,5 +1062,61 @@ func TestRSSSyncFileReadAppliesToSecondDevice(t *testing.T) {
 	stored, err = b.Store.GetRSSArticle(ctx, article.ID)
 	if err != nil || stored == nil || !stored.Read {
 		t.Fatalf("stale conflict changed the store: %+v, %v", stored, err)
+	}
+}
+
+// TestRSSReloadAbsorbsOnlyTheSyncedReadsTheLibraryLacks covers the apply pass
+// on the reload path: a reload takes in a synced read the library has not
+// absorbed, and a reload over the reads it already holds writes nothing.
+func TestRSSReloadAbsorbsOnlyTheSyncedReadsTheLibraryLacks(t *testing.T) {
+	a := newTestApp(t, t.TempDir())
+	t.Cleanup(func() { a.Close() })
+	ctx := context.Background()
+	now := time.Now().UnixMilli()
+
+	feed := core.RSSFeed{ID: "feed-sync", FeedURL: "https://feeds.example.com/sync.xml", Title: "Sync", UpdatedAt: now}
+	if err := a.Store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatalf("save the feed: %v", err)
+	}
+	article := func(id string, read bool) core.RSSArticle {
+		return core.RSSArticle{
+			ID: id, FeedID: feed.ID, Title: id, Link: "https://feeds.example.com/" + id,
+			PublishedAt: time.Now().Add(-time.Hour).Format(time.RFC3339),
+			Snippet:     "A snippet long enough to fill both summary lines of the row.",
+			Read:        read, ReadAt: now - 1000, UpdatedAt: now - 1000,
+		}
+	}
+	seeded := []core.RSSArticle{article("art-already-read", true), article("art-unread", false)}
+	if err := a.Store.SaveRSSArticles(ctx, seeded); err != nil {
+		t.Fatalf("save the articles: %v", err)
+	}
+	a.Sync.DeviceID = a.DeviceID
+	a.Sync.MarkRSSRead("art-already-read", now-2000)
+	a.Sync.MarkRSSRead("art-unread", now-1000)
+
+	transactions := rssAppTransactions(t, a)
+
+	before := transactions()
+	if err := a.ReloadRSS(); err != nil {
+		t.Fatalf("reload rss: %v", err)
+	}
+	if got := transactions() - before; got != 1 {
+		t.Fatalf("the reload absorbed the library's missing read in %d transactions, want 1", got)
+	}
+	if stored, err := a.Store.GetRSSArticle(ctx, "art-unread"); err != nil || stored == nil || !stored.Read {
+		t.Fatalf("the reload did not absorb the synced read: %v %+v", err, stored)
+	}
+
+	before = transactions()
+	if err := a.ReloadRSS(); err != nil {
+		t.Fatalf("reload rss again: %v", err)
+	}
+	if got := transactions() - before; got != 0 {
+		t.Fatalf("a reload over the reads the library already holds committed %d transactions, want none", got)
+	}
+	for _, art := range a.RSSArticles {
+		if !art.Read {
+			t.Fatalf("the article column lost the read of %q", art.ID)
+		}
 	}
 }

@@ -110,32 +110,45 @@ func (a *App) ReloadRSS() error {
 }
 
 // applySyncedRSSReads makes the merged sync file's read vector visible in the
-// local store and in the article column. It only marks articles read, so a
-// stale or older file can never bring an article back unread.
+// local store and in the article column. Only the reads the library still
+// shows unread are written, which is the whole diff a sync load can add, so a
+// reload never rewrites the read history it already holds. It only marks
+// articles read, so a stale or older file can never bring one back unread.
 func (a *App) applySyncedRSSReads(now int64) error {
 	if a.Store == nil || a.Sync.RSS == nil {
 		return nil
 	}
-	ids, err := core.ApplyRSSReadStates(context.Background(), a.Store, a.Sync.RSS, a.DeviceID, now)
-	if err != nil || len(ids) == 0 {
+	synced := make(map[string]bool, 8)
+	ids := make([]string, 0, 8)
+	for _, art := range a.RSSArticles {
+		if art.Read || !a.Sync.IsRSSRead(art.ID) {
+			continue
+		}
+		synced[art.ID] = true
+		ids = append(ids, art.ID)
+	}
+	if art := a.selectedRSSCache; art != nil && !art.Read && !synced[art.ID] && a.Sync.IsRSSRead(art.ID) {
+		synced[art.ID] = true
+		ids = append(ids, art.ID)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if _, err := a.Store.MarkRSSArticlesRead(context.Background(), core.RSSReadScope{ArticleIDs: ids}, a.DeviceID, true, now); err != nil {
 		return err
 	}
-	synced := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		synced[id] = true
-	}
 	for i := range a.RSSArticles {
-		if !synced[a.RSSArticles[i].ID] || a.RSSArticles[i].Read {
+		if !synced[a.RSSArticles[i].ID] {
 			continue
 		}
 		a.RSSArticles[i].Read = true
 		a.RSSArticles[i].ReadAt = now
 		a.RSSArticles[i].UpdatedAt = now
 	}
-	if a.selectedRSSCache != nil && synced[a.selectedRSSCache.ID] && !a.selectedRSSCache.Read {
-		a.selectedRSSCache.Read = true
-		a.selectedRSSCache.ReadAt = now
-		a.selectedRSSCache.UpdatedAt = now
+	if art := a.selectedRSSCache; art != nil && synced[art.ID] && !art.Read {
+		art.Read = true
+		art.ReadAt = now
+		art.UpdatedAt = now
 	}
 	return nil
 }
