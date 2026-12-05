@@ -1,0 +1,162 @@
+package com.simon.youtubereader.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.simon.youtubereader.R
+import com.simon.youtubereader.data.SyncRepository
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    repository: SyncRepository,
+    versionLabel: String,
+    onPickFolder: () -> Unit,
+    onRecreate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val language = repository.language
+    val theme = repository.darkMode
+
+    Column(modifier = modifier.fillMaxSize()) {
+        TopAppBar(title = { Text(stringResource(R.string.title_settings)) })
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(0.dp),
+        ) {
+            item {
+                SectionTitle(stringResource(R.string.settings_general))
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_sync_directory)) },
+                    supportingContent = {
+                        Text(
+                            if (repository.hasPermission) stringResource(R.string.sync_folder_selected)
+                            else stringResource(R.string.sync_folder_not_selected),
+                        )
+                    },
+                    trailingContent = {
+                        androidx.compose.material3.FilledTonalButton(onClick = onPickFolder) {
+                            Text(stringResource(R.string.settings_change))
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(72.dp),
+                )
+                HorizontalDivider()
+            }
+            item {
+                SettingsChoice(
+                    label = stringResource(R.string.settings_language),
+                    options = listOf("en" to "English", "zh" to "简体中文"),
+                    selected = language,
+                    onSelect = {
+                        repository.language = it
+                        onRecreate()
+                    },
+                )
+                HorizontalDivider()
+            }
+            item {
+                SettingsChoice(
+                    label = stringResource(R.string.settings_theme),
+                    options = listOf(
+                        "system" to stringResource(R.string.theme_system),
+                        "light" to stringResource(R.string.theme_light),
+                        "dark" to stringResource(R.string.theme_dark),
+                    ),
+                    selected = theme,
+                    onSelect = {
+                        repository.darkMode = it
+                        onRecreate()
+                    },
+                )
+                HorizontalDivider()
+            }
+            item {
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_device_id)) },
+                    supportingContent = { Text(repository.deviceId) },
+                    modifier = Modifier.fillMaxWidth().height(72.dp),
+                )
+                HorizontalDivider()
+            }
+            item {
+                SectionTitle(stringResource(R.string.settings_placeholders))
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_read_later)) },
+                    supportingContent = { Text(stringResource(R.string.settings_placeholder_body)) },
+                    modifier = Modifier.fillMaxWidth().height(72.dp),
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.settings_wechat_notes)) },
+                    supportingContent = { Text(stringResource(R.string.settings_placeholder_body)) },
+                    modifier = Modifier.fillMaxWidth().height(72.dp),
+                )
+                HorizontalDivider()
+            }
+            item {
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    versionLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                Spacer(Modifier.height(32.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+        )
+    }
+}
+
+@Composable
+private fun SettingsChoice(
+    label: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(8.dp))
+        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (key, text) ->
+                FilterChip(
+                    selected = selected == key,
+                    onClick = { onSelect(key) },
+                    label = { Text(text) },
+                    modifier = Modifier.height(48.dp),
+                )
+            }
+        }
+    }
+}

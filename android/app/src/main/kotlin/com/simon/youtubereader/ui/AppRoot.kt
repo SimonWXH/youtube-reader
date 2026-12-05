@@ -1,0 +1,290 @@
+package com.simon.youtubereader.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
+import com.simon.youtubereader.R
+import com.simon.youtubereader.data.SyncLoadResult
+import com.simon.youtubereader.data.SyncRepository
+import com.simon.youtubereader.data.SyncSnapshot
+import com.simon.youtubereader.ui.rss.ArticleDetailScreen
+import com.simon.youtubereader.ui.rss.RssScreen
+import com.simon.youtubereader.ui.settings.SettingsScreen
+import com.simon.youtubereader.ui.videos.VideoDetailScreen
+import com.simon.youtubereader.ui.videos.VideosScreen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+enum class Destination { Videos, Rss, Settings }
+
+enum class Status { Loading, Ready, EmptySetup, EmptyContent, FilteredEmpty, Error, Offline }
+
+data class WorkspaceUiState(
+    val status: Status,
+    val snapshot: SyncSnapshot? = null,
+    val query: String = "",
+    val unreadOnly: Boolean = false,
+    val reason: String? = null,
+)
+
+/** Root shell: three fixed destinations, detail overlays and predictive back. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AppRoot(
+    repository: SyncRepository,
+    versionLabel: String,
+    onRecreate: () -> Unit,
+    onPickFolder: () -> Unit,
+) {
+    var destination by rememberSaveable { mutableStateOf(Destination.Videos) }
+    var detailVideoId by remember { mutableStateOf<String?>(null) }
+    var detailArticleId by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf(Status.Loading) }
+    var snapshot by remember { mutableStateOf<SyncSnapshot?>(null) }
+    var reason by remember { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var unreadOnly by rememberSaveable { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val readDoneLabel = stringResource(R.string.action_read_done)
+    val saveErrorLabel = stringResource(R.string.error_save_read)
+    val detailOpen = detailVideoId != null || detailArticleId != null
+
+    suspend fun reload() {
+        status = Status.Loading
+        when (val result = repository.load()) {
+            is SyncLoadResult.Success -> {
+                snapshot = result.file.snapshot()
+                status = Status.Ready
+                reason = null
+            }
+            SyncLoadResult.NoDirectory -> {
+                status = Status.EmptySetup
+                reason = null
+            }
+            SyncLoadResult.PermissionRevoked -> {
+                status = Status.Offline
+                reason = null
+            }
+            SyncLoadResult.MissingFile -> {
+                snapshot = SyncSnapshot(emptyList(), emptyList(), emptySet(), emptySet())
+                status = Status.Ready
+                reason = null
+            }
+            is SyncLoadResult.Error -> {
+                reason = result.message
+                status = Status.Error
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { reload() }
+
+    fun workspaceState(): WorkspaceUiState {
+        val base = WorkspaceUiState(
+            status = status,
+            snapshot = snapshot,
+            query = query,
+            unreadOnly = unreadOnly,
+            reason = reason,
+        )
+        if (status != Status.Ready || snapshot == null) return base
+        val items = if (destination == Destination.Videos) snapshot!!.videos else snapshot!!.articles
+        val filtered = items.filter { item ->
+            val id = if (item is com.simon.youtubereader.data.VideoItem) item.id else (item as com.simon.youtubereader.data.ArticleItem).id
+            val read = if (destination == Destination.Videos) snapshot!!.readVideoIds.contains(id) else snapshot!!.readArticleIds.contains(id)
+            val matchesQuery = query.isBlank() ||
+                id.contains(query, ignoreCase = true) ||
+                (item is com.simon.youtubereader.data.VideoItem && (item.title.contains(query, ignoreCase = true) || item.channelTitle.contains(query, ignoreCase = true))) ||
+                (item is com.simon.youtubereader.data.ArticleItem && (item.title.contains(query, ignoreCase = true) || item.sourceTitle.contains(query, ignoreCase = true)))
+            (!unreadOnly || !read) && matchesQuery
+        }
+        return if (items.isNotEmpty() && filtered.isEmpty()) base.copy(status = Status.FilteredEmpty) else base
+    }
+
+    fun markVideoRead(id: String) {
+        scope.launch {
+            val result = repository.markVideoRead(id)
+            if (result.isSuccess) {
+                reload()
+                snackbarHostState.showSnackbar(readDoneLabel)
+            } else {
+                snackbarHostState.showSnackbar(saveErrorLabel)
+            }
+        }
+    }
+
+    fun markArticleRead(id: String) {
+        scope.launch {
+            val result = repository.markArticleRead(id)
+            if (result.isSuccess) {
+                reload()
+                snackbarHostState.showSnackbar(readDoneLabel)
+            } else {
+                snackbarHostState.showSnackbar(saveErrorLabel)
+            }
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            if (!detailOpen) {
+                ShortNavigationBar {
+                    ShortNavigationBarItem(
+                        selected = destination == Destination.Videos,
+                        onClick = { destination = Destination.Videos },
+                        icon = {
+                            Icon(
+                                if (destination == Destination.Videos) Icons.Filled.PlayCircle else Icons.Outlined.PlayCircle,
+                                contentDescription = null,
+                            )
+                        },
+                        label = { Text(stringResource(R.string.nav_videos)) },
+                    )
+                    ShortNavigationBarItem(
+                        selected = destination == Destination.Rss,
+                        onClick = { destination = Destination.Rss },
+                        icon = {
+                            Icon(
+                                if (destination == Destination.Rss) Icons.Filled.Article else Icons.Outlined.Article,
+                                contentDescription = null,
+                            )
+                        },
+                        label = { Text(stringResource(R.string.nav_rss)) },
+                    )
+                    ShortNavigationBarItem(
+                        selected = destination == Destination.Settings,
+                        onClick = { destination = Destination.Settings },
+                        icon = {
+                            Icon(
+                                if (destination == Destination.Settings) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                contentDescription = null,
+                            )
+                        },
+                        label = { Text(stringResource(R.string.nav_settings)) },
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        val state = workspaceState()
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            when (destination) {
+                Destination.Videos -> VideosScreen(
+                    state = state,
+                    onOpenVideo = { detailVideoId = it },
+                    onChooseFolder = onPickFolder,
+                    onRetry = { scope.launch { reload() } },
+                    onQueryChange = { query = it },
+                    onUnreadOnlyChange = { unreadOnly = it },
+                    onClearFilters = { query = ""; unreadOnly = false },
+                )
+                Destination.Rss -> RssScreen(
+                    state = state,
+                    onOpenArticle = { detailArticleId = it },
+                    onChooseFolder = onPickFolder,
+                    onRetry = { scope.launch { reload() } },
+                    onQueryChange = { query = it },
+                    onUnreadOnlyChange = { unreadOnly = it },
+                    onClearFilters = { query = ""; unreadOnly = false },
+                )
+                Destination.Settings -> SettingsScreen(
+                    repository = repository,
+                    versionLabel = versionLabel,
+                    onPickFolder = onPickFolder,
+                    onRecreate = onRecreate,
+                )
+            }
+        }
+    }
+
+    if (detailOpen) {
+        BackHandler(enabled = true) {
+            detailVideoId = null
+            detailArticleId = null
+        }
+        var backProgress by remember { mutableFloatStateOf(0f) }
+        PredictiveBackHandler(enabled = true) { progress ->
+            try {
+                progress.collect { event -> backProgress = event.progress }
+                detailVideoId = null
+                detailArticleId = null
+            } catch (_: CancellationException) {
+                backProgress = 0f
+            }
+        }
+        val scale by animateFloatAsState(
+            targetValue = 1f - backProgress * 0.08f,
+            animationSpec = spring(),
+            label = "predictive-back-scale",
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+        ) {
+            val currentSnapshot = snapshot
+            if (detailVideoId != null && currentSnapshot != null) {
+                val video = currentSnapshot.videos.firstOrNull { it.id == detailVideoId }
+                if (video != null) {
+                    VideoDetailScreen(
+                        video = video,
+                        isRead = currentSnapshot.readVideoIds.contains(video.id),
+                        onBack = { detailVideoId = null },
+                        onMarkRead = { markVideoRead(video.id) },
+                    )
+                } else {
+                    detailVideoId = null
+                }
+            } else if (detailArticleId != null && currentSnapshot != null) {
+                val article = currentSnapshot.articles.firstOrNull { it.id == detailArticleId }
+                if (article != null) {
+                    ArticleDetailScreen(
+                        article = article,
+                        isRead = currentSnapshot.readArticleIds.contains(article.id),
+                        onBack = { detailArticleId = null },
+                        onMarkRead = { markArticleRead(article.id) },
+                    )
+                } else {
+                    detailArticleId = null
+                }
+            }
+        }
+    }
+}
