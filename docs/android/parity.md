@@ -118,7 +118,7 @@ This document is the platform-independent behavioral specification for the nativ
   - **All Unread (`all`)**: Count is `RSSTotalUnreadCount` across all non-deleted feeds (`core/rss_store.go:728-736`). List freezes unread membership on view entry (`rssUnreadMembership`, `app.go:1771-1801`) so marking an article read while reading does not immediately remove its row until navigating away.
   - **Starred (`starred`)**: Sidebar badge shows `RSSStarredTotal` (all starred articles in non-deleted feeds, `core/rss_store.go:739-747`, `workspace_rss.go:270`); column header unread count shows `art.Starred && !art.Read` (`workspace.go:619-627`).
 - [ ] **Android delta**: Identical Smart Feed definitions, count queries, and single-transaction bulk read.
-- [ ] **RSS cross-device read sync *(depends on mac-side RSS sync task)***: Adding RSS read records (and RSS sync state load/merge/apply) to `youtube-reader-sync.json` is a separate mac-side prerequisite task that must land before Android integrates RSS sync (see §9.1).
+- [x] **RSS cross-device read sync (macOS contract landed)**: `rss.readStates` in `youtube-reader-sync.json` carries `articleID -> deviceID -> {read, updatedAt}`. `SyncState.MarkRSSRead` writes a local read through the existing save path; `MergeSync` / `MergeRSSSync` union by stable article id with monotonic absorption; `ReloadRSS` applies the merged reads to SQLite and the article column. Android reads and writes the same shape (§9.1).
 
 ---
 
@@ -183,12 +183,21 @@ This document is the platform-independent behavioral specification for the nativ
     },
     "favorites": {
       "<videoID>": { "videoID": "", "favoritedAt": 0, "video": { "...Video..." }, "updatedAt": 0 }
+    },
+    "rss": {
+      "schemaVersion": 1,
+      "deviceId": "<string>",
+      "updatedAt": 0,
+      "readStates": {
+        "<articleID>": {
+          "<deviceID>": { "read": true, "updatedAt": 0 }
+        }
+      }
     }
   }
   ```
-- [ ] **RSS sync in `youtube-reader-sync.json` *(depends on mac-side RSS sync task)***:
-  - Currently, `youtube-reader-sync.json` holds only YouTube `SyncState` (`core/core.go:145-153`). RSS state will be added to `youtube-reader-sync.json` in a separate mac-side task (adding RSS read records to the payload and implementing load/merge/apply).
-  - **Ordering constraint**: That mac-side task must land before Android integrates RSS sync. Android RSS-sync items (reading/merging/writing RSS read records in `youtube-reader-sync.json`) depend on it.
+- [x] **RSS read records in `youtube-reader-sync.json`**: The `rss` object is optional for compatibility with files written by older builds; a file without it loads with an empty read vector. Its `readStates` map is keyed first by the stable RSS article id (`art:feed:...`) and then by a stable device id. A record holds only `read` and `updatedAt`; article and device ids are the map keys. Only `read: true` is ever a valid synced write: unread is local-only so no device can take a read back. The same object is written by macOS and must be read and written unchanged by Android.
+  - **Ordering note**: The macOS contract has landed; Android RSS-sync items (reading/merging/writing `rss.readStates`) can use this shape now.
 - [ ] **Never synced**:
   - Local SQLite database (`videos.sqlite`: `videos`, `notified`, `next_page_token`, `queue`, `rss_articles` content/bodies, `rss_notes`).
   - `settings.json` (`apiKey`, `refreshMinutes`, `syncPath`, `backupPath`, `showShorts`, `notificationChannelIDs`, `lastRefresh`, `recentFailures`, `quotaPausedUntil`, `lastHandoffID`, `groupOrder`, `rssGroupOrder`, `rssUngroupedOrder`, `expandedGroups`, `rssExpandedGroups`, `lastSelectedDestination`, `activeWorkspace`, `workspaceOrder`, and all window/pane dimensions).
@@ -197,7 +206,7 @@ This document is the platform-independent behavioral specification for the nativ
 - [ ] **Read-modify-write**: `SaveSync` (`app.go:1094-1111`) loads `LoadSyncWithConflicts(syncPath, deviceID)` first; if `current.UpdatedAt > a.Sync.UpdatedAt`, merges `MergeSync(current, a.Sync)` before updating `UpdatedAt` and writing.
 - [ ] **Stable IDs**: `StableDeviceID` (`sha256(hostname + "|" + USER)[:8]` on macOS, `core/core.go:662-666`), `NewGroupID` (`"group-" + 4 random bytes`, `core/core.go:381-389`), `StableGroupID` (FNV-64a for OPML, `core/core.go:369-373`), YouTube `Channel.ID` & `Video.ID`.
 - [ ] **Atomic write**: `SaveSyncAtomic` (`core/core.go:702-745`) writes to a temp file in the same directory -> `chmod 0600` -> `tmp.Sync()` -> `tmp.Close()` -> `os.Rename(tmp, path)` -> `dir.Sync()`.
-- [ ] **Conflict file merge**: `LoadSyncWithConflicts` (`core/core.go:747-777`, `TestSyncAtomicAndConflictMerge`) globs `youtube-reader-sync.json`, `*.sync-conflict-*`, and `base~*.json`, unmarshals valid payloads, normalizes maps, and merges via `MergeSync` (LWW by `UpdatedAt` for `groups`, `channels`, `favorites`; monotonic read absorption for `readStates`). `CleanupSyncConflicts` removes `sync-conflict` files after load (`app.go:302`, `core/core.go:779-786`).
+- [ ] **Conflict file merge**: `LoadSyncWithConflicts` (`core/core.go:747-777`, `TestSyncAtomicAndConflictMerge`) globs `youtube-reader-sync.json`, `*.sync-conflict-*`, and `base~*.json`, unmarshals valid payloads, normalizes maps, and merges via `MergeSync` (LWW by `UpdatedAt` for `groups`, `channels`, `favorites`; monotonic read absorption for `readStates` and `rss.readStates`). `CleanupSyncConflicts` removes `sync-conflict` files after load (`app.go:302`, `core/core.go:779-786`).
 - [ ] **`flock` scope**: `AcquireLock` / `TryLockDir` (`core/core.go:673-700`, `core/flock_darwin.go:11-39`) locks `.youtube-reader.lock` in `YouTubeReaderLocalLock` — **strictly local** to processes on the same macOS host (app vs helper); it does not coordinate across devices or cloud/Syncthing folders.
 
 ### 9.3 Android SAF Guarantees & Required Safeguards
@@ -208,7 +217,7 @@ Because Android accesses `youtube-reader-sync.json` inside a user-authorized **S
   3. **Slower directory enumeration**: Listing `youtube-reader-sync.json`, `*.sync-conflict-*`, and `base~*.json` requires scanning `DocumentFile.listFiles()`.
 - [ ] **What Android MUST do**:
   1. **Single-writer in-process serialization**: Serialize all sync read-modify-write cycles behind an in-process `Mutex` / single-threaded dispatcher.
-  2. **Never overwrite blindly**: Before every write, read `youtube-reader-sync.json`, all `*.sync-conflict-*`, and all `base~*.json` from the SAF directory, and merge with in-memory/local state via `MergeSync` before writing.
+  2. **Never overwrite blindly**: Before every write, read `youtube-reader-sync.json`, all `*.sync-conflict-*`, and all `base~*.json` from the SAF directory, and merge with in-memory/local state via `MergeSync` before writing, including `rss.readStates`.
   3. **Write-failure recovery**: If writing to SAF fails (transient provider error, permission revoked, or concurrent Syncthing edit), **re-read** the full SAF state, re-merge with local pending changes, and retain the dirty flag for retry — never discard local mutations or overwrite remote changes.
   4. **Conflict file cleanup**: Merge `*.sync-conflict-*` on every load and write cycle, and delete conflict files **only after** the merged `youtube-reader-sync.json` write succeeds.
   5. **Persistent Android `deviceID`**: Generate a stable random/installation `deviceID` once and store it locally (e.g., DataStore) for `ReadRecord` attribution.

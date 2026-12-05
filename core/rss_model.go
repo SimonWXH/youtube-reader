@@ -1,10 +1,12 @@
 package core
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -127,10 +129,10 @@ type RSSArticle struct {
 
 // RSSReadRecord holds cross-device read status for an article.
 type RSSReadRecord struct {
-	ArticleID string `json:"articleId"`
-	DeviceID  string `json:"deviceId"`
-	Read      bool   `json:"read"`
-	UpdatedAt int64  `json:"updatedAt"`
+	ArticleID string `json:"articleId,omitempty"`
+	DeviceID  string `json:"deviceId,omitempty"`
+	Read      bool   `json:"read,omitempty"`
+	UpdatedAt int64  `json:"updatedAt,omitempty"`
 }
 
 // RSSFavoriteRecord holds cross-device star/favorite status for an article.
@@ -219,6 +221,66 @@ func (s *RSSSyncState) Normalize() {
 	}
 }
 
+// Clone returns an independent copy of the sync payload. MergeSync uses it
+// so normalizing a state can never write into the caller's maps.
+func (s *RSSSyncState) Clone() *RSSSyncState {
+	if s == nil {
+		return nil
+	}
+	cloned := *s
+	cloned.Feeds = make(map[string]RSSFeed, len(s.Feeds))
+	for id, feed := range s.Feeds {
+		cloned.Feeds[id] = feed
+	}
+	cloned.Groups = make(map[string]RSSGroup, len(s.Groups))
+	for id, group := range s.Groups {
+		copyGroup := group
+		copyGroup.FeedIDs = append([]string(nil), group.FeedIDs...)
+		cloned.Groups[id] = copyGroup
+	}
+	cloned.ReadStates = make(map[string]map[string]RSSReadRecord, len(s.ReadStates))
+	for articleID, byDevice := range s.ReadStates {
+		inner := make(map[string]RSSReadRecord, len(byDevice))
+		for deviceID, record := range byDevice {
+			inner[deviceID] = record
+		}
+		cloned.ReadStates[articleID] = inner
+	}
+	cloned.Favorites = make(map[string]RSSFavoriteRecord, len(s.Favorites))
+	for id, favorite := range s.Favorites {
+		cloned.Favorites[id] = favorite
+	}
+	cloned.Notes = make(map[string]ArticleNoteRecord, len(s.Notes))
+	for id, note := range s.Notes {
+		cloned.Notes[id] = note
+	}
+	return &cloned
+}
+
+// ApplyRSSReadStates writes every article the merged sync says is read into
+// the local store. It only ever marks read: a sync load cannot downgrade a
+// local article, and article IDs the store does not hold are left alone.
+func ApplyRSSReadStates(ctx context.Context, store *Store, state *RSSSyncState, deviceID string, now int64) ([]string, error) {
+	if store == nil || state == nil {
+		return nil, nil
+	}
+	state.Normalize()
+	ids := make([]string, 0, len(state.ReadStates))
+	for articleID := range state.ReadStates {
+		if state.IsRead(articleID) {
+			ids = append(ids, articleID)
+		}
+	}
+	sort.Strings(ids)
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if _, err := store.MarkRSSArticlesRead(ctx, RSSReadScope{ArticleIDs: ids}, deviceID, true, now); err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
 // IsRead reports whether the given article has been marked read on any device.
 func (s *RSSSyncState) IsRead(articleID string) bool {
 	for _, rec := range s.ReadStates[articleID] {
@@ -229,19 +291,43 @@ func (s *RSSSyncState) IsRead(articleID string) bool {
 	return false
 }
 
-// MarkRead marks an article as read for the local device.
+// MarkRead marks an article as read for the local device. The article and
+// device IDs live in the map keys, so the serialized record only needs the
+// read flag and its timestamp.
 func (s *RSSSyncState) MarkRead(articleID string, now int64) {
+	s.markRead(articleID, now, false)
+}
+
+// MarkReads records a batch of articles in one map growth, so a bulk read of a
+// large feed does not rehash the read vector once per article.
+func (s *RSSSyncState) MarkReads(articleIDs []string, now int64) {
+	if len(articleIDs) == 0 {
+		return
+	}
+	s.Normalize()
+	grown := make(map[string]map[string]RSSReadRecord, len(s.ReadStates)+len(articleIDs))
+	for id, records := range s.ReadStates {
+		grown[id] = records
+	}
+	s.ReadStates = grown
+	for _, id := range articleIDs {
+		s.markRead(id, now, true)
+	}
+	if now > s.UpdatedAt {
+		s.UpdatedAt = now
+	}
+}
+
+func (s *RSSSyncState) markRead(articleID string, now int64, batched bool) {
 	s.Normalize()
 	if s.ReadStates[articleID] == nil {
 		s.ReadStates[articleID] = make(map[string]RSSReadRecord)
 	}
 	s.ReadStates[articleID][s.DeviceID] = RSSReadRecord{
-		ArticleID: articleID,
-		DeviceID:  s.DeviceID,
 		Read:      true,
 		UpdatedAt: now,
 	}
-	if now > s.UpdatedAt {
+	if !batched && now > s.UpdatedAt {
 		s.UpdatedAt = now
 	}
 }

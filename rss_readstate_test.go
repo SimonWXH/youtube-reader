@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"image/png"
 	"os"
@@ -958,5 +959,98 @@ func TestRSSFolderBulkReadMatchesTheFolderDestination(t *testing.T) {
 	}
 	if a.RSSTotalUnread != 4 {
 		t.Fatalf("the unread total = %d after the folder's read, want the 4 outside it", a.RSSTotalUnread)
+	}
+}
+
+// TestRSSSyncFileReadAppliesToSecondDevice covers the whole cross-device path:
+// a local read reaches the shared file, a second data directory loads it, and
+// a stale write from the other side cannot take the read back.
+func TestRSSSyncFileReadAppliesToSecondDevice(t *testing.T) {
+	syncPath := filepath.Join(t.TempDir(), "youtube-reader-sync.json")
+	a := newTestApp(t, t.TempDir())
+	defer a.Close()
+	b := newTestApp(t, t.TempDir())
+	defer b.Close()
+	a.DeviceID, b.DeviceID = "device-a", "device-b"
+	a.Settings.SyncPath, b.Settings.SyncPath = syncPath, syncPath
+
+	ctx := context.Background()
+	now := time.Now().UnixMilli()
+	feed := core.RSSFeed{ID: "feed-shared", FeedURL: "https://feeds.example.com/shared.xml", Title: "Shared", UpdatedAt: now}
+	article := core.RSSArticle{
+		ID: "art:feed-shared:shared", FeedID: feed.ID,
+		Title: "Shared article", Link: "https://example.com/shared",
+		PublishedAt: time.Now().Format(time.RFC3339), Snippet: "A shared summary.", UpdatedAt: now,
+	}
+	for _, app := range []*App{a, b} {
+		if err := app.Store.SaveRSSFeed(ctx, feed); err != nil {
+			t.Fatal(err)
+		}
+		if err := app.Store.SaveRSSArticles(ctx, []core.RSSArticle{article}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.ReloadRSS(); err != nil {
+		t.Fatalf("first device reload: %v", err)
+	}
+	if err := a.MarkRSSArticleRead(article.ID, true); err != nil {
+		t.Fatalf("first device marks read: %v", err)
+	}
+
+	loaded, err := core.LoadSyncWithConflicts(syncPath, b.DeviceID)
+	if err != nil {
+		t.Fatalf("second device loads sync: %v", err)
+	}
+	b.Sync = loaded
+	if err := b.ReloadRSS(); err != nil {
+		t.Fatalf("second device reload: %v", err)
+	}
+	stored, err := b.Store.GetRSSArticle(ctx, article.ID)
+	if err != nil || stored == nil || !stored.Read {
+		t.Fatalf("second device's store did not absorb the read: %+v, %v", stored, err)
+	}
+	for _, drawn := range b.RSSArticles {
+		if drawn.ID == article.ID && !drawn.Read {
+			t.Fatalf("the reader still draws %q unread", article.ID)
+		}
+	}
+	if unread, err := b.Store.RSSUnreadCounts(ctx); err != nil || len(unread) != 0 {
+		t.Fatalf("second device's unread counts = %+v, %v", unread, err)
+	}
+
+	// A conflict file carrying a newer unread record from B must still lose:
+	// the read vector is monotonic by article id.
+	stale := core.NewRSSSyncState(b.DeviceID)
+	stale.UpdatedAt = 1
+	stale.ReadStates[article.ID] = map[string]core.RSSReadRecord{
+		b.DeviceID: {Read: false, UpdatedAt: now + 10000},
+	}
+	staleState := core.SyncState{
+		SchemaVersion: 1, DeviceID: b.DeviceID, UpdatedAt: 1,
+		Groups: map[string]core.ChannelGroup{}, Channels: map[string]core.Channel{},
+		ReadStates: map[string]map[string]core.ReadRecord{},
+		Favorites:  map[string]core.FavoriteRecord{}, RSS: &stale,
+	}
+	data, err := json.Marshal(staleState)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(syncPath+".sync-conflict-stale", data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	again, err := core.LoadSyncWithConflicts(syncPath, b.DeviceID)
+	if err != nil {
+		t.Fatalf("reload after stale conflict: %v", err)
+	}
+	if !again.IsRSSRead(article.ID) {
+		t.Fatalf("stale conflict downgraded the read: %+v", again.RSS.ReadStates)
+	}
+	b.Sync = again
+	if err := b.ReloadRSS(); err != nil {
+		t.Fatalf("second device reload after stale conflict: %v", err)
+	}
+	stored, err = b.Store.GetRSSArticle(ctx, article.ID)
+	if err != nil || stored == nil || !stored.Read {
+		t.Fatalf("stale conflict changed the store: %+v, %v", stored, err)
 	}
 }

@@ -123,6 +123,91 @@ func TestSyncMerge(t *testing.T) {
 	}
 }
 
+func TestSyncMergeRSSReads(t *testing.T) {
+	a := newSyncState("A")
+	b := newSyncState("B")
+	a.MarkRSSRead("art:1", 10)
+	// A newer unread record from B must never take a read back, and a stale
+	// record from B must not replace A's newer read either.
+	b.RSS.ReadStates["art:1"] = map[string]RSSReadRecord{
+		"B": {Read: false, UpdatedAt: 999},
+	}
+	b.MarkRSSRead("art:2", 20)
+
+	merged := MergeSync(a, b)
+	for _, id := range []string{"art:1", "art:2"} {
+		if !merged.IsRSSRead(id) {
+			t.Fatalf("merged RSS state lost %q: %+v", id, merged.RSS.ReadStates)
+		}
+	}
+	if got := merged.RSS.ReadStates["art:1"]["A"].UpdatedAt; got != 10 {
+		t.Fatalf("device A's read stamp = %d, want 10", got)
+	}
+	if merged.IsRSSRead("art:never-seen") {
+		t.Fatal("an unknown article must not read as read")
+	}
+
+	merged.MarkRSSRead("art:only-merged", 30)
+	if a.IsRSSRead("art:only-merged") || b.IsRSSRead("art:only-merged") {
+		t.Fatal("MergeSync shared an RSS map with its inputs")
+	}
+}
+
+func TestSyncFileWithoutRSSSectionLoadsAndSavesReads(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "youtube-reader-sync.json")
+	legacy := `{"schemaVersion":1,"deviceID":"A","updatedAt":7,"groups":{},"channels":{},"readStates":{},"favorites":{}}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state, err := LoadSyncWithConflicts(path, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.RSS == nil || len(state.RSS.ReadStates) != 0 {
+		t.Fatalf("legacy file did not load with an empty RSS vector: %+v", state.RSS)
+	}
+	state.MarkRSSRead("art:shared", 100)
+	if err := SaveSyncAtomic(path, state); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := LoadSyncWithConflicts(path, "B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reloaded.IsRSSRead("art:shared") {
+		t.Fatalf("second device did not absorb the read: %+v", reloaded.RSS.ReadStates)
+	}
+}
+
+func TestSyncConflictMergeIncludesRSSReads(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sync.json")
+	main := newSyncState("A")
+	main.MarkRSSRead("art:main", 10)
+	if err := SaveSyncAtomic(path, main); err != nil {
+		t.Fatal(err)
+	}
+	conflict := newSyncState("B")
+	conflict.MarkRSSRead("art:conflict", 20)
+	data, err := json.Marshal(conflict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".sync-conflict-1", data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	merged, err := LoadSyncWithConflicts(path, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"art:main", "art:conflict"} {
+		if !merged.IsRSSRead(id) {
+			t.Fatalf("conflict merge lost %q: %+v", id, merged.RSS.ReadStates)
+		}
+	}
+}
+
 func TestSyncRenameGroup(t *testing.T) {
 	s := newSyncState("A")
 	s.Groups["g"] = ChannelGroup{ID: "g", Name: "Tech", ChannelIDs: []string{"UC_1"}, UpdatedAt: 10}

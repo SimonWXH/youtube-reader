@@ -203,3 +203,74 @@ func TestRSSSyncStateExcludesArticleContent(t *testing.T) {
 		}
 	}
 }
+
+func TestMergeRSSSyncUnionAndUnknownArticleIDs(t *testing.T) {
+	a := NewRSSSyncState("device-a")
+	b := NewRSSSyncState("device-b")
+	a.MarkRead("art:known", 100)
+	b.ReadStates["art:unknown"] = map[string]RSSReadRecord{
+		"device-b": {Read: true, UpdatedAt: 200},
+	}
+
+	merged := MergeRSSSync(a, b)
+	for _, id := range []string{"art:known", "art:unknown"} {
+		if !merged.IsRead(id) {
+			t.Fatalf("merged state lost article %q: %+v", id, merged.ReadStates)
+		}
+	}
+	// An article the local library has never seen is still carried, so a later
+	// fetch that brings it in can draw it as already read.
+	if got := merged.ReadStates["art:unknown"]["device-b"].UpdatedAt; got != 200 {
+		t.Fatalf("unknown article's record = %+v", merged.ReadStates["art:unknown"])
+	}
+}
+
+func TestMergeRSSSyncIsPure(t *testing.T) {
+	a := NewRSSSyncState("device-a")
+	b := NewRSSSyncState("device-b")
+	a.MarkRead("art:1", 100)
+	b.ReadStates["art:1"] = map[string]RSSReadRecord{
+		"device-b": {Read: false, UpdatedAt: 999},
+	}
+
+	beforeA := len(a.ReadStates["art:1"])
+	beforeB := b.ReadStates["art:1"]["device-b"]
+	merged := MergeRSSSync(a, b)
+	if !merged.IsRead("art:1") {
+		t.Fatalf("a read must survive a newer unread record: %+v", merged.ReadStates)
+	}
+	if len(a.ReadStates["art:1"]) != beforeA {
+		t.Fatalf("merge mutated the first input: %+v", a.ReadStates)
+	}
+	if got := b.ReadStates["art:1"]["device-b"]; got != beforeB {
+		t.Fatalf("merge mutated the second input: %+v", got)
+	}
+	merged.MarkRead("art:only-merged", 1)
+	if a.IsRead("art:only-merged") || b.IsRead("art:only-merged") {
+		t.Fatal("merged state still shares an input map")
+	}
+}
+
+func TestRSSReadRecordUsesMapKeys(t *testing.T) {
+	s := NewRSSSyncState("device-a")
+	s.MarkRead("art:stable", 42)
+	raw, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		ReadStates map[string]map[string]map[string]any `json:"readStates"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	record, ok := payload.ReadStates["art:stable"]["device-a"]
+	if !ok || record["read"] != true || record["updatedAt"] != float64(42) {
+		t.Fatalf("read record = %+v", payload.ReadStates)
+	}
+	for _, redundant := range []string{"articleId", "deviceId"} {
+		if _, found := record[redundant]; found {
+			t.Fatalf("read record duplicates its map key %q: %+v", redundant, record)
+		}
+	}
+}

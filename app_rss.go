@@ -98,11 +98,45 @@ func (a *App) ReloadRSS() error {
 	a.RSSGroups = orderRSSGroups(groups, a.settingsSnapshot().RSSGroupOrder)
 	a.RSSArticles = articles
 	a.selectedRSSCache = nil
+	if err := a.applySyncedRSSReads(a.clockNow().UnixMilli()); err != nil {
+		return err
+	}
 	// A reload follows a fetch settling or a refresh rather than the reader
 	// changing the view, so the unread column keeps the rows it already has and
 	// gains the articles the library has gained.
 	a.mergeRSSUnreadMembership()
 	a.reloadRSSCounts()
+	return nil
+}
+
+// applySyncedRSSReads makes the merged sync file's read vector visible in the
+// local store and in the article column. It only marks articles read, so a
+// stale or older file can never bring an article back unread.
+func (a *App) applySyncedRSSReads(now int64) error {
+	if a.Store == nil || a.Sync.RSS == nil {
+		return nil
+	}
+	ids, err := core.ApplyRSSReadStates(context.Background(), a.Store, a.Sync.RSS, a.DeviceID, now)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	synced := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		synced[id] = true
+	}
+	for i := range a.RSSArticles {
+		if !synced[a.RSSArticles[i].ID] || a.RSSArticles[i].Read {
+			continue
+		}
+		a.RSSArticles[i].Read = true
+		a.RSSArticles[i].ReadAt = now
+		a.RSSArticles[i].UpdatedAt = now
+	}
+	if a.selectedRSSCache != nil && synced[a.selectedRSSCache.ID] && !a.selectedRSSCache.Read {
+		a.selectedRSSCache.Read = true
+		a.selectedRSSCache.ReadAt = now
+		a.selectedRSSCache.UpdatedAt = now
+	}
 	return nil
 }
 
