@@ -219,8 +219,9 @@ func (s *RSSSyncState) Normalize() {
 	}
 }
 
-// Clone returns an independent copy of the sync payload. MergeSync uses it
-// so normalizing a state can never write into the caller's maps.
+// Clone returns a snapshot of the sync payload whose maps are independent of
+// s. cloneSyncState takes it for the refresh snapshot and the channel
+// rollback, both of which hold a state while the live one keeps changing.
 func (s *RSSSyncState) Clone() *RSSSyncState {
 	if s == nil {
 		return nil
