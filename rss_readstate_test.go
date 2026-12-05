@@ -462,6 +462,78 @@ func TestRSSFeedMenuOffersOnlyMarkFeedAsRead(t *testing.T) {
 	tt.CloseMenu()
 }
 
+// TestRSSArticleMenuOffersOnlyMarkAsRead pins the article row's menu to the one
+// read entry and checks that entry marks a still-unread row read, in one pass.
+func TestRSSArticleMenuOffersOnlyMarkAsRead(t *testing.T) {
+	a, _, tt := rssReadStateFixture(t)
+	transactions := rssAppTransactions(t, a)
+	ctx := context.Background()
+
+	before := transactions()
+	a.RSCCountReloads = 0
+	if err := tt.RightClick("feed-c story 0"); err != nil {
+		t.Fatalf("open the row's menu: %v", err)
+	}
+	menu := tt.Menu()
+	t.Logf("article row menu: %q", menu)
+	if !slices.Contains(menu, "Mark as Read") {
+		t.Fatalf("the row's menu %q has no read entry", menu)
+	}
+	if slices.Contains(menu, "Mark as Unread") {
+		t.Fatalf("the row's menu %q still offers unread", menu)
+	}
+	beforeMenu, err := a.Store.GetRSSArticle(ctx, "art-feed-c-0")
+	if err != nil || beforeMenu == nil || beforeMenu.Read {
+		t.Fatalf("opening the row's menu left art-feed-c-0 %+v (%v), want it still unread", beforeMenu, err)
+	}
+	if err := tt.ChooseMenuItem("Mark as Read"); err != nil {
+		t.Fatalf("choose the row's read entry: %v", err)
+	}
+	tt.Frame()
+
+	stored, err := a.Store.GetRSSArticle(ctx, "art-feed-c-0")
+	if err != nil || stored == nil || !stored.Read {
+		t.Fatalf("the row's read entry left art-feed-c-0 %+v (%v), want it read", stored, err)
+	}
+	if read, unread := rssStoredCounts(t, a, "feed-c"); read != 1 || unread != 1 {
+		t.Fatalf("feed C holds %d read and %d unread articles, want 1 and 1", read, unread)
+	}
+	if read, unread := rssStoredCounts(t, a, "feed-a"); read != 0 || unread != 3 {
+		t.Fatalf("feed A holds %d read and %d unread articles, want its 3 unread", read, unread)
+	}
+	if a.RSSTotalUnread != 6 {
+		t.Fatalf("the unread total = %d after one row's read, want 6", a.RSSTotalUnread)
+	}
+	if got := transactions() - before; got != 1 {
+		t.Fatalf("the row's read action committed %d transactions, want 1", got)
+	}
+	if a.RSCCountReloads != 1 {
+		t.Fatalf("the row's read action refreshed the unread counters %d times, want once", a.RSCCountReloads)
+	}
+	records, err := a.Store.RSSReadStates(ctx)
+	if err != nil {
+		t.Fatalf("read the read vector: %v", err)
+	}
+	if rec, ok := records["art-feed-c-0"][a.DeviceID]; !ok || !rec.Read {
+		t.Fatalf("the row's read entry recorded %+v, want art-feed-c-0 read on %q", rec, a.DeviceID)
+	}
+
+	tt.SetLocale("zh")
+	tt.Frame()
+	if err := tt.RightClick("feed-c story 1"); err != nil {
+		t.Fatalf("open an unread row's menu in Chinese: %v", err)
+	}
+	zhMenu := tt.Menu()
+	t.Logf("zh article row menu: %q", zhMenu)
+	if !slices.Contains(zhMenu, "标记为已读") {
+		t.Fatalf("the Chinese row menu %q has no read entry", zhMenu)
+	}
+	if slices.Contains(zhMenu, "标记为未读") {
+		t.Fatalf("the Chinese row menu %q still offers unread", zhMenu)
+	}
+	tt.CloseMenu()
+}
+
 // TestRSSShiftCmdUMarksTheScopeRead checks the shortcut's scope follows the
 // selected destination: a feed, then a folder, then the articles a smart feed's
 // column is showing.
