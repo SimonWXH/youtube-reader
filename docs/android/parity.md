@@ -33,16 +33,16 @@ This document is the platform-independent behavioral specification for the nativ
   - On refresh, if hydration fails with a non-quota error, the listing is kept and a failure entry is recorded (`core/refresh.go:170-176`).
 
 ### 1.2 Quota Rules & 24-Hour Pause
-- [ ] **Quota unit cost**: `RefreshQuota(channelCount, pagesPerChannel, hydrationRequests) = ceil(channelCount / 50) + channelCount * (1 + pagesPerChannel) + hydrationRequests` (`core/core.go:567-578`, `TestRefreshQuota`). Each `playlistItems.list` and `videos.list` call costs 1 unit (`core/youtube.go:263-267`).
+- [ ] **Quota unit cost**: `RefreshQuota(channelCount, pagesPerChannel, hydrationRequests) = ceil(channelCount / 50) + channelCount * (1 + pagesPerChannel) + hydrationRequests` (`core/core.go:625-636`, `TestRefreshQuota`). Each `playlistItems.list` and `videos.list` call costs 1 unit (`core/youtube.go:263-267`).
 - [ ] **Quota error detection**: HTTP `403`, HTTP `429`, or any API error message containing `"quota"` (case-insensitive) maps to `ErrQuota` (`core/youtube.go:113-118`).
 - [ ] **24-hour pause**: On `ErrQuota` during `ChannelInfo`, `PlaylistVideos`, or `hydrateDurations`, `RefreshYoutube` aborts immediately (`core/refresh.go:53-57,89-92,129-132,170-174`, `TestRefreshYoutubeQuotaFailurePauses`).
   - Sets failure message `"quota paused until <RFC3339(now + 24h)>"` (`core/refresh.go:55-56`).
-  - `FailedOnQuota` detects prefix `"quota paused"` on `failures[0]` (`core/refresh.go:299-301`); caller persists `QuotaPausedUntil = now + 24h` (`app.go:1434-1436`).
-  - While `now < QuotaPausedUntil`, both automatic and manual refreshes are blocked and report `"Quota paused until <timestamp>"` (`core/refresh.go:73-75`, `app.go:1399-1401`).
+  - `FailedOnQuota` detects prefix `"quota paused"` on `failures[0]` (`core/refresh.go:299-301`); caller persists `QuotaPausedUntil = now + 24h` (`app.go:1439-1441`).
+  - While `now < QuotaPausedUntil`, both automatic and manual refreshes are blocked and report `"Quota paused until <timestamp>"` (`core/refresh.go:73-75`, `app.go:1404-1406`).
 - [ ] **API key redaction**: `RedactKey` strips `([?&]key=)[^&\s"]*` -> `${1}[redacted]` before storing or displaying any error message (`core/refresh.go:306-313`, `TestRefreshYoutubeRedactsAPIKeyFromFailedRefresh`).
 
 ### 1.3 Shorts Filtering
-- [ ] **Shorts definition**: `IsShort(duration, width, height)` returns `true` if `(height > width && height > 0)` **or** ISO-8601 duration `<= 180` seconds (`core/core.go:587-631`, `TestIsShortAndDuration`).
+- [ ] **Shorts definition**: `IsShort(duration, width, height)` returns `true` if `(height > width && height > 0)` **or** ISO-8601 duration `<= 180` seconds (`core/core.go:645-689`, `TestIsShortAndDuration`).
 - [ ] **Android delta**: Identical API sequence, batching, 30-day window, 24h quota pause, and Shorts rules. `APIKey`, `LastRefresh`, `RecentFailures`, and `QuotaPausedUntil` are stored locally (e.g., DataStore/EncryptedSharedPreferences) and never synced.
 
 ---
@@ -51,8 +51,8 @@ This document is the platform-independent behavioral specification for the nativ
 
 - [ ] **Preconditions**: `RefreshYoutube` skips network calls if `APIKey == ""`, if `!force && now - LastRefresh < RefreshMinutes`, or if `now < QuotaPausedUntil` (`core/refresh.go:65-75`).
 - [ ] **Per-channel resilience**: Non-quota errors on a single channel (or missing uploads playlist) append to `RecentFailures` (capped at 5 most recent) and continue refreshing remaining channels (`core/refresh.go:59-62,124-135`).
-- [ ] **Deduplication**: `DedupeVideos` deduplicates by `Video.ID` (keeping the entry with newer `PublishedAt`) and sorts descending by `PublishedAt` (`core/core.go:512-525`, `TestDedupeVideos`).
-- [ ] **Retention policy (`DefaultRetention`)**: `Hours = 30`, `MaxVideos = 400` (`core/core.go:527-532`). `ApplyRetention` (`core/core.go:539-565`, `TestApplyRetention`):
+- [ ] **Deduplication**: `DedupeVideos` deduplicates by `Video.ID` (keeping the entry with newer `PublishedAt`) and sorts descending by `PublishedAt` (`core/core.go:570-583`, `TestDedupeVideos`).
+- [ ] **Retention policy (`DefaultRetention`)**: `Hours = 30`, `MaxVideos = 400` (`core/core.go:585-590`). `ApplyRetention` (`core/core.go:597-623`, `TestApplyRetention`):
   - Keeps a video if `v.IsBackfilled || protected(v) || publishedAt >= now - 30h`, where `protected(v)` is `!state.IsRead(v.ID) || state.IsFavorite(v.ID)` (`core/refresh.go:177-178`).
   - If kept count `> 400`, `IsBackfilled` videos are exempt from the cap; only the newest 400 non-backfilled videos are retained.
 - [ ] **Transaction boundary**: `Store.CommitRefresh` (`core/refresh.go:185-189`, `core/store.go:269-296`) commits `channels`, `videos` (with `is_backfilled = MAX(COALESCE(videos.is_backfilled,0), excluded.is_backfilled)`), `DeleteIDs`, `notified`, 45-day `notified` pruning, and `meta.revision` in **one SQLite transaction**.
@@ -67,7 +67,7 @@ This document is the platform-independent behavioral specification for the nativ
 - [ ] **Shorts exclusion**: Backfilled pages discard `IsShort == true` videos (`core/backfill.go:90-98`, `TestBackfillChannelKeepsOnlyLongVideos`).
 - [ ] **Cursor persistence**: `channels.next_page_token` in SQLite (`core/store.go:179-207`, `TestBackfillCursorRoundTrip`). `BackfillCursor{Started: true, Token: ""}` marks the channel exhausted (`ErrBackfillExhausted`, `core/backfill.go:15-30`).
 - [ ] **Commit-before-cursor idempotency**: `LoadEarlierVideos` commits `result.Videos` via `CommitRefresh` **before** updating `SetBackfillCursor` (`backfill.go:83-88`). If hydration or DB commit fails, the cursor is not advanced so retry re-reads the same page without duplicating rows or altering read/favorite state (`core/backfill.go:50-52`, `TestBackfillChannelFailsWithoutLosingThePage`).
-- [ ] **Retention exemption**: Backfilled videos are marked `IsBackfilled = true` (`core/backfill.go:84`), which is preserved across `CommitRefresh` (`core/store.go:278`, `TestRefreshCommitKeepsABackfilledVideoMarked`) and exempt from both the 30h window and 400-video cap in `ApplyRetention` (`core/core.go:544,553`, `TestBackfilledVideosSurviveRetention`).
+- [ ] **Retention exemption**: Backfilled videos are marked `IsBackfilled = true` (`core/backfill.go:84`), which is preserved across `CommitRefresh` (`core/store.go:278`, `TestRefreshCommitKeepsABackfilledVideoMarked`) and exempt from both the 30h window and 400-video cap in `ApplyRetention` (`core/core.go:602,611`, `TestBackfilledVideosSurviveRetention`).
 - [ ] **Concurrency & duplicate-click guard**: `startBackfill` ignores triggers when another backfill is in flight (`BackfillBusy != ""`), offline, `refreshBlocked`, or `cursor.Complete()` (`backfill.go:108-125`).
 - [ ] **Empty non-terminal page feedback**: If a page returns 0 long videos (all Shorts) and `!result.Complete()`, show a transient toast (`mui.ChannelHistoryCopy(locale).EmptyPage`, `backfill.go:157-159`).
 - [ ] **Android delta**: Same 50-item paging, commit-before-token order, `IsBackfilled` exemption, and in-flight guard in the channel ViewModel.
@@ -80,16 +80,16 @@ This document is the platform-independent behavioral specification for the nativ
 - [ ] **Feed discovery (`ResolveRSSSource` / `DiscoverFeedURL`)**: (`core/rss_resolve.go:28-130`, `core/rss_fetch.go:470-537`, `TestResolveRSSSourceDirectRSS`, `TestResolveRSSSourceHTMLAutoDiscovery`):
   - Probes canonical URL; if `Content-Type` contains `xml` or `json`, treats it as a direct feed.
   - Otherwise parses HTML for `<link rel="alternate">` whose `type` contains `rss`, `atom`, or `json`, resolving relative `href` against the page URL.
-- [ ] **URL canonicalization & `feed://` scheme**: `CanonicalURL` (`core/rss_model.go:354-391`, `TestCanonicalURL`) prepends `https://` if missing, converts `//` -> `https://`, lowercases scheme & host, strips `:80`/`:443`, strips trailing `/`, removes `utm_*`, `fbclid`, `gclid`, `msclkid`, and drops `#fragment`.
+- [ ] **URL canonicalization & `feed://` scheme**: `CanonicalURL` (`core/rss_model.go:415-452`, `TestCanonicalURL`) prepends `https://` if missing, converts `//` -> `https://`, lowercases scheme & host, strips `:80`/`:443`, strips trailing `/`, removes `utm_*`, `fbclid`, `gclid`, `msclkid`, and drops `#fragment`.
   - `normalizeRawURL` (`core/opml.go:172-187`) converts `feed:http://` -> `http://`, `feed:https://` -> `https://`, `feed://` -> `http://`.
   - **Android requirement**: Add RSS input MUST normalize `feed://`, `feed:http://`, and `feed:https://` via `normalizeRawURL` before `CanonicalURL`. (macOS `add_rss_dialog.go:209` currently passes input through unnormalized; this is a **mac-side follow-up fix**, not behavior to copy.)
 - [ ] **HTTP fetching & conditional requests**: `RSSFetcher.FetchFeed` (`core/rss_fetch.go:149-381`) uses timeout `25s`, max body `10MB`, concurrency `4`, up to `2` retries (`50ms * 2^attempt` backoff), `If-None-Match` (`ETag`), and `If-Modified-Since` (`Last-Modified`).
   - `304 Not Modified` resets `FailureCount = 0`, clears `LastError`, updates `LastFetchedAt`, and skips parsing/DB writes (`core/rss_fetch.go:207-214`, `TestFetch304NotModifiedNoParsing`).
 - [ ] **Supported formats**: RSS, Atom, and JSON Feed (`gofeed.NewParser()`, `core/rss_fetch.go:227-228`, `TestFetchRSS20`, `TestFetchAtom`, `TestFetchJSONFeed`).
 - [ ] **Stable IDs & deduplication**:
-  - `FeedID = "feed:" + sha256(CanonicalURL)[:8 bytes hex]` (`core/rss_model.go:413-416`).
-  - `ArticleDeduplicationKey`: `TrimSpace(GUID)` -> `CanonicalURL(Link)` -> `TrimSpace(Title)` -> `"empty"` (`core/rss_model.go:420-434`, `TestArticleDeduplicationKey`).
-  - `ArticleID = "art:" + feedID + ":" + sha256(dedupKey)[:8 bytes hex]` (`core/rss_model.go:438-441`, `TestFeedIDAndArticleIDDeterministic`).
+  - `FeedID = "feed:" + sha256(CanonicalURL)[:8 bytes hex]` (`core/rss_model.go:474-477`).
+  - `ArticleDeduplicationKey`: `TrimSpace(GUID)` -> `CanonicalURL(Link)` -> `TrimSpace(Title)` -> `"empty"` (`core/rss_model.go:481-495`, `TestArticleDeduplicationKey`).
+  - `ArticleID = "art:" + feedID + ":" + sha256(dedupKey)[:8 bytes hex]` (`core/rss_model.go:499-502`, `TestFeedIDAndArticleIDDeterministic`).
   - `SaveRSSArticles` (`core/rss_store.go:265-310`) preserves `read`, `read_at`, `starred`, `starred_at` on conflict.
   - `CleanOldRSSArticles` (`core/rss_store.go:761-790`) purges cached bodies (never rows, read state, or starred articles) per feed: when a feed's read, unstarred cached count exceeds `500`, it purges only the oldest `count - 500` excess rows (by `published_at ASC, id ASC`) with `published_at < now - 30d`.
 - [ ] **Failure visual marker**: `recordFeedFailure` increments `FailureCount`, sets `LastError`, `LastErrorAt`, `LastFetchedAt` (`core/rss_fetch.go:446-453`, `TestFetchFailureRecordsError`). Cleared on 2xx or 304. Sidebar shows an error indicator when `FailureCount > 0` with tooltip:
@@ -107,15 +107,15 @@ This document is the platform-independent behavioral specification for the nativ
 ## 5. Read State & Smart Feeds
 
 - [ ] **Local read records**:
-  - Videos: `SyncState.MarkRead` writes `ReadStates[videoID][deviceID] = ReadRecord{VideoID, DeviceID, Read: true, UpdatedAt}` (`core/core.go:138-143,236-243`).
+  - Videos: `SyncState.MarkRead` writes `ReadStates[videoID][deviceID] = ReadRecord{VideoID, DeviceID, Read: true, UpdatedAt}` (`core/core.go:138-143,294-301`).
   - RSS: `Store.MarkRSSArticleRead` updates `rss_articles(read, read_at, updated_at)` and `rss_read_states(article_id, device_id, read, updated_at)` in one transaction; touching an article already in the target state preserves `read_at` (`core/rss_store.go:488-506`, `TestRSSMarkingAnArticleAlreadyInItsStateKeepsItsStamp`).
-- [ ] **Read on any device = read everywhere**: `IsRead` returns `true` if any device record has `Read == true` (`core/core.go:227-234`, `core/rss_model.go:223-230`). `MergeSync` / `MergeRSSSync` applies monotonic absorption: `(rec.Read && !old.Read) || (rec.Read == old.Read && rec.UpdatedAt >= old.UpdatedAt)` (`core/core.go:214`, `core/rss_model.go:317`, `TestRSSSyncStateMonotonicReadAbsorption`).
-- [ ] **Bulk read**: `MarkRSSArticlesRead` (`core/rss_store.go:641-679`, `TestRSSBulkMarkReadIsOneTransactionForTheLargestFeed`) + `MarkRSSReadScope` (`app_rss.go:2078-2112`) executes in **one transaction** (chunked at `rssReadScopeChunk = 200` IDs), skips deleted feeds, returns exact count of rows whose `read` state actually flipped, and triggers **one** `reloadRSSCounts()` call after the transaction.
-  - Scope rules (`RSSBulkReadScope`, `app_rss.go:2025-2039`): feed -> `FeedIDs`; group -> `RSSGroupFeedIDs`; smart feeds (`Today`, `All Unread`, `Starred`) -> `ArticleIDs` of currently visible articles.
+- [ ] **Read on any device = read everywhere**: `IsRead` returns `true` if any device record has `Read == true` (`core/core.go:285-292`, `core/rss_model.go:278-285`). `MergeSync` / `MergeRSSSync` applies monotonic absorption: `(rec.Read && !old.Read) || (rec.Read == old.Read && rec.UpdatedAt >= old.UpdatedAt)` (`core/core.go:231`, `core/rss_model.go:270`, `TestRSSSyncStateMonotonicReadAbsorption`).
+- [ ] **Bulk read**: `MarkRSSArticlesRead` (`core/rss_store.go:641-679`, `TestRSSBulkMarkReadIsOneTransactionForTheLargestFeed`) + `MarkRSSReadScope` (`app.go:2103-2151`) executes in **one transaction** (chunked at `rssReadScopeChunk = 200` IDs), skips deleted feeds, returns exact count of rows whose `read` state actually flipped, and triggers **one** `reloadRSSCounts()` call after the transaction.
+  - Scope rules (`RSSBulkReadScope`, `app.go:2050-2064`): feed -> `FeedIDs`; group -> `RSSGroupFeedIDs`; smart feeds (`Today`, `All Unread`, `Starred`) -> `ArticleIDs` of currently visible articles.
 - [ ] **RSS Smart Feeds & Unread Counts**:
   - Bilingual labels (`workspace_rss.go:241-245`): `Smart Feeds` / `智能订阅`, `Today` / `今天`, `All Unread` / `全部未读`, `Starred` / `标星`.
-  - **Today (`today`)**: Unread count and list include articles whose `PublishedAt` (RFC3339) falls in rolling 24h `[now - 24h, now]` (`app_rss.go:130-144`, `app.go:1715-1746`). Articles without a valid `PublishedAt` are excluded.
-  - **All Unread (`all`)**: Count is `RSSTotalUnreadCount` across all non-deleted feeds (`core/rss_store.go:728-736`). List freezes unread membership on view entry (`rssUnreadMembership`, `app.go:1771-1801`) so marking an article read while reading does not immediately remove its row until navigating away.
+  - **Today (`today`)**: Unread count and list include articles whose `PublishedAt` (RFC3339) falls in rolling 24h `[now - 24h, now]` (`app_rss.go:180-194`, `app.go:1720-1751`). Articles without a valid `PublishedAt` are excluded.
+  - **All Unread (`all`)**: Count is `RSSTotalUnreadCount` across all non-deleted feeds (`core/rss_store.go:728-736`). List freezes unread membership on view entry (`rssUnreadMembership`, `app.go:1776-1806`) so marking an article read while reading does not immediately remove its row until navigating away.
   - **Starred (`starred`)**: Sidebar badge shows `RSSStarredTotal` (all starred articles in non-deleted feeds, `core/rss_store.go:739-747`, `workspace_rss.go:270`); column header unread count shows `art.Starred && !art.Read` (`workspace.go:619-627`).
 - [ ] **Android delta**: Identical Smart Feed definitions, count queries, and single-transaction bulk read.
 - [x] **RSS cross-device read sync (macOS contract landed)**: `rss.readStates` in `youtube-reader-sync.json` carries `articleID -> deviceID -> {read, updatedAt}`. `SyncState.MarkRSSReads` records this device's read in memory and `SaveSync` writes it out on the existing save path; `MergeSync` / `MergeRSSSync` union by stable article id with monotonic absorption; `ReloadRSS` applies the merged reads to SQLite and the article column. Android reads and writes the same shape (§9.1).
@@ -124,35 +124,35 @@ This document is the platform-independent behavioral specification for the nativ
 
 ## 6. Groups & Sorting
 
-- [ ] **Single group membership**: A YouTube channel or RSS feed belongs to at most 1 group (`GroupIDs` length 0 or 1). `MoveChannelToGroup` (`app.go:580-727`) and `MoveRSSFeedToGroup` (`app_rss.go:497-558`) remove the source from all other groups and update both the source's `GroupIDs` and the group's `ChannelIDs`/`FeedIDs`.
-- [ ] **Case-insensitive title sorting**: `ChannelSortKey(title, id)` lowercases trimmed title (falling back to lowercased `id` if blank), leaving CJK/symbols in Unicode code-point order, breaking ties by raw `id` (`core/order.go:20-59`, `TestSortChannelIDsOrdersTitlesCaseInsensitively`). `SortAllGroupChannels()` runs on load without bumping `UpdatedAt` (`core/order.go:64-85`, `app.go:406`). Unordered RSS feeds sort by `strings.ToLower(DisplayName())` (`app_rss.go:72-74`).
+- [ ] **Single group membership**: A YouTube channel or RSS feed belongs to at most 1 group (`GroupIDs` length 0 or 1). `MoveChannelToGroup` (`app.go:581-728`) and `MoveRSSFeedToGroup` (`app_rss.go:547-608`) remove the source from all other groups and update both the source's `GroupIDs` and the group's `ChannelIDs`/`FeedIDs`.
+- [ ] **Case-insensitive title sorting**: `ChannelSortKey(title, id)` lowercases trimmed title (falling back to lowercased `id` if blank), leaving CJK/symbols in Unicode code-point order, breaking ties by raw `id` (`core/order.go:20-59`, `TestSortChannelIDsOrdersTitlesCaseInsensitively`). `SortAllGroupChannels()` runs on load without bumping `UpdatedAt` (`core/order.go:64-85`, `app.go:407`). Unordered RSS feeds sort by `strings.ToLower(DisplayName())` (`app_rss.go:73-75`).
 - [ ] **New group duplicate naming**:
-  - **Unified rule (YouTube & RSS)**: Both workspaces enforce case-insensitive unique group names using the `" 2"`, `" 3"` suffix rule (`"<name> <n>"`, matching `uniqueRSSGroupName`, `app_rss.go:201-224`).
-  - **macOS divergence (do not copy)**: macOS YouTube `CreateGroup` (`app.go:732-760`) currently allows duplicate group names via random `NewGroupID()`; this is a **mac-side follow-up fix**, not behavior to copy.
+  - **Unified rule (YouTube & RSS)**: Both workspaces enforce case-insensitive unique group names using the `" 2"`, `" 3"` suffix rule (`"<name> <n>"`, matching `uniqueRSSGroupName`, `app_rss.go:251-274`).
+  - **macOS divergence (do not copy)**: macOS YouTube `CreateGroup` (`app.go:733-761`) currently allows duplicate group names via random `NewGroupID()`; this is a **mac-side follow-up fix**, not behavior to copy.
 - [ ] **Drag-and-drop move/reorder drop rules (macOS)**:
   - Group drag: midpoint check (`y >= H/2` -> `index + 1`, else `index`; no-op if `to == from || to == from+1`) (`sidebar.go:645-735`, `workspace_rss.go:821-886`).
   - Channel/feed drop onto group -> moves into group; drop onto ungrouped area -> ungroups (`""`); RSS feed-on-feed drop -> inserts before target (`workspace_rss.go:775-815`).
 - [ ] **Order persistence**:
-  - YouTube `GroupOrder` is local-only in `Settings.GroupOrder` (`app.go:457-465`); groups not in `GroupOrder` (e.g., synced from another device) append at end sorted by `Name`, then `ID` (`app.go:424-446`).
-  - RSS `RSSGroupOrder` and `RSSUngroupedOrder` are local-only in `Settings`, plus `rss_groups.sort_order` in SQLite (`app_rss.go:357-368,581-587`, `core/rss_store.go:225-239`).
+  - YouTube `GroupOrder` is local-only in `Settings.GroupOrder` (`app.go:458-466`); groups not in `GroupOrder` (e.g., synced from another device) append at end sorted by `Name`, then `ID` (`app.go:425-447`).
+  - RSS `RSSGroupOrder` and `RSSUngroupedOrder` are local-only in `Settings`, plus `rss_groups.sort_order` in SQLite (`app_rss.go:407-418,631-637`, `core/rss_store.go:225-239`).
 - [ ] **Android delta**: Phone UI replaces pointer drag-and-drop with touch long-press drag reorder and a "Move to Group" bottom sheet/menu, preserving the same single-group membership, sorting, and order persistence rules.
 
 ---
 
 ## 7. Favorites
 
-- [ ] **Stable ID merge**: `SyncState.Favorites` is keyed by `videoID`. `MergeSync` keeps the record with higher `UpdatedAt` (`core/core.go:203-207`, `TestSyncMerge`). `SetFavorite` preserves the original `FavoritedAt` when already favorited (`core/core.go:245-260`, `TestFavoritePreservesTime`).
+- [ ] **Stable ID merge**: `SyncState.Favorites` is keyed by `videoID`. `MergeSync` keeps the record with higher `UpdatedAt` (`core/core.go:220-224`, `TestSyncMerge`). `SetFavorite` preserves the original `FavoritedAt` when already favorited (`core/core.go:303-318`, `TestFavoritePreservesTime`).
 - [ ] **Backup export & restore**:
-  - `ExportFavorites` (`app.go:1244-1276`) writes `favoritesBackup{schemaVersion: 1, exportedAt, favorites: [...]}` sorted by `favoritedAt DESC, videoID ASC` via atomic write.
-  - `ApplyFavoritesBackup` (`app.go:1309-1354`) validates `schemaVersion == 1`, non-nil `favorites`, and unique non-empty `videoID`; merges into `SyncState.Favorites`, skipping entries where `existing.UpdatedAt > backup.UpdatedAt` and preserving `existing.FavoritedAt` if non-zero (falling back to `favoriteTime` RFC3339 or `now`).
-- [ ] **Permanent retention on unsubscribe**: `UnsubscribeChannel` (`app.go:877-976`) collects all favorited `videoID`s for the channel and passes them as `keepVideoIDs` to `Store.DeleteChannel` (`core/store.go:314-338`), deleting the channel and non-favorited videos while permanently keeping favorited videos in SQLite and `SyncState.Favorites`. Similarly, hard-deleting an RSS feed preserves `starred = 1` articles (`core/rss_store.go:120`).
+  - `ExportFavorites` (`app.go:1249-1281`) writes `favoritesBackup{schemaVersion: 1, exportedAt, favorites: [...]}` sorted by `favoritedAt DESC, videoID ASC` via atomic write.
+  - `ApplyFavoritesBackup` (`app.go:1314-1359`) validates `schemaVersion == 1`, non-nil `favorites`, and unique non-empty `videoID`; merges into `SyncState.Favorites`, skipping entries where `existing.UpdatedAt > backup.UpdatedAt` and preserving `existing.FavoritedAt` if non-zero (falling back to `favoriteTime` RFC3339 or `now`).
+- [ ] **Permanent retention on unsubscribe**: `UnsubscribeChannel` (`app.go:878-977`) collects all favorited `videoID`s for the channel and passes them as `keepVideoIDs` to `Store.DeleteChannel` (`core/store.go:314-338`), deleting the channel and non-favorited videos while permanently keeping favorited videos in SQLite and `SyncState.Favorites`. Similarly, hard-deleting an RSS feed preserves `starred = 1` articles (`core/rss_store.go:120`).
 - [ ] **Android delta**: Same `Favorites` map, merge semantics, and unsubscribe retention. Backup export/import uses Android SAF document picker if exposed.
 
 ---
 
 ## 8. Notifications
 
-- [ ] **Per-channel opt-in (default off)**: `Settings.NotificationIDs` defaults to `[]` (`app.go:254`). `notificationEnabled(settings, id)` returns `true` only if `id` is in `NotificationIDs` (`core/refresh.go:315-322`).
+- [ ] **Per-channel opt-in (default off)**: `Settings.NotificationIDs` defaults to `[]` (`app.go:255`). `notificationEnabled(settings, id)` returns `true` only if `id` is in `NotificationIDs` (`core/refresh.go:315-322`).
 - [ ] **One notification per enabled channel per refresh**: `RefreshYoutube` produces at most one `NotificationPlan{ChannelID, ChannelName, Count, NewestTitle}` per enabled channel when `newCount > 0` (`core/refresh.go:162-167`, `main.go:411-427`).
 - [ ] **Definition of "new"**: A video is new iff `!existingIDs[v.ID] && !notifiedIDs[v.ID] && !state.IsRead(v.ID)` — never stored in SQLite, never recorded in `notified`, and never marked read (`core/refresh.go:150-159`, `TestRefreshDoesNotNotifyReadVideos`).
 - [ ] **Announced record retention**: `notified` table (`core/store.go:45,244-256,283-292`) retains announced `videoID`s for `45 * 24h` (`notifiedVideoRetention`, `core/refresh.go:34`), exceeding the 30-day upload window so retention-evicted videos are never re-announced (`TestRefreshDoesNotRenotifyRetentionDroppedVideos`). Older DBs without `notified` seed it from existing `videos` on first open (`core/store.go:35,83-88`, `TestOpenStoreSeedsAnnouncedVideosFromAnOlderStore`).
@@ -164,7 +164,7 @@ This document is the platform-independent behavioral specification for the nativ
 ## 9. Sync Contract (`youtube-reader-sync.json`)
 
 ### 9.1 Schema & Non-Synced State
-- [ ] **`SyncState` JSON schema** (`core/core.go:21-57,131-153`):
+- [ ] **`SyncState` JSON schema** (`core/core.go:21-57,131-156`):
   ```json
   {
     "schemaVersion": 1,
@@ -203,11 +203,11 @@ This document is the platform-independent behavioral specification for the nativ
   - `settings.json` (`apiKey`, `refreshMinutes`, `syncPath`, `backupPath`, `showShorts`, `notificationChannelIDs`, `lastRefresh`, `recentFailures`, `quotaPausedUntil`, `lastHandoffID`, `groupOrder`, `rssGroupOrder`, `rssUngroupedOrder`, `expandedGroups`, `rssExpandedGroups`, `lastSelectedDestination`, `activeWorkspace`, `workspaceOrder`, and all window/pane dimensions).
 
 ### 9.2 Read-Modify-Write, IDs, Atomicity & Conflict Merge (macOS)
-- [ ] **Read-modify-write**: `SaveSync` (`app.go:1094-1111`) loads `LoadSyncWithConflicts(syncPath, deviceID)` first; its `rss.readStates` are unioned into the state on every save, independently of the timestamp gate, and `MergeSync(current, a.Sync)` runs when `current.UpdatedAt > a.Sync.UpdatedAt`; the merged reads are then applied to SQLite before `UpdatedAt` is bumped and the file written.
-- [ ] **Stable IDs**: `StableDeviceID` (`sha256(hostname + "|" + USER)[:8]` on macOS, `core/core.go:662-666`), `NewGroupID` (`"group-" + 4 random bytes`, `core/core.go:381-389`), `StableGroupID` (FNV-64a for OPML, `core/core.go:369-373`), YouTube `Channel.ID` & `Video.ID`.
-- [ ] **Atomic write**: `SaveSyncAtomic` (`core/core.go:702-745`) writes to a temp file in the same directory -> `chmod 0600` -> `tmp.Sync()` -> `tmp.Close()` -> `os.Rename(tmp, path)` -> `dir.Sync()`.
-- [ ] **Conflict file merge**: `LoadSyncWithConflicts` (`core/core.go:747-777`, `TestSyncAtomicAndConflictMerge`) globs `youtube-reader-sync.json`, `*.sync-conflict-*`, and `base~*.json`, unmarshals valid payloads, normalizes maps, and merges via `MergeSync` (LWW by `UpdatedAt` for `groups`, `channels`, `favorites`; monotonic read absorption for `readStates` and `rss.readStates`). `CleanupSyncConflicts` removes `sync-conflict` files after load (`app.go:302`, `core/core.go:779-786`).
-- [ ] **`flock` scope**: `AcquireLock` / `TryLockDir` (`core/core.go:673-700`, `core/flock_darwin.go:11-39`) locks `.youtube-reader.lock` in `YouTubeReaderLocalLock` — **strictly local** to processes on the same macOS host (app vs helper); it does not coordinate across devices or cloud/Syncthing folders.
+- [ ] **Read-modify-write**: `SaveSync` (`app.go:1095-1116`) loads `LoadSyncWithConflicts(syncPath, deviceID)` first; its `rss.readStates` are unioned into the state on every save, independently of the timestamp gate, and `MergeSync(current, a.Sync)` runs when `current.UpdatedAt > a.Sync.UpdatedAt`; the merged reads are then applied to SQLite before `UpdatedAt` is bumped and the file written.
+- [ ] **Stable IDs**: `StableDeviceID` (`sha256(hostname + "|" + USER)[:8]` on macOS, `core/core.go:720-724`), `NewGroupID` (`"group-" + 4 random bytes`, `core/core.go:439-447`), `StableGroupID` (FNV-64a for OPML, `core/core.go:427-431`), YouTube `Channel.ID` & `Video.ID`.
+- [ ] **Atomic write**: `SaveSyncAtomic` (`core/core.go:760-803`) writes to a temp file in the same directory -> `chmod 0600` -> `tmp.Sync()` -> `tmp.Close()` -> `os.Rename(tmp, path)` -> `dir.Sync()`.
+- [ ] **Conflict file merge**: `LoadSyncWithConflicts` (`core/core.go:805-836`, `TestSyncAtomicAndConflictMerge`) globs `youtube-reader-sync.json`, `*.sync-conflict-*`, and `base~*.json`, unmarshals valid payloads, normalizes maps, and merges via `MergeSync` (LWW by `UpdatedAt` for `groups`, `channels`, `favorites`; monotonic read absorption for `readStates` and `rss.readStates`). `CleanupSyncConflicts` removes `sync-conflict` files after load (`app.go:303`, `core/core.go:838-845`).
+- [ ] **`flock` scope**: `AcquireLock` / `TryLockDir` (`core/core.go:731-758`, `core/flock_darwin.go:11-39`) locks `.youtube-reader.lock` in `YouTubeReaderLocalLock` — **strictly local** to processes on the same macOS host (app vs helper); it does not coordinate across devices or cloud/Syncthing folders.
 
 ### 9.3 Android SAF Guarantees & Required Safeguards
 Because Android accesses `youtube-reader-sync.json` inside a user-authorized **Storage Access Framework (SAF)** directory (`ACTION_OPEN_DOCUMENT_TREE` + `takePersistableUriPermission`):
