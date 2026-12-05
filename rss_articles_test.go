@@ -163,9 +163,10 @@ func TestRSSArticlesModelAndStoreIntegration(t *testing.T) {
 		t.Fatalf("feed:design unread = %d, want 1", designUnread)
 	}
 
-	// Mark art:1 as read
-	if err := a.MarkRSSArticleRead("art:1", true); err != nil {
-		t.Fatalf("MarkRSSArticleRead(art:1, true) error: %v", err)
+	// Mark art:1 as read. Marking it again keeps it read: unread is not
+	// reachable through the app, because a read wins on every device.
+	if err := a.MarkRSSArticleRead("art:1"); err != nil {
+		t.Fatalf("MarkRSSArticleRead(art:1) error: %v", err)
 	}
 	if !a.RSSArticles[0].Read {
 		t.Errorf("art:1 in-memory Read should be true")
@@ -179,16 +180,17 @@ func TestRSSArticlesModelAndStoreIntegration(t *testing.T) {
 		t.Errorf("feed:tech unread should now be 0")
 	}
 
-	// Mark art:1 back to unread
-	if err := a.MarkRSSArticleRead("art:1", false); err != nil {
-		t.Fatalf("MarkRSSArticleRead(art:1, false) error: %v", err)
+	// Repeating the command takes no read back and keeps the stamp.
+	readAt := storedArt.ReadAt
+	if err := a.MarkRSSArticleRead("art:1"); err != nil {
+		t.Fatalf("MarkRSSArticleRead(art:1) again: %v", err)
 	}
-	if a.RSSArticles[0].Read {
-		t.Errorf("art:1 in-memory Read should be false")
+	if !a.RSSArticles[0].Read || a.RSSArticles[0].ReadAt != readAt {
+		t.Errorf("art:1 in-memory read state or stamp moved: %+v", a.RSSArticles[0])
 	}
 	storedArt, err = a.Store.GetRSSArticle(ctx, "art:1")
-	if err != nil || storedArt == nil || storedArt.Read {
-		t.Fatalf("art:1 in DB should be marked unread")
+	if err != nil || storedArt == nil || !storedArt.Read || storedArt.ReadAt != readAt {
+		t.Fatalf("art:1 in DB should stay marked read at %d: %+v", readAt, storedArt)
 	}
 }
 
@@ -417,8 +419,8 @@ func TestRSSArticlesUIInteraction(t *testing.T) {
 	if _, ok := tt.Find("Unread: Quantum Computing Advances"); ok {
 		t.Error("the read article still shows its unread dot")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Unread (M)"); !ok {
-		t.Fatalf("the reader's read control does not show the read state: %v", rssHeaderActionNames(t, tt))
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Read (M)"); !ok {
+		t.Fatalf("the reader's read action offers the one way forward: %v", rssHeaderActionNames(t, tt))
 	}
 	listed := false
 	for _, art := range a.VisibleRSSArticles() {
@@ -453,46 +455,49 @@ func TestRSSArticlesUIInteraction(t *testing.T) {
 		t.Fatalf("after KeyUp, SelectedRSSArticleID = %q, want 'art-1'", a.SelectedRSSArticleID)
 	}
 
-	// 7. The unread dot is a status indicator, not a control of its own: M puts
-	// the open article back to unread so the dot returns, and clicking the dot's
-	// area selects the row like any other click, which opens and marks it read.
+	// 7. The unread dot is a status indicator, not a control of its own: M no
+	// longer takes a read back, and clicking the row just selects it again.
 	tt.Key(0, ui.KeyM)
 	tt.Frame()
-	if _, ok := tt.Find("Unread: Quantum Computing Advances"); !ok {
-		t.Fatalf("the article M returned to unread shows no unread dot: %v", tt.Texts())
+	if _, ok := tt.Find("Unread: Quantum Computing Advances"); ok {
+		t.Fatalf("M brought the article back to unread: %v", tt.Texts())
 	}
-	if err := tt.Click("Unread: Quantum Computing Advances"); err != nil {
-		t.Fatalf("click unread dot area: %v", err)
+	if err := tt.Click("Quantum Computing Advances"); err != nil {
+		t.Fatalf("click the article row: %v", err)
 	}
 	tt.Frame()
 	if a.SelectedRSSArticleID != "art-1" {
-		t.Fatalf("clicking the dot area should select art-1, SelectedRSSArticleID = %q", a.SelectedRSSArticleID)
+		t.Fatalf("clicking the row should select art-1, SelectedRSSArticleID = %q", a.SelectedRSSArticleID)
 	}
 	if got := a.RSSUnreadCount(""); got != 0 {
-		t.Fatalf("clicking the dot's row opens and marks the article read, unread count = %d, want 0", got)
+		t.Fatalf("a read article stayed read, unread count = %d, want 0", got)
 	}
 
-	// 8. The row's menu flips the state of the row it names, and the row keeps
-	// its place in the All Unread column either way.
+	// 8. The row's menu offers only the one read action and keeps the row's
+	// place in the column. There is no unread command for the menu to offer.
 	if err := tt.RightClick("Quantum Computing Advances"); err != nil {
 		t.Fatalf("right-click article row: %v", err)
 	}
-	if items := tt.Menu(); !slices.Contains(items, "Mark as Unread") {
-		t.Fatalf("the read row's menu %q has no unread entry", items)
+	items := tt.Menu()
+	if !slices.Contains(items, "Mark as Read") {
+		t.Fatalf("the read row's menu %q has no read entry", items)
 	}
-	if err := tt.ChooseMenuItem("Mark as Unread"); err != nil {
-		t.Fatalf("choose 'Mark as Unread': %v", err)
+	if slices.Contains(items, "Mark as Unread") {
+		t.Fatalf("the read row's menu %q still offers unread", items)
+	}
+	if err := tt.ChooseMenuItem("Mark as Read"); err != nil {
+		t.Fatalf("choose 'Mark as Read': %v", err)
 	}
 	tt.Frame()
 	storedMenu, err := a.Store.GetRSSArticle(ctx, "art-1")
-	if err != nil || storedMenu == nil || storedMenu.Read {
-		t.Fatalf("art-1 should be marked unread via context menu: %v %+v", err, storedMenu)
+	if err != nil || storedMenu == nil || !storedMenu.Read {
+		t.Fatalf("art-1 should still be read via context menu: %v %+v", err, storedMenu)
 	}
-	if got := a.RSSUnreadCount(""); got != 1 {
-		t.Fatalf("unread count after the menu marked it unread = %d, want 1", got)
+	if got := a.RSSUnreadCount(""); got != 0 {
+		t.Fatalf("unread count after the menu's read = %d, want 0", got)
 	}
-	if !tt.HasText("1 unread") {
-		t.Fatalf("header should show '1 unread' after the menu's unread: texts = %v", tt.Texts())
+	if !tt.HasText("0 unread") {
+		t.Fatalf("header should show '0 unread' after the menu's read: texts = %v", tt.Texts())
 	}
 	listed = false
 	for _, art := range a.VisibleRSSArticles() {
@@ -501,27 +506,27 @@ func TestRSSArticlesUIInteraction(t *testing.T) {
 		}
 	}
 	if !listed {
-		t.Error("the article left the column the menu flipped it in")
+		t.Error("the article left the column the menu kept it in")
 	}
-	if _, ok := tt.Find("Unread: Quantum Computing Advances"); !ok {
-		t.Error("the article the menu marked unread shows no unread dot")
+	if _, ok := tt.Find("Unread: Quantum Computing Advances"); ok {
+		t.Error("the read article still shows its unread dot")
 	}
 	if a.SelectedRSSArticleID != "art-1" {
-		t.Fatalf("marking the open article unread moved the selection to %q", a.SelectedRSSArticleID)
+		t.Fatalf("marking the open article read moved the selection to %q", a.SelectedRSSArticleID)
 	}
 
-	// 9. The reader's own control marks the still-open article read again, and
-	// the dot and the count follow it without the row moving.
+	// 9. The reader's own control keeps the article read: it offers the same
+	// one-way command whether the row is read or not.
 	if err := tt.Click("Mark as Read (M)"); err != nil {
-		t.Fatalf("click the reader's read toggle: %v", err)
+		t.Fatalf("click the reader's read action: %v", err)
 	}
 	tt.Frame()
 	storedMenu, err = a.Store.GetRSSArticle(ctx, "art-1")
 	if err != nil || storedMenu == nil || !storedMenu.Read {
-		t.Fatalf("art-1 should be marked read via the reader control: %v %+v", err, storedMenu)
+		t.Fatalf("art-1 should stay read via the reader control: %v %+v", err, storedMenu)
 	}
 	if got := a.RSSUnreadCount(""); got != 0 {
-		t.Fatalf("unread count after the reader marked it read = %d, want 0", got)
+		t.Fatalf("unread count after the reader's read = %d, want 0", got)
 	}
 	if _, ok := tt.Find("Unread: Quantum Computing Advances"); ok {
 		t.Error("the read article still shows its unread dot")
@@ -873,8 +878,8 @@ func TestRSSScenariosEndToEnd(t *testing.T) {
 		saveEvidenceScreenshot(t, tt, "scenario3_selection_and_keyboard_navigation.png")
 	})
 
-	// Scenario 4: Marking articles read/unread and database persistence
-	t.Run("Scenario 4: Marking articles read/unread and database persistence", func(t *testing.T) {
+	// Scenario 4: Marking articles read and database persistence
+	t.Run("Scenario 4: Marking articles read and database persistence", func(t *testing.T) {
 		// Scenario 3 opened three articles, which marked them read: SQLite keeps
 		// that, and the rows stay in the column they were read from.
 		if count := a.RSSUnreadCount(""); count != 0 {
@@ -891,51 +896,57 @@ func TestRSSScenariosEndToEnd(t *testing.T) {
 			t.Errorf("store did not persist Read=true and ReadAt > 0: %+v", stored)
 		}
 
-		// The row's own menu puts it back to unread: the store, the count and
-		// the row's dot all follow, and the row keeps its place.
+		// The row's own menu offers only the read action; choosing it keeps
+		// the store, the count and the row's dot where they are.
 		if err := tt.RightClick("Go 1.25 Runtime Scheduler and Memory Management Enhancements"); err != nil {
 			t.Fatalf("right-click article row: %v", err)
 		}
-		if err := tt.ChooseMenuItem("Mark as Unread"); err != nil {
-			t.Fatalf("choose 'Mark as Unread': %v", err)
+		menu := tt.Menu()
+		if !slices.Contains(menu, "Mark as Read") {
+			t.Fatalf("the row's menu %q has no read entry", menu)
+		}
+		if slices.Contains(menu, "Mark as Unread") {
+			t.Fatalf("the row's menu %q still offers unread", menu)
+		}
+		if err := tt.ChooseMenuItem("Mark as Read"); err != nil {
+			t.Fatalf("choose 'Mark as Read': %v", err)
 		}
 		tt.Frame()
 
-		if count := a.RSSUnreadCount(""); count != 1 {
-			t.Fatalf("after marking unread, in-memory unread count = %d, want 1", count)
+		if count := a.RSSUnreadCount(""); count != 0 {
+			t.Fatalf("after the menu's read, in-memory unread count = %d, want 0", count)
 		}
-		if !tt.HasText("1 unread") {
-			t.Errorf("header should show '1 unread', texts = %v", tt.Texts())
+		if !tt.HasText("0 unread") {
+			t.Errorf("header should show '0 unread', texts = %v", tt.Texts())
 		}
 		if a.SelectedRSSArticleID != "art-103" {
-			t.Fatalf("marking the open article unread moved the selection to %q", a.SelectedRSSArticleID)
-		}
-		storedUnread, err := a.Store.GetRSSArticle(ctx, "art-103")
-		if err != nil || storedUnread == nil || storedUnread.Read {
-			t.Fatalf("store did not persist Read=false after the menu: %v %+v", err, storedUnread)
-		}
-		if _, ok := tt.Find("Unread: Go 1.25 Runtime Scheduler and Memory Management Enhancements"); !ok {
-			t.Errorf("the article the menu marked unread shows no unread dot")
-		}
-
-		// The reader's own control marks the open article read again, and the
-		// count and the store return with it.
-		if err := tt.Click("Mark as Read (M)"); err != nil {
-			t.Fatalf("click the reader's read toggle: %v", err)
-		}
-		tt.Frame()
-		if count := a.RSSUnreadCount(""); count != 0 {
-			t.Fatalf("after the reader marked it read, unread count = %d, want 0", count)
+			t.Fatalf("the menu's read moved the selection to %q", a.SelectedRSSArticleID)
 		}
 		storedRead, err := a.Store.GetRSSArticle(ctx, "art-103")
 		if err != nil || storedRead == nil || !storedRead.Read || storedRead.ReadAt == 0 {
-			t.Fatalf("store did not persist Read=true after the toggle: %v %+v", err, storedRead)
+			t.Fatalf("store did not keep Read=true after the menu: %v %+v", err, storedRead)
 		}
 		if _, ok := tt.Find("Unread: Go 1.25 Runtime Scheduler and Memory Management Enhancements"); ok {
 			t.Errorf("the read article still shows its unread dot")
 		}
 
-		saveEvidenceScreenshot(t, tt, "scenario4_mark_read_and_unread_state.png")
+		// The reader's own control also keeps the article read.
+		if err := tt.Click("Mark as Read (M)"); err != nil {
+			t.Fatalf("click the reader's read action: %v", err)
+		}
+		tt.Frame()
+		if count := a.RSSUnreadCount(""); count != 0 {
+			t.Fatalf("after the reader's read, unread count = %d, want 0", count)
+		}
+		storedRead, err = a.Store.GetRSSArticle(ctx, "art-103")
+		if err != nil || storedRead == nil || !storedRead.Read || storedRead.ReadAt == 0 {
+			t.Fatalf("store did not keep Read=true after the reader action: %v %+v", err, storedRead)
+		}
+		if _, ok := tt.Find("Unread: Go 1.25 Runtime Scheduler and Memory Management Enhancements"); ok {
+			t.Errorf("the read article still shows its unread dot")
+		}
+
+		saveEvidenceScreenshot(t, tt, "scenario4_mark_read_only.png")
 	})
 
 	// Scenario 5: Workspace isolation and empty state handling

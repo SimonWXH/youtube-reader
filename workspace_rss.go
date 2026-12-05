@@ -568,15 +568,13 @@ func (w *Window) renderRSSFeedRow(c *ui.Context, t mui.Tokens, f core.RSSFeed, g
 				c.Invalidate()
 			},
 			OnContextMenu: func(m *ui.Menu) {
-				// A feed's two read actions lead its menu: they change the
+				// The feed's read action leads its menu: it changes the
 				// source's own articles, while everything below changes the
-				// source itself.
-				markReadLabel, markUnreadLabel := rssMarkFeedMenuLabels(c.Locale())
+				// source itself. There is no unread counterpart to take a
+				// synced read back.
+				markReadLabel := rssMarkFeedMenuLabel(c.Locale())
 				if m.Item(markReadLabel).Chosen() {
-					w.markRSSFeedRead(c, f, true)
-				}
-				if m.Item(markUnreadLabel).Chosen() {
-					w.markRSSFeedRead(c, f, false)
+					w.markRSSFeedRead(c, f)
 				}
 				m.Separator()
 				renameText := renameMenuLabel(c.Locale())
@@ -682,51 +680,43 @@ func rssMarkFolderReadMenuLabel(locale string) string {
 	return "Mark All Read"
 }
 
-// rssMarkFeedMenuLabels names the feed menu's pair of read actions, which
-// cover the feed's own articles in both directions.
-func rssMarkFeedMenuLabels(locale string) (read, unread string) {
+// rssMarkFeedMenuLabel names the feed menu's one read action, which covers
+// the feed's own articles. Unread is gone: a read wins on every device.
+func rssMarkFeedMenuLabel(locale string) string {
 	if strings.HasPrefix(strings.ToLower(locale), "zh") {
-		return "标记本订阅源已读", "标记本订阅源未读"
+		return "标记本订阅源已读"
 	}
-	return "Mark Feed as Read", "Mark Feed as Unread"
+	return "Mark Feed as Read"
 }
 
-// rssBulkReadToast confirms a bulk read-state action in one line, naming how
-// many articles it changed and whether it marked them read or unread.
-func rssBulkReadToast(locale string, changed int, read bool) string {
+// rssBulkReadToast confirms a bulk read in one line, naming how many articles
+// it changed. There is no unread toast, because no command makes one.
+func rssBulkReadToast(locale string, changed int) string {
 	zh := strings.HasPrefix(strings.ToLower(locale), "zh")
 	switch {
 	case changed == 0 && zh:
 		return "没有需要标记的文章"
 	case changed == 0:
 		return "No articles to mark"
-	case changed == 1 && read && zh:
-		return "已将 1 篇文章标记为已读"
-	case changed == 1 && read:
-		return "Marked 1 article as read"
 	case changed == 1 && zh:
-		return "已将 1 篇文章标记为未读"
+		return "已将 1 篇文章标记为已读"
 	case changed == 1:
-		return "Marked 1 article as unread"
-	case read && zh:
-		return fmt.Sprintf("已将 %d 篇文章标记为已读", changed)
-	case read:
-		return fmt.Sprintf("Marked %d articles as read", changed)
+		return "Marked 1 article as read"
 	case zh:
-		return fmt.Sprintf("已将 %d 篇文章标记为未读", changed)
+		return fmt.Sprintf("已将 %d 篇文章标记为已读", changed)
 	}
-	return fmt.Sprintf("Marked %d articles as unread", changed)
+	return fmt.Sprintf("Marked %d articles as read", changed)
 }
 
-// markRSSScopeRead writes one bulk read-state change for an explicit scope and
-// repaints, confirming how many articles it changed. The store does the whole
-// scope in one transaction and the app refreshes the counters once, so the
-// confirmation and the scope's counts land together.
-func (w *Window) markRSSScopeRead(c *ui.Context, sc core.RSSReadScope, read bool) {
+// markRSSScopeRead writes one bulk read for an explicit scope and repaints,
+// confirming how many articles it changed. The store does the whole scope in
+// one transaction and the app refreshes the counters once, so the confirmation
+// and the scope's counts land together.
+func (w *Window) markRSSScopeRead(c *ui.Context, sc core.RSSReadScope) {
 	if w.app == nil {
 		return
 	}
-	changed, err := w.app.MarkRSSReadScope(sc, read)
+	changed, err := w.app.MarkRSSReadScope(sc)
 	if err != nil {
 		w.toast(c, "Couldn't update the read state", true)
 		return
@@ -735,7 +725,7 @@ func (w *Window) markRSSScopeRead(c *ui.Context, sc core.RSSReadScope, read bool
 	if c != nil {
 		locale = c.Locale()
 	}
-	w.toast(c, rssBulkReadToast(locale, changed, read), false)
+	w.toast(c, rssBulkReadToast(locale, changed), false)
 	if c != nil {
 		c.Invalidate()
 	}
@@ -746,12 +736,12 @@ func (w *Window) markRSSGroupRead(c *ui.Context, g core.RSSGroup) {
 	if w.app == nil {
 		return
 	}
-	w.markRSSScopeRead(c, core.RSSReadScope{FeedIDs: w.app.RSSGroupFeedIDs(g.ID)}, true)
+	w.markRSSScopeRead(c, core.RSSReadScope{FeedIDs: w.app.RSSGroupFeedIDs(g.ID)})
 }
 
-// markRSSFeedRead marks the feed's own articles read, or back unread.
-func (w *Window) markRSSFeedRead(c *ui.Context, f core.RSSFeed, read bool) {
-	w.markRSSScopeRead(c, core.RSSReadScope{FeedIDs: []string{f.ID}}, read)
+// markRSSFeedRead marks the feed's own articles read.
+func (w *Window) markRSSFeedRead(c *ui.Context, f core.RSSFeed) {
+	w.markRSSScopeRead(c, core.RSSReadScope{FeedIDs: []string{f.ID}})
 }
 
 // toggleRSSFeedFullText turns one feed's automatic full-text fetching over,

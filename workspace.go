@@ -798,14 +798,8 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 		if zh {
 			readLabel = "标记为已读"
 		}
-		if art.Read {
-			readLabel = "Mark as Unread"
-			if zh {
-				readLabel = "标记为未读"
-			}
-		}
 		if m.Item(readLabel).Chosen() {
-			w.toggleRSSArticleRead(c, art)
+			w.markRSSArticleRead(c, art)
 		}
 		starLabel := "Star"
 		if zh {

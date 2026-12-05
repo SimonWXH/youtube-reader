@@ -1984,43 +1984,35 @@ func (a *App) SelectRSSArticle(id string) {
 // show an article without touching it.
 func (a *App) OpenRSSArticle(id string) error {
 	a.SelectRSSArticle(id)
-	return a.MarkRSSArticleRead(id, true)
+	return a.MarkRSSArticleRead(id)
 }
 
-// MarkRSSArticleRead marks an article as read or unread in the store and in-memory.
-// A read also writes this device's record into the shared sync file; unread is
-// deliberately local only, because any device's read must win across devices.
-// An article already in the asked-for state keeps its row, its read stamp and
+// MarkRSSArticleRead marks an article as read in the store and in-memory and
+// writes this device's record into the shared sync file. Unread is not
+// expressible here: any device's read wins across devices, so no command can
+// take a read back. An article already read keeps its row, its read stamp and
 // the counters stay where they are.
-func (a *App) MarkRSSArticleRead(id string, read bool) error {
+func (a *App) MarkRSSArticleRead(id string) error {
 	now := time.Now().UnixMilli()
 	if a.Store != nil {
-		if err := a.Store.MarkRSSArticleRead(context.Background(), a.DeviceID, id, read, now); err != nil {
+		if err := a.Store.MarkRSSArticleRead(context.Background(), a.DeviceID, id, true, now); err != nil {
 			return err
 		}
 	}
 	for i := range a.RSSArticles {
-		if a.RSSArticles[i].ID != id || a.RSSArticles[i].Read == read {
+		if a.RSSArticles[i].ID != id || a.RSSArticles[i].Read {
 			continue
 		}
-		a.RSSArticles[i].Read = read
-		a.RSSArticles[i].ReadAt = 0
-		if read {
-			a.RSSArticles[i].ReadAt = now
-		}
+		a.RSSArticles[i].Read = true
+		a.RSSArticles[i].ReadAt = now
 		a.RSSArticles[i].UpdatedAt = now
 	}
-	if a.selectedRSSCache != nil && a.selectedRSSCache.ID == id && a.selectedRSSCache.Read != read {
-		a.selectedRSSCache.Read = read
-		a.selectedRSSCache.ReadAt = 0
-		if read {
-			a.selectedRSSCache.ReadAt = now
-		}
+	if a.selectedRSSCache != nil && a.selectedRSSCache.ID == id && !a.selectedRSSCache.Read {
+		a.selectedRSSCache.Read = true
+		a.selectedRSSCache.ReadAt = now
 		a.selectedRSSCache.UpdatedAt = now
 	}
-	if read {
-		a.markRSSSyncReads([]string{id}, now)
-	}
+	a.markRSSSyncReads([]string{id}, now)
 	a.reloadRSSCounts()
 	return nil
 }
@@ -2092,57 +2084,45 @@ func (a *App) RSSGroupFeedIDs(groupID string) []string {
 	return outs
 }
 
-// MarkRSSReadScope moves every article the scope covers into state read, or
-// back into unread, and reports how many articles changed.
+// MarkRSSReadScope moves every article the scope covers into state read and
+// reports how many articles changed. Unread is not expressible here: a read by
+// any device wins, so no bulk command can take a read back.
 //
 // The whole action is one store transaction followed by one refresh of the
 // unread counters, so a feed of thousands of articles costs the reader one pass
 // rather than one write and one count per article. The rows in memory follow
 // the same scope, which touches only the rows the store wrote, and no article
 // body is loaded: the list keeps its on-demand paging.
-func (a *App) MarkRSSReadScope(sc core.RSSReadScope, read bool) (int, error) {
+func (a *App) MarkRSSReadScope(sc core.RSSReadScope) (int, error) {
 	if a.Store == nil {
 		return 0, nil
 	}
 	now := time.Now().UnixMilli()
-	changed, err := a.Store.MarkRSSArticlesRead(context.Background(), sc, a.DeviceID, read, now)
+	changed, err := a.Store.MarkRSSArticlesRead(context.Background(), sc, a.DeviceID, true, now)
 	if err != nil {
 		return 0, err
 	}
 	covers := sc.Coverage()
-	var ids []string
-	if read {
-		ids = make([]string, 0, len(a.RSSArticles))
-	}
+	ids := make([]string, 0, len(a.RSSArticles))
 	for i := range a.RSSArticles {
 		art := &a.RSSArticles[i]
 		if !covers.Covers(art.ID, art.FeedID) {
 			continue
 		}
-		if read {
-			ids = append(ids, art.ID)
-		}
-		if art.Read == read {
+		ids = append(ids, art.ID)
+		if art.Read {
 			continue
 		}
-		art.Read = read
-		art.ReadAt = 0
-		if read {
-			art.ReadAt = now
-		}
+		art.Read = true
+		art.ReadAt = now
 		art.UpdatedAt = now
 	}
-	if a.selectedRSSCache != nil && covers.Covers(a.selectedRSSCache.ID, a.selectedRSSCache.FeedID) && a.selectedRSSCache.Read != read {
-		a.selectedRSSCache.Read = read
-		a.selectedRSSCache.ReadAt = 0
-		if read {
-			a.selectedRSSCache.ReadAt = now
-		}
+	if a.selectedRSSCache != nil && covers.Covers(a.selectedRSSCache.ID, a.selectedRSSCache.FeedID) && !a.selectedRSSCache.Read {
+		a.selectedRSSCache.Read = true
+		a.selectedRSSCache.ReadAt = now
 		a.selectedRSSCache.UpdatedAt = now
 	}
-	if read {
-		a.markRSSSyncReads(ids, now)
-	}
+	a.markRSSSyncReads(ids, now)
 	if changed == 0 {
 		return 0, nil
 	}

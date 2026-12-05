@@ -264,9 +264,9 @@ func TestRSSRestoredSelectionMarksNothingRead(t *testing.T) {
 	}
 }
 
-// TestRSSReaderToolbarAndListAgreeOnTheReadState walks the read state both ways
+// TestRSSReaderToolbarAndListAgreeOnTheReadState walks the one-way read action
 // and checks the reader's control, the row's unread dot and the unread counts
-// say the same thing at every step.
+// never disagree or take a read back.
 func TestRSSReaderToolbarAndListAgreeOnTheReadState(t *testing.T) {
 	a, _, tt := rssReaderTestWindow(t)
 	before := a.RSSTotalUnread
@@ -281,39 +281,42 @@ func TestRSSReaderToolbarAndListAgreeOnTheReadState(t *testing.T) {
 	if _, ok := tt.Find("Unread: The Quiet Return of the Open Feed"); ok {
 		t.Fatal("the list still draws the unread dot of an opened article")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Unread (M)"); !ok {
-		t.Fatalf("the reader control disagrees with the list: %q", rssHeaderActionNames(t, tt))
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Read (M)"); !ok {
+		t.Fatalf("the reader control offers the one-way read: %q", rssHeaderActionNames(t, tt))
 	}
 	if got := a.RSSTotalUnread; got != before-1 {
 		t.Fatalf("the unread total = %d after opening an article, want %d", got, before-1)
 	}
 
-	// M flips it back, and the three agree again.
+	// M is one-way: on an already read article it keeps the read state.
 	tt.Key(0, ui.KeyM)
 	tt.Frame()
-	if _, ok := tt.Find("Unread: The Quiet Return of the Open Feed"); !ok {
-		t.Fatal("the list lost the unread dot M returned")
+	if _, ok := tt.Find("Unread: The Quiet Return of the Open Feed"); ok {
+		t.Fatal("M brought the article back to unread")
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Read (M)"); !ok {
-		t.Fatalf("the reader control did not follow M back: %q", rssHeaderActionNames(t, tt))
+		t.Fatalf("the reader control still offers the read: %q", rssHeaderActionNames(t, tt))
 	}
-	if got := a.RSSTotalUnread; got != before {
-		t.Fatalf("the unread total = %d after M marked it unread, want %d", got, before)
+	if got := a.RSSTotalUnread; got != before-1 {
+		t.Fatalf("the unread total = %d after M, want %d", got, before-1)
 	}
-	saveRSSReadStateScreenshot(t, tt, "03a-M-marks-unread.png")
+	saveRSSReadStateScreenshot(t, tt, "03a-M-keeps-read.png")
 
-	// The toolbar control flips it a second time, with the same agreement.
+	// The toolbar control is that same one-way action.
 	if err := tt.Click("Mark as Read (M)"); err != nil {
 		t.Fatalf("click the reader's read control: %v", err)
 	}
 	tt.Frame()
 	if _, ok := tt.Find("Unread: The Quiet Return of the Open Feed"); ok {
-		t.Fatal("the list still draws the unread dot the control cleared")
+		t.Fatal("the list drew an unread dot after the read control")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Unread (M)"); !ok {
-		t.Fatalf("the reader control did not follow its own click: %q", rssHeaderActionNames(t, tt))
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Read (M)"); !ok {
+		t.Fatalf("the reader control still offers the read: %q", rssHeaderActionNames(t, tt))
 	}
-	saveRSSReadStateScreenshot(t, tt, "03b-toolbar-marks-read.png")
+	if got := a.RSSTotalUnread; got != before-1 {
+		t.Fatalf("the unread total = %d after the toolbar read, want %d", got, before-1)
+	}
+	saveRSSReadStateScreenshot(t, tt, "03b-toolbar-keeps-read.png")
 }
 
 // TestRSSFolderMenuOffersOnlyMarkAllRead pins the folder's menu to exactly one
@@ -399,9 +402,9 @@ func TestRSSFolderMenuOffersOnlyMarkAllRead(t *testing.T) {
 		transactions()-before, a.RSCCountReloads, len(records), a.RSSTotalUnread)
 }
 
-// TestRSSFeedMenuOffersBothReadActions pins the feed's menu to its two read
-// entries and checks each marks the feed in one pass.
-func TestRSSFeedMenuOffersBothReadActions(t *testing.T) {
+// TestRSSFeedMenuOffersOnlyMarkFeedAsRead pins the feed's menu to exactly one
+// read entry in both languages and checks it marks the feed in one pass.
+func TestRSSFeedMenuOffersOnlyMarkFeedAsRead(t *testing.T) {
 	a, _, tt := rssReadStateFixture(t)
 	transactions := rssAppTransactions(t, a)
 
@@ -410,13 +413,11 @@ func TestRSSFeedMenuOffersBothReadActions(t *testing.T) {
 	}
 	menu := tt.Menu()
 	t.Logf("feed menu: %q", menu)
-	for _, want := range []string{"Mark Feed as Read", "Mark Feed as Unread"} {
-		if !slices.Contains(menu, want) {
-			t.Fatalf("the feed's menu %q has no %q entry", menu, want)
-		}
+	if !slices.Contains(menu, "Mark Feed as Read") {
+		t.Fatalf("the feed's menu %q has no read entry", menu)
 	}
-	if readAt, unreadAt := slices.Index(menu, "Mark Feed as Read"), slices.Index(menu, "Mark Feed as Unread"); readAt > unreadAt {
-		t.Fatalf("the feed's menu %q puts unread before read", menu)
+	if slices.Contains(menu, "Mark Feed as Unread") {
+		t.Fatalf("the feed's menu %q still offers unread", menu)
 	}
 	tt.CloseMenu()
 	tt.Frame()
@@ -444,8 +445,7 @@ func TestRSSFeedMenuOffersBothReadActions(t *testing.T) {
 		t.Fatalf("a feed outside the action holds %d read articles, want none", read)
 	}
 
-	// The Chinese menu carries both entries in the feed's language, and the
-	// unread entry puts the feed back.
+	// The Chinese menu carries the same one entry and no unread counterpart.
 	tt.SetLocale("zh")
 	tt.Frame()
 	if err := tt.RightClick("Feed C"); err != nil {
@@ -453,18 +453,13 @@ func TestRSSFeedMenuOffersBothReadActions(t *testing.T) {
 	}
 	zhMenu := tt.Menu()
 	t.Logf("zh feed menu: %q", zhMenu)
-	for _, want := range []string{"标记本订阅源已读", "标记本订阅源未读"} {
-		if !slices.Contains(zhMenu, want) {
-			t.Fatalf("the Chinese feed menu %q has no %q entry", zhMenu, want)
-		}
+	if !slices.Contains(zhMenu, "标记本订阅源已读") {
+		t.Fatalf("the Chinese feed menu %q has no read entry", zhMenu)
 	}
-	if err := tt.ChooseMenuItem("标记本订阅源未读"); err != nil {
-		t.Fatalf("choose the feed's unread entry: %v", err)
+	if slices.Contains(zhMenu, "标记本订阅源未读") {
+		t.Fatalf("the Chinese feed menu %q still offers unread", zhMenu)
 	}
-	tt.Frame()
-	if read, unread := rssStoredCounts(t, a, "feed-c"); read != 0 || unread != 2 {
-		t.Fatalf("feed C holds %d read and %d unread articles after the unread entry, want all unread", read, unread)
-	}
+	tt.CloseMenu()
 }
 
 // TestRSSShiftCmdUMarksTheScopeRead checks the shortcut's scope follows the
@@ -633,7 +628,7 @@ func TestRSSBulkMarkReadLoadsNoArticleBodies(t *testing.T) {
 	a.Sync.MarkRSSReads(synced, now)
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
-	changed, err := a.MarkRSSReadScope(core.RSSReadScope{FeedIDs: []string{feed.ID}}, true)
+	changed, err := a.MarkRSSReadScope(core.RSSReadScope{FeedIDs: []string{feed.ID}})
 	if err != nil {
 		t.Fatalf("mark the feed read: %v", err)
 	}
@@ -1003,7 +998,7 @@ func TestRSSSyncFileReadAppliesToSecondDevice(t *testing.T) {
 	if err := a.ReloadRSS(); err != nil {
 		t.Fatalf("first device reload: %v", err)
 	}
-	if err := a.MarkRSSArticleRead(article.ID, true); err != nil {
+	if err := a.MarkRSSArticleRead(article.ID); err != nil {
 		t.Fatalf("first device marks read: %v", err)
 	}
 
@@ -1160,7 +1155,7 @@ func TestRSSSyncSaveKeepsTheReadsItWasAboutToOverwrite(t *testing.T) {
 		}
 	}
 
-	if err := a.MarkRSSArticleRead("art-x", true); err != nil {
+	if err := a.MarkRSSArticleRead("art-x"); err != nil {
 		t.Fatalf("first device marks its article read: %v", err)
 	}
 	b.MarkRead(core.Video{ID: "video-b", ChannelID: "channel-b", Title: "B's video"})

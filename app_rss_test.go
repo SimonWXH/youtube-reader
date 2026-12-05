@@ -319,7 +319,7 @@ func TestAppReloadRSSLoadsSummariesAndSelectsFullArticleOnDemand(t *testing.T) {
 		t.Fatalf("SelectedRSSArticle must load body on demand, got html=%q blocks=%d", selected.ContentHTML, len(selected.Blocks))
 	}
 
-	if err := a.MarkRSSArticleRead("art:ondemand:1", true); err != nil {
+	if err := a.MarkRSSArticleRead("art:ondemand:1"); err != nil {
 		t.Fatalf("MarkRSSArticleRead failed: %v", err)
 	}
 	if updated := a.SelectedRSSArticle(); updated == nil || !updated.Read {

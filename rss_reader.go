@@ -956,7 +956,7 @@ func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActi
 }
 
 // rssHeaderActions is the reading header's action group, in NetNewsWire's
-// order: the read toggle, the star, the original/full-text toggle, share, open
+// order: the read action, the star, the original/full-text toggle, share, open
 // in browser, and the full-text fetch that doubles as the refresh.
 func (w *Window) rssHeaderActions(c *ui.Context, t mui.Tokens, art core.RSSArticle) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
@@ -988,9 +988,9 @@ func rssActionFace(el ui.Element, t mui.Tokens) func(p *ui.Painter, r ui.Rect) {
 	}
 }
 
-// rssReadAction toggles the open article's read state. A filled circle marks an
-// article already read and a hollow one an unread article, the pair
-// NetNewsWire's list uses, so the control shows the state and changes it.
+// rssReadAction marks the open article read. A hollow circle shows an unread
+// article and a filled accent circle one already read, the pair NetNewsWire's
+// list uses; both offer the one way forward, never a way back to unread.
 func (w *Window) rssReadAction(c *ui.Context, t mui.Tokens, art core.RSSArticle) ui.Element {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 	label, glyph := "Mark as Read (M)", "circle"
@@ -999,14 +999,11 @@ func (w *Window) rssReadAction(c *ui.Context, t mui.Tokens, art core.RSSArticle)
 	}
 	color := t.Muted
 	if art.Read {
-		label, glyph, color = "Mark as Unread (M)", "largecircle.fill.circle", t.Accent
-		if zh {
-			label = "标记为未读 (M)"
-		}
+		glyph, color = "largecircle.fill.circle", t.Accent
 	}
 	return w.rssHeaderAction(c, t, rssHeaderActionSpec{
 		key: "rss-reader-read", label: label, glyph: glyph, color: color,
-		onClick: func() { w.toggleRSSArticleRead(c, art) },
+		onClick: func() { w.markRSSArticleRead(c, art) },
 	})
 }
 
