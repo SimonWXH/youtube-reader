@@ -150,10 +150,16 @@ type SyncState struct {
 	Channels      map[string]Channel               `json:"channels"`
 	ReadStates    map[string]map[string]ReadRecord `json:"readStates"`
 	Favorites     map[string]FavoriteRecord        `json:"favorites"`
+	// RSS carries RSS metadata in the same sync file. v1 uses ReadStates only:
+	// articleID -> deviceID -> record. Older files simply omit this field.
+	RSS *RSSSyncState `json:"rss,omitempty"`
 }
 
 func newSyncState(deviceID string) SyncState {
-	return SyncState{SchemaVersion: 1, DeviceID: deviceID, Groups: map[string]ChannelGroup{}, Channels: map[string]Channel{}, ReadStates: map[string]map[string]ReadRecord{}, Favorites: map[string]FavoriteRecord{}}
+	s := SyncState{SchemaVersion: 1, DeviceID: deviceID, Groups: map[string]ChannelGroup{}, Channels: map[string]Channel{}, ReadStates: map[string]map[string]ReadRecord{}, Favorites: map[string]FavoriteRecord{}}
+	rss := NewRSSSyncState(deviceID)
+	s.RSS = &rss
+	return s
 }
 
 func normalizeSync(s *SyncState) {
@@ -172,6 +178,15 @@ func normalizeSync(s *SyncState) {
 	if s.SchemaVersion == 0 {
 		s.SchemaVersion = 1
 	}
+	if s.RSS == nil {
+		rss := NewRSSSyncState(s.DeviceID)
+		rss.UpdatedAt = s.UpdatedAt
+		s.RSS = &rss
+	}
+	s.RSS.Normalize()
+	if s.RSS.DeviceID == "" {
+		s.RSS.DeviceID = s.DeviceID
+	}
 }
 
 func after(a, b int64) bool { return a >= b }
@@ -180,8 +195,10 @@ func MergeSync(states ...SyncState) SyncState {
 	var device string
 	var merged SyncState
 	has := false
+	rssStates := make([]RSSSyncState, 0, len(states))
 	for _, s := range states {
 		normalizeSync(&s)
+		rssStates = append(rssStates, *s.RSS)
 		if !has {
 			merged = newSyncState(s.DeviceID)
 			device = s.DeviceID
@@ -221,7 +238,48 @@ func MergeSync(states ...SyncState) SyncState {
 		device = "unknown"
 	}
 	merged.DeviceID = device
+	if len(rssStates) > 0 {
+		mergedRSS := MergeRSSSync(rssStates...)
+		mergedRSS.DeviceID = device
+		merged.RSS = &mergedRSS
+	}
 	return merged
+}
+
+// MergeRSSReads unions another state's RSS read vector into s. Reads are
+// monotonic, so a save can take them in whatever the file's timestamp says.
+func (s *SyncState) MergeRSSReads(other *RSSSyncState) {
+	if s == nil || other == nil {
+		return
+	}
+	normalizeSync(s)
+	absorbRSSReads(s.RSS.ReadStates, other.ReadStates)
+	if other.UpdatedAt > s.RSS.UpdatedAt {
+		s.RSS.UpdatedAt = other.UpdatedAt
+	}
+}
+
+// MarkRSSReads records a batch of local reads in one map growth, so a bulk read
+// of a large feed does not rehash the read vector once per article. Unread is
+// deliberately not expressible here: once any device reads an article, no
+// later write can take that read back.
+func (s *SyncState) MarkRSSReads(articleIDs []string, now int64) {
+	if s == nil || len(articleIDs) == 0 {
+		return
+	}
+	normalizeSync(s)
+	s.RSS.MarkReads(articleIDs, now)
+	if now > s.UpdatedAt {
+		s.UpdatedAt = now
+	}
+}
+
+// IsRSSRead reports whether an article is read on any device in the RSS read vector.
+func (s *SyncState) IsRSSRead(articleID string) bool {
+	if s == nil || s.RSS == nil {
+		return false
+	}
+	return s.RSS.IsRead(articleID)
 }
 
 func (s *SyncState) IsRead(videoID string) bool {
@@ -773,6 +831,7 @@ func LoadSyncWithConflicts(path string, deviceID string) (SyncState, error) {
 	}
 	merged := MergeSync(states...)
 	merged.DeviceID = deviceID
+	merged.RSS.DeviceID = deviceID
 	return merged, nil
 }
 

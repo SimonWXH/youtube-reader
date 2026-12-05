@@ -123,6 +123,187 @@ func TestSyncMerge(t *testing.T) {
 	}
 }
 
+func TestSyncMergeRSSReads(t *testing.T) {
+	a := newSyncState("A")
+	b := newSyncState("B")
+	a.MarkRSSReads([]string{"art:1"}, 10)
+	// A newer unread record from B must never take a read back, and a stale
+	// record from B must not replace A's newer read either.
+	b.RSS.ReadStates["art:1"] = map[string]RSSReadRecord{
+		"B": {Read: false, UpdatedAt: 999},
+	}
+	b.MarkRSSReads([]string{"art:2"}, 20)
+
+	merged := MergeSync(a, b)
+	for _, id := range []string{"art:1", "art:2"} {
+		if !merged.IsRSSRead(id) {
+			t.Fatalf("merged RSS state lost %q: %+v", id, merged.RSS.ReadStates)
+		}
+	}
+	if got := merged.RSS.ReadStates["art:1"]["A"].UpdatedAt; got != 10 {
+		t.Fatalf("device A's read stamp = %d, want 10", got)
+	}
+	if merged.IsRSSRead("art:never-seen") {
+		t.Fatal("an unknown article must not read as read")
+	}
+
+	merged.MarkRSSReads([]string{"art:only-merged"}, 30)
+	if a.IsRSSRead("art:only-merged") || b.IsRSSRead("art:only-merged") {
+		t.Fatal("MergeSync shared an RSS map with its inputs")
+	}
+}
+
+func TestSyncFileWithoutRSSSectionLoadsAndSavesReads(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "youtube-reader-sync.json")
+	legacy := `{"schemaVersion":1,"deviceID":"A","updatedAt":7,"groups":{},"channels":{},"readStates":{},"favorites":{}}`
+	if err := os.WriteFile(path, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state, err := LoadSyncWithConflicts(path, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.RSS == nil || len(state.RSS.ReadStates) != 0 {
+		t.Fatalf("legacy file did not load with an empty RSS vector: %+v", state.RSS)
+	}
+	state.MarkRSSReads([]string{"art:shared"}, 100)
+	if err := SaveSyncAtomic(path, state); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := LoadSyncWithConflicts(path, "B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reloaded.IsRSSRead("art:shared") {
+		t.Fatalf("second device did not absorb the read: %+v", reloaded.RSS.ReadStates)
+	}
+}
+
+func TestSyncConflictMergeIncludesRSSReads(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "sync.json")
+	main := newSyncState("A")
+	main.MarkRSSReads([]string{"art:main"}, 10)
+	if err := SaveSyncAtomic(path, main); err != nil {
+		t.Fatal(err)
+	}
+	conflict := newSyncState("B")
+	conflict.MarkRSSReads([]string{"art:conflict"}, 20)
+	data, err := json.Marshal(conflict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path+".sync-conflict-1", data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	merged, err := LoadSyncWithConflicts(path, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"art:main", "art:conflict"} {
+		if !merged.IsRSSRead(id) {
+			t.Fatalf("conflict merge lost %q: %+v", id, merged.RSS.ReadStates)
+		}
+	}
+}
+
+func TestSyncLoadAttributesRSSReadsToTheLoadingDevice(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "youtube-reader-sync.json")
+	a := newSyncState("A")
+	a.MarkRSSReads([]string{"art:from-a"}, 10)
+	if err := SaveSyncAtomic(path, a); err != nil {
+		t.Fatal(err)
+	}
+
+	b, err := LoadSyncWithConflicts(path, "B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.RSS.DeviceID != "B" {
+		t.Fatalf("the loaded RSS device id = %q, want the loading device %q", b.RSS.DeviceID, "B")
+	}
+	b.MarkRSSReads([]string{"art:from-b"}, 20)
+	if err := SaveSyncAtomic(path, b); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		RSS struct {
+			ReadStates map[string]map[string]RSSReadRecord `json:"readStates"`
+		} `json:"rss"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := payload.RSS.ReadStates["art:from-b"]["B"]; !ok {
+		t.Fatalf("the second device's read is recorded as %+v, want it under %q", payload.RSS.ReadStates["art:from-b"], "B")
+	}
+	if _, ok := payload.RSS.ReadStates["art:from-a"]["A"]; !ok {
+		t.Fatalf("the first device's read left its own key: %+v", payload.RSS.ReadStates["art:from-a"])
+	}
+
+	again, err := LoadSyncWithConflicts(path, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"art:from-a", "art:from-b"} {
+		if !again.IsRSSRead(id) {
+			t.Fatalf("the round trip lost %q: %+v", id, again.RSS.ReadStates)
+		}
+	}
+}
+
+// TestSyncFileRSSShapeMatchesTheAndroidContract pins the `rss` object to the
+// shape docs/android/parity.md 9.1 freezes for Android: the four keys the
+// contract documents, and no always-empty sections beside them.
+func TestSyncFileRSSShapeMatchesTheAndroidContract(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "youtube-reader-sync.json")
+	state := newSyncState("A")
+	state.MarkRSSReads([]string{"art:shape"}, 10)
+	if err := SaveSyncAtomic(path, state); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		RSS map[string]json.RawMessage `json:"rss"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]bool, len(payload.RSS))
+	for key := range payload.RSS {
+		got[key] = true
+	}
+	want := map[string]bool{"schemaVersion": true, "deviceId": true, "updatedAt": true, "readStates": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the rss object carries %v, want the contract's %v", payload.RSS, want)
+	}
+
+	// A section a peer filled in is carried unchanged by this device's save.
+	peer := newSyncState("B")
+	peer.RSS.Feeds["feed:peer"] = RSSFeed{ID: "feed:peer", FeedURL: "https://feeds.example.com/peer.xml", UpdatedAt: 5}
+	if err := SaveSyncAtomic(path, peer); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := LoadSyncWithConflicts(path, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reloaded.RSS.Feeds["feed:peer"]; !ok {
+		t.Fatalf("the peer's feed did not round trip: %+v", reloaded.RSS.Feeds)
+	}
+}
+
 func TestSyncRenameGroup(t *testing.T) {
 	s := newSyncState("A")
 	s.Groups["g"] = ChannelGroup{ID: "g", Name: "Tech", ChannelIDs: []string{"UC_1"}, UpdatedAt: 10}

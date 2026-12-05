@@ -127,10 +127,10 @@ type RSSArticle struct {
 
 // RSSReadRecord holds cross-device read status for an article.
 type RSSReadRecord struct {
-	ArticleID string `json:"articleId"`
-	DeviceID  string `json:"deviceId"`
-	Read      bool   `json:"read"`
-	UpdatedAt int64  `json:"updatedAt"`
+	ArticleID string `json:"articleId,omitempty"`
+	DeviceID  string `json:"deviceId,omitempty"`
+	Read      bool   `json:"read,omitempty"`
+	UpdatedAt int64  `json:"updatedAt,omitempty"`
 }
 
 // RSSFavoriteRecord holds cross-device star/favorite status for an article.
@@ -176,11 +176,11 @@ type RSSSyncState struct {
 	SchemaVersion int                                 `json:"schemaVersion"`
 	DeviceID      string                              `json:"deviceId"`
 	UpdatedAt     int64                               `json:"updatedAt"`
-	Feeds         map[string]RSSFeed                  `json:"feeds"`
-	Groups        map[string]RSSGroup                 `json:"groups"`
-	ReadStates    map[string]map[string]RSSReadRecord `json:"readStates"`      // articleID -> deviceID -> record
-	Favorites     map[string]RSSFavoriteRecord        `json:"favorites"`       // articleID -> record
-	Notes         map[string]ArticleNoteRecord        `json:"notes,omitempty"` // noteID -> record
+	Feeds         map[string]RSSFeed                  `json:"feeds,omitempty"`
+	Groups        map[string]RSSGroup                 `json:"groups,omitempty"`
+	ReadStates    map[string]map[string]RSSReadRecord `json:"readStates"`          // articleID -> deviceID -> record
+	Favorites     map[string]RSSFavoriteRecord        `json:"favorites,omitempty"` // articleID -> record
+	Notes         map[string]ArticleNoteRecord        `json:"notes,omitempty"`     // noteID -> record
 }
 
 // NewRSSSyncState initializes an empty RSSSyncState for the specified device ID.
@@ -219,6 +219,61 @@ func (s *RSSSyncState) Normalize() {
 	}
 }
 
+// Clone returns a snapshot of the sync payload whose maps are independent of
+// s. cloneSyncState takes it for the refresh snapshot and the channel
+// rollback, both of which hold a state while the live one keeps changing.
+func (s *RSSSyncState) Clone() *RSSSyncState {
+	if s == nil {
+		return nil
+	}
+	cloned := *s
+	cloned.Feeds = make(map[string]RSSFeed, len(s.Feeds))
+	for id, feed := range s.Feeds {
+		cloned.Feeds[id] = feed
+	}
+	cloned.Groups = make(map[string]RSSGroup, len(s.Groups))
+	for id, group := range s.Groups {
+		copyGroup := group
+		copyGroup.FeedIDs = append([]string(nil), group.FeedIDs...)
+		cloned.Groups[id] = copyGroup
+	}
+	cloned.ReadStates = make(map[string]map[string]RSSReadRecord, len(s.ReadStates))
+	for articleID, byDevice := range s.ReadStates {
+		inner := make(map[string]RSSReadRecord, len(byDevice))
+		for deviceID, record := range byDevice {
+			inner[deviceID] = record
+		}
+		cloned.ReadStates[articleID] = inner
+	}
+	cloned.Favorites = make(map[string]RSSFavoriteRecord, len(s.Favorites))
+	for id, favorite := range s.Favorites {
+		cloned.Favorites[id] = favorite
+	}
+	cloned.Notes = make(map[string]ArticleNoteRecord, len(s.Notes))
+	for id, note := range s.Notes {
+		cloned.Notes[id] = note
+	}
+	return &cloned
+}
+
+// absorbRSSReads unions src's read records into dst, keeping every device's
+// record monotonic: once read, no later record takes it back.
+func absorbRSSReads(dst, src map[string]map[string]RSSReadRecord) {
+	for articleID, byDevice := range src {
+		records := dst[articleID]
+		if records == nil {
+			records = make(map[string]RSSReadRecord, len(byDevice))
+			dst[articleID] = records
+		}
+		for deviceID, record := range byDevice {
+			old, exists := records[deviceID]
+			if !exists || (record.Read && !old.Read) || (record.Read == old.Read && record.UpdatedAt >= old.UpdatedAt) {
+				records[deviceID] = record
+			}
+		}
+	}
+}
+
 // IsRead reports whether the given article has been marked read on any device.
 func (s *RSSSyncState) IsRead(articleID string) bool {
 	for _, rec := range s.ReadStates[articleID] {
@@ -229,20 +284,36 @@ func (s *RSSSyncState) IsRead(articleID string) bool {
 	return false
 }
 
-// MarkRead marks an article as read for the local device.
-func (s *RSSSyncState) MarkRead(articleID string, now int64) {
+// MarkReads records a batch of articles in one map growth, so a bulk read of a
+// large feed does not rehash the read vector once per article. The article and
+// device IDs live in the map keys, so the serialized record only needs the read
+// flag and its timestamp.
+func (s *RSSSyncState) MarkReads(articleIDs []string, now int64) {
+	if len(articleIDs) == 0 {
+		return
+	}
+	s.Normalize()
+	grown := make(map[string]map[string]RSSReadRecord, len(s.ReadStates)+len(articleIDs))
+	for id, records := range s.ReadStates {
+		grown[id] = records
+	}
+	s.ReadStates = grown
+	for _, id := range articleIDs {
+		s.markRead(id, now)
+	}
+	if now > s.UpdatedAt {
+		s.UpdatedAt = now
+	}
+}
+
+func (s *RSSSyncState) markRead(articleID string, now int64) {
 	s.Normalize()
 	if s.ReadStates[articleID] == nil {
 		s.ReadStates[articleID] = make(map[string]RSSReadRecord)
 	}
 	s.ReadStates[articleID][s.DeviceID] = RSSReadRecord{
-		ArticleID: articleID,
-		DeviceID:  s.DeviceID,
 		Read:      true,
 		UpdatedAt: now,
-	}
-	if now > s.UpdatedAt {
-		s.UpdatedAt = now
 	}
 }
 
@@ -308,17 +379,7 @@ func MergeRSSSync(states ...RSSSyncState) RSSSyncState {
 		}
 
 		// Merge ReadStates (monotonic absorption: once read, stays read)
-		for artID, byDevice := range s.ReadStates {
-			if merged.ReadStates[artID] == nil {
-				merged.ReadStates[artID] = make(map[string]RSSReadRecord)
-			}
-			for dev, rec := range byDevice {
-				old, exists := merged.ReadStates[artID][dev]
-				if !exists || (rec.Read && !old.Read) || (rec.Read == old.Read && rec.UpdatedAt >= old.UpdatedAt) {
-					merged.ReadStates[artID][dev] = rec
-				}
-			}
-		}
+		absorbRSSReads(merged.ReadStates, s.ReadStates)
 
 		// Merge Favorites (LWW with tombstone awareness)
 		for artID, fav := range s.Favorites {

@@ -165,6 +165,7 @@ func cloneSyncState(s core.SyncState) core.SyncState {
 	for id, favorite := range s.Favorites {
 		cloned.Favorites[id] = favorite
 	}
+	cloned.RSS = s.RSS.Clone()
 	return cloned
 }
 
@@ -1095,10 +1096,14 @@ func (a *App) SaveSync() error {
 	a.settingsMu.RLock()
 	syncPath := a.Settings.SyncPath
 	a.settingsMu.RUnlock()
-	if current, err := core.LoadSyncWithConflicts(syncPath, a.DeviceID); err == nil && current.UpdatedAt > a.Sync.UpdatedAt {
-		a.Sync = core.MergeSync(current, a.Sync)
-	}
 	now := time.Now().UnixMilli()
+	if current, err := core.LoadSyncWithConflicts(syncPath, a.DeviceID); err == nil {
+		a.Sync.MergeRSSReads(current.RSS)
+		if current.UpdatedAt > a.Sync.UpdatedAt {
+			a.Sync = core.MergeSync(current, a.Sync)
+		}
+	}
+	a.applySyncedRSSReads(now)
 	if a.Sync.UpdatedAt < now {
 		a.Sync.UpdatedAt = now
 	}
@@ -1983,10 +1988,10 @@ func (a *App) OpenRSSArticle(id string) error {
 }
 
 // MarkRSSArticleRead marks an article as read or unread in the store and in-memory.
-// Every pass also writes this device's read record for the article, so a library
-// written before that record existed gains it the next time the reader touches
-// the article, while an article already in the asked-for state keeps its row,
-// its read stamp and the counters stay where they are.
+// A read also writes this device's record into the shared sync file; unread is
+// deliberately local only, because any device's read must win across devices.
+// An article already in the asked-for state keeps its row, its read stamp and
+// the counters stay where they are.
 func (a *App) MarkRSSArticleRead(id string, read bool) error {
 	now := time.Now().UnixMilli()
 	if a.Store != nil {
@@ -2013,8 +2018,28 @@ func (a *App) MarkRSSArticleRead(id string, read bool) error {
 		}
 		a.selectedRSSCache.UpdatedAt = now
 	}
+	if read {
+		a.markRSSSyncReads([]string{id}, now)
+	}
 	a.reloadRSSCounts()
 	return nil
+}
+
+// markRSSSyncReads records local reads in the shared sync file on the existing
+// save path. Writes are read-before-write, so a stale copy from another device
+// can never erase a read that is already here.
+func (a *App) markRSSSyncReads(ids []string, now int64) {
+	pending := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id != "" && !a.Sync.IsRSSRead(id) {
+			pending = append(pending, id)
+		}
+	}
+	if len(pending) == 0 {
+		return
+	}
+	a.Sync.MarkRSSReads(pending, now)
+	_ = a.SaveSync()
 }
 
 // RSSBulkReadScope returns the reads a bulk read-state action covers for the
@@ -2084,20 +2109,28 @@ func (a *App) MarkRSSReadScope(sc core.RSSReadScope, read bool) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if changed == 0 {
-		return 0, nil
-	}
 	covers := sc.Coverage()
+	var ids []string
+	if read {
+		ids = make([]string, 0, len(a.RSSArticles))
+	}
 	for i := range a.RSSArticles {
-		if !covers.Covers(a.RSSArticles[i].ID, a.RSSArticles[i].FeedID) || a.RSSArticles[i].Read == read {
+		art := &a.RSSArticles[i]
+		if !covers.Covers(art.ID, art.FeedID) {
 			continue
 		}
-		a.RSSArticles[i].Read = read
-		a.RSSArticles[i].ReadAt = 0
 		if read {
-			a.RSSArticles[i].ReadAt = now
+			ids = append(ids, art.ID)
 		}
-		a.RSSArticles[i].UpdatedAt = now
+		if art.Read == read {
+			continue
+		}
+		art.Read = read
+		art.ReadAt = 0
+		if read {
+			art.ReadAt = now
+		}
+		art.UpdatedAt = now
 	}
 	if a.selectedRSSCache != nil && covers.Covers(a.selectedRSSCache.ID, a.selectedRSSCache.FeedID) && a.selectedRSSCache.Read != read {
 		a.selectedRSSCache.Read = read
@@ -2106,6 +2139,12 @@ func (a *App) MarkRSSReadScope(sc core.RSSReadScope, read bool) (int, error) {
 			a.selectedRSSCache.ReadAt = now
 		}
 		a.selectedRSSCache.UpdatedAt = now
+	}
+	if read {
+		a.markRSSSyncReads(ids, now)
+	}
+	if changed == 0 {
+		return 0, nil
 	}
 	a.reloadRSSCounts()
 	return int(changed), nil

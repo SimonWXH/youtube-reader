@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"slices"
 	"sort"
@@ -98,12 +99,61 @@ func (a *App) ReloadRSS() error {
 	a.RSSGroups = orderRSSGroups(groups, a.settingsSnapshot().RSSGroupOrder)
 	a.RSSArticles = articles
 	a.selectedRSSCache = nil
+	a.applySyncedRSSReads(a.clockNow().UnixMilli())
 	// A reload follows a fetch settling or a refresh rather than the reader
 	// changing the view, so the unread column keeps the rows it already has and
 	// gains the articles the library has gained.
 	a.mergeRSSUnreadMembership()
 	a.reloadRSSCounts()
 	return nil
+}
+
+// applySyncedRSSReads makes the merged sync file's read vector visible in the
+// local store, the article column and the sidebar's unread counts. Only the
+// reads the library still shows unread are written, which is the whole diff a
+// sync load can add, so a reload never rewrites the read history it already
+// holds. It only marks articles read, so a stale or older file can never bring
+// one back unread. A store that refuses the write is logged: the read stays in
+// the merged state and the next pass takes it in, so it never fails the work
+// that asked for it.
+func (a *App) applySyncedRSSReads(now int64) {
+	if a.Store == nil || a.Sync.RSS == nil {
+		return
+	}
+	synced := make(map[string]bool, 8)
+	ids := make([]string, 0, 8)
+	for _, art := range a.RSSArticles {
+		if art.Read || !a.Sync.IsRSSRead(art.ID) {
+			continue
+		}
+		synced[art.ID] = true
+		ids = append(ids, art.ID)
+	}
+	if art := a.selectedRSSCache; art != nil && !art.Read && !synced[art.ID] && a.Sync.IsRSSRead(art.ID) {
+		synced[art.ID] = true
+		ids = append(ids, art.ID)
+	}
+	if len(ids) == 0 {
+		return
+	}
+	if _, err := a.Store.MarkRSSArticlesRead(context.Background(), core.RSSReadScope{ArticleIDs: ids}, a.DeviceID, true, now); err != nil {
+		log.Printf("apply synced RSS reads: %v", err)
+		return
+	}
+	for i := range a.RSSArticles {
+		if !synced[a.RSSArticles[i].ID] {
+			continue
+		}
+		a.RSSArticles[i].Read = true
+		a.RSSArticles[i].ReadAt = now
+		a.RSSArticles[i].UpdatedAt = now
+	}
+	if art := a.selectedRSSCache; art != nil && synced[art.ID] && !art.Read {
+		art.Read = true
+		art.ReadAt = now
+		art.UpdatedAt = now
+	}
+	a.reloadRSSCounts()
 }
 
 // reloadRSSCounts reloads the unread and starred totals the RSS sidebar shows.
