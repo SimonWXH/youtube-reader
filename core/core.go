@@ -255,6 +255,19 @@ func MergeSync(states ...SyncState) SyncState {
 	return merged
 }
 
+// MergeRSSReads unions another state's RSS read vector into s. Reads are
+// monotonic, so a save can take them in whatever the file's timestamp says.
+func (s *SyncState) MergeRSSReads(other *RSSSyncState) {
+	if s == nil || other == nil {
+		return
+	}
+	normalizeSync(s)
+	absorbRSSReads(s.RSS.ReadStates, other.ReadStates)
+	if other.UpdatedAt > s.RSS.UpdatedAt {
+		s.RSS.UpdatedAt = other.UpdatedAt
+	}
+}
+
 // MarkRSSReads records a batch of local reads in one map growth, so a bulk
 // read of a large feed does not rehash the read vector once per article.
 func (s *SyncState) MarkRSSReads(articleIDs []string, now int64) {

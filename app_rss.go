@@ -110,10 +110,11 @@ func (a *App) ReloadRSS() error {
 }
 
 // applySyncedRSSReads makes the merged sync file's read vector visible in the
-// local store and in the article column. Only the reads the library still
-// shows unread are written, which is the whole diff a sync load can add, so a
-// reload never rewrites the read history it already holds. It only marks
-// articles read, so a stale or older file can never bring one back unread.
+// local store, the article column and the sidebar's unread counts. Only the
+// reads the library still shows unread are written, which is the whole diff a
+// sync load can add, so a reload never rewrites the read history it already
+// holds. It only marks articles read, so a stale or older file can never bring
+// one back unread.
 func (a *App) applySyncedRSSReads(now int64) error {
 	if a.Store == nil || a.Sync.RSS == nil {
 		return nil
@@ -150,6 +151,7 @@ func (a *App) applySyncedRSSReads(now int64) error {
 		art.ReadAt = now
 		art.UpdatedAt = now
 	}
+	a.reloadRSSCounts()
 	return nil
 }
 

@@ -259,6 +259,51 @@ func TestSyncLoadAttributesRSSReadsToTheLoadingDevice(t *testing.T) {
 	}
 }
 
+// TestSyncFileRSSShapeMatchesTheAndroidContract pins the `rss` object to the
+// shape docs/android/parity.md 9.1 freezes for Android: the four keys the
+// contract documents, and no always-empty sections beside them.
+func TestSyncFileRSSShapeMatchesTheAndroidContract(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "youtube-reader-sync.json")
+	state := newSyncState("A")
+	state.MarkRSSRead("art:shape", 10)
+	if err := SaveSyncAtomic(path, state); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload struct {
+		RSS map[string]json.RawMessage `json:"rss"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]bool, len(payload.RSS))
+	for key := range payload.RSS {
+		got[key] = true
+	}
+	want := map[string]bool{"schemaVersion": true, "deviceId": true, "updatedAt": true, "readStates": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the rss object carries %v, want the contract's %v", payload.RSS, want)
+	}
+
+	// A section a peer filled in is carried unchanged by this device's save.
+	peer := newSyncState("B")
+	peer.RSS.Feeds["feed:peer"] = RSSFeed{ID: "feed:peer", FeedURL: "https://feeds.example.com/peer.xml", UpdatedAt: 5}
+	if err := SaveSyncAtomic(path, peer); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := LoadSyncWithConflicts(path, "A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reloaded.RSS.Feeds["feed:peer"]; !ok {
+		t.Fatalf("the peer's feed did not round trip: %+v", reloaded.RSS.Feeds)
+	}
+}
+
 func TestSyncRenameGroup(t *testing.T) {
 	s := newSyncState("A")
 	s.Groups["g"] = ChannelGroup{ID: "g", Name: "Tech", ChannelIDs: []string{"UC_1"}, UpdatedAt: 10}

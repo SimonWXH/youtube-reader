@@ -176,11 +176,11 @@ type RSSSyncState struct {
 	SchemaVersion int                                 `json:"schemaVersion"`
 	DeviceID      string                              `json:"deviceId"`
 	UpdatedAt     int64                               `json:"updatedAt"`
-	Feeds         map[string]RSSFeed                  `json:"feeds"`
-	Groups        map[string]RSSGroup                 `json:"groups"`
-	ReadStates    map[string]map[string]RSSReadRecord `json:"readStates"`      // articleID -> deviceID -> record
-	Favorites     map[string]RSSFavoriteRecord        `json:"favorites"`       // articleID -> record
-	Notes         map[string]ArticleNoteRecord        `json:"notes,omitempty"` // noteID -> record
+	Feeds         map[string]RSSFeed                  `json:"feeds,omitempty"`
+	Groups        map[string]RSSGroup                 `json:"groups,omitempty"`
+	ReadStates    map[string]map[string]RSSReadRecord `json:"readStates"`          // articleID -> deviceID -> record
+	Favorites     map[string]RSSFavoriteRecord        `json:"favorites,omitempty"` // articleID -> record
+	Notes         map[string]ArticleNoteRecord        `json:"notes,omitempty"`     // noteID -> record
 }
 
 // NewRSSSyncState initializes an empty RSSSyncState for the specified device ID.
@@ -253,6 +253,24 @@ func (s *RSSSyncState) Clone() *RSSSyncState {
 		cloned.Notes[id] = note
 	}
 	return &cloned
+}
+
+// absorbRSSReads unions src's read records into dst, keeping every device's
+// record monotonic: once read, no later record takes it back.
+func absorbRSSReads(dst, src map[string]map[string]RSSReadRecord) {
+	for articleID, byDevice := range src {
+		records := dst[articleID]
+		if records == nil {
+			records = make(map[string]RSSReadRecord, len(byDevice))
+			dst[articleID] = records
+		}
+		for deviceID, record := range byDevice {
+			old, exists := records[deviceID]
+			if !exists || (record.Read && !old.Read) || (record.Read == old.Read && record.UpdatedAt >= old.UpdatedAt) {
+				records[deviceID] = record
+			}
+		}
+	}
 }
 
 // IsRead reports whether the given article has been marked read on any device.
@@ -368,17 +386,7 @@ func MergeRSSSync(states ...RSSSyncState) RSSSyncState {
 		}
 
 		// Merge ReadStates (monotonic absorption: once read, stays read)
-		for artID, byDevice := range s.ReadStates {
-			if merged.ReadStates[artID] == nil {
-				merged.ReadStates[artID] = make(map[string]RSSReadRecord)
-			}
-			for dev, rec := range byDevice {
-				old, exists := merged.ReadStates[artID][dev]
-				if !exists || (rec.Read && !old.Read) || (rec.Read == old.Read && rec.UpdatedAt >= old.UpdatedAt) {
-					merged.ReadStates[artID][dev] = rec
-				}
-			}
-		}
+		absorbRSSReads(merged.ReadStates, s.ReadStates)
 
 		// Merge Favorites (LWW with tombstone awareness)
 		for artID, fav := range s.Favorites {
