@@ -18,8 +18,9 @@ import (
 
 // SaveRSSFeed inserts or updates RSS feed metadata. It never clears an existing
 // tombstone; re-subscribing goes through SubscribeRSSFeed. Its stamp only moves
-// forward, so a save that carries a copy of the row taken before a newer change
-// cannot undo that change.
+// forward, and a save that carries a copy of the row taken before a newer change
+// keeps the newer grouping and full-text choice instead of writing them back, so
+// it cannot undo that change.
 func (s *Store) SaveRSSFeed(ctx context.Context, f RSSFeed) error {
 	groupJSON, _ := json.Marshal(f.GroupIDs)
 	sql := `INSERT INTO rss_feeds(
@@ -32,7 +33,7 @@ func (s *Store) SaveRSSFeed(ctx context.Context, f RSSFeed) error {
 		site_url=COALESCE(NULLIF(excluded.site_url, ''), rss_feeds.site_url),
 		title=COALESCE(NULLIF(excluded.title, ''), rss_feeds.title),
 		custom_title=COALESCE(NULLIF(excluded.custom_title, ''), rss_feeds.custom_title),
-		group_ids=excluded.group_ids,
+		group_ids=CASE WHEN excluded.updated_at >= rss_feeds.updated_at THEN excluded.group_ids ELSE rss_feeds.group_ids END,
 		avatar_url=COALESCE(NULLIF(excluded.avatar_url, ''), rss_feeds.avatar_url),
 		etag=COALESCE(NULLIF(excluded.etag, ''), rss_feeds.etag),
 		last_modified=COALESCE(NULLIF(excluded.last_modified, ''), rss_feeds.last_modified),
@@ -42,12 +43,38 @@ func (s *Store) SaveRSSFeed(ctx context.Context, f RSSFeed) error {
 		last_error_at=excluded.last_error_at,
 		refresh_interval_mins=excluded.refresh_interval_mins,
 		updated_at=MAX(rss_feeds.updated_at, excluded.updated_at),
-		fetch_full_text=COALESCE(excluded.fetch_full_text, rss_feeds.fetch_full_text)`
+		fetch_full_text=CASE WHEN excluded.updated_at >= rss_feeds.updated_at THEN COALESCE(excluded.fetch_full_text, rss_feeds.fetch_full_text) ELSE rss_feeds.fetch_full_text END`
 
 	_, err := s.db.Execute(ctx, sql,
 		f.ID, f.FeedURL, f.SiteURL, f.Title, f.CustomTitle, string(groupJSON), f.AvatarURL,
 		f.ETag, f.LastModified, f.LastFetchedAt, f.FailureCount, f.LastError, f.LastErrorAt,
 		f.RefreshIntervalMins, f.UpdatedAt, boolInt(f.Deleted), f.DeletedAt, feedFetchFullText(f),
+	)
+	return err
+}
+
+// SaveRSSFeedFetchState records what a fetch learned about a feed: the title,
+// site and avatar it resolved, the HTTP validators, and its own fetch
+// bookkeeping. The columns the reader owns - the custom title, the grouping and
+// the automatic full-text choice - keep their stored values, because a fetch
+// holds the copy of the row it loaded before the network call. Its stamp only
+// moves forward, like SaveRSSFeed's.
+func (s *Store) SaveRSSFeedFetchState(ctx context.Context, f RSSFeed) error {
+	sql := `UPDATE rss_feeds SET
+		title=COALESCE(NULLIF(?, ''), title),
+		site_url=COALESCE(NULLIF(?, ''), site_url),
+		avatar_url=COALESCE(NULLIF(?, ''), avatar_url),
+		etag=COALESCE(NULLIF(?, ''), etag),
+		last_modified=COALESCE(NULLIF(?, ''), last_modified),
+		last_fetched_at=?,
+		failure_count=?,
+		last_error=?,
+		last_error_at=?,
+		updated_at=MAX(updated_at, ?)
+	WHERE id=?`
+	_, err := s.db.Execute(ctx, sql,
+		f.Title, f.SiteURL, f.AvatarURL, f.ETag, f.LastModified,
+		f.LastFetchedAt, f.FailureCount, f.LastError, f.LastErrorAt, f.UpdatedAt, f.ID,
 	)
 	return err
 }

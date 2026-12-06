@@ -208,7 +208,7 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 		feed.FailureCount = 0
 		feed.LastError = ""
 		feed.LastFetchedAt = now
-		_ = f.store.SaveRSSFeed(ctx, feed)
+		_ = f.store.SaveRSSFeedFetchState(ctx, feed)
 		res.NotModified = true
 		return res, nil
 	}
@@ -265,7 +265,7 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 	if feed.DisplayName() != before.DisplayName() {
 		feed.UpdatedAt = now
 	}
-	_ = f.store.SaveRSSFeed(ctx, feed)
+	_ = f.store.SaveRSSFeedFetchState(ctx, feed)
 
 	res.Title = feed.DisplayName()
 	res.ItemsFetched = len(parsed.Items)
@@ -457,7 +457,7 @@ func (f *RSSFetcher) recordFeedFailure(ctx context.Context, feed *RSSFeed, errMs
 	feed.LastError = errMsg
 	feed.LastErrorAt = now
 	feed.LastFetchedAt = now
-	_ = f.store.SaveRSSFeed(ctx, *feed)
+	_ = f.store.SaveRSSFeedFetchState(ctx, *feed)
 }
 
 func getHeader(h http.Header, key string) string {

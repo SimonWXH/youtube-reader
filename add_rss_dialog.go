@@ -324,6 +324,7 @@ func (w *Window) submitAddRSSDialog(c *ui.Context) {
 		_, _ = w.app.FetchRSSFeed(ctx, feed.ID)
 		mygo.RunOnMain(func() {
 			_ = w.app.ReloadRSS()
+			w.app.publishSubscriptionChange()
 			w.invalidateMainWindow()
 		})
 	}()

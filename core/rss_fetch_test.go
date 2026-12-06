@@ -912,3 +912,82 @@ func TestFetchKeepsTheFeedStampWhenNothingTheRecordPublishesChanged(t *testing.T
 		t.Fatalf("feed after the second fetch = %+v, want the learned title and a moved stamp", learned)
 	}
 }
+
+// TestFetchKeepsWhatTheReaderChangedWhileItWasRunning covers the write-back: a
+// fetch holds the copy of the row it loaded before the request, so the columns
+// the reader owns must keep the values that are stored when the fetch finishes.
+// Filing the feed into another folder or turning its automatic full text on
+// while a refresh runs is an ordinary sequence, and the refresh must not undo it.
+func TestFetchKeepsWhatTheReaderChangedWhileItWasRunning(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+
+	stamp := time.Now().Add(-time.Hour).UnixMilli()
+	off := false
+	feed := RSSFeed{
+		ID:            "feed:changed-during-fetch",
+		FeedURL:       "https://go.dev/blog/feed.atom",
+		Title:         "The Go Blog",
+		SiteURL:       "https://go.dev/blog",
+		GroupIDs:      []string{"rss-group-a"},
+		FetchFullText: &off,
+		UpdatedAt:     stamp,
+	}
+	if err := store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+
+	// The refresh starts with this copy of the row.
+	held := feed
+
+	// While it is in flight the reader files the feed elsewhere and turns its
+	// automatic full text on. Neither is part of what a fetch publishes, so
+	// neither moves the stamp.
+	moved := held
+	moved.GroupIDs = []string{"rss-group-b"}
+	if err := store.SaveRSSFeed(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+	// The toggle loads the row as it is now, the way the reader's switch does.
+	current, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || current == nil {
+		t.Fatalf("read the row the toggle edits: %v", err)
+	}
+	on := true
+	toggled := *current
+	toggled.FetchFullText = &on
+	if err := store.SaveRSSFeed(ctx, toggled); err != nil {
+		t.Fatal(err)
+	}
+
+	client := &http.Client{
+		Transport: &mockTransport{
+			roundTripFunc: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Status:     "200 OK",
+					Header:     http.Header{"Content-Type": []string{"application/rss+xml"}},
+					Body:       io.NopCloser(strings.NewReader(sampleRSS20)),
+				}, nil
+			},
+		},
+	}
+	fetcher := NewRSSFetcher(store, WithHTTPClient(client), WithExtractFullText(false))
+	if _, err := fetcher.FetchFeed(ctx, held); err != nil {
+		t.Fatalf("FetchFeed: %v", err)
+	}
+
+	stored, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || stored == nil {
+		t.Fatalf("read the fetched feed: %v", err)
+	}
+	if len(stored.GroupIDs) != 1 || stored.GroupIDs[0] != "rss-group-b" {
+		t.Fatalf("the fetch left the feed in %v, want the folder the reader moved it to", stored.GroupIDs)
+	}
+	if stored.FetchFullText == nil || !*stored.FetchFullText {
+		t.Fatalf("the fetch reverted the reader's automatic full-text choice to %v", stored.FetchFullText)
+	}
+	if stored.LastFetchedAt == 0 {
+		t.Fatalf("the fetch did not record its own bookkeeping: %+v", stored)
+	}
+}

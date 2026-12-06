@@ -616,6 +616,7 @@ func (w *Window) renderRSSFeedRow(c *ui.Context, t mui.Tokens, f core.RSSFeed, g
 						_, _ = w.app.FetchRSSFeed(ctx, f.ID)
 						mygo.RunOnMain(func() {
 							_ = w.app.ReloadRSS()
+							w.app.publishSubscriptionChange()
 							w.invalidateMainWindow()
 						})
 					}()
@@ -1065,6 +1066,7 @@ func (w *Window) fetchNewRSSFeeds(feedIDs []string) {
 		reloadMu.Unlock()
 		mygo.RunOnMain(func() {
 			_ = w.app.ReloadRSS()
+			w.app.publishSubscriptionChange()
 			w.invalidateMainWindow()
 		})
 	}

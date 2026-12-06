@@ -518,3 +518,27 @@ func TestSyncOPMLImportPublishesTheSubscriptionList(t *testing.T) {
 		t.Fatalf("published title %q, want the imported feed's title", rec.Title)
 	}
 }
+
+// TestSyncRenamePublishesTheNewTitle covers the title half of the published
+// record: renaming a feed changes what a peer reads, so it reaches the shared
+// file at once instead of on whatever save happens next.
+func TestSyncRenamePublishesTheNewTitle(t *testing.T) {
+	syncPath := filepath.Join(t.TempDir(), "youtube-reader-sync.json")
+	a := newSyncTestApp(t, "device-mac", syncPath)
+
+	feed := core.RSSFeed{ID: core.FeedID("https://feeds.example.com/renamed.xml"), FeedURL: "https://feeds.example.com/renamed.xml", Title: "Original Name"}
+	if err := a.SubscribeRSSFeed(feed, ""); err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+	if _, published, _ := readSharedRSSFeeds(t, syncPath); published[feed.ID].Title != "Original Name" {
+		t.Fatalf("the subscribe published %q, want the title it added", published[feed.ID].Title)
+	}
+
+	if err := a.RenameRSSFeed(feed.ID, "Renamed By The Reader"); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	_, renamed, _ := readSharedRSSFeeds(t, syncPath)
+	if renamed[feed.ID].Title != "Renamed By The Reader" {
+		t.Fatalf("the shared file still carries %q after the rename", renamed[feed.ID].Title)
+	}
+}

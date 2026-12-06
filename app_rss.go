@@ -501,7 +501,11 @@ func (a *App) RenameRSSFeed(id, newName string) error {
 		}
 	}
 
-	return a.ReloadRSS()
+	if err := a.ReloadRSS(); err != nil {
+		return err
+	}
+	a.publishSubscriptionChange()
+	return nil
 }
 
 // DeleteRSSFeed soft-deletes a feed from the local store and removes it from its group's FeedIDs.
