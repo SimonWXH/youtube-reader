@@ -1007,19 +1007,7 @@ func (w *Window) importRSSOPML(c *ui.Context) {
 	go func() {
 		res, importErr := w.app.ImportRSSOPMLPaths(context.Background(), paths)
 		mygo.RunOnMain(func() {
-			_ = w.app.ReloadRSS()
-			if importErr != nil {
-				errMsg := "Import failed: " + importErr.Error()
-				if zh {
-					errMsg = "导入失败：" + importErr.Error()
-				}
-				w.toast(nil, errMsg, true)
-				w.invalidateMainWindow()
-				return
-			}
-
-			w.toast(nil, rssOPMLImportToast(res, zh), false)
-			w.invalidateMainWindow()
+			w.finishRSSOPMLImport(res, importErr, zh)
 		})
 
 		// Background fetch newly imported feeds without blocking the UI. Each feed
@@ -1027,6 +1015,30 @@ func (w *Window) importRSSOPML(c *ui.Context) {
 		// are coalesced so bulk imports do not thrash SQLite or the main thread.
 		w.fetchNewRSSFeeds(res.NewFeedIDs)
 	}()
+}
+
+// finishRSSOPMLImport is the main thread's half of an OPML import: it reloads the
+// library the import wrote and publishes the subscription list, so a peer learns
+// the new feeds at once instead of waiting for some unrelated save. A partial
+// import has still added rows, so the list is published before the outcome is
+// reported.
+func (w *Window) finishRSSOPMLImport(res RSSOPMLImportResult, importErr error, zh bool) {
+	if err := w.app.ReloadRSS(); err != nil {
+		log.Printf("reload RSS after OPML import: %v", err)
+	}
+	w.app.publishSubscriptionChange()
+	if importErr != nil {
+		errMsg := "Import failed: " + importErr.Error()
+		if zh {
+			errMsg = "导入失败：" + importErr.Error()
+		}
+		w.toast(nil, errMsg, true)
+		w.invalidateMainWindow()
+		return
+	}
+
+	w.toast(nil, rssOPMLImportToast(res, zh), false)
+	w.invalidateMainWindow()
 }
 
 func (w *Window) fetchNewRSSFeeds(feedIDs []string) {

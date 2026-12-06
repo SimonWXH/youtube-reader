@@ -22,13 +22,15 @@ func writeTestOPML(t *testing.T, dir, filename, content string) string {
 }
 
 // importRSSOPMLForTest imports OPML the way the window does: the import writes
-// only the store, then the main thread reloads the in-memory library it draws.
+// only the store, then the main thread reloads the in-memory library it draws
+// and publishes the subscription list a peer fetches from.
 func importRSSOPMLForTest(t *testing.T, a *App, paths []string) (RSSOPMLImportResult, error) {
 	t.Helper()
 	res, err := a.ImportRSSOPMLPaths(context.Background(), paths)
 	if reloadErr := a.ReloadRSS(); reloadErr != nil {
 		t.Fatalf("ReloadRSS after import: %v", reloadErr)
 	}
+	a.publishSubscriptionChange()
 	return res, err
 }
 

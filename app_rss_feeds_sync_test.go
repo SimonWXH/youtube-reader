@@ -476,3 +476,45 @@ func TestSyncFeedStampIgnoresLocalOnlyChanges(t *testing.T) {
 		}
 	}
 }
+
+// TestSyncOPMLImportPublishesTheSubscriptionList covers the third way a user
+// adds subscriptions: an OPML import writes the store off the main thread, so
+// the window's completion is what makes the new feeds visible to a peer. Without
+// it the phone keeps fetching nothing until some unrelated save happens.
+func TestSyncOPMLImportPublishesTheSubscriptionList(t *testing.T) {
+	a, w := setupRSSTestApp(t)
+
+	opml := `<?xml version="1.0" encoding="UTF-8"?>
+<opml version="2.0">
+  <head><title>Subscriptions</title></head>
+  <body>
+    <outline text="Imported Feed" title="Imported Feed" type="rss" xmlUrl="https://feeds.example.com/imported.xml" />
+  </body>
+</opml>`
+	path := filepath.Join(t.TempDir(), "imported.opml")
+	if err := os.WriteFile(path, []byte(opml), 0o600); err != nil {
+		t.Fatalf("write the OPML file: %v", err)
+	}
+
+	res, err := a.ImportRSSOPMLPaths(context.Background(), []string{path})
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if len(res.NewFeedIDs) != 1 {
+		t.Fatalf("the import added %v, want one feed", res.NewFeedIDs)
+	}
+
+	w.finishRSSOPMLImport(res, nil, false)
+
+	_, feeds, _ := readSharedRSSFeeds(t, a.Settings.SyncPath)
+	rec, ok := feeds[res.NewFeedIDs[0]]
+	if !ok {
+		t.Fatalf("the import did not publish %q: %+v", res.NewFeedIDs[0], feeds)
+	}
+	if rec.FeedURL != "https://feeds.example.com/imported.xml" || rec.Deleted {
+		t.Fatalf("published record %+v, want the imported feed", rec)
+	}
+	if rec.Title != "Imported Feed" {
+		t.Fatalf("published title %q, want the imported feed's title", rec.Title)
+	}
+}
