@@ -78,6 +78,53 @@ class SyncFileTest {
     """.trimIndent()
 
     @Test
+    fun readHistoryIsOrderedByTheNewestReadAcrossDevices() {
+        val file = SyncFile.parse(
+            """
+            {"schemaVersion":1,"deviceID":"mac","updatedAt":5000,
+             "groups":{},"channels":{},"readStates":{},"favorites":{},
+             "rss":{"schemaVersion":1,"deviceId":"mac","updatedAt":5000,"feeds":{},"readStates":{
+               "art:feed:a1b2c3d4e5f60718:bbbbbbbbbbbbbbbb":{"mac":{"read":true,"updatedAt":1000}},
+               "art:feed:a1b2c3d4e5f60718:cccccccccccccccc":{"mac":{"read":true,"updatedAt":500},"android":{"read":true,"updatedAt":4000}},
+               "art:feed:a1b2c3d4e5f60718:aaaaaaaaaaaaaaaa":{"mac":{"read":true,"updatedAt":2000}}
+             }}}
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf(
+                "art:feed:a1b2c3d4e5f60718:cccccccccccccccc",
+                "art:feed:a1b2c3d4e5f60718:aaaaaaaaaaaaaaaa",
+                "art:feed:a1b2c3d4e5f60718:bbbbbbbbbbbbbbbb",
+            ),
+            file.snapshot().articles.map { it.id },
+        )
+    }
+
+    @Test
+    fun readHistoryTiesBreakOnTheArticleId() {
+        fun article(hash: String) =
+            "\"art:feed:a1b2c3d4e5f60718:$hash\":{\"mac\":{\"read\":true,\"updatedAt\":7000}}"
+        val file = SyncFile.parse(
+            """
+            {"schemaVersion":1,"deviceID":"mac","updatedAt":7000,
+             "groups":{},"channels":{},"readStates":{},"favorites":{},
+             "rss":{"schemaVersion":1,"deviceId":"mac","updatedAt":7000,"feeds":{},"readStates":{
+               ${article("2222222222222222")},${article("1111111111111111")}
+             }}}
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf(
+                "art:feed:a1b2c3d4e5f60718:1111111111111111",
+                "art:feed:a1b2c3d4e5f60718:2222222222222222",
+            ),
+            file.snapshot().articles.map { it.id },
+        )
+    }
+
+    @Test
     fun parsesVideosFiltersShortsAndResolvesChannels() {
         val snapshot = SyncFile.parse(fixture).snapshot()
         assertEquals(1, snapshot.videos.size)

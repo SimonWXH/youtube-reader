@@ -80,7 +80,8 @@ class SyncFile internal constructor(private val root: JSONObject) {
         val feeds = rss?.optJSONObject("feeds")
 
         // Every article id in the read vector is an article this device knows
-        // about; readArticleIds is the subset already read.
+        // about; readArticleIds is the subset already read. The list is read
+        // history, so the newest read comes first and the id only breaks ties.
         val articleIds = articleReads?.keys()?.asSequence()?.toSet().orEmpty()
         val articles = articleIds.map { id ->
             val feedId = articleFeedId(id)
@@ -94,12 +95,14 @@ class SyncFile internal constructor(private val root: JSONObject) {
                 id = id,
                 sourceTitle = source,
                 title = articleTitle(id, source),
-            )
+            ) to readTime(articleReads?.optJSONObject(id))
         }
 
         return SyncSnapshot(
             videos = videos.sortedByDescending { it.publishedAt },
-            articles = articles.sortedBy { it.id },
+            articles = articles
+                .sortedWith(compareByDescending<Pair<ArticleItem, Long>> { it.second }.thenBy { it.first.id })
+                .map { it.first },
             readVideoIds = readVideoIds,
             readArticleIds = readArticleIds,
         )
@@ -201,6 +204,19 @@ class SyncFile internal constructor(private val root: JSONObject) {
         private fun readIds(states: JSONObject?): Set<String> {
             if (states == null) return emptySet()
             return states.keys().asSequence().filter { isRead(states, it) }.toSet()
+        }
+
+        /** Latest read timestamp across devices; an unread record never counts. */
+        private fun readTime(states: JSONObject?): Long {
+            if (states == null) return 0L
+            var newest = 0L
+            for (deviceId in states.keys()) {
+                val record = states.optJSONObject(deviceId) ?: continue
+                if (!record.optBoolean("read", false)) continue
+                val at = optLong(record, KEY_UPDATED_AT)
+                if (at > newest) newest = at
+            }
+            return newest
         }
 
         /** Keep the record with the higher `updatedAt`, as macOS `MergeSync` does. */

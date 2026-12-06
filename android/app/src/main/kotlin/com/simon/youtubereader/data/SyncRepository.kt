@@ -12,7 +12,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-/** The sync file exists but nothing in it could be parsed, so no write was made. */
+/** A sync document exists but could not be read, so no write was made. */
 class SyncFileUnreadableException : IllegalStateException("The sync file cannot be read")
 
 /** The outcome of reading the sync directory. `Error` also covers a revoked permission. */
@@ -28,10 +28,10 @@ sealed interface SyncLoadResult {
  * Owns the single user-granted SAF tree and every read-modify-write cycle on
  * `youtube-reader-sync.json`.
  *
- * Under SAF there is no cross-process flock and no atomic rename, so all
- * cycles are serialized in-process behind [mutex], every write re-reads and
- * merges the file plus conflict/base copies first, and conflict files are
- * deleted only after the merged write succeeds.
+ * Under SAF there is no cross-process flock and no atomic rename of an open
+ * handle, so all cycles are serialized in-process behind [mutex], every write
+ * re-reads and merges the file plus conflict/base copies first, and the new
+ * state is written to a fresh staged document that replaces the main one.
  */
 class SyncRepository(private val context: Context) {
 
@@ -97,14 +97,16 @@ class SyncRepository(private val context: Context) {
             try {
                 val tree = treeUri ?: return@withContext SyncLoadResult.NoDirectory
                 if (!hasPermission) return@withContext SyncLoadResult.PermissionRevoked(sessionOnly)
-                val sources = syncSources(listDocuments(tree))
-                val merged = readMerged(sources)
-                    ?: return@withContext if (sources.isEmpty()) {
-                        SyncLoadResult.MissingFile
-                    } else {
-                        SyncLoadResult.Error("Could not read the sync file")
-                    }
-                SyncLoadResult.Success(merged)
+                val cycle = planSyncCycle(readSources(listDocuments(tree)))
+                val file = cycle.file
+                when {
+                    cycle.unreadable -> SyncLoadResult.Error("Could not read the sync file")
+                    file != null -> SyncLoadResult.Success(file)
+                    cycle.sources.isEmpty() -> SyncLoadResult.MissingFile
+                    // An unparseable document is absent, as macOS treats it; the
+                    // next write sets it aside and starts from a fresh state.
+                    else -> SyncLoadResult.Success(SyncFile.empty(deviceId))
+                }
             } catch (e: Exception) {
                 SyncLoadResult.Error(e.message ?: "Could not read the sync file")
             }
@@ -125,54 +127,59 @@ class SyncRepository(private val context: Context) {
                 val tree = treeUri
                 if (tree == null || !hasPermission) return@withContext Result.failure(IllegalStateException("No sync directory"))
                 val documents = listDocuments(tree)
-                val main = documents.firstOrNull { it.name == SyncFile.SYNC_FILE_NAME }
-                val sources = syncSources(documents)
+                val cycle = planSyncCycle(readSources(documents))
+                if (cycle.unreadable) return@withContext Result.failure(SyncFileUnreadableException())
 
-                val merged = readMerged(sources)
-                if (merged == null && sources.isNotEmpty()) {
-                    return@withContext Result.failure(SyncFileUnreadableException())
+                val quarantine = cycle.quarantine
+                if (quarantine != null) {
+                    val uri = documents.firstOrNull { it.name == quarantine }?.uri
+                    val stamp = System.currentTimeMillis()
+                    if (uri == null || !rename(uri, "$quarantine.sync-conflict-$stamp")) {
+                        return@withContext Result.failure(IllegalStateException("Could not preserve the unreadable sync file"))
+                    }
                 }
-                val snapshot = merged ?: SyncFile.empty(deviceId)
+
+                val snapshot = cycle.file ?: SyncFile.empty(deviceId)
                 change(snapshot)
                 snapshot.prepareForWrite(deviceId, System.currentTimeMillis())
 
-                val target = main?.uri ?: createFile(tree, SyncFile.SYNC_FILE_NAME)
-                if (target == null) return@withContext Result.failure(IllegalStateException("Could not create the sync file"))
-                if (writeText(target, snapshot.toJson())) {
-                    // Cleanup only after the merged file is safely on disk.
-                    documents.filter { it.uri != target && isConflictCopy(it.name) }.forEach { delete(it.uri) }
-                    Result.success(Unit)
+                val target = if (quarantine == null) {
+                    documents.firstOrNull { it.name == SyncFile.SYNC_FILE_NAME }?.uri
                 } else {
-                    Result.failure(IllegalStateException("Could not write the sync file"))
+                    null
                 }
+                if (!replaceSyncFile(tree, target, snapshot.toJson())) {
+                    return@withContext Result.failure(IllegalStateException("Could not write the sync file"))
+                }
+                // Cleanup only after the merged file is safely on disk, and only
+                // for copies whose content that file now carries.
+                documents.filter { it.name in cycle.deletable }.forEach { delete(it.uri) }
+                Result.success(Unit)
             } catch (e: Exception) {
                 Result.failure(e)
             }
         }
     }
 
-    private fun syncSources(documents: List<Document>): List<Document> =
-        documents.filter { isSyncSource(it.name) }
+    private fun readSources(documents: List<Document>): List<SyncDocument> =
+        documents.filter { isSyncSource(it.name) }.map { SyncDocument(it.name, readText(it.uri)) }
 
     /**
-     * Merge every sync document in the tree, main first so a conflict or base
-     * copy only wins a record at least as new as the main file's. A corrupt
-     * copy must not block the rest, so it is skipped.
+     * Stage the new state in a fresh document, then swap it in for the main one.
+     * The staged name is a sync source, so a cycle that dies between the delete
+     * and the rename still leaves the newest state readable and mergeable.
      */
-    private fun readMerged(sources: List<Document>): SyncFile? {
-        val main = sources.firstOrNull { it.name == SyncFile.SYNC_FILE_NAME }
-        var merged: SyncFile? = null
-        for (document in listOfNotNull(main) + sources.filter { it !== main }) {
-            val text = readText(document.uri) ?: continue
-            val parsed = try {
-                SyncFile.parse(text)
-            } catch (_: Exception) {
-                continue
-            }
-            val previous = merged
-            if (previous == null) merged = parsed else previous.mergeFrom(parsed)
+    private fun replaceSyncFile(tree: Uri, target: Uri?, text: String): Boolean {
+        val staged = createFile(tree, SYNC_STAGED_FILE_NAME) ?: return false
+        if (!writeText(staged, text)) {
+            delete(staged)
+            return false
         }
-        return merged
+        if (target != null && !delete(target)) {
+            delete(staged)
+            return false
+        }
+        return rename(staged, SyncFile.SYNC_FILE_NAME)
     }
 
     private fun listDocuments(tree: Uri): List<Document> {
@@ -206,8 +213,13 @@ class SyncRepository(private val context: Context) {
     }
 
     private fun writeText(uri: Uri, text: String): Boolean = try {
-        // "wt" truncates in place; SAF has no POSIX rename+fsync(dir) equivalent.
         resolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(text); it.flush() } != null
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun rename(uri: Uri, name: String): Boolean = try {
+        DocumentsContract.renameDocument(resolver, uri, name) != null
     } catch (_: Exception) {
         false
     }
@@ -220,21 +232,10 @@ class SyncRepository(private val context: Context) {
         null
     }
 
-    private fun delete(uri: Uri) {
-        try {
-            DocumentsContract.deleteDocument(resolver, uri)
-        } catch (_: Exception) {
-            // Best effort: a conflict copy left behind is still merged on next load.
-        }
-    }
-
-    private fun isSyncSource(name: String): Boolean =
-        name == SyncFile.SYNC_FILE_NAME || isConflictCopy(name) || name.startsWith("base~") && name.endsWith(".json")
-
-    private fun isConflictCopy(name: String): Boolean {
-        val syncName = SyncFile.SYNC_FILE_NAME
-        return name.startsWith("$syncName.sync-conflict-") ||
-            (name.startsWith("${syncName.removeSuffix(".json")}.sync-conflict-") && name.endsWith(".json"))
+    private fun delete(uri: Uri): Boolean = try {
+        DocumentsContract.deleteDocument(resolver, uri)
+    } catch (_: Exception) {
+        false
     }
 
     private data class Document(val name: String, val uri: Uri)

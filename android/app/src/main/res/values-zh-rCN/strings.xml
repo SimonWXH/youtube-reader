@@ -43,16 +43,11 @@
     <string name="loading_articles">正在加载已读记录</string>
 
     <!-- Video list and detail -->
-    <string name="video_unwatched">未看</string>
-    <string name="video_read">已读</string>
     <string name="channel_label">频道</string>
     <string name="published_label">发布时间</string>
     <string name="duration_label">时长</string>
     <string name="action_mark_read">标记为已读</string>
     <string name="action_read_done">已在本机标记已读</string>
-    <string name="open_on_youtube">在 YouTube 中打开</string>
-    <string name="copy_link">复制链接</string>
-    <string name="link_copied">链接已复制</string>
     <string name="video_detail_title">视频详情</string>
 
     <!-- RSS list and reader -->
@@ -74,7 +69,6 @@
     <!-- Settings -->
     <string name="settings_general">通用</string>
     <string name="settings_sync_directory">同步目录</string>
-    <string name="settings_not_set">未设置</string>
     <string name="settings_change">更改</string>
     <string name="settings_language">界面语言</string>
     <string name="settings_theme">主题</string>
