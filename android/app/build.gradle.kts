@@ -41,7 +41,11 @@ dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.ui)
 
     testImplementation(libs.junit)
+    // Local JVM tests do not get a real implementation of Android's org.json
+    // from android.jar; supply the platform API's reference implementation.
+    testImplementation(libs.org.json)
 }

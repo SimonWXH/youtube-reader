@@ -1,0 +1,105 @@
+package com.simon.youtubereader.ui.videos
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.simon.youtubereader.R
+import com.simon.youtubereader.data.VideoItem
+import com.simon.youtubereader.ui.NetworkThumbnail
+import com.simon.youtubereader.ui.formatDuration
+import com.simon.youtubereader.ui.relativeTime
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VideoDetailScreen(
+    video: VideoItem,
+    isRead: Boolean,
+    snackbarHostState: SnackbarHostState,
+    onBack: () -> Unit,
+    onMarkRead: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.navigationBarsPadding(),
+            )
+        },
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.video_detail_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.padding(12.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp),
+        ) {
+            NetworkThumbnail(video.thumbnailUrl)
+            Spacer(Modifier.height(16.dp))
+            Text(video.title, style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(12.dp))
+            DetailRow(stringResource(R.string.channel_label), video.channelTitle)
+            DetailRow(stringResource(R.string.published_label), relativeTime(video.publishedAt))
+            if (video.duration.isNotBlank()) {
+                DetailRow(stringResource(R.string.duration_label), formatDuration(video.duration))
+            }
+            if (video.description.isNotBlank()) {
+                Spacer(Modifier.height(16.dp))
+                Text(video.description, style = MaterialTheme.typography.bodyMedium)
+            }
+            Spacer(Modifier.height(24.dp))
+            Button(
+                onClick = onMarkRead,
+                enabled = !isRead,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Text(if (isRead) stringResource(R.string.action_read_done) else stringResource(R.string.action_mark_read))
+            }
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    OutlinedCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}

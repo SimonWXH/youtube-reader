@@ -1,0 +1,243 @@
+package com.simon.youtubereader.ui
+
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.contentColorFor
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.ParseException
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+
+/** A centered state pane following the 320dp/12dp rhythm from the design contract. */
+@Composable
+fun StatePane(
+    icon: @Composable () -> Unit,
+    title: String,
+    body: String,
+    modifier: Modifier = Modifier,
+    reason: String? = null,
+    primaryLabel: String? = null,
+    onPrimary: (() -> Unit)? = null,
+) {
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 320.dp)
+                .padding(horizontal = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Surface(
+                modifier = Modifier.size(56.dp),
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = contentColorFor(MaterialTheme.colorScheme.secondaryContainer),
+            ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { icon() } }
+
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            if (!reason.isNullOrBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(
+                        text = reason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(12.dp),
+                        maxLines = 3,
+                    )
+                }
+            }
+            if (primaryLabel != null && onPrimary != null) {
+                Spacer(Modifier.height(4.dp))
+                Button(onClick = onPrimary, modifier = Modifier.height(48.dp)) { Text(primaryLabel) }
+            }
+        }
+    }
+}
+
+/** A 6dp unread indicator that never shrinks below the 48dp row's rhythm. */
+@Composable
+fun ReadDot(read: Boolean, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.size(10.dp),
+        shape = RoundedCornerShape(50),
+        color = if (read) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary,
+    ) {}
+}
+
+/** A YouTube ISO-8601 duration as the short clock form the Mac shows: 12:34, or 1:02:03. */
+fun formatDuration(iso: String): String {
+    val total = durationSeconds(iso) ?: return iso
+    val hours = total / 3600
+    val minutes = (total % 3600) / 60
+    val seconds = total % 60
+    val padded = seconds.toString().padStart(2, '0')
+    return if (hours > 0) {
+        "$hours:${minutes.toString().padStart(2, '0')}:$padded"
+    } else {
+        "$minutes:$padded"
+    }
+}
+
+/** Parse `PT1H2M3S` into whole seconds, or null when the value is not a duration. */
+internal fun durationSeconds(iso: String): Int? {
+    if (iso.isEmpty()) return null
+    val body = iso.removePrefix("PT")
+    var total = 0.0
+    var number = ""
+    for (ch in body) {
+        when {
+            ch in '0'..'9' || ch == '.' -> number += ch
+            ch == 'H' || ch == 'M' || ch == 'S' -> {
+                if (number.isEmpty()) return null
+                val value = number.toDoubleOrNull() ?: return null
+                total += when (ch) {
+                    'H' -> value * 3600
+                    'M' -> value * 60
+                    else -> value
+                }
+                number = ""
+            }
+            else -> return null
+        }
+    }
+    if (number.isNotEmpty()) return null
+    return kotlin.math.floor(total).toInt()
+}
+
+/** Compact relative time, e.g. "3d ago". Never truncated in the list. */
+fun relativeTime(iso: String, now: Long = System.currentTimeMillis()): String {
+    if (iso.isBlank()) return "..."
+    val then = try {
+        val pattern = if (iso.contains('.')) "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'" else "yyyy-MM-dd'T'HH:mm:ss'Z'"
+        val format = SimpleDateFormat(pattern, Locale.US).apply {
+            isLenient = false
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        format.parse(iso)?.time ?: return "..."
+    } catch (_: ParseException) {
+        return "..."
+    }
+    val minutes = ((now - then) / 60_000L).coerceAtLeast(0)
+    return when {
+        minutes < 1 -> "now"
+        minutes < 60 -> "${minutes}m"
+        minutes < 1440 -> "${minutes / 60}h"
+        minutes < 43_200 -> "${minutes / 1440}d"
+        else -> "${minutes / 43_200}mo"
+    }
+}
+
+/** Decoded thumbnails, so a recycled list row does not re-download and re-decode. */
+private object ThumbnailCache {
+    private val bitmaps = object : android.util.LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
+    }
+
+    fun get(url: String): android.graphics.Bitmap? = bitmaps.get(url)
+
+    fun put(url: String, bitmap: android.graphics.Bitmap) {
+        bitmaps.put(url, bitmap)
+    }
+}
+
+/** Decode a remote thumbnail without adding an image-loading dependency. */
+@Composable
+fun NetworkThumbnail(url: String, modifier: Modifier = Modifier) {
+    val loadedBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, url) {
+        val cached = ThumbnailCache.get(url)
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        value = null
+        if (url.isBlank()) return@produceState
+        value = withContext(Dispatchers.IO) {
+            val connection = try {
+                (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                }
+            } catch (_: Exception) {
+                null
+            } ?: return@withContext null
+            try {
+                if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+                connection.inputStream.use { BitmapFactory.decodeStream(it) }
+            } catch (_: Exception) {
+                null
+            } finally {
+                connection.disconnect()
+            }
+        }?.also { ThumbnailCache.put(url, it) }
+    }
+    val bitmap = loadedBitmap
+    Surface(
+        modifier = modifier.fillMaxWidth().aspectRatio(16f / 9f),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Filled.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

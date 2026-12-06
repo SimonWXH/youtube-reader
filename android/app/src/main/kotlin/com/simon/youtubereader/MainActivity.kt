@@ -1,22 +1,66 @@
 package com.simon.youtubereader
 
+import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import com.simon.youtubereader.data.SyncRepository
+import com.simon.youtubereader.ui.AppRoot
 import com.simon.youtubereader.ui.YouTubeReaderTheme
-import com.simon.youtubereader.ui.home.HomeScreen
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        val language = newBase.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_LANGUAGE, "en") ?: "en"
+        val locale = if (language == "zh") Locale.SIMPLIFIED_CHINESE else Locale.ENGLISH
+        val configuration = newBase.resources.configuration
+        configuration.setLocale(locale)
+        super.attachBaseContext(newBase.createConfigurationContext(configuration))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // The app draws behind the system bars; every screen takes the insets
-        // from its Scaffold and applies them itself.
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         setContent {
-            YouTubeReaderTheme {
-                HomeScreen(versionLabel = versionLabel(getString(R.string.app_name), BuildConfig.VERSION_NAME))
+            val repository = remember { SyncRepository(this@MainActivity) }
+            val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+                if (uri != null) {
+                    repository.persistTree(uri)
+                    recreate()
+                }
+            }
+            YouTubeReaderTheme(darkTheme = resolveDarkMode(repository.darkMode)) {
+                AppRoot(
+                    repository = repository,
+                    versionLabel = versionLabel(getString(R.string.app_name), BuildConfig.VERSION_NAME),
+                    onRecreate = { recreate() },
+                    onPickFolder = { folderLauncher.launch(null) },
+                )
             }
         }
+    }
+
+    @Composable
+    private fun resolveDarkMode(mode: String): Boolean = when (mode) {
+        "light" -> false
+        "dark" -> true
+        else -> isSystemInDarkTheme()
+    }
+
+    companion object {
+        private const val PREFS = "youtube_reader"
+        private const val KEY_LANGUAGE = "language"
     }
 }

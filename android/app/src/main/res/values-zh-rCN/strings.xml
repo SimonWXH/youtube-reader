@@ -1,6 +1,85 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">YouTube Reader</string>
-    <string name="home_title">YouTube 阅读器</string>
-    <string name="home_subtitle">安卓客户端</string>
+
+    <!-- Navigation -->
+    <string name="nav_videos">视频</string>
+    <string name="nav_rss">已读记录</string>
+    <string name="nav_settings">设置</string>
+    <string name="title_videos">视频</string>
+    <string name="title_rss">RSS 已读记录</string>
+    <string name="title_settings">设置</string>
+
+    <!-- Search and filters -->
+    <string name="search_hint">搜索</string>
+    <string name="filter_unwatched">仅未看</string>
+    <string name="filter_all">全部</string>
+    <string name="clear_filters">清除筛选</string>
+    <string name="clear_search">清除搜索</string>
+
+    <!-- Empty, error and offline states -->
+    <string name="empty_setup_title">设置同步文件夹</string>
+    <string name="empty_setup_body">选择存有 youtube-reader-sync.json 的文件夹，即可阅读 Mac 上的视频和 RSS 已读记录。</string>
+    <string name="action_choose_folder">选择文件夹</string>
+    <string name="empty_videos_title">暂无视频</string>
+    <string name="empty_videos_body">设置同步文件夹后，Mac 上收藏的视频会显示在这里。</string>
+    <string name="empty_filtered_videos_title">没有符合筛选条件的视频</string>
+    <string name="empty_filtered_videos_body">清除搜索或「仅未看」筛选即可查看全部视频。</string>
+    <string name="empty_rss_title">暂无已读文章</string>
+    <string name="empty_rss_body">设置同步文件夹后，Mac 上标记为已读的文章会显示在这里。</string>
+    <string name="empty_filtered_rss_title">没有符合搜索条件的文章</string>
+    <string name="empty_filtered_rss_body">清除搜索即可查看全部文章。</string>
+    <string name="error_sync_title">无法加载同步文件</string>
+    <string name="error_sync_body">请检查所选文件夹后重试。</string>
+    <string name="error_save_read">已读状态未保存，请重试。</string>
+    <string name="error_sync_unreadable">无法读取同步文件，因此没有保存。请在 Mac 上检查该文件。</string>
+    <string name="offline_title">同步文件夹不可用</string>
+    <string name="offline_body">已保存的文件夹权限已被撤销。请重新选择文件夹以继续。</string>
+    <string name="offline_body_session">Android 无法保留对该文件夹的访问，因此已失效。请重新选择文件夹以继续阅读。</string>
+    <string name="action_retry">重试</string>
+    <string name="action_refresh">刷新</string>
+    <string name="action_back">返回</string>
+    <string name="loading_videos">正在加载视频</string>
+    <string name="loading_articles">正在加载已读记录</string>
+
+    <!-- Video list and detail -->
+    <string name="channel_label">频道</string>
+    <string name="published_label">发布时间</string>
+    <string name="duration_label">时长</string>
+    <string name="action_mark_read">标记为已读</string>
+    <string name="action_read_done">已在本机标记已读</string>
+    <string name="video_detail_title">视频详情</string>
+
+    <!-- RSS list and reader -->
+    <string name="article_detail_title">文章</string>
+    <string name="source_label">来源</string>
+    <string name="article_id_label">文章 ID</string>
+    <string name="original_unavailable">原文未存入同步文件。</string>
+    <string name="text_size">字号</string>
+    <string name="text_size_small">S</string>
+    <string name="text_size_medium">M</string>
+    <string name="text_size_large">L</string>
+    <string name="action_star">星标</string>
+    <string name="action_show_original">查看原文</string>
+    <string name="action_share">分享</string>
+    <string name="action_more">更多</string>
+    <string name="action_copy_id">复制文章 ID</string>
+    <string name="id_copied">文章 ID 已复制</string>
+
+    <!-- Settings -->
+    <string name="settings_general">通用</string>
+    <string name="settings_sync_directory">同步目录</string>
+    <string name="settings_change">更改</string>
+    <string name="settings_language">界面语言</string>
+    <string name="settings_theme">主题</string>
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_light">浅色</string>
+    <string name="theme_dark">深色</string>
+    <string name="settings_placeholders">后续版本推出</string>
+    <string name="settings_read_later">稍后读</string>
+    <string name="settings_wechat_notes">微信读书笔记</string>
+    <string name="settings_placeholder_body">此工作区在当前版本为占位。</string>
+    <string name="settings_device_id">设备 ID</string>
+    <string name="sync_folder_selected">同步文件夹已选择</string>
+    <string name="sync_folder_not_selected">尚未选择同步文件夹</string>
 </resources>

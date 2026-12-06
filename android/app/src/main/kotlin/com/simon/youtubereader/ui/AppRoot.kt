@@ -1,0 +1,316 @@
+package com.simon.youtubereader.ui
+
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.simon.youtubereader.R
+import com.simon.youtubereader.data.ArticleItem
+import com.simon.youtubereader.data.SyncLoadResult
+import com.simon.youtubereader.data.SyncFileUnreadableException
+import com.simon.youtubereader.data.SyncRepository
+import com.simon.youtubereader.data.SyncSnapshot
+import com.simon.youtubereader.data.VideoItem
+import com.simon.youtubereader.ui.rss.ArticleDetailScreen
+import com.simon.youtubereader.ui.rss.RssScreen
+import com.simon.youtubereader.ui.settings.SettingsScreen
+import com.simon.youtubereader.ui.videos.VideoDetailScreen
+import com.simon.youtubereader.ui.videos.VideosScreen
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+
+enum class Destination { Videos, Rss, Settings }
+
+enum class Status { Loading, Ready, EmptySetup, FilteredEmpty, Error, Offline }
+
+data class WorkspaceUiState(
+    val status: Status,
+    val snapshot: SyncSnapshot? = null,
+    val videos: List<VideoItem> = emptyList(),
+    val articles: List<ArticleItem> = emptyList(),
+    val query: String = "",
+    val unreadOnly: Boolean = false,
+    val reason: String? = null,
+    val sessionOnlyFolder: Boolean = false,
+)
+
+/** The one search predicate every destination shares. */
+private fun matchesQuery(query: String, id: String, vararg fields: String): Boolean =
+    query.isBlank() ||
+        id.contains(query, ignoreCase = true) ||
+        fields.any { it.contains(query, ignoreCase = true) }
+
+/** Root shell: three fixed destinations, detail overlays and predictive back. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun AppRoot(
+    repository: SyncRepository,
+    versionLabel: String,
+    onRecreate: () -> Unit,
+    onPickFolder: () -> Unit,
+) {
+    var destination by rememberSaveable { mutableStateOf(Destination.Videos) }
+    var detailVideoId by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailArticleId by rememberSaveable { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf(Status.Loading) }
+    var snapshot by remember { mutableStateOf<SyncSnapshot?>(null) }
+    var reason by remember { mutableStateOf<String?>(null) }
+    var sessionOnlyFolder by remember { mutableStateOf(false) }
+    var videoQuery by rememberSaveable { mutableStateOf("") }
+    var videoUnreadOnly by rememberSaveable { mutableStateOf(false) }
+    var articleQuery by rememberSaveable { mutableStateOf("") }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val readDoneLabel = stringResource(R.string.action_read_done)
+    val saveErrorLabel = stringResource(R.string.error_save_read)
+    val syncUnreadableLabel = stringResource(R.string.error_sync_unreadable)
+    val detailOpen = detailVideoId != null || detailArticleId != null
+
+    suspend fun reload() {
+        if (snapshot == null) status = Status.Loading
+        when (val result = repository.load()) {
+            is SyncLoadResult.Success -> {
+                snapshot = result.file.snapshot()
+                status = Status.Ready
+                reason = null
+            }
+            SyncLoadResult.NoDirectory -> {
+                status = Status.EmptySetup
+                reason = null
+            }
+            is SyncLoadResult.PermissionRevoked -> {
+                sessionOnlyFolder = result.sessionOnly
+                status = Status.Offline
+                reason = null
+            }
+            SyncLoadResult.MissingFile -> {
+                snapshot = SyncSnapshot(emptyList(), emptyList(), emptySet(), emptySet())
+                status = Status.Ready
+                reason = null
+            }
+            is SyncLoadResult.Error -> {
+                reason = result.message
+                status = Status.Error
+            }
+        }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { reload() } }
+
+    fun workspaceState(): WorkspaceUiState {
+        val base = WorkspaceUiState(
+            status = status,
+            snapshot = snapshot,
+            query = if (destination == Destination.Rss) articleQuery else videoQuery,
+            unreadOnly = destination == Destination.Videos && videoUnreadOnly,
+            reason = reason,
+            sessionOnlyFolder = sessionOnlyFolder,
+        )
+        val current = snapshot
+        if (status != Status.Ready || current == null) return base
+        val videos = current.videos.filter { video ->
+            (!videoUnreadOnly || !current.readVideoIds.contains(video.id)) &&
+                matchesQuery(videoQuery, video.id, video.title, video.channelTitle)
+        }
+        val articles = current.articles.filter { article ->
+            matchesQuery(articleQuery, article.id, article.title, article.sourceTitle)
+        }
+        val state = base.copy(videos = videos, articles = articles)
+        val (total, matching) = if (destination == Destination.Videos) {
+            current.videos.size to videos.size
+        } else {
+            current.articles.size to articles.size
+        }
+        return if (total > 0 && matching == 0) state.copy(status = Status.FilteredEmpty) else state
+    }
+
+    suspend fun reportRead(result: Result<Unit>) {
+        if (result.isSuccess) {
+            reload()
+            snackbarHostState.showSnackbar(readDoneLabel)
+        } else {
+            val label = if (result.exceptionOrNull() is SyncFileUnreadableException) {
+                syncUnreadableLabel
+            } else {
+                saveErrorLabel
+            }
+            snackbarHostState.showSnackbar(label)
+        }
+    }
+
+    fun markVideoRead(id: String) {
+        scope.launch { reportRead(repository.markVideoRead(id)) }
+    }
+
+    fun markArticleRead(id: String) {
+        scope.launch { reportRead(repository.markArticleRead(id)) }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets.systemBars
+            .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+            .union(WindowInsets.ime),
+        snackbarHost = { if (!detailOpen) SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            if (!detailOpen) {
+                ShortNavigationBar {
+                    ShortNavigationBarItem(
+                        selected = destination == Destination.Videos,
+                        onClick = { destination = Destination.Videos },
+                        icon = {
+                            Icon(
+                                if (destination == Destination.Videos) Icons.Filled.PlayCircle else Icons.Outlined.PlayCircle,
+                                contentDescription = null,
+                            )
+                        },
+                        label = { Text(stringResource(R.string.nav_videos)) },
+                    )
+                    ShortNavigationBarItem(
+                        selected = destination == Destination.Rss,
+                        onClick = { destination = Destination.Rss },
+                        icon = {
+                            Icon(
+                                if (destination == Destination.Rss) Icons.Filled.Article else Icons.Outlined.Article,
+                                contentDescription = null,
+                            )
+                        },
+                        label = { Text(stringResource(R.string.nav_rss)) },
+                    )
+                    ShortNavigationBarItem(
+                        selected = destination == Destination.Settings,
+                        onClick = { destination = Destination.Settings },
+                        icon = {
+                            Icon(
+                                if (destination == Destination.Settings) Icons.Filled.Settings else Icons.Outlined.Settings,
+                                contentDescription = null,
+                            )
+                        },
+                        label = { Text(stringResource(R.string.nav_settings)) },
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        val state = workspaceState()
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+            when (destination) {
+                Destination.Videos -> VideosScreen(
+                    state = state,
+                    onOpenVideo = { detailVideoId = it },
+                    onChooseFolder = onPickFolder,
+                    onRefresh = { scope.launch { reload() } },
+                    onQueryChange = { videoQuery = it },
+                    onUnreadOnlyChange = { videoUnreadOnly = it },
+                    onClearFilters = { videoQuery = ""; videoUnreadOnly = false },
+                )
+                Destination.Rss -> RssScreen(
+                    state = state,
+                    onOpenArticle = { detailArticleId = it },
+                    onChooseFolder = onPickFolder,
+                    onRefresh = { scope.launch { reload() } },
+                    onQueryChange = { articleQuery = it },
+                    onClearFilters = { articleQuery = "" },
+                )
+                Destination.Settings -> SettingsScreen(
+                    repository = repository,
+                    versionLabel = versionLabel,
+                    onPickFolder = onPickFolder,
+                    onRecreate = onRecreate,
+                )
+            }
+        }
+    }
+
+    if (detailOpen) {
+        var backProgress by remember { mutableFloatStateOf(0f) }
+        PredictiveBackHandler(enabled = true) { progress ->
+            try {
+                progress.collect { event -> backProgress = event.progress }
+                detailVideoId = null
+                detailArticleId = null
+            } catch (_: CancellationException) {
+                backProgress = 0f
+            }
+        }
+        val scale by animateFloatAsState(
+            targetValue = 1f - backProgress * 0.08f,
+            animationSpec = spring(),
+            label = "predictive-back-scale",
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                },
+        ) {
+            val currentSnapshot = snapshot
+            if (currentSnapshot != null) {
+                val openVideo = currentSnapshot.videos.firstOrNull { it.id == detailVideoId }
+                val openArticle = currentSnapshot.articles.firstOrNull { it.id == detailArticleId }
+
+                LaunchedEffect(currentSnapshot, detailVideoId, detailArticleId) {
+                    if (detailVideoId != null && openVideo == null) detailVideoId = null
+                    if (detailArticleId != null && openArticle == null) detailArticleId = null
+                }
+
+                if (openVideo != null) {
+                    VideoDetailScreen(
+                        video = openVideo,
+                        isRead = currentSnapshot.readVideoIds.contains(openVideo.id),
+                        snackbarHostState = snackbarHostState,
+                        onBack = { detailVideoId = null },
+                        onMarkRead = { markVideoRead(openVideo.id) },
+                    )
+                } else if (openArticle != null) {
+                    ArticleDetailScreen(
+                        article = openArticle,
+                        isRead = currentSnapshot.readArticleIds.contains(openArticle.id),
+                        snackbarHostState = snackbarHostState,
+                        onBack = { detailArticleId = null },
+                        onMarkRead = { markArticleRead(openArticle.id) },
+                    )
+                }
+            }
+        }
+    }
+}
