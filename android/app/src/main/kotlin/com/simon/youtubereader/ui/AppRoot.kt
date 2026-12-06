@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.ArticleItem
 import com.simon.youtubereader.data.SyncLoadResult
+import com.simon.youtubereader.data.SyncFileUnreadableException
 import com.simon.youtubereader.data.SyncRepository
 import com.simon.youtubereader.data.SyncSnapshot
 import com.simon.youtubereader.data.VideoItem
@@ -90,6 +91,7 @@ fun AppRoot(
     val scope = rememberCoroutineScope()
     val readDoneLabel = stringResource(R.string.action_read_done)
     val saveErrorLabel = stringResource(R.string.error_save_read)
+    val syncUnreadableLabel = stringResource(R.string.error_sync_unreadable)
     val detailOpen = detailVideoId != null || detailArticleId != null
 
     suspend fun reload() {
@@ -148,28 +150,26 @@ fun AppRoot(
         return if (total > 0 && matching == 0) state.copy(status = Status.FilteredEmpty) else state
     }
 
-    fun markVideoRead(id: String) {
-        scope.launch {
-            val result = repository.markVideoRead(id)
-            if (result.isSuccess) {
-                reload()
-                snackbarHostState.showSnackbar(readDoneLabel)
+    suspend fun reportRead(result: Result<Unit>) {
+        if (result.isSuccess) {
+            reload()
+            snackbarHostState.showSnackbar(readDoneLabel)
+        } else {
+            val label = if (result.exceptionOrNull() is SyncFileUnreadableException) {
+                syncUnreadableLabel
             } else {
-                snackbarHostState.showSnackbar(saveErrorLabel)
+                saveErrorLabel
             }
+            snackbarHostState.showSnackbar(label)
         }
     }
 
+    fun markVideoRead(id: String) {
+        scope.launch { reportRead(repository.markVideoRead(id)) }
+    }
+
     fun markArticleRead(id: String) {
-        scope.launch {
-            val result = repository.markArticleRead(id)
-            if (result.isSuccess) {
-                reload()
-                snackbarHostState.showSnackbar(readDoneLabel)
-            } else {
-                snackbarHostState.showSnackbar(saveErrorLabel)
-            }
-        }
+        scope.launch { reportRead(repository.markArticleRead(id)) }
     }
 
     Scaffold(

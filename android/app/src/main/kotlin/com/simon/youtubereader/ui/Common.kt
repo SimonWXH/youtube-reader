@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
@@ -52,8 +51,6 @@ fun StatePane(
     reason: String? = null,
     primaryLabel: String? = null,
     onPrimary: (() -> Unit)? = null,
-    secondaryLabel: String? = null,
-    onSecondary: (() -> Unit)? = null,
 ) {
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
@@ -100,9 +97,6 @@ fun StatePane(
                 Spacer(Modifier.height(4.dp))
                 Button(onClick = onPrimary, modifier = Modifier.height(48.dp)) { Text(primaryLabel) }
             }
-            if (secondaryLabel != null && onSecondary != null) {
-                OutlinedButton(onClick = onSecondary, modifier = Modifier.height(48.dp)) { Text(secondaryLabel) }
-            }
         }
     }
 }
@@ -115,6 +109,46 @@ fun ReadDot(read: Boolean, modifier: Modifier = Modifier) {
         shape = RoundedCornerShape(50),
         color = if (read) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary,
     ) {}
+}
+
+/** A YouTube ISO-8601 duration as the short clock form the Mac shows: 12:34, or 1:02:03. */
+fun formatDuration(iso: String): String {
+    val total = durationSeconds(iso) ?: return iso
+    val hours = total / 3600
+    val minutes = (total % 3600) / 60
+    val seconds = total % 60
+    val padded = seconds.toString().padStart(2, '0')
+    return if (hours > 0) {
+        "$hours:${minutes.toString().padStart(2, '0')}:$padded"
+    } else {
+        "$minutes:$padded"
+    }
+}
+
+/** Parse `PT1H2M3S` into whole seconds, or null when the value is not a duration. */
+internal fun durationSeconds(iso: String): Int? {
+    if (iso.isEmpty()) return null
+    val body = iso.removePrefix("PT")
+    var total = 0.0
+    var number = ""
+    for (ch in body) {
+        when {
+            ch in '0'..'9' || ch == '.' -> number += ch
+            ch == 'H' || ch == 'M' || ch == 'S' -> {
+                if (number.isEmpty()) return null
+                val value = number.toDoubleOrNull() ?: return null
+                total += when (ch) {
+                    'H' -> value * 3600
+                    'M' -> value * 60
+                    else -> value
+                }
+                number = ""
+            }
+            else -> return null
+        }
+    }
+    if (number.isNotEmpty()) return null
+    return kotlin.math.floor(total).toInt()
 }
 
 /** Compact relative time, e.g. "3d ago". Never truncated in the list. */

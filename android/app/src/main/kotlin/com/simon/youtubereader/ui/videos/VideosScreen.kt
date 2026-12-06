@@ -43,6 +43,7 @@ import com.simon.youtubereader.ui.ReadDot
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
 import com.simon.youtubereader.ui.WorkspaceUiState
+import com.simon.youtubereader.ui.formatDuration
 import com.simon.youtubereader.ui.relativeTime
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -182,7 +183,7 @@ private fun VideoCard(video: VideoItem, read: Boolean, onClick: () -> Unit, modi
                     shape = MaterialTheme.shapes.extraSmall,
                 ) {
                     Text(
-                        video.duration,
+                        formatDuration(video.duration),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.inverseOnSurface,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),

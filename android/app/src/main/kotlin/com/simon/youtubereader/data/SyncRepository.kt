@@ -11,6 +11,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
+/** The sync file exists but nothing in it could be parsed, so no write was made. */
+class SyncFileUnreadableException : IllegalStateException("The sync file cannot be read")
+
 /** The outcome of reading the sync directory. `Error` also covers a revoked permission. */
 sealed interface SyncLoadResult {
     data class Success(val file: SyncFile) : SyncLoadResult
@@ -112,7 +115,7 @@ class SyncRepository(private val context: Context) {
 
                 val merged = readMerged(sources)
                 if (merged == null && sources.isNotEmpty()) {
-                    return@withContext Result.failure(IllegalStateException("Could not read the sync file"))
+                    return@withContext Result.failure(SyncFileUnreadableException())
                 }
                 val snapshot = merged ?: SyncFile.empty(deviceId)
                 change(snapshot)

@@ -32,6 +32,7 @@
     <string name="error_sync_title">Could not load the sync file</string>
     <string name="error_sync_body">Check the chosen folder and try again.</string>
     <string name="error_save_read">Read state was not saved. Try again.</string>
+    <string name="error_sync_unreadable">The sync file cannot be read, so nothing was saved. Check it on your Mac.</string>
     <string name="offline_title">Sync folder unavailable</string>
     <string name="offline_body">The saved folder permission was revoked. Choose the folder again to continue.</string>
     <string name="action_retry">Retry</string>

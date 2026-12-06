@@ -9,7 +9,6 @@ data class VideoItem(
     val channelId: String,
     val channelTitle: String,
     val thumbnailUrl: String,
-    val avatarUrl: String,
     val publishedAt: String,
     val duration: String,
     val description: String,
@@ -43,8 +42,6 @@ data class SyncSnapshot(
  */
 class SyncFile internal constructor(private val root: JSONObject) {
 
-    fun deviceId(): String = root.optString(KEY_DEVICE_ID, "")
-
     fun updatedAt(): Long = optLong(root, KEY_UPDATED_AT)
 
     fun snapshot(): SyncSnapshot {
@@ -62,15 +59,12 @@ class SyncFile internal constructor(private val root: JSONObject) {
                 val resolvedChannel = channels?.optJSONObject(channelId)
                 val channelTitle = video.optString("channelTitle", "")
                     .ifEmpty { resolvedChannel?.optString("title", "") ?: "" }
-                val avatar = video.optString("avatarURL", "")
-                    .ifEmpty { resolvedChannel?.optString("avatarURL", "") ?: "" }
                 videos += VideoItem(
                     id = id,
                     title = video.optString("title", ""),
                     channelId = channelId,
                     channelTitle = channelTitle,
                     thumbnailUrl = video.optString("thumbnailURL", ""),
-                    avatarUrl = avatar,
                     publishedAt = video.optString("publishedAt", ""),
                     duration = video.optString("duration", ""),
                     description = video.optString("description", ""),
@@ -110,11 +104,6 @@ class SyncFile internal constructor(private val root: JSONObject) {
             readArticleIds = readArticleIds,
         )
     }
-
-    fun isVideoRead(videoId: String): Boolean = isRead(root.optJSONObject(KEY_READ_STATES), videoId)
-
-    fun isArticleRead(articleId: String): Boolean =
-        isRead(root.optJSONObject(KEY_RSS)?.optJSONObject(KEY_READ_STATES), articleId)
 
     /**
      * Absorb another sync document exactly as macOS `MergeSync` does, so a

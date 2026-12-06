@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.VideoItem
 import com.simon.youtubereader.ui.NetworkThumbnail
+import com.simon.youtubereader.ui.formatDuration
 import com.simon.youtubereader.ui.relativeTime
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,7 +75,7 @@ fun VideoDetailScreen(
             DetailRow(stringResource(R.string.channel_label), video.channelTitle)
             DetailRow(stringResource(R.string.published_label), relativeTime(video.publishedAt))
             if (video.duration.isNotBlank()) {
-                DetailRow(stringResource(R.string.duration_label), video.duration)
+                DetailRow(stringResource(R.string.duration_label), formatDuration(video.duration))
             }
             if (video.description.isNotBlank()) {
                 Spacer(Modifier.height(16.dp))

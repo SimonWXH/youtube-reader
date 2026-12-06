@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInNew
@@ -43,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.ArticleItem
+import kotlinx.coroutines.launch
 
 /** Space the bottom floating toolbar occupies, shared by the scroll padding and the snackbar. */
 private val FloatingToolbarSpace = 96.dp
@@ -68,6 +71,7 @@ fun ArticleDetailScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showTextSize by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var textSize by remember { mutableIntStateOf(1) }
@@ -80,6 +84,7 @@ fun ArticleDetailScreen(
     val mediumLabel = stringResource(R.string.text_size_medium)
     val largeLabel = stringResource(R.string.text_size_large)
     val shareLabel = stringResource(R.string.action_share)
+    val idCopiedLabel = stringResource(R.string.id_copied)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -225,11 +230,14 @@ fun ArticleDetailScreen(
                 androidx.compose.material3.ListItem(
                     onClick = {
                         val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
-                        clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("article-id", article.id))
-                        showMore = false
+                        if (clipboard != null) {
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("article-id", article.id))
+                            showMore = false
+                            scope.launch { snackbarHostState.showSnackbar(idCopiedLabel) }
+                        }
                     },
                     leadingContent = {
-                        Icon(Icons.Filled.FormatSize, null, Modifier.size(24.dp))
+                        Icon(Icons.Filled.ContentCopy, null, Modifier.size(24.dp))
                     },
                     modifier = Modifier
                         .fillMaxWidth()

@@ -1,7 +1,6 @@
 package com.simon.youtubereader.data
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -87,18 +86,13 @@ class SyncFileTest {
         assertEquals("A long video", video.title)
         assertEquals("Channel One", video.channelTitle)
         assertEquals("https://i.ytimg.com/vi/vid-read/hqdefault.jpg", video.thumbnailUrl)
-        assertEquals("https://example.com/a.png", video.avatarUrl)
     }
 
     @Test
     fun readsVideoAndArticleReadVectorsByStableId() {
-        val file = SyncFile.parse(fixture)
-        assertTrue(file.isVideoRead("vid-read"))
-        assertFalse(file.isVideoRead("vid-unread"))
-        assertTrue(file.isArticleRead("art:feed:a1b2c3d4e5f60718:9f8e7d6c5b4a3210"))
-        assertFalse(file.isArticleRead("art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b"))
-        assertEquals(setOf("vid-read"), file.snapshot().readVideoIds)
-        assertEquals(setOf("art:feed:a1b2c3d4e5f60718:9f8e7d6c5b4a3210"), file.snapshot().readArticleIds)
+        val snapshot = SyncFile.parse(fixture).snapshot()
+        assertEquals(setOf("vid-read"), snapshot.readVideoIds)
+        assertEquals(setOf("art:feed:a1b2c3d4e5f60718:9f8e7d6c5b4a3210"), snapshot.readArticleIds)
     }
 
     @Test
@@ -120,9 +114,12 @@ class SyncFileTest {
         assertTrue(reparsed.toJson().contains("\"unknownRssSection\""))
         assertTrue(reparsed.toJson().contains("\"keep\":\"me\""))
         assertTrue(reparsed.toJson().contains("\"feeds\""))
-        // The new read is attributed to this device only, and is visible.
-        assertTrue(reparsed.isArticleRead("art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b"))
-        assertEquals("macbook01", reparsed.deviceId())
+        // The existing read survives and the new read joins it; this writer's id stays local.
+        assertEquals(
+            setOf("art:feed:a1b2c3d4e5f60718:9f8e7d6c5b4a3210", "art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b"),
+            reparsed.snapshot().readArticleIds,
+        )
+        assertEquals("macbook01", org.json.JSONObject(reparsed.toJson()).getString("deviceID"))
     }
 
     @Test
@@ -145,13 +142,13 @@ class SyncFileTest {
         """.trimIndent()
         val file = SyncFile.parse(oldFile)
         assertTrue(file.snapshot().articles.isEmpty())
-        assertFalse(file.isArticleRead("art:fresh:1"))
+        assertTrue(file.snapshot().readArticleIds.isEmpty())
 
         file.markArticleRead("art:fresh:1", "android01", 2000L)
         file.prepareForWrite("android01", 3000L)
         val reparsed = SyncFile.parse(file.toJson())
-        assertTrue(reparsed.isArticleRead("art:fresh:1"))
-        assertEquals("android01", reparsed.deviceId())
+        assertEquals(setOf("art:fresh:1"), reparsed.snapshot().readArticleIds)
+        assertEquals("android01", org.json.JSONObject(reparsed.toJson()).getString("deviceID"))
         assertEquals("android01", org.json.JSONObject(reparsed.toJson()).getJSONObject("rss").getString("deviceId"))
     }
 
@@ -208,8 +205,8 @@ class SyncFileTest {
             """.trimIndent()
         )
         local.mergeFrom(newer)
-        assertTrue(local.isVideoRead("vid-unread"))
-        assertTrue(local.isArticleRead("art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b"))
+        assertTrue("vid-unread" in local.snapshot().readVideoIds)
+        assertTrue("art:feed:a1b2c3d4e5f60718:7a6b5c4d3e2f1a0b" in local.snapshot().readArticleIds)
 
         // A stale file with read:false must not take a read back.
         val stale = SyncFile.parse(
@@ -220,7 +217,7 @@ class SyncFileTest {
             """.trimIndent()
         )
         local.mergeFrom(stale)
-        assertTrue(local.isVideoRead("vid-read"))
+        assertTrue("vid-read" in local.snapshot().readVideoIds)
     }
 
     @Test
