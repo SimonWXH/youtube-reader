@@ -17,10 +17,10 @@ import (
 // ======================================================================================
 
 // SaveRSSFeed inserts or updates RSS feed metadata. It never clears an existing
-// tombstone; re-subscribing goes through SubscribeRSSFeed. Its stamp only moves
-// forward, and a save that carries a copy of the row taken before a newer change
-// keeps the newer grouping and full-text choice instead of writing them back, so
-// it cannot undo that change.
+// tombstone; re-subscribing goes through SubscribeRSSFeed. It writes the row it
+// is given, so a caller changing one field saves the row it read just before the
+// change; its stamp only moves forward, and an empty value never clears a stored
+// one.
 func (s *Store) SaveRSSFeed(ctx context.Context, f RSSFeed) error {
 	groupJSON, _ := json.Marshal(f.GroupIDs)
 	sql := `INSERT INTO rss_feeds(
@@ -33,7 +33,7 @@ func (s *Store) SaveRSSFeed(ctx context.Context, f RSSFeed) error {
 		site_url=COALESCE(NULLIF(excluded.site_url, ''), rss_feeds.site_url),
 		title=COALESCE(NULLIF(excluded.title, ''), rss_feeds.title),
 		custom_title=COALESCE(NULLIF(excluded.custom_title, ''), rss_feeds.custom_title),
-		group_ids=CASE WHEN excluded.updated_at >= rss_feeds.updated_at THEN excluded.group_ids ELSE rss_feeds.group_ids END,
+		group_ids=excluded.group_ids,
 		avatar_url=COALESCE(NULLIF(excluded.avatar_url, ''), rss_feeds.avatar_url),
 		etag=COALESCE(NULLIF(excluded.etag, ''), rss_feeds.etag),
 		last_modified=COALESCE(NULLIF(excluded.last_modified, ''), rss_feeds.last_modified),
@@ -43,7 +43,7 @@ func (s *Store) SaveRSSFeed(ctx context.Context, f RSSFeed) error {
 		last_error_at=excluded.last_error_at,
 		refresh_interval_mins=excluded.refresh_interval_mins,
 		updated_at=MAX(rss_feeds.updated_at, excluded.updated_at),
-		fetch_full_text=CASE WHEN excluded.updated_at >= rss_feeds.updated_at THEN COALESCE(excluded.fetch_full_text, rss_feeds.fetch_full_text) ELSE rss_feeds.fetch_full_text END`
+		fetch_full_text=COALESCE(excluded.fetch_full_text, rss_feeds.fetch_full_text)`
 
 	_, err := s.db.Execute(ctx, sql,
 		f.ID, f.FeedURL, f.SiteURL, f.Title, f.CustomTitle, string(groupJSON), f.AvatarURL,

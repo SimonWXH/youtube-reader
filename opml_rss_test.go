@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
@@ -1231,5 +1232,76 @@ func TestLiveScenario5_AdversarialOPML(t *testing.T) {
 	}
 	if resEmpty.FeedsImported != 0 || resEmpty.GroupsImported != 0 {
 		t.Errorf("empty OPML returned non-zero result: %+v", resEmpty)
+	}
+}
+
+// TestRSSOPMLImportKeepsChangesMadeWhileItRuns covers the import's own copy of
+// the library: it lists every feed once at the start and files the ones it
+// already knows under the OPML's folders, while the sidebar stays interactive.
+// A folder move or a rename the reader makes in that window must survive, and
+// the feed's own group ids must still agree with the folders' membership.
+func TestRSSOPMLImportKeepsChangesMadeWhileItRuns(t *testing.T) {
+	a, _ := setupRSSTestApp(t)
+	ctx := context.Background()
+
+	folderA, err := a.CreateRSSGroup("Folder A")
+	if err != nil {
+		t.Fatalf("create the first folder: %v", err)
+	}
+	folderB, err := a.CreateRSSGroup("Folder B")
+	if err != nil {
+		t.Fatalf("create the second folder: %v", err)
+	}
+	importedFolder, err := a.CreateRSSGroup("Imported Folder")
+	if err != nil {
+		t.Fatalf("create the imported folder: %v", err)
+	}
+
+	feed := core.RSSFeed{ID: core.FeedID("https://feeds.example.com/kept.xml"), FeedURL: "https://feeds.example.com/kept.xml", Title: "Kept"}
+	if err := a.SubscribeRSSFeed(feed, folderA.ID); err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+
+	// The export is the copy the import listed when it started.
+	snapshot, err := a.Store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || snapshot == nil {
+		t.Fatalf("read the listed feed: %v", err)
+	}
+
+	// While the import runs the reader drags the feed into another folder and
+	// renames it.
+	if err := a.MoveRSSFeedToGroup(feed.ID, folderB.ID); err != nil {
+		t.Fatalf("move: %v", err)
+	}
+	if err := a.RenameRSSFeed(feed.ID, "Renamed While Importing"); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+
+	// The import reaches the feed and files it under the folder its OPML names.
+	if err := a.addRSSFeedToGroups(ctx, snapshot.ID, []string{importedFolder.ID}, time.Now().UnixMilli()); err != nil {
+		t.Fatalf("file the imported feed: %v", err)
+	}
+
+	stored, err := a.Store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || stored == nil {
+		t.Fatalf("read the feed after the import: %v", err)
+	}
+	if !slices.Contains(stored.GroupIDs, folderB.ID) || !slices.Contains(stored.GroupIDs, importedFolder.ID) {
+		t.Fatalf("the import left the feed in %v, want the folder the reader moved it to and the imported one", stored.GroupIDs)
+	}
+	if slices.Contains(stored.GroupIDs, folderA.ID) {
+		t.Fatalf("the import put the feed back in the folder the reader moved it out of: %v", stored.GroupIDs)
+	}
+	if stored.CustomTitle != "Renamed While Importing" {
+		t.Fatalf("the import reverted the rename to %q", stored.CustomTitle)
+	}
+
+	members, err := a.Store.GetRSSGroup(ctx, folderB.ID)
+	if err != nil || members == nil || !slices.Contains(members.FeedIDs, feed.ID) {
+		t.Fatalf("the folder the reader moved the feed to lists %v: %v", members, err)
+	}
+	imported, err := a.Store.GetRSSGroup(ctx, importedFolder.ID)
+	if err != nil || imported == nil || !slices.Contains(imported.FeedIDs, feed.ID) {
+		t.Fatalf("the imported folder lists %v: %v", imported, err)
 	}
 }

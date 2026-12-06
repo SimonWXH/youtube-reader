@@ -950,7 +950,7 @@ func (a *App) ImportRSSOPMLPaths(ctx context.Context, paths []string) (RSSOPMLIm
 		}
 		if subscribed && !existing.Deleted {
 			result.FeedsSkipped++
-			if err := a.addRSSFeedToGroups(ctx, existing, mappedGroupIDs, now); err != nil {
+			if err := a.addRSSFeedToGroups(ctx, existing.ID, mappedGroupIDs, now); err != nil {
 				return result, err
 			}
 			continue
@@ -969,7 +969,7 @@ func (a *App) ImportRSSOPMLPaths(ctx context.Context, paths []string) (RSSOPMLIm
 		if err := a.Store.SubscribeRSSFeed(ctx, feedToSave); err != nil {
 			return result, err
 		}
-		if err := a.addRSSFeedToGroups(ctx, feedToSave, mappedGroupIDs, now); err != nil {
+		if err := a.addRSSFeedToGroups(ctx, feedToSave.ID, mappedGroupIDs, now); err != nil {
 			return result, err
 		}
 
@@ -980,11 +980,20 @@ func (a *App) ImportRSSOPMLPaths(ctx context.Context, paths []string) (RSSOPMLIm
 	return result, nil
 }
 
-// addRSSFeedToGroups makes feed a member of every group in groupIDs on both
+// addRSSFeedToGroups makes the feed a member of every group in groupIDs on both
 // membership records, the feed's GroupIDs and each group's FeedIDs, so no
-// active group lists a feed whose own GroupIDs omit it.
-func (a *App) addRSSFeedToGroups(ctx context.Context, feed core.RSSFeed, groupIDs []string, now int64) error {
+// active group lists a feed whose own GroupIDs omit it. It reads the row here
+// instead of taking a copy the caller listed earlier, so a folder move or a
+// rename the reader made while an import runs is not written back.
+func (a *App) addRSSFeedToGroups(ctx context.Context, feedID string, groupIDs []string, now int64) error {
 	if len(groupIDs) == 0 {
+		return nil
+	}
+	feed, err := a.Store.GetRSSFeed(ctx, feedID)
+	if err != nil {
+		return err
+	}
+	if feed == nil {
 		return nil
 	}
 
@@ -996,7 +1005,7 @@ func (a *App) addRSSFeedToGroups(ctx context.Context, feed core.RSSFeed, groupID
 		}
 	}
 	if feedChanged {
-		if err := a.Store.SaveRSSFeed(ctx, feed); err != nil {
+		if err := a.Store.SaveRSSFeed(ctx, *feed); err != nil {
 			return err
 		}
 	}

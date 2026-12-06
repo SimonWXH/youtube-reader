@@ -210,72 +210,47 @@ func TestSaveRSSFeedKeepsTheFeedStampMovingForward(t *testing.T) {
 	}
 }
 
-// TestSaveRSSFeedKeepsANewerGroupingOverAHeldOverCopy covers the folder case: a
-// save that carries the row as it was before the user filed the feed elsewhere
-// cannot put it back in the folder it left.
-func TestSaveRSSFeedKeepsANewerGroupingOverAHeldOverCopy(t *testing.T) {
-	ctx := context.Background()
-	store := openTestStore(t)
-
-	stamp := time.Now().Add(-time.Hour).UnixMilli()
-	feed := RSSFeed{ID: "feed:regrouped", FeedURL: "https://example.com/rss", Title: "Feed", GroupIDs: []string{"rss-group-a"}, UpdatedAt: stamp}
-	if err := store.SaveRSSFeed(ctx, feed); err != nil {
-		t.Fatal(err)
-	}
-
-	// The user files the feed under another folder while a refresh holds this
-	// copy of the row.
-	snapshot := feed
-	moved := feed
-	moved.GroupIDs = []string{"rss-group-b"}
-	moved.UpdatedAt = stamp + 5000
-	if err := store.SaveRSSFeed(ctx, moved); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := store.SaveRSSFeed(ctx, snapshot); err != nil {
-		t.Fatal(err)
-	}
-	stored, err := store.GetRSSFeed(ctx, feed.ID)
-	if err != nil || stored == nil {
-		t.Fatalf("read the feed after the held-over save: %v", err)
-	}
-	if len(stored.GroupIDs) != 1 || stored.GroupIDs[0] != "rss-group-b" {
-		t.Fatalf("the held-over save left the feed in %v, want the folder the user moved it to", stored.GroupIDs)
-	}
-}
-
-// TestSaveRSSFeedKeepsANewerFullTextChoiceOverAHeldOverCopy covers the same rule
-// for the reader's automatic full-text choice.
-func TestSaveRSSFeedKeepsANewerFullTextChoiceOverAHeldOverCopy(t *testing.T) {
+// TestSaveRSSFeedAppliesARowReadBeforeATitleFlush covers the toggle that read
+// the row, then a fetch learned the feed's own title and raised the stamp, then
+// the toggle saved: the reader's choice still reaches the row, because a save
+// writes the row it carries and a fetch never writes this column.
+func TestSaveRSSFeedAppliesARowReadBeforeATitleFlush(t *testing.T) {
 	ctx := context.Background()
 	store := openTestStore(t)
 
 	stamp := time.Now().Add(-time.Hour).UnixMilli()
 	off := false
-	feed := RSSFeed{ID: "feed:fulltext", FeedURL: "https://example.com/rss", Title: "Feed", FetchFullText: &off, UpdatedAt: stamp}
+	feed := RSSFeed{ID: "feed:flushed", FeedURL: "https://example.com/rss", Title: "Feed", FetchFullText: &off, UpdatedAt: stamp}
 	if err := store.SaveRSSFeed(ctx, feed); err != nil {
 		t.Fatal(err)
 	}
 
-	snapshot := feed
+	// The reader's toggle reads the row here.
+	toggle := feed
 	on := true
-	toggled := feed
-	toggled.FetchFullText = &on
-	toggled.UpdatedAt = stamp + 5000
-	if err := store.SaveRSSFeed(ctx, toggled); err != nil {
+	toggle.FetchFullText = &on
+
+	// A fetch learns the feed's own title, which raises the stamp.
+	flushed := feed
+	flushed.Title = "The Feed's Own Title"
+	flushed.UpdatedAt = stamp + 5000
+	if err := store.SaveRSSFeedFetchState(ctx, flushed); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := store.SaveRSSFeed(ctx, snapshot); err != nil {
+	// The toggle saves the row it read.
+	if err := store.SaveRSSFeed(ctx, toggle); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := store.GetRSSFeed(ctx, feed.ID)
 	if err != nil || stored == nil {
-		t.Fatalf("read the feed after the held-over save: %v", err)
+		t.Fatalf("read the feed after the toggle: %v", err)
 	}
 	if stored.FetchFullText == nil || !*stored.FetchFullText {
-		t.Fatalf("the held-over save reverted the reader's choice to %v", stored.FetchFullText)
+		t.Fatalf("the toggle was dropped: %v", stored.FetchFullText)
+	}
+	if stored.UpdatedAt != stamp+5000 {
+		t.Fatalf("the toggle moved the feed stamp from %d to %d", stamp+5000, stored.UpdatedAt)
 	}
 }
 
