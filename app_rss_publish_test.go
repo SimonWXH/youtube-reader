@@ -24,6 +24,9 @@ func launchPublishFixture(t *testing.T, dir string) (syncPath string, readAt int
 	rss.ReadStates["art-other"] = map[string]core.RSSReadRecord{
 		"device-other": {ArticleID: "art-other", DeviceID: "device-other", Read: true, UpdatedAt: otherRead},
 	}
+	rss.ReadStates["art-synced"] = map[string]core.RSSReadRecord{
+		"device-other": {ArticleID: "art-synced", DeviceID: "device-other", Read: true, UpdatedAt: otherRead},
+	}
 	state := core.SyncState{
 		SchemaVersion: 1,
 		DeviceID:      "device-other",
@@ -50,6 +53,7 @@ func launchPublishFixture(t *testing.T, dir string) (syncPath string, readAt int
 	articles := []core.RSSArticle{
 		{ID: "art-read", FeedID: feed.ID, Title: "Read Before The Sync File Existed", Link: "https://feeds.example.com/publish/read", PublishedAt: time.Now().Add(-2 * time.Hour).Format(time.RFC3339), UpdatedAt: now},
 		{ID: "art-unread", FeedID: feed.ID, Title: "Never Read", Link: "https://feeds.example.com/publish/unread", PublishedAt: time.Now().Add(-3 * time.Hour).Format(time.RFC3339), UpdatedAt: now},
+		{ID: "art-synced", FeedID: feed.ID, Title: "Read On The Other Device", Link: "https://feeds.example.com/publish/synced", PublishedAt: time.Now().Add(-4 * time.Hour).Format(time.RFC3339), UpdatedAt: now},
 	}
 	if err := store.SaveRSSArticles(ctx, articles); err != nil {
 		t.Fatalf("save the articles: %v", err)
@@ -61,26 +65,14 @@ func launchPublishFixture(t *testing.T, dir string) (syncPath string, readAt int
 	return syncPath, readAt
 }
 
-// readStoredSettings returns the settings.json a launch left behind.
-func readStoredSettings(t *testing.T, dir string) core.Settings {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
-	if err != nil {
-		t.Fatalf("read settings.json: %v", err)
-	}
-	var settings core.Settings
-	if err := json.Unmarshal(data, &settings); err != nil {
-		t.Fatalf("unmarshal settings.json: %v", err)
-	}
-	return settings
-}
-
 // TestLaunchPublishesPreExistingRSSReads covers the upgrade: a device whose
 // store already held reads never published them, so a plain launch must put
 // them into the shared sync file under this device's id, keeping the stamps
-// the store holds and the reads the other device already published. It runs
-// once - a second launch leaves the file alone - and it never publishes an
-// article the store has not marked read.
+// the store holds and the reads the other device already published. It never
+// publishes an article the store has not marked read, never claims an article
+// the file already records as read, and it completes itself - a second launch
+// leaves the file alone - while a replaced file is filled again on the next
+// launch.
 func TestLaunchPublishesPreExistingRSSReads(t *testing.T) {
 	dir := launchHome(t)
 	writeLaunchSettings(t, dir, core.Settings{LastSelectedDestination: "all"})
@@ -105,8 +97,8 @@ func TestLaunchPublishesPreExistingRSSReads(t *testing.T) {
 	if rec, ok := merged.RSS.ReadStates["art-other"]["device-other"]; !ok || !rec.Read {
 		t.Fatalf("the other device's read record is %+v (present %v), want it kept", rec, ok)
 	}
-	if settings := readStoredSettings(t, dir); !settings.RSSReadHistoryPublished {
-		t.Fatal("the launch published the read history without recording that it did")
+	if rec, ok := merged.RSS.ReadStates["art-synced"][a.DeviceID]; ok {
+		t.Fatalf("a read the file already carried was published again as %+v", rec)
 	}
 	published, err := os.ReadFile(syncPath)
 	if err != nil {
@@ -115,17 +107,56 @@ func TestLaunchPublishesPreExistingRSSReads(t *testing.T) {
 	}
 	a.Close()
 
-	// The one-time publish is done: a later launch does not rewrite the file.
+	// The read record is the part of the payload every device parses once per
+	// read article, so it carries only the flag and the stamp its map keys
+	// already name.
+	var payload struct {
+		RSS struct {
+			ReadStates map[string]map[string]map[string]any `json:"readStates"`
+		} `json:"rss"`
+	}
+	if err := json.Unmarshal(published, &payload); err != nil {
+		t.Fatalf("unmarshal the sync file: %v", err)
+	}
+	fields := payload.RSS.ReadStates["art-read"][a.DeviceID]
+	if len(fields) != 2 || fields["read"] != true {
+		t.Fatalf("the published read record carries %v, want only the read flag and its stamp", fields)
+	}
+	if _, ok := fields["updatedAt"]; !ok {
+		t.Fatalf("the published read record carries %v, want its read stamp", fields)
+	}
+
+	// The publish is done: a later launch does not rewrite the file.
 	b, err := LoadApp()
 	if err != nil {
 		t.Fatalf("second LoadApp: %v", err)
 	}
-	defer b.Close()
 	again, err := os.ReadFile(syncPath)
 	if err != nil {
+		b.Close()
 		t.Fatalf("read the sync file after the second launch: %v", err)
 	}
 	if string(again) != string(published) {
+		b.Close()
 		t.Fatalf("the second launch rewrote the sync file:\n%s\nwant:\n%s", again, published)
+	}
+	b.Close()
+
+	// Losing the file does not lose the history: the next launch fills the
+	// replacement from the store, so the other devices see the reads again.
+	if err := os.Remove(syncPath); err != nil {
+		t.Fatalf("remove the sync file: %v", err)
+	}
+	c, err := LoadApp()
+	if err != nil {
+		t.Fatalf("third LoadApp: %v", err)
+	}
+	defer c.Close()
+	restored, err := core.LoadSyncWithConflicts(syncPath, c.DeviceID)
+	if err != nil {
+		t.Fatalf("read the replacement sync file: %v", err)
+	}
+	if rec, ok := restored.RSS.ReadStates["art-read"][c.DeviceID]; !ok || !rec.Read || rec.UpdatedAt != readAt {
+		t.Fatalf("the replacement file holds %+v (present %v), want the stored read at %d on %q", rec, ok, readAt, c.DeviceID)
 	}
 }

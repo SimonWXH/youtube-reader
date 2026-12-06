@@ -111,10 +111,6 @@ type Settings struct {
 	RSSUngroupedOrder []string `json:"rssUngroupedOrder,omitempty"`
 	// RSSExpandedGroups tracks folded/expanded state for RSS groups.
 	RSSExpandedGroups map[string]bool `json:"rssExpandedGroups,omitempty"`
-	// RSSReadHistoryPublished records that this device has published its
-	// pre-existing RSS read history into the shared sync file once. It is
-	// local-only state and is never synced.
-	RSSReadHistoryPublished bool `json:"rssReadHistoryPublished,omitempty"`
 	// RSSListWidth is the RSS article list column's width, as the user left it
 	// with the list/reader divider. The sidebar keeps its own SidebarWidth and
 	// the reader takes the rest, so one stored width restores the whole RSS

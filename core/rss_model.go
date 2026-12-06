@@ -296,8 +296,6 @@ func (s *RSSSyncState) PublishRead(articleID string, readAt int64) {
 	}
 	old, exists := s.ReadStates[articleID][deviceID]
 	rec := RSSReadRecord{
-		ArticleID: articleID,
-		DeviceID:  deviceID,
 		Read:      true,
 		UpdatedAt: readAt,
 	}
