@@ -274,6 +274,44 @@ func absorbRSSReads(dst, src map[string]map[string]RSSReadRecord) {
 	}
 }
 
+// PublishRead marks one article read under this state's device id using the
+// timestamp the local store already holds for it. The record is never
+// downgraded: a read already present with a newer (or equal) timestamp wins,
+// and a read already present stays read even when the published timestamp is
+// older. This makes a second publish a no-op.
+func (s *RSSSyncState) PublishRead(articleID string, readAt int64) {
+	if articleID == "" {
+		return
+	}
+	s.Normalize()
+	if readAt == 0 {
+		readAt = time.Now().UnixMilli()
+	}
+	if s.ReadStates[articleID] == nil {
+		s.ReadStates[articleID] = make(map[string]RSSReadRecord)
+	}
+	deviceID := s.DeviceID
+	if deviceID == "" {
+		deviceID = "local"
+	}
+	old, exists := s.ReadStates[articleID][deviceID]
+	rec := RSSReadRecord{
+		ArticleID: articleID,
+		DeviceID:  deviceID,
+		Read:      true,
+		UpdatedAt: readAt,
+	}
+	if exists && old.Read {
+		if old.UpdatedAt > readAt {
+			rec.UpdatedAt = old.UpdatedAt
+		}
+	}
+	s.ReadStates[articleID][deviceID] = rec
+	if rec.UpdatedAt > s.UpdatedAt {
+		s.UpdatedAt = rec.UpdatedAt
+	}
+}
+
 // IsRead reports whether the given article has been marked read on any device.
 func (s *RSSSyncState) IsRead(articleID string) bool {
 	for _, rec := range s.ReadStates[articleID] {

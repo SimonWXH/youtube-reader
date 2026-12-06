@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -1024,3 +1025,105 @@ func (a *App) ExportRSSOPMLToFile(path string) error {
 	orderedGroups := orderRSSGroups(groups, a.settingsSnapshot().RSSGroupOrder)
 	return core.ExportRSSOPMLFile(path, orderedGroups, feeds, "YouTube Reader RSS Subscriptions")
 }
+
+// rssReadHistoryPublished reports whether this device has already published
+// its pre-existing RSS read history into the shared sync file.
+func (a *App) rssReadHistoryPublished() bool {
+	a.settingsMu.RLock()
+	flag := a.Settings.RSSReadHistoryPublished
+	a.settingsMu.RUnlock()
+	if flag {
+		return true
+	}
+	if a.Store == nil {
+		return false
+	}
+	ctx := context.Background()
+	if v := a.Store.Meta(ctx, "rssReadHistoryPublished"); v == "1" || v == "true" {
+		return true
+	}
+	if v := a.Store.Meta(ctx, "rssReadHistoryBackfilled"); v == "1" || v == "true" {
+		return true
+	}
+	return false
+}
+
+func (a *App) setRSSReadHistoryPublished() {
+	_, _ = a.updateSettings(func(s *core.Settings) bool {
+		if s.RSSReadHistoryPublished {
+			return false
+		}
+		s.RSSReadHistoryPublished = true
+		return true
+	})
+	if a.Store != nil {
+		ctx := context.Background()
+		_ = a.Store.SetMeta(ctx, "rssReadHistoryPublished", "1")
+		_ = a.Store.SetMeta(ctx, "rssReadHistoryBackfilled", "1")
+	}
+}
+
+// PublishRSSReadHistory publishes this device's existing RSS read history
+// (the articles already marked read in the local SQLite store) into the
+// merged sync state under this device's id, using each article's stored read
+// timestamp. It is a no-op once completed, monotonic (never downgrades an
+// existing record), and safe to run more than once. It returns an error when
+// the publish could not be completed, leaving the completion flag unset so a
+// later launch retries.
+func (a *App) PublishRSSReadHistory() error {
+	if a.rssReadHistoryPublished() {
+		return nil
+	}
+	a.settingsMu.RLock()
+	syncPath := a.Settings.SyncPath
+	a.settingsMu.RUnlock()
+	if syncPath == "" {
+		return nil
+	}
+	// The sync file must be readable for the publish to happen; a missing
+	// file is fine (it will be created), but an unreadable one is not.
+	if info, err := os.Stat(syncPath); err == nil && !info.IsDir() {
+		if _, err := core.LoadSyncWithConflicts(syncPath, a.DeviceID); err != nil {
+			return err
+		}
+	} else if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+
+	if a.Store == nil {
+		return nil
+	}
+	ctx := context.Background()
+	articles, err := a.Store.ListRSSArticleSummaries(ctx, core.RSSArticleFilter{})
+	if err != nil {
+		return err
+	}
+	if a.Sync.RSS == nil {
+		rss := core.NewRSSSyncState(a.DeviceID)
+		a.Sync.RSS = &rss
+	}
+	a.Sync.RSS.DeviceID = a.DeviceID
+	a.Sync.RSS.Normalize()
+	for _, art := range articles {
+		if !art.Read {
+			continue
+		}
+		ts := art.ReadAt
+		if ts == 0 {
+			ts = art.UpdatedAt
+		}
+		a.Sync.RSS.PublishRead(art.ID, ts)
+	}
+
+	if err := a.SaveSync(); err != nil {
+		return err
+	}
+	a.setRSSReadHistoryPublished()
+	return nil
+}
+
+// Aliases for compatibility with alternate naming.
+func (a *App) publishRSSReadHistory() error  { return a.PublishRSSReadHistory() }
+func (a *App) BackfillRSSReadHistory() error { return a.PublishRSSReadHistory() }
+func (a *App) backfillRSSReadHistory() error { return a.PublishRSSReadHistory() }
+func (a *App) PublishRSSReads() error        { return a.PublishRSSReadHistory() }
