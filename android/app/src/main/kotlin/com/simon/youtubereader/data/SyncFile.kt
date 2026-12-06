@@ -14,11 +14,26 @@ data class VideoItem(
     val description: String,
 )
 
-/** A display-ready RSS article, derived from the rss read vector. */
+/** A subscribed RSS feed read from `rss.feeds` in the sync file. */
+data class SyncedFeed(
+    val id: String,
+    val title: String,
+    val feedUrl: String,
+    val siteUrl: String = "",
+)
+
+/** A display-ready RSS article, either from the local RSS cache or the sync read vector. */
 data class ArticleItem(
     val id: String,
     val sourceTitle: String,
     val title: String,
+    val feedId: String = "",
+    val link: String = "",
+    val author: String = "",
+    val publishedAt: String = "",
+    val publishedAtMillis: Long = 0L,
+    val summary: String = "",
+    val heroImageUrl: String = "",
 )
 
 /** Everything the UI needs, read from one sync file. */
@@ -27,6 +42,7 @@ data class SyncSnapshot(
     val articles: List<ArticleItem>,
     val readVideoIds: Set<String>,
     val readArticleIds: Set<String>,
+    val feeds: List<SyncedFeed> = emptyList(),
 )
 
 /**
@@ -78,6 +94,25 @@ class SyncFile internal constructor(private val root: JSONObject) {
         val readVideoIds = readIds(videoReads)
         val readArticleIds = readIds(articleReads)
         val feeds = rss?.optJSONObject("feeds")
+        val syncedFeeds = mutableListOf<SyncedFeed>()
+        if (feeds != null) {
+            for (feedKey in feeds.keys()) {
+                val obj = feeds.optJSONObject(feedKey) ?: continue
+                if (optLong(obj, "deletedAt") > 0L) continue
+                val feedUrl = obj.optString("feedUrl", "").trim()
+                if (feedUrl.isEmpty()) continue
+                val id = obj.optString("id", feedKey).ifEmpty { feedKey }
+                val title = obj.optString("customTitle", "")
+                    .ifEmpty { obj.optString("title", "") }
+                    .ifEmpty { feedUrl }
+                syncedFeeds += SyncedFeed(
+                    id = id,
+                    title = title,
+                    feedUrl = feedUrl,
+                    siteUrl = obj.optString("siteUrl", "").trim(),
+                )
+            }
+        }
 
         // Every article id in the read vector is an article this device knows
         // about; readArticleIds is the subset already read. The list is read
@@ -105,6 +140,7 @@ class SyncFile internal constructor(private val root: JSONObject) {
                 .map { it.first },
             readVideoIds = readVideoIds,
             readArticleIds = readArticleIds,
+            feeds = syncedFeeds.sortedBy { it.title.lowercase() },
         )
     }
 

@@ -182,6 +182,25 @@ class SyncFileTest {
     }
 
     @Test
+    fun feedRecordsCarryTheSiteUrlUsedToResolveArticleLinks() {
+        val file = SyncFile.parse(
+            """
+            {"schemaVersion":1,"deviceID":"mac","updatedAt":1000,
+             "groups":{},"channels":{},"readStates":{},"favorites":{},
+             "rss":{"schemaVersion":1,"deviceId":"mac","updatedAt":1000,
+               "feeds":{
+                 "feed:1":{"id":"feed:1","title":"Blog","feedUrl":"https://example.com/feed.xml","siteUrl":"https://example.com/blog/","updatedAt":1000},
+                 "feed:2":{"id":"feed:2","title":"Bare","feedUrl":"https://bare.example.com/rss","updatedAt":1000}},
+               "readStates":{}}}
+            """.trimIndent(),
+        )
+
+        val feeds = file.snapshot().feeds.associateBy { it.id }
+        assertEquals("https://example.com/blog/", feeds.getValue("feed:1").siteUrl)
+        assertEquals("", feeds.getValue("feed:2").siteUrl)
+    }
+
+    @Test
     fun absentRssSectionLoadsEmptyAndCanBeCreated() {
         val oldFile = """
             {"schemaVersion":1,"deviceID":"macbook01","updatedAt":1000,"groups":{},
