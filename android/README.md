@@ -74,6 +74,7 @@ android/
       MainActivity.kt           enableEdgeToEdge() + setContent
       VersionLabel.kt           build caption formatting (the unit-tested seam)
       data/SyncFile.kt          lossless view over youtube-reader-sync.json + MergeSync
+      data/SyncCycle.kt         read/merge pass over the tree: quarantine, staged write
       data/SyncRepository.kt    SAF tree, serialized read-merge-write cycles
       ui/Theme.kt               MaterialExpressiveTheme + MotionScheme.expressive()
       ui/AppRoot.kt             destination shell, filtered workspace state, detail overlays

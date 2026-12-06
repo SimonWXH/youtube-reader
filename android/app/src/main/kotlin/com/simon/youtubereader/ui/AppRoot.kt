@@ -26,6 +26,7 @@ import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -279,31 +280,31 @@ fun AppRoot(
                 },
         ) {
             val currentSnapshot = snapshot
-            if (detailVideoId != null && currentSnapshot != null) {
-                val video = currentSnapshot.videos.firstOrNull { it.id == detailVideoId }
-                if (video != null) {
+            if (currentSnapshot != null) {
+                val openVideo = currentSnapshot.videos.firstOrNull { it.id == detailVideoId }
+                val openArticle = currentSnapshot.articles.firstOrNull { it.id == detailArticleId }
+
+                LaunchedEffect(currentSnapshot, detailVideoId, detailArticleId) {
+                    if (detailVideoId != null && openVideo == null) detailVideoId = null
+                    if (detailArticleId != null && openArticle == null) detailArticleId = null
+                }
+
+                if (openVideo != null) {
                     VideoDetailScreen(
-                        video = video,
-                        isRead = currentSnapshot.readVideoIds.contains(video.id),
+                        video = openVideo,
+                        isRead = currentSnapshot.readVideoIds.contains(openVideo.id),
                         snackbarHostState = snackbarHostState,
                         onBack = { detailVideoId = null },
-                        onMarkRead = { markVideoRead(video.id) },
+                        onMarkRead = { markVideoRead(openVideo.id) },
                     )
-                } else {
-                    detailVideoId = null
-                }
-            } else if (detailArticleId != null && currentSnapshot != null) {
-                val article = currentSnapshot.articles.firstOrNull { it.id == detailArticleId }
-                if (article != null) {
+                } else if (openArticle != null) {
                     ArticleDetailScreen(
-                        article = article,
-                        isRead = currentSnapshot.readArticleIds.contains(article.id),
+                        article = openArticle,
+                        isRead = currentSnapshot.readArticleIds.contains(openArticle.id),
                         snackbarHostState = snackbarHostState,
                         onBack = { detailArticleId = null },
-                        onMarkRead = { markArticleRead(article.id) },
+                        onMarkRead = { markArticleRead(openArticle.id) },
                     )
-                } else {
-                    detailArticleId = null
                 }
             }
         }

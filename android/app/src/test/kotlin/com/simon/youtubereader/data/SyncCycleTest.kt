@@ -32,17 +32,29 @@ class SyncCycleTest {
         val cycle = planSyncCycle(listOf(SyncDocument(main, "")))
 
         assertNull(cycle.file)
-        assertFalse(cycle.unreadable)
+        assertFalse(cycle.unreadableMain)
         assertEquals(listOf(main), cycle.sources)
         assertEquals(main, cycle.quarantine)
         assertTrue(cycle.deletable.isEmpty())
     }
 
     @Test
-    fun documentThatCouldNotBeReadBlocksEveryWrite() {
+    fun unreadableMainDocumentBlocksTheWrite() {
         val cycle = planSyncCycle(listOf(SyncDocument(main, null), SyncDocument(conflict, oneFavorite)))
 
-        assertTrue(cycle.unreadable)
+        assertTrue(cycle.unreadableMain)
+        assertNull(cycle.quarantine)
+    }
+
+    @Test
+    fun unreadableCopyIsSkippedWithoutBlockingTheWriteOrBeingDeleted() {
+        val cycle = planSyncCycle(listOf(SyncDocument(main, oneFavorite), SyncDocument(conflict, null)))
+
+        assertFalse(cycle.unreadableMain)
+        val merged = cycle.file
+        assertNotNull(merged)
+        assertEquals(listOf("vid-1"), merged!!.snapshot().videos.map { it.id })
+        assertTrue(cycle.deletable.isEmpty())
     }
 
     @Test

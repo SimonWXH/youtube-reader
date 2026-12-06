@@ -100,11 +100,10 @@ class SyncRepository(private val context: Context) {
                 val cycle = planSyncCycle(readSources(listDocuments(tree)))
                 val file = cycle.file
                 when {
-                    cycle.unreadable -> SyncLoadResult.Error("Could not read the sync file")
                     file != null -> SyncLoadResult.Success(file)
                     cycle.sources.isEmpty() -> SyncLoadResult.MissingFile
-                    // An unparseable document is absent, as macOS treats it; the
-                    // next write sets it aside and starts from a fresh state.
+                    // Nothing parses: the documents count as absent, as macOS
+                    // treats them; the next write sets them aside and replaces them.
                     else -> SyncLoadResult.Success(SyncFile.empty(deviceId))
                 }
             } catch (e: Exception) {
@@ -128,7 +127,7 @@ class SyncRepository(private val context: Context) {
                 if (tree == null || !hasPermission) return@withContext Result.failure(IllegalStateException("No sync directory"))
                 val documents = listDocuments(tree)
                 val cycle = planSyncCycle(readSources(documents))
-                if (cycle.unreadable) return@withContext Result.failure(SyncFileUnreadableException())
+                if (cycle.unreadableMain) return@withContext Result.failure(SyncFileUnreadableException())
 
                 val quarantine = cycle.quarantine
                 if (quarantine != null) {
