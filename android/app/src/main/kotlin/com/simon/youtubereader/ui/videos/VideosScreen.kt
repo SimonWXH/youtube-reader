@@ -131,7 +131,7 @@ fun VideosScreen(
             Status.EmptySetup -> StatePane(
                 icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
                 title = stringResource(R.string.empty_setup_title),
-                body = stringResource(R.string.empty_setup_body),
+                body = stringResource(R.string.empty_setup_body_videos),
                 primaryLabel = stringResource(R.string.action_choose_folder),
                 onPrimary = onChooseFolder,
             )
