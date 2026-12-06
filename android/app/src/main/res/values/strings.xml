@@ -36,6 +36,7 @@
     <string name="empty_filtered_rss_body">Clear the search or filters to see every article.</string>
     <string name="show_all_articles">Show all</string>
     <string name="rss_feed_errors_title">Some feeds failed to refresh</string>
+    <string name="rss_unsupported_format">JSON Feed is not supported yet.</string>
     <string name="rss_all_feeds_failed_title">Could not refresh RSS feeds</string>
     <string name="rss_all_feeds_failed_body">Check your connection, then try again.</string>
     <string name="error_sync_title">Could not load the sync file</string>

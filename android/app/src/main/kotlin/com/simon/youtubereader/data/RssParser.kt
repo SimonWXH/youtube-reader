@@ -5,13 +5,16 @@ import org.w3c.dom.Node
 import org.xml.sax.InputSource
 import java.io.StringReader
 import java.net.URI
+import java.nio.charset.Charset
 import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import javax.xml.parsers.DocumentBuilderFactory
 
-class RssParseException(message: String, cause: Throwable? = null) : Exception(message, cause)
+open class RssParseException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+class RssUnsupportedFormatException(message: String) : RssParseException(message)
 
 data class ParsedArticle(
     val id: String,
@@ -52,16 +55,19 @@ object RssParser {
     private val htmlTagRegex = Regex("""<[^>]+>""")
     private val whitespaceRegex = Regex("""\s+""")
     private val numericEntityRegex = Regex("""&#(x?[0-9a-fA-F]+);""")
+    private val xmlEncodingRegex = Regex("""encoding\s*=\s*["']([A-Za-z0-9._:-]+)["']""", RegexOption.IGNORE_CASE)
 
     fun parse(
-        xml: String,
+        body: ByteArray,
+        charset: String?,
         feedId: String,
         fallbackSourceTitle: String,
         feedUrl: String,
         siteUrl: String,
     ): ParsedFeed {
-        val trimmed = xml.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        val trimmed = decode(body, charset).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
         if (trimmed.isEmpty()) throw RssParseException("Empty feed response")
+        if (trimmed.startsWith("{")) throw RssUnsupportedFormatException("JSON Feed is not supported yet")
 
         val doc = try {
             val factory = DocumentBuilderFactory.newInstance().apply {
@@ -261,6 +267,35 @@ object RssParser {
         val path = url.substringBefore('?').substringBefore('#').lowercase()
         return path.endsWith(".jpg") || path.endsWith(".jpeg") ||
             path.endsWith(".png") || path.endsWith(".webp") || path.endsWith(".gif")
+    }
+
+    /**
+     * Decodes a feed body the way gofeed's charset reader does: a BOM wins, then
+     * the XML declaration's `encoding`, then the response `Content-Type` charset,
+     * and UTF-8 when nothing is declared.
+     */
+    private fun decode(body: ByteArray, charset: String?): String {
+        val name = bomCharset(body) ?: declaredXmlCharset(body) ?: charset?.takeIf { it.isNotBlank() } ?: "UTF-8"
+        val selected = try {
+            Charset.forName(name)
+        } catch (_: Exception) {
+            Charsets.UTF_8
+        }
+        return String(body, selected)
+    }
+
+    private fun bomCharset(body: ByteArray): String? = when {
+        body.size >= 3 && body[0] == 0xEF.toByte() && body[1] == 0xBB.toByte() && body[2] == 0xBF.toByte() -> "UTF-8"
+        body.size >= 2 && body[0] == 0xFE.toByte() && body[1] == 0xFF.toByte() -> "UTF-16BE"
+        body.size >= 2 && body[0] == 0xFF.toByte() && body[1] == 0xFE.toByte() -> "UTF-16LE"
+        else -> null
+    }
+
+    private fun declaredXmlCharset(body: ByteArray): String? {
+        val head = String(body, 0, minOf(body.size, 512), Charsets.ISO_8859_1)
+        val declarationEnd = head.indexOf("?>")
+        if (declarationEnd < 0) return null
+        return xmlEncodingRegex.find(head.substring(0, declarationEnd))?.groupValues?.get(1)
     }
 
     private fun feedBase(feedUrl: String, siteUrl: String, parsedSiteLink: String): String {

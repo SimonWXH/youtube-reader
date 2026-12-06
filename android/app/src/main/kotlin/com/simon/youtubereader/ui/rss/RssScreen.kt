@@ -69,6 +69,7 @@ fun RssScreen(
     val snapshot = state.snapshot
     val readIds = snapshot?.readArticleIds.orEmpty()
     val articles = state.articles
+    val unsupportedFormatLabel = stringResource(R.string.rss_unsupported_format)
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -188,7 +189,9 @@ fun RssScreen(
                             },
                             title = stringResource(R.string.rss_all_feeds_failed_title),
                             body = stringResource(R.string.rss_all_feeds_failed_body),
-                            reason = state.rssFeedErrors.joinToString("\n") { "${it.feedTitle}: ${it.message}" },
+                            reason = state.rssFeedErrors.joinToString("\n") {
+                                feedErrorLine(it, unsupportedFormatLabel)
+                            },
                             primaryLabel = stringResource(R.string.action_retry),
                             onPrimary = onRefresh,
                         )
@@ -212,6 +215,7 @@ fun RssScreen(
                             item(key = "rss-feed-errors") {
                                 FeedErrorsBanner(
                                     errors = state.rssFeedErrors,
+                                    unsupportedFormatLabel = unsupportedFormatLabel,
                                     onRetry = onRefresh,
                                 )
                             }
@@ -231,9 +235,13 @@ fun RssScreen(
     }
 }
 
+private fun feedErrorLine(error: FeedError, unsupportedFormatLabel: String): String =
+    "${error.feedTitle}: " + if (error.unsupportedFormat) unsupportedFormatLabel else error.message
+
 @Composable
 private fun FeedErrorsBanner(
     errors: List<FeedError>,
+    unsupportedFormatLabel: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -264,7 +272,7 @@ private fun FeedErrorsBanner(
                     style = MaterialTheme.typography.labelLarge,
                 )
                 Text(
-                    text = errors.joinToString(" · ") { "${it.feedTitle}: ${it.message}" },
+                    text = errors.joinToString(" · ") { feedErrorLine(it, unsupportedFormatLabel) },
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,

@@ -8,6 +8,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.nio.charset.Charset
 
 class RssRepositoryTest {
 
@@ -37,7 +38,8 @@ class RssRepositoryTest {
                     feed1.feedUrl -> when (step) {
                         0 -> RssTransport.HttpResult(
                             code = 200,
-                            body = rssXml(listOf(Triple("g1", "First", "Sun, 06 Dec 2026 01:00:00 +0000"))),
+                            body = rssXml(listOf(Triple("g1", "First", "Sun, 06 Dec 2026 01:00:00 +0000")))
+                                .toByteArray(),
                             etag = "\"v1\"",
                             lastModified = "Sun, 06 Dec 2026 01:00:00 GMT",
                         )
@@ -46,7 +48,7 @@ class RssRepositoryTest {
                     }
                     feed2.feedUrl -> when (step) {
                         0 -> RssTransport.HttpResult(404, null, null, null)
-                        1 -> RssTransport.HttpResult(200, "<broken", null, null)
+                        1 -> RssTransport.HttpResult(200, "<broken".toByteArray(), null, null)
                         else -> RssTransport.HttpResult(500, null, null, null)
                     }
                     else -> error("Unexpected url $url")
@@ -87,7 +89,8 @@ class RssRepositoryTest {
             override fun get(url: String, etag: String?, lastModified: String?) =
                 RssTransport.HttpResult(
                     code = 200,
-                    body = rssXml(listOf(Triple("g1", "First", "Sun, 06 Dec 2026 01:00:00 +0000"))),
+                    body = rssXml(listOf(Triple("g1", "First", "Sun, 06 Dec 2026 01:00:00 +0000")))
+                        .toByteArray(),
                     etag = null,
                     lastModified = null,
                 )
@@ -104,6 +107,41 @@ class RssRepositoryTest {
     }
 
     @Test
+    fun decodesNonUtf8FeedBodiesFromTheDeclaredCharset() = runBlocking {
+        val cacheFile = File(tempFolder.root, "rss_cache.json")
+        val xml = """<?xml version="1.0" encoding="gbk"?><rss version="2.0"><channel><title>中文来源</title><item><guid>g1</guid><title>第一篇</title></item></channel></rss>"""
+        val transport = object : RssTransport {
+            override fun get(url: String, etag: String?, lastModified: String?) =
+                RssTransport.HttpResult(200, xml.toByteArray(Charset.forName("GBK")), null, null, "GBK")
+        }
+        val repo = RssRepository(RssLocalStore(cacheFile), RssFetcher(transport))
+
+        val article = repo.refresh(listOf(feed1)).articles.single()
+        assertEquals("第一篇", article.title)
+    }
+
+    @Test
+    fun flagsJsonFeedsAsUnsupportedInsteadOfMalformed() = runBlocking {
+        val cacheFile = File(tempFolder.root, "rss_cache.json")
+        val jsonFeed = """{"version":"https://jsonfeed.org/version/1.1","title":"JSON","items":[]}"""
+        val transport = object : RssTransport {
+            override fun get(url: String, etag: String?, lastModified: String?) =
+                RssTransport.HttpResult(200, jsonFeed.toByteArray(), null, null, "utf-8")
+        }
+        val repo = RssRepository(RssLocalStore(cacheFile), RssFetcher(transport))
+
+        val snapshot = repo.refresh(listOf(feed1))
+        assertTrue(snapshot.articles.isEmpty())
+        val error = snapshot.feedErrors.single()
+        assertTrue(error.unsupportedFormat)
+        assertEquals("feed:1", error.feedId)
+
+        val restarted = RssRepository(RssLocalStore(cacheFile), RssFetcher(transport))
+            .loadCached(listOf(feed1))
+        assertTrue(restarted.feedErrors.single().unsupportedFormat)
+    }
+
+    @Test
     fun enforcesPerFeedCapKeepingNewestArticles() = runBlocking {
         val cacheFile = File(tempFolder.root, "rss_cache.json")
         val items = (1..5).map { idx ->
@@ -111,7 +149,7 @@ class RssRepositoryTest {
         }
         val transport = object : RssTransport {
             override fun get(url: String, etag: String?, lastModified: String?) =
-                RssTransport.HttpResult(200, rssXml(items), null, null)
+                RssTransport.HttpResult(200, rssXml(items).toByteArray(), null, null)
         }
         val store = RssLocalStore(cacheFile, maxArticlesPerFeed = 3)
         val repo = RssRepository(store, RssFetcher(transport))

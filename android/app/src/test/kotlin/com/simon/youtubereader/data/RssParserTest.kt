@@ -3,6 +3,7 @@ package com.simon.youtubereader.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.charset.Charset
 
 class RssParserTest {
 
@@ -33,7 +34,7 @@ class RssParserTest {
             </rss>
         """.trimIndent()
 
-        val parsed = RssParser.parse(xml, feedId, "Custom Feed", "https://example.com/feed.xml", "")
+        val parsed = RssParser.parse(xml.encodeToByteArray(), null, feedId, "Custom Feed", "https://example.com/feed.xml", "")
         assertEquals("Example RSS", parsed.title)
         assertEquals(1, parsed.articles.size)
         val art = parsed.articles.single()
@@ -66,7 +67,7 @@ class RssParserTest {
             </feed>
         """.trimIndent()
 
-        val parsed = RssParser.parse(xml, feedId, "", "https://example.com/feed.xml", "")
+        val parsed = RssParser.parse(xml.encodeToByteArray(), null, feedId, "", "https://example.com/feed.xml", "")
         assertEquals("Atom Feed", parsed.title)
         assertEquals(1, parsed.articles.size)
         val art = parsed.articles.single()
@@ -97,7 +98,7 @@ class RssParserTest {
             </rdf:RDF>
         """.trimIndent()
 
-        val parsed = RssParser.parse(xml, feedId, "", "https://example.com/feed.xml", "")
+        val parsed = RssParser.parse(xml.encodeToByteArray(), null, feedId, "", "https://example.com/feed.xml", "")
         assertEquals("RDF Feed", parsed.title)
         assertEquals(1, parsed.articles.size)
         val art = parsed.articles.single()
@@ -128,7 +129,7 @@ class RssParserTest {
             </rss>
         """.trimIndent()
 
-        val parsed = RssParser.parse(xml, feedId, "", "https://example.com/feed.xml", "")
+        val parsed = RssParser.parse(xml.encodeToByteArray(), null, feedId, "", "https://example.com/feed.xml", "")
         assertEquals(
             listOf("https://example.com/blog/post/1", "https://example.com/blog/post/2"),
             parsed.articles.map { it.link },
@@ -137,7 +138,7 @@ class RssParserTest {
         assertEquals("art:feed:7a775db75c1d6d17:bef8d1064f359a80", first.id)
         assertEquals("https://example.com/blog/post/cover.png", first.heroImageUrl)
 
-        val mirrored = RssParser.parse(xml, feedId, "", "https://example.com/feed.xml", "https://mirror.example.com/")
+        val mirrored = RssParser.parse(xml.encodeToByteArray(), null, feedId, "", "https://example.com/feed.xml", "https://mirror.example.com/")
         assertEquals(
             listOf("https://mirror.example.com/blog/post/1", "https://mirror.example.com/post/2"),
             mirrored.articles.map { it.link },
@@ -157,17 +158,63 @@ class RssParserTest {
             </feed>
         """.trimIndent()
 
-        val parsed = RssParser.parse(xml, feedId, "", "https://example.com/atom.xml", "")
+        val parsed = RssParser.parse(xml.encodeToByteArray(), null, feedId, "", "https://example.com/atom.xml", "")
         assertEquals("https://example.com/posts/2", parsed.articles.single().link)
+    }
+
+    @Test
+    fun decodesBodyUsingTheXmlDeclarationCharset() {
+        val xml = """
+            <?xml version="1.0" encoding="gbk"?>
+            <rss version="2.0"><channel><title>中文订阅</title><item><guid>g1</guid><title>标题</title></item></channel></rss>
+        """.trimIndent()
+
+        val parsed = RssParser.parse(
+            xml.toByteArray(Charset.forName("GBK")),
+            null,
+            feedId,
+            "",
+            "https://example.com/feed.xml",
+            "",
+        )
+        assertEquals("中文订阅", parsed.title)
+        assertEquals("标题", parsed.articles.single().title)
+    }
+
+    @Test
+    fun decodesBodyUsingTheContentTypeCharsetWhenUndeclared() {
+        val xml = """<rss version="2.0"><channel><title>café</title></channel></rss>"""
+
+        val parsed = RssParser.parse(
+            xml.toByteArray(Charset.forName("ISO-8859-1")),
+            "ISO-8859-1",
+            feedId,
+            "",
+            "https://example.com/feed.xml",
+            "",
+        )
+        assertEquals("café", parsed.title)
+    }
+
+    @Test(expected = RssUnsupportedFormatException::class)
+    fun reportsJsonFeedAsUnsupportedFormat() {
+        RssParser.parse(
+            """{"version":"https://jsonfeed.org/version/1.1","title":"JSON Feed","items":[]}""".toByteArray(),
+            null,
+            feedId,
+            "",
+            "https://example.com/feed.json",
+            "",
+        )
     }
 
     @Test(expected = RssParseException::class)
     fun throwsOnMalformedXml() {
-        RssParser.parse("<rss><channel><item><title>unclosed", feedId, "Broken", "https://example.com/feed.xml", "")
+        RssParser.parse("<rss><channel><item><title>unclosed".toByteArray(), null, feedId, "Broken", "https://example.com/feed.xml", "")
     }
 
     @Test(expected = RssParseException::class)
     fun throwsOnUnsupportedRootElement() {
-        RssParser.parse("<html><body>Not a feed</body></html>", feedId, "Html", "https://example.com/feed.xml", "")
+        RssParser.parse("<html><body>Not a feed</body></html>".toByteArray(), null, feedId, "Html", "https://example.com/feed.xml", "")
     }
 }

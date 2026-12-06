@@ -12,6 +12,7 @@ data class FeedError(
     val feedId: String,
     val feedTitle: String,
     val message: String,
+    val unsupportedFormat: Boolean = false,
 )
 
 data class RssCacheSnapshot(
@@ -88,6 +89,7 @@ class RssLocalStore(
                             lastModified = outcome.lastModified,
                             lastFetchedAt = nowMillis,
                             lastError = null,
+                            unsupportedFormat = false,
                             articles = capped,
                         )
                     }
@@ -96,12 +98,14 @@ class RssLocalStore(
                         title = feed.title.ifBlank { existing.title },
                         lastFetchedAt = nowMillis,
                         lastError = null,
+                        unsupportedFormat = false,
                     )
                     is FeedFetchOutcome.Failed -> existing.copy(
                         feedUrl = feed.feedUrl,
                         title = feed.title.ifBlank { existing.title },
                         lastFetchedAt = nowMillis,
                         lastError = outcome.message,
+                        unsupportedFormat = outcome.unsupportedFormat,
                     )
                 }
                 entries[feed.id] = updated
@@ -143,6 +147,7 @@ class RssLocalStore(
                     feedId = feed.id,
                     feedTitle = resolvedSource.ifBlank { feed.feedUrl },
                     message = err,
+                    unsupportedFormat = entry.unsupportedFormat,
                 )
             }
         }
@@ -186,6 +191,7 @@ class RssLocalStore(
                             lastModified = obj.optString("lastModified", "").ifEmpty { null },
                             lastFetchedAt = obj.optLong("lastFetchedAt", 0L),
                             lastError = obj.optString("lastError", "").ifEmpty { null },
+                            unsupportedFormat = obj.optBoolean("unsupportedFormat", false),
                             articles = articles,
                         )
                     }
@@ -225,6 +231,7 @@ class RssLocalStore(
             if (!entry.etag.isNullOrBlank()) obj.put("etag", entry.etag)
             if (!entry.lastModified.isNullOrBlank()) obj.put("lastModified", entry.lastModified)
             if (!entry.lastError.isNullOrBlank()) obj.put("lastError", entry.lastError)
+            if (entry.unsupportedFormat) obj.put("unsupportedFormat", true)
             feedsObj.put(feedId, obj)
         }
         val root = JSONObject()
@@ -247,6 +254,7 @@ class RssLocalStore(
         val lastModified: String? = null,
         val lastFetchedAt: Long = 0L,
         val lastError: String? = null,
+        val unsupportedFormat: Boolean = false,
         val articles: List<ParsedArticle> = emptyList(),
     )
 

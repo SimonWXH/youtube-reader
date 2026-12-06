@@ -20,6 +20,7 @@ sealed interface FeedFetchOutcome {
 
     data class Failed(
         val message: String,
+        val unsupportedFormat: Boolean = false,
     ) : FeedFetchOutcome
 }
 
@@ -28,9 +29,10 @@ interface RssTransport {
 
     data class HttpResult(
         val code: Int,
-        val body: String?,
+        val body: ByteArray?,
         val etag: String?,
         val lastModified: String?,
+        val charset: String? = null,
     )
 }
 
@@ -76,7 +78,7 @@ class HttpRssTransport(
                     )
                 }
                 val body = if (code in 200..299) {
-                    readLimitedUtf8(connection.inputStream, maxBodyBytes)
+                    readLimited(connection.inputStream, maxBodyBytes)
                 } else {
                     null
                 }
@@ -85,6 +87,7 @@ class HttpRssTransport(
                     body = body,
                     etag = connection.getHeaderField("ETag")?.trim()?.ifEmpty { null },
                     lastModified = connection.getHeaderField("Last-Modified")?.trim()?.ifEmpty { null },
+                    charset = declaredCharset(connection.contentType),
                 )
             } finally {
                 connection.disconnect()
@@ -92,7 +95,7 @@ class HttpRssTransport(
         }
     }
 
-    private fun readLimitedUtf8(stream: InputStream, maxBytes: Int): String {
+    private fun readLimited(stream: InputStream, maxBytes: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(8192)
         var total = 0
@@ -107,7 +110,18 @@ class HttpRssTransport(
                 out.write(buf, 0, n)
             }
         }
-        return out.toString(Charsets.UTF_8.name())
+        return out.toByteArray()
+    }
+
+    /** The `charset` parameter of the response `Content-Type`, if the server declared one. */
+    private fun declaredCharset(contentType: String?): String? {
+        if (contentType == null) return null
+        for (param in contentType.split(';')) {
+            val pair = param.trim()
+            if (!pair.startsWith("charset=", ignoreCase = true)) continue
+            return pair.substringAfter('=').trim().trim('"').ifEmpty { null }
+        }
+        return null
     }
 
     companion object {
@@ -129,8 +143,15 @@ class RssFetcher(
             when {
                 response.code == HttpURLConnection.HTTP_NOT_MODIFIED -> FeedFetchOutcome.NotModified
                 response.code in 200..299 -> {
-                    val xml = response.body.orEmpty()
-                    val parsed = RssParser.parse(xml, feed.id, feed.title, feed.feedUrl, feed.siteUrl)
+                    val body = response.body ?: ByteArray(0)
+                    val parsed = RssParser.parse(
+                        body,
+                        response.charset,
+                        feed.id,
+                        feed.title,
+                        feed.feedUrl,
+                        feed.siteUrl,
+                    )
                     FeedFetchOutcome.Updated(
                         etag = response.etag,
                         lastModified = response.lastModified,
@@ -139,6 +160,8 @@ class RssFetcher(
                 }
                 else -> FeedFetchOutcome.Failed(message = "HTTP ${response.code}")
             }
+        } catch (e: RssUnsupportedFormatException) {
+            FeedFetchOutcome.Failed(message = e.message ?: "Unsupported feed format", unsupportedFormat = true)
         } catch (e: RssParseException) {
             FeedFetchOutcome.Failed(message = e.message ?: "Malformed XML")
         } catch (e: IOException) {

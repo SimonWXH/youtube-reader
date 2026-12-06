@@ -206,10 +206,10 @@ fun AppRoot(
         return if (total > 0 && matching == 0) state.copy(status = Status.FilteredEmpty) else state
     }
 
-    suspend fun reportRead(result: Result<Unit>) {
+    suspend fun reportRead(result: Result<Unit>, confirm: Boolean) {
         if (result.isSuccess) {
             reload()
-            snackbarHostState.showSnackbar(readDoneLabel)
+            if (confirm) snackbarHostState.showSnackbar(readDoneLabel)
         } else {
             val label = if (result.exceptionOrNull() is SyncFileUnreadableException) {
                 syncUnreadableLabel
@@ -221,11 +221,11 @@ fun AppRoot(
     }
 
     fun markVideoRead(id: String) {
-        scope.launch { reportRead(repository.markVideoRead(id)) }
+        scope.launch { reportRead(repository.markVideoRead(id), confirm = true) }
     }
 
-    fun markArticleRead(id: String) {
-        scope.launch { reportRead(repository.markArticleRead(id)) }
+    fun markArticleRead(id: String, confirm: Boolean = true) {
+        scope.launch { reportRead(repository.markArticleRead(id), confirm) }
     }
 
     Scaffold(
@@ -291,7 +291,7 @@ fun AppRoot(
                     onOpenArticle = { id ->
                         detailArticleId = id
                         if (snapshot?.readArticleIds?.contains(id) != true) {
-                            markArticleRead(id)
+                            markArticleRead(id, confirm = false)
                         }
                     },
                     onChooseFolder = onPickFolder,
