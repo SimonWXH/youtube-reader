@@ -20,7 +20,8 @@
 
     <!-- Empty, error and offline states -->
     <string name="empty_setup_title">Set up your sync folder</string>
-    <string name="empty_setup_body">Choose the folder that holds youtube-reader-sync.json to read videos and RSS read history from your Mac.</string>
+    <string name="empty_setup_body_videos">Choose the folder that holds youtube-reader-sync.json, your shared file for videos favorited on your Mac and read state.</string>
+    <string name="empty_setup_body_rss">Choose the folder that holds youtube-reader-sync.json, your shared file for subscriptions and read state.</string>
     <string name="action_choose_folder">Choose folder</string>
     <string name="empty_videos_title">No videos yet</string>
     <string name="empty_videos_body">Videos favorited on your Mac appear here after the sync folder is set.</string>

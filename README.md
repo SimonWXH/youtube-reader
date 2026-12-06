@@ -1,6 +1,6 @@
 # Build / MyGo
 
-YouTube Reader is a macOS app (the Android client skeleton lives in [`android/`](android/README.md)). The macOS app is built with Go 1.27+ and MyGo v0.10.0 native UI (`github.com/egoist/mygo/ui`). There is no frontend, webview, HTML or JavaScript in the app.
+YouTube Reader is a macOS app (the Android client lives in [`android/`](android/README.md)). The macOS app is built with Go 1.27+ and MyGo v0.10.0 native UI (`github.com/egoist/mygo/ui`). There is no frontend, webview, HTML or JavaScript in the app.
 
 ## Requirements
 

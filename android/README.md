@@ -6,12 +6,14 @@ and this client stay independent.
 
 What ships today is the V1 vertical slice: the Videos and RSS lists and their
 detail screens read `youtube-reader-sync.json` from a folder you grant through
-the Storage Access Framework, and marking a video read writes the same
-cross-device read record the macOS client reads back. RSS is a mirror of the
-read state the Mac syncs - article bodies never travel in the sync file, so
-there is nothing to fetch and nothing to mark unread here. `Read Later` and
-`WeChat Notes` remain settings placeholders, and no YouTube Data API request is
-made from the phone.
+the Storage Access Framework, and marking a video or an article read writes the
+same cross-device read record the macOS client reads back. The Mac publishes the
+RSS subscription list in `rss.feeds` and the phone fetches those feeds itself
+with conditional requests, keeping the article bodies in a local cache. Only
+that list and the read state travel through the sync file, a read is never
+taken back, so there is no mark-unread here. `Read Later` and `WeChat Notes`
+remain settings placeholders, and no YouTube Data API request is made from the
+phone.
 
 ## Requirements
 
@@ -76,6 +78,7 @@ android/
       data/SyncFile.kt          lossless view over youtube-reader-sync.json + MergeSync
       data/SyncCycle.kt         read/merge pass over the tree: quarantine, staged write
       data/SyncRepository.kt    SAF tree, serialized read-merge-write cycles
+      data/Rss*.kt              feed fetching, parsing, stable ids, article cache
       ui/Theme.kt               MaterialExpressiveTheme + MotionScheme.expressive()
       ui/AppRoot.kt             destination shell, filtered workspace state, detail overlays
       ui/Common.kt              shared state panes, read dot, relative time, thumbnails
