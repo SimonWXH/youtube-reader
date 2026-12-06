@@ -83,11 +83,8 @@ object RssParser {
         val feedTitle = firstChildText(container, "title").ifBlank { fallbackSourceTitle }
         val sourceTitle = fallbackSourceTitle.ifBlank { feedTitle }
 
-        val items = if (channel != null) {
-            childElements(channel, "item")
-        } else {
-            childElements(root, "item")
-        }
+        val items = childElements(root, "item") +
+            if (channel != null) childElements(channel, "item") else emptyList()
 
         val seenIds = HashSet<String>(items.size)
         val articles = ArrayList<ParsedArticle>(items.size)

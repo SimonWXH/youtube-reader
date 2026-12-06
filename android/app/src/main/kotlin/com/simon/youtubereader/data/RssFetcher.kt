@@ -20,7 +20,6 @@ sealed interface FeedFetchOutcome {
 
     data class Failed(
         val message: String,
-        val isNetworkError: Boolean,
     ) : FeedFetchOutcome
 }
 
@@ -138,26 +137,14 @@ class RssFetcher(
                         feed = parsed,
                     )
                 }
-                else -> FeedFetchOutcome.Failed(
-                    message = "HTTP ${response.code}",
-                    isNetworkError = false,
-                )
+                else -> FeedFetchOutcome.Failed(message = "HTTP ${response.code}")
             }
         } catch (e: RssParseException) {
-            FeedFetchOutcome.Failed(
-                message = e.message ?: "Malformed XML",
-                isNetworkError = false,
-            )
+            FeedFetchOutcome.Failed(message = e.message ?: "Malformed XML")
         } catch (e: IOException) {
-            FeedFetchOutcome.Failed(
-                message = e.message?.takeIf { it.isNotBlank() } ?: "Network error",
-                isNetworkError = true,
-            )
+            FeedFetchOutcome.Failed(message = e.message?.takeIf { it.isNotBlank() } ?: "Network error")
         } catch (e: Exception) {
-            FeedFetchOutcome.Failed(
-                message = e.message?.takeIf { it.isNotBlank() } ?: "Unexpected error",
-                isNetworkError = false,
-            )
+            FeedFetchOutcome.Failed(message = e.message?.takeIf { it.isNotBlank() } ?: "Unexpected error")
         }
     }
 }

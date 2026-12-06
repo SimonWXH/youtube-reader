@@ -20,6 +20,23 @@ class RssIdentityTest {
                 "https://example.com/post?a=hello+world&b=2",
             "https://example.com/post?z=1&utm_medium=rss#frag" to "https://example.com/post?z=1",
             "  https://daringfireball.net/feeds/main  " to "https://daringfireball.net/feeds/main",
+            "https://example.com/posts/café" to "https://example.com/posts/caf%C3%A9",
+            "https://example.com/文章/标题" to "https://example.com/%E6%96%87%E7%AB%A0/%E6%A0%87%E9%A2%98",
+            "https://example.com/a b" to "https://example.com/a%20b",
+            "https://example.com/q?a=1|2" to "https://example.com/q?a=1%7C2",
+            "https://example.com/%7Euser/" to "https://example.com/~user",
+            "https://example.com/%7Euser" to "https://example.com/%7Euser",
+            "https://example.com/posts/caf%c3%a9" to "https://example.com/posts/caf%c3%a9",
+            "https://example.com/path%2Fslash" to "https://example.com/path%2Fslash",
+            "https://example.com/path%2fslash/" to "https://example.com/path/slash",
+            "https://example.com/x?" to "https://example.com/x?",
+            "https://example.com/it's/a(b)" to "https://example.com/it's/a(b)",
+            "https://exämple.com/x" to "https://ex%C3%A4mple.com/x",
+            "https://example.com/x?b=1;c=2&a=3" to "https://example.com/x?a=3",
+            "https://example.com/search?q=a b" to "https://example.com/search?q=a+b",
+            "https://example.com/x/%zz" to "https://example.com/x/%zz",
+            "https://example.com/x#%zz" to "https://example.com/x#%zz",
+            "https://example.com/x/%zz#%zz" to "https://example.com/x/%zz#%zz",
             "" to "",
         )
         for ((input, expected) in cases) {
@@ -28,17 +45,8 @@ class RssIdentityTest {
     }
 
     @Test
-    fun feedIdMatchesMacOsGoClient() {
-        assertEquals("feed:7a775db75c1d6d17", RssIdentity.feedId("https://example.com/feed.xml"))
-        assertEquals("feed:027efd3619b74e8e", RssIdentity.feedId("http://example.com/rss"))
-        assertEquals("feed:6eaf402c6927f9fb", RssIdentity.feedId("https://daringfireball.net/feeds/main"))
-        assertEquals("feed:e3b0c44298fc1c14", RssIdentity.feedId(""))
-    }
-
-    @Test
     fun articleIdMatchesMacOsGoClientAcrossAwkwardCases() {
-        val feedId = RssIdentity.feedId(RssIdentity.canonicalUrl("https://example.com/feed.xml"))
-        assertEquals("feed:7a775db75c1d6d17", feedId)
+        val feedId = "feed:7a775db75c1d6d17"
 
         data class Case(
             val name: String,

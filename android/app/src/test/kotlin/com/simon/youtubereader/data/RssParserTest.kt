@@ -79,6 +79,34 @@ class RssParserTest {
         assertEquals("https://example.com/images/cover.png", art.heroImageUrl)
     }
 
+    @Test
+    fun parsesRss10RdfItemsThatAreSiblingsOfChannel() {
+        val xml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+                     xmlns="http://purl.org/rss/1.0/"
+                     xmlns:dc="http://purl.org/dc/elements/1.1/">
+              <channel rdf:about="https://example.com/">
+                <title>RDF Feed</title>
+              </channel>
+              <item rdf:about="https://example.com/1">
+                <title>One</title>
+                <link>https://example.com/1</link>
+                <dc:date>2026-12-04T08:00:00Z</dc:date>
+              </item>
+            </rdf:RDF>
+        """.trimIndent()
+
+        val parsed = RssParser.parse(xml, feedId, "")
+        assertEquals("RDF Feed", parsed.title)
+        assertEquals(1, parsed.articles.size)
+        val art = parsed.articles.single()
+        assertEquals("art:feed:7a775db75c1d6d17:f2f9784142e4d11e", art.id)
+        assertEquals("One", art.title)
+        assertEquals("https://example.com/1", art.link)
+        assertEquals("2026-12-04T08:00:00Z", art.publishedAt)
+    }
+
     @Test(expected = RssParseException::class)
     fun throwsOnMalformedXml() {
         RssParser.parse("<rss><channel><item><title>unclosed", feedId, "Broken")

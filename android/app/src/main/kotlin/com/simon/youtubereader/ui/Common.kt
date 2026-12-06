@@ -29,6 +29,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -187,9 +188,13 @@ private object ThumbnailCache {
     }
 }
 
-/** Decode a remote thumbnail without adding an image-loading dependency. */
+/** Decode a remote image without adding an image-loading dependency. */
 @Composable
-fun NetworkThumbnail(url: String, modifier: Modifier = Modifier) {
+fun NetworkThumbnail(
+    url: String,
+    modifier: Modifier = Modifier,
+    placeholderIcon: ImageVector? = Icons.Filled.PlayArrow,
+) {
     val loadedBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, url) {
         val cached = ThumbnailCache.get(url)
         if (cached != null) {
@@ -229,10 +234,10 @@ fun NetworkThumbnail(url: String, modifier: Modifier = Modifier) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-        } else {
+        } else if (placeholderIcon != null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Icon(
-                    Icons.Filled.PlayArrow,
+                    placeholderIcon,
                     contentDescription = null,
                     modifier = Modifier.size(40.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -200,7 +200,7 @@ fun ArticleDetailScreen(
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    NetworkThumbnail(article.heroImageUrl)
+                    NetworkThumbnail(article.heroImageUrl, placeholderIcon = null)
                 }
             }
             Spacer(Modifier.height(16.dp))

@@ -1,7 +1,9 @@
 package com.simon.youtubereader.data
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -10,7 +12,6 @@ data class FeedError(
     val feedId: String,
     val feedTitle: String,
     val message: String,
-    val isNetworkError: Boolean,
 )
 
 data class RssCacheSnapshot(
@@ -33,79 +34,82 @@ class RssLocalStore(
     private val mutex = Mutex()
     private var loaded: MutableMap<String, FeedCacheEntry>? = null
 
-    suspend fun loadSnapshot(feeds: List<SyncedFeed>): RssCacheSnapshot = mutex.withLock {
-        val entries = ensureLoaded()
-        val activeIds = feeds.mapTo(HashSet()) { it.id }
-        if (entries.keys.retainAll(activeIds)) {
-            persistLocked(entries)
+    suspend fun loadSnapshot(feeds: List<SyncedFeed>): RssCacheSnapshot = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val entries = ensureLoaded()
+            val activeIds = feeds.mapTo(HashSet()) { it.id }
+            if (entries.keys.retainAll(activeIds)) {
+                persistLocked(entries)
+            }
+            snapshotLocked(entries, feeds)
         }
-        snapshotLocked(entries, feeds)
     }
 
-    suspend fun headersFor(feedId: String): Pair<String?, String?> = mutex.withLock {
-        val entry = ensureLoaded()[feedId]
-        entry?.etag to entry?.lastModified
+    suspend fun headersFor(feedId: String): Pair<String?, String?> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val entry = ensureLoaded()[feedId]
+            entry?.etag to entry?.lastModified
+        }
     }
 
     suspend fun applyOutcomes(
         feeds: List<SyncedFeed>,
         outcomes: Map<String, FeedFetchOutcome>,
         nowMillis: Long = System.currentTimeMillis(),
-    ): RssCacheSnapshot = mutex.withLock {
-        val entries = ensureLoaded()
-        val activeIds = feeds.mapTo(HashSet()) { it.id }
-        entries.keys.retainAll(activeIds)
+    ): RssCacheSnapshot = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val entries = ensureLoaded()
+            val activeIds = feeds.mapTo(HashSet()) { it.id }
+            entries.keys.retainAll(activeIds)
 
-        for (feed in feeds) {
-            val outcome = outcomes[feed.id] ?: continue
-            val existing = entries[feed.id] ?: FeedCacheEntry(
-                feedId = feed.id,
-                feedUrl = feed.feedUrl,
-                title = feed.title,
-            )
-            val updated = when (outcome) {
-                is FeedFetchOutcome.Updated -> {
-                    val mergedById = LinkedHashMap<String, ParsedArticle>()
-                    for (art in outcome.feed.articles) {
-                        mergedById[art.id] = art
+            for (feed in feeds) {
+                val outcome = outcomes[feed.id] ?: continue
+                val existing = entries[feed.id] ?: FeedCacheEntry(
+                    feedId = feed.id,
+                    feedUrl = feed.feedUrl,
+                    title = feed.title,
+                )
+                val updated = when (outcome) {
+                    is FeedFetchOutcome.Updated -> {
+                        val mergedById = LinkedHashMap<String, ParsedArticle>()
+                        for (art in outcome.feed.articles) {
+                            mergedById[art.id] = art
+                        }
+                        for (art in existing.articles) {
+                            mergedById.putIfAbsent(art.id, art)
+                        }
+                        val capped = mergedById.values
+                            .sortedWith(compareByDescending<ParsedArticle> { it.publishedAtMillis }.thenBy { it.id })
+                            .take(maxArticlesPerFeed)
+                        existing.copy(
+                            feedUrl = feed.feedUrl,
+                            title = feed.title.ifBlank { outcome.feed.title },
+                            etag = outcome.etag,
+                            lastModified = outcome.lastModified,
+                            lastFetchedAt = nowMillis,
+                            lastError = null,
+                            articles = capped,
+                        )
                     }
-                    for (art in existing.articles) {
-                        mergedById.putIfAbsent(art.id, art)
-                    }
-                    val capped = mergedById.values
-                        .sortedWith(compareByDescending<ParsedArticle> { it.publishedAtMillis }.thenBy { it.id })
-                        .take(maxArticlesPerFeed)
-                    existing.copy(
+                    FeedFetchOutcome.NotModified -> existing.copy(
                         feedUrl = feed.feedUrl,
-                        title = feed.title.ifBlank { outcome.feed.title },
-                        etag = outcome.etag,
-                        lastModified = outcome.lastModified,
+                        title = feed.title.ifBlank { existing.title },
                         lastFetchedAt = nowMillis,
                         lastError = null,
-                        isNetworkError = false,
-                        articles = capped,
+                    )
+                    is FeedFetchOutcome.Failed -> existing.copy(
+                        feedUrl = feed.feedUrl,
+                        title = feed.title.ifBlank { existing.title },
+                        lastFetchedAt = nowMillis,
+                        lastError = outcome.message,
                     )
                 }
-                FeedFetchOutcome.NotModified -> existing.copy(
-                    feedUrl = feed.feedUrl,
-                    title = feed.title.ifBlank { existing.title },
-                    lastFetchedAt = nowMillis,
-                    lastError = null,
-                    isNetworkError = false,
-                )
-                is FeedFetchOutcome.Failed -> existing.copy(
-                    feedUrl = feed.feedUrl,
-                    title = feed.title.ifBlank { existing.title },
-                    lastFetchedAt = nowMillis,
-                    lastError = outcome.message,
-                    isNetworkError = outcome.isNetworkError,
-                )
+                entries[feed.id] = updated
             }
-            entries[feed.id] = updated
-        }
 
-        persistLocked(entries)
-        snapshotLocked(entries, feeds)
+            persistLocked(entries)
+            snapshotLocked(entries, feeds)
+        }
     }
 
     private fun snapshotLocked(
@@ -139,7 +143,6 @@ class RssLocalStore(
                     feedId = feed.id,
                     feedTitle = resolvedSource.ifBlank { feed.feedUrl },
                     message = err,
-                    isNetworkError = entry.isNetworkError,
                 )
             }
         }
@@ -183,7 +186,6 @@ class RssLocalStore(
                             lastModified = obj.optString("lastModified", "").ifEmpty { null },
                             lastFetchedAt = obj.optLong("lastFetchedAt", 0L),
                             lastError = obj.optString("lastError", "").ifEmpty { null },
-                            isNetworkError = obj.optBoolean("isNetworkError", false),
                             articles = articles,
                         )
                     }
@@ -219,7 +221,6 @@ class RssLocalStore(
                 .put("feedUrl", entry.feedUrl)
                 .put("title", entry.title)
                 .put("lastFetchedAt", entry.lastFetchedAt)
-                .put("isNetworkError", entry.isNetworkError)
                 .put("articles", arr)
             if (!entry.etag.isNullOrBlank()) obj.put("etag", entry.etag)
             if (!entry.lastModified.isNullOrBlank()) obj.put("lastModified", entry.lastModified)
@@ -246,7 +247,6 @@ class RssLocalStore(
         val lastModified: String? = null,
         val lastFetchedAt: Long = 0L,
         val lastError: String? = null,
-        val isNetworkError: Boolean = false,
         val articles: List<ParsedArticle> = emptyList(),
     )
 

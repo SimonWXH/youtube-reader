@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Feed URLs come from the user's own subscribed feeds in the sync file, and
+     many of them are plain http://. macOS fetches those, so this device must too. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

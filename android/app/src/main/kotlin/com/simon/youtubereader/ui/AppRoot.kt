@@ -74,7 +74,6 @@ data class WorkspaceUiState(
     val reason: String? = null,
     val sessionOnlyFolder: Boolean = false,
     val rssFeedsCount: Int = 0,
-    val rssTotalArticleCount: Int = 0,
     val rssRefreshing: Boolean = false,
     val rssFeedErrors: List<FeedError> = emptyList(),
 )
@@ -114,13 +113,24 @@ fun AppRoot(
     val readDoneLabel = stringResource(R.string.action_read_done)
     val saveErrorLabel = stringResource(R.string.error_save_read)
     val syncUnreadableLabel = stringResource(R.string.error_sync_unreadable)
+    val rssCacheErrorLabel = stringResource(R.string.error_rss_cache)
     val detailOpen = detailVideoId != null || detailArticleId != null
+
+    suspend fun rssCacheOrNull(block: suspend () -> RssCacheSnapshot): RssCacheSnapshot? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            scope.launch { snackbarHostState.showSnackbar(rssCacheErrorLabel) }
+            null
+        }
 
     suspend fun refreshRssFeeds(feeds: List<com.simon.youtubereader.data.SyncedFeed>) {
         if (feeds.isEmpty() || rssRefreshing) return
         rssRefreshing = true
         try {
-            cachedRss = rssRepository.refresh(feeds)
+            rssCacheOrNull { rssRepository.refresh(feeds) }?.let { cachedRss = it }
         } finally {
             rssRefreshing = false
         }
@@ -134,7 +144,7 @@ fun AppRoot(
                 snapshot = snap
                 status = Status.Ready
                 reason = null
-                cachedRss = rssRepository.loadCached(snap.feeds)
+                rssCacheOrNull { rssRepository.loadCached(snap.feeds) }?.let { cachedRss = it }
                 if (fetchRss && snap.feeds.isNotEmpty()) {
                     scope.launch { refreshRssFeeds(snap.feeds) }
                 }
@@ -173,7 +183,6 @@ fun AppRoot(
             reason = reason,
             sessionOnlyFolder = sessionOnlyFolder,
             rssFeedsCount = current?.feeds?.size ?: 0,
-            rssTotalArticleCount = cachedRss.articles.size,
             rssRefreshing = rssRefreshing,
             rssFeedErrors = cachedRss.feedErrors,
         )
