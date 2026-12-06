@@ -820,3 +820,77 @@ func TestFetchKeepsTheFeedsOwnBodyWhenItExtractsTheFullText(t *testing.T) {
 		t.Fatalf("the article list carried a body: %+v", summaries[0])
 	}
 }
+
+// TestFetchKeepsTheFeedStampWhenNothingTheRecordPublishesChanged pins the
+// meaning of a feed's UpdatedAt for the shared sync file: it stamps the feed as
+// a subscription, and another device's unsubscribe is carried forward only by
+// beating it. A refresh that revalidates the feed and changes nothing the
+// record publishes is this device's own fetching, so it must leave the stamp
+// alone - otherwise a device that keeps fetching a feed would quietly undo a
+// peer's unsubscribe every half hour.
+func TestFetchKeepsTheFeedStampWhenNothingTheRecordPublishesChanged(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+
+	stamp := time.Now().Add(-time.Hour).UnixMilli()
+	feed := RSSFeed{
+		ID:        "feed:stamped",
+		FeedURL:   "https://go.dev/blog/feed.atom",
+		Title:     "The Go Blog",
+		SiteURL:   "https://go.dev/blog",
+		UpdatedAt: stamp,
+	}
+	if err := store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+
+	client := &http.Client{
+		Transport: &mockTransport{
+			roundTripFunc: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Status:     "200 OK",
+					Header: http.Header{
+						"ETag":          []string{`"etag-1234"`},
+						"Last-Modified": []string{"Tue, 11 Feb 2026 12:00:00 GMT"},
+						"Content-Type":  []string{"application/rss+xml"},
+					},
+					Body: io.NopCloser(strings.NewReader(sampleRSS20)),
+				}, nil
+			},
+		},
+	}
+	fetcher := NewRSSFetcher(store, WithHTTPClient(client), WithExtractFullText(false))
+	if _, err := fetcher.FetchFeed(ctx, feed); err != nil {
+		t.Fatalf("FetchFeed: %v", err)
+	}
+
+	fetched, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || fetched == nil {
+		t.Fatalf("read the fetched feed: %v", err)
+	}
+	if fetched.LastFetchedAt == 0 || fetched.ETag == "" {
+		t.Fatalf("the fetch did not record its own bookkeeping: %+v", fetched)
+	}
+	if fetched.UpdatedAt != stamp {
+		t.Fatalf("feed stamp = %d, want the unchanged %d: a refresh that publishes nothing new moved it", fetched.UpdatedAt, stamp)
+	}
+
+	// A refresh that does learn something the record publishes moves the stamp,
+	// because that is a change a peer's copy should pick up.
+	fetched.Title = ""
+	fetched.SiteURL = ""
+	if err := store.SaveRSSFeed(ctx, *fetched); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fetcher.FetchFeed(ctx, *fetched); err != nil {
+		t.Fatalf("FetchFeed again: %v", err)
+	}
+	learned, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || learned == nil {
+		t.Fatalf("read the feed after the second fetch: %v", err)
+	}
+	if learned.Title != "The Go Blog" || learned.UpdatedAt <= stamp {
+		t.Fatalf("feed after the second fetch = %+v, want the learned title and a moved stamp", learned)
+	}
+}

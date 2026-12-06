@@ -472,7 +472,11 @@ func (a *App) SubscribeRSSFeed(feed core.RSSFeed, groupID string) error {
 		}
 	}
 
-	return a.ReloadRSS()
+	if err := a.ReloadRSS(); err != nil {
+		return err
+	}
+	a.publishSubscriptionChange()
+	return nil
 }
 
 // RenameRSSFeed sets a feed's custom display title and persists it to SQLite.
@@ -539,7 +543,14 @@ func (a *App) DeleteRSSFeed(id string) error {
 		return true
 	})
 
-	return a.ReloadRSS()
+	if err := a.ReloadRSS(); err != nil {
+		return err
+	}
+	// An unsubscribe is the one feed change a peer acts on by stopping work, so
+	// the tombstone reaches the shared file right away rather than at whatever
+	// save happens next.
+	a.publishSubscriptionChange()
+	return nil
 }
 
 // MoveRSSFeedToGroup moves feedID to targetGroupID (or to ungrouped if targetGroupID is empty).
@@ -1062,4 +1073,52 @@ func (a *App) PublishRSSReadHistory() error {
 		a.Sync.RSS.PublishRead(read.ID, ts)
 	}
 	return a.SaveSync()
+}
+
+// publishRSSSubscriptions copies this device's subscription list into the sync
+// payload - every feed the store holds, live or tombstoned, with the stamp the
+// store already keeps for it - so a peer client knows which feeds to fetch
+// itself and which one was unsubscribed. It only adds a record or supersedes an
+// older one: feeds a peer published stay in the list, and a record this
+// device's stamp does not beat is left alone, so republishing can never undo
+// another device's unsubscribe. It reports whether the list changed.
+func (a *App) publishRSSSubscriptions() (bool, error) {
+	if a.Store == nil {
+		return false, nil
+	}
+	feeds, err := a.Store.ListRSSFeeds(context.Background(), true)
+	if err != nil {
+		return false, err
+	}
+	if a.Sync.RSS == nil {
+		rss := core.NewRSSSyncState(a.DeviceID)
+		a.Sync.RSS = &rss
+	}
+	a.Sync.RSS.DeviceID = a.DeviceID
+	return a.Sync.RSS.PublishSubscriptions(feeds), nil
+}
+
+// PublishRSSSubscriptions publishes the subscription list into the shared sync
+// file, so a launch of an install whose feeds predate the list fills it in
+// without waiting for the next save. A file that already carries this device's
+// list is left alone.
+func (a *App) PublishRSSSubscriptions() error {
+	changed, err := a.publishRSSSubscriptions()
+	if err != nil || !changed {
+		return err
+	}
+	return a.SaveSync()
+}
+
+// publishSubscriptionChange makes a subscription change visible in the shared
+// sync file at once, because a peer keeps fetching a feed the file still lists.
+// It is best effort: the local change has landed, and the next save - or the
+// next launch, which publishes a list that is out of date - takes it in anyway.
+func (a *App) publishSubscriptionChange() {
+	if a.settingsSnapshot().SyncPath == "" {
+		return
+	}
+	if err := a.PublishRSSSubscriptions(); err != nil {
+		log.Printf("publish RSS subscriptions: %v", err)
+	}
 }

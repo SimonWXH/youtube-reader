@@ -79,6 +79,23 @@ func (f RSSFeed) DisplayName() string {
 	return f.FeedURL
 }
 
+// SubscriptionRecord returns the feed's record in the sync file's rss.feeds
+// list: the stable feed id, the title the reader shows, the feed URL, and the
+// record's own last-change stamp with its tombstone. That is what a peer needs
+// to fetch the feed itself. The HTTP validators, fetch timestamps and error
+// state stay on the device that fetched the feed, so a peer's copy of the list
+// never carries another device's fetch bookkeeping.
+func (f RSSFeed) SubscriptionRecord() RSSFeed {
+	return RSSFeed{
+		ID:        f.ID,
+		FeedURL:   f.FeedURL,
+		Title:     f.DisplayName(),
+		UpdatedAt: f.UpdatedAt,
+		Deleted:   f.Deleted,
+		DeletedAt: f.DeletedAt,
+	}
+}
+
 // RSSGroup represents a folder / category grouping RSS subscription feeds.
 // It is completely decoupled from YouTube ChannelGroup records.
 type RSSGroup struct {
@@ -399,12 +416,7 @@ func MergeRSSSync(states ...RSSSyncState) RSSSyncState {
 		}
 
 		// Merge Feeds (LWW with tombstone awareness)
-		for id, feed := range s.Feeds {
-			old, exists := merged.Feeds[id]
-			if !exists || feed.UpdatedAt >= old.UpdatedAt {
-				merged.Feeds[id] = feed
-			}
-		}
+		merged.MergeFeeds(&s)
 
 		// Merge Groups (LWW with tombstone awareness)
 		for id, grp := range s.Groups {
@@ -439,6 +451,61 @@ func MergeRSSSync(states ...RSSSyncState) RSSSyncState {
 	}
 	merged.DeviceID = primaryDevice
 	return merged
+}
+
+// feedRecordWins reports whether incoming should replace existing in the
+// published subscription list: the record with the newer stamp wins, and on an
+// equal stamp the tombstone wins, so an unsubscribe is never undone by a copy
+// of the same age.
+func feedRecordWins(incoming, existing RSSFeed) bool {
+	if incoming.UpdatedAt != existing.UpdatedAt {
+		return incoming.UpdatedAt > existing.UpdatedAt
+	}
+	return incoming.Deleted && !existing.Deleted
+}
+
+// PublishSubscriptions records this device's subscriptions, live feeds and
+// their tombstones alike, as the record the sync file's rss.feeds list carries
+// for each. It is a union: a feed a peer published that this device does not
+// subscribe stays as it is, and a record already in the list is only replaced
+// by a newer one, so a device that republishes an unchanged list can never
+// outvote another device's unsubscribe. It reports whether it wrote anything.
+func (s *RSSSyncState) PublishSubscriptions(feeds []RSSFeed) bool {
+	s.Normalize()
+	changed := false
+	for _, feed := range feeds {
+		rec := feed.SubscriptionRecord()
+		if rec.ID == "" {
+			continue
+		}
+		if old, exists := s.Feeds[rec.ID]; exists && !feedRecordWins(rec, old) {
+			continue
+		}
+		s.Feeds[rec.ID] = rec
+		changed = true
+	}
+	return changed
+}
+
+// MergeFeeds unions another state's published subscription list into s. A feed
+// either side names survives, and the newer record wins, so a tombstone (an
+// unsubscribe) stands unless a record newer than it arrives. Merging never
+// drops a feed the other list does not know, which is what keeps a save from
+// replacing a peer's subscriptions with this device's own.
+func (s *RSSSyncState) MergeFeeds(other *RSSSyncState) {
+	if s == nil || other == nil {
+		return
+	}
+	s.Normalize()
+	for id, feed := range other.Feeds {
+		if id == "" {
+			continue
+		}
+		if old, exists := s.Feeds[id]; exists && !feedRecordWins(feed, old) {
+			continue
+		}
+		s.Feeds[id] = feed
+	}
 }
 
 // ======================================================================================

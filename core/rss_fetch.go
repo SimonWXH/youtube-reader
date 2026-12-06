@@ -232,7 +232,13 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 		return res, parseErr
 	}
 
-	// Update feed metadata
+	// Update feed metadata. UpdatedAt is the record's own last-change stamp,
+	// and the shared sync file orders this device's subscription against a
+	// peer's unsubscribe by it, so only a change to what the record publishes
+	// moves it: a refresh that merely revalidates the feed's HTTP headers, or
+	// succeeds with nothing new, is this device's fetch bookkeeping, not a
+	// change to the subscription.
+	before := feed
 	if newETag := getHeader(resp.Header, "ETag"); newETag != "" {
 		feed.ETag = newETag
 	}
@@ -256,7 +262,9 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 	feed.FailureCount = 0
 	feed.LastError = ""
 	feed.LastFetchedAt = now
-	feed.UpdatedAt = now
+	if feed.Title != before.Title || feed.SiteURL != before.SiteURL || feed.AvatarURL != before.AvatarURL {
+		feed.UpdatedAt = now
+	}
 	_ = f.store.SaveRSSFeed(ctx, feed)
 
 	res.Title = feed.DisplayName()
