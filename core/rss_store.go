@@ -413,6 +413,35 @@ func (s *Store) ListRSSArticleSummaries(ctx context.Context, filter RSSArticleFi
 	return out, nil
 }
 
+// RSSReadStamp is one article the store has marked read: the article ID and the
+// stamps a publish of the local read history needs, and nothing else.
+type RSSReadStamp struct {
+	ID        string
+	ReadAt    int64
+	UpdatedAt int64
+}
+
+// ListRSSReadStamps returns only the articles marked read in the store. A
+// publish of the read history reads this instead of the article summaries, so
+// its cost and memory follow the read rows rather than the whole library.
+func (s *Store) ListRSSReadStamps(ctx context.Context) ([]RSSReadStamp, error) {
+	rows, err := s.db.Query(ctx, `SELECT id, read_at, updated_at FROM rss_articles WHERE read = 1`)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RSSReadStamp, 0, len(rows.Values))
+	for _, r := range rows.Values {
+		id, _ := r[0].(string)
+		if id == "" {
+			continue
+		}
+		readAt, _ := int64FromAny(r[1])
+		updatedAt, _ := int64FromAny(r[2])
+		out = append(out, RSSReadStamp{ID: id, ReadAt: readAt, UpdatedAt: updatedAt})
+	}
+	return out, nil
+}
+
 // RSSArticleFingerprint holds lightweight change-detection fields for one stored article.
 type RSSArticleFingerprint struct {
 	Title       string
