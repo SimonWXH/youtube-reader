@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
 )
@@ -312,10 +313,22 @@ func LoadApp() (*App, error) {
 		lock.Release()
 		return nil, err
 	}
-	// Publish any RSS read history that predates the sync file once, off the
-	// main thread so a large library cannot stall the launch.
+	// Publish any RSS read history that predates the sync file once. The
+	// store scan runs off the main thread; state mutation and the file write
+	// are marshalled back to the main thread.
 	if !app.rssReadHistoryPublished() {
-		go func() { _ = app.PublishRSSReadHistory() }()
+		go func() {
+			if app.Store == nil {
+				return
+			}
+			articles, err := app.Store.ListRSSArticleSummaries(context.Background(), core.RSSArticleFilter{})
+			if err != nil {
+				return
+			}
+			mygo.RunOnMain(func() {
+				_ = app.publishRSSReadHistoryWith(articles)
+			})
+		}()
 	}
 	// The destination is restored after the reload, because whether the
 	// stored group or channel still exists is a question only the loaded

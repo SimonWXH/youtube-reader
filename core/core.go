@@ -115,6 +115,10 @@ type Settings struct {
 	// pre-existing RSS read history into the shared sync file once. It is
 	// local-only state and is never synced.
 	RSSReadHistoryPublished bool `json:"rssReadHistoryPublished,omitempty"`
+	// RSSReadHistorySyncPath records the sync file path the read history was
+	// published into, so switching sync targets republishes into the new file.
+	// It is local-only state and is never synced.
+	RSSReadHistorySyncPath string `json:"rssReadHistorySyncPath,omitempty"`
 	// RSSListWidth is the RSS article list column's width, as the user left it
 	// with the list/reader divider. The sidebar keeps its own SidebarWidth and
 	// the reader takes the rest, so one stored width restores the whole RSS
