@@ -3,6 +3,7 @@ package com.simon.youtubereader.data
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.DocumentsContract
 import kotlinx.coroutines.Dispatchers
@@ -18,7 +19,7 @@ class SyncFileUnreadableException : IllegalStateException("The sync file cannot 
 sealed interface SyncLoadResult {
     data class Success(val file: SyncFile) : SyncLoadResult
     data object NoDirectory : SyncLoadResult
-    data object PermissionRevoked : SyncLoadResult
+    data class PermissionRevoked(val sessionOnly: Boolean = false) : SyncLoadResult
     data object MissingFile : SyncLoadResult
     data class Error(val message: String) : SyncLoadResult
 }
@@ -42,10 +43,20 @@ class SyncRepository(private val context: Context) {
         get() = prefs.getString(KEY_TREE_URI, null)?.let(Uri::parse)
 
     val hasPermission: Boolean
-        get() {
-            val uri = treeUri ?: return false
-            return resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission && it.isWritePermission }
-        }
+        get() = treeUri?.let { uri -> persisted(uri) || (sessionOnly && holdsTransientGrant(uri)) } ?: false
+
+    /** True when the folder was granted without a persistable grant, so it dies with this process. */
+    val sessionOnly: Boolean
+        get() = prefs.getBoolean(KEY_TREE_SESSION_ONLY, false)
+
+    private fun persisted(uri: Uri): Boolean =
+        resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission && it.isWritePermission }
+
+    private fun holdsTransientGrant(uri: Uri): Boolean =
+        context.checkCallingOrSelfUriPermission(
+            uri,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        ) == PackageManager.PERMISSION_GRANTED
 
     val deviceId: String
         get() {
@@ -66,22 +77,26 @@ class SyncRepository(private val context: Context) {
 
     /** Persist read/write access to a directory chosen through ACTION_OPEN_DOCUMENT_TREE. */
     fun persistTree(uri: Uri) {
-        try {
+        val persisted = try {
             resolver.takePersistableUriPermission(
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
+            true
         } catch (_: SecurityException) {
-            // Keep the folder for this session; it reads as revoked next launch.
+            false
         }
-        prefs.edit().putString(KEY_TREE_URI, uri.toString()).apply()
+        prefs.edit()
+            .putString(KEY_TREE_URI, uri.toString())
+            .putBoolean(KEY_TREE_SESSION_ONLY, !persisted)
+            .apply()
     }
 
     suspend fun load(): SyncLoadResult = withContext(Dispatchers.IO) {
         mutex.withLock {
             try {
                 val tree = treeUri ?: return@withContext SyncLoadResult.NoDirectory
-                if (!hasPermission) return@withContext SyncLoadResult.PermissionRevoked
+                if (!hasPermission) return@withContext SyncLoadResult.PermissionRevoked(sessionOnly)
                 val sources = syncSources(listDocuments(tree))
                 val merged = readMerged(sources)
                     ?: return@withContext if (sources.isEmpty()) {
@@ -227,6 +242,7 @@ class SyncRepository(private val context: Context) {
     companion object {
         private const val PREFS_NAME = "youtube_reader"
         private const val KEY_TREE_URI = "sync_tree_uri"
+        private const val KEY_TREE_SESSION_ONLY = "sync_tree_session_only"
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_THEME = "theme"

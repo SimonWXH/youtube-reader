@@ -113,7 +113,9 @@ fun VideosScreen(
             Status.Offline -> StatePane(
                 icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
                 title = stringResource(R.string.offline_title),
-                body = stringResource(R.string.offline_body),
+                body = stringResource(
+                    if (state.sessionOnlyFolder) R.string.offline_body_session else R.string.offline_body,
+                ),
                 primaryLabel = stringResource(R.string.action_choose_folder),
                 onPrimary = onChooseFolder,
             )

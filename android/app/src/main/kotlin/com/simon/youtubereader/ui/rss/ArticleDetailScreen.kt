@@ -113,6 +113,7 @@ fun ArticleDetailScreen(
             expanded = true,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
                 .padding(bottom = 16.dp)
                 .zIndex(1f),
         ) {

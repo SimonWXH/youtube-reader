@@ -4,8 +4,12 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -61,6 +65,7 @@ data class WorkspaceUiState(
     val query: String = "",
     val unreadOnly: Boolean = false,
     val reason: String? = null,
+    val sessionOnlyFolder: Boolean = false,
 )
 
 /** The one search predicate every destination shares. */
@@ -84,6 +89,7 @@ fun AppRoot(
     var status by remember { mutableStateOf(Status.Loading) }
     var snapshot by remember { mutableStateOf<SyncSnapshot?>(null) }
     var reason by remember { mutableStateOf<String?>(null) }
+    var sessionOnlyFolder by remember { mutableStateOf(false) }
     var videoQuery by rememberSaveable { mutableStateOf("") }
     var videoUnreadOnly by rememberSaveable { mutableStateOf(false) }
     var articleQuery by rememberSaveable { mutableStateOf("") }
@@ -106,7 +112,8 @@ fun AppRoot(
                 status = Status.EmptySetup
                 reason = null
             }
-            SyncLoadResult.PermissionRevoked -> {
+            is SyncLoadResult.PermissionRevoked -> {
+                sessionOnlyFolder = result.sessionOnly
                 status = Status.Offline
                 reason = null
             }
@@ -131,6 +138,7 @@ fun AppRoot(
             query = if (destination == Destination.Rss) articleQuery else videoQuery,
             unreadOnly = destination == Destination.Videos && videoUnreadOnly,
             reason = reason,
+            sessionOnlyFolder = sessionOnlyFolder,
         )
         val current = snapshot
         if (status != Status.Ready || current == null) return base
@@ -174,6 +182,7 @@ fun AppRoot(
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
         snackbarHost = { if (!detailOpen) SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (!detailOpen) {

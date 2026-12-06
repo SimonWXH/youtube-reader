@@ -35,6 +35,7 @@
     <string name="error_sync_unreadable">The sync file cannot be read, so nothing was saved. Check it on your Mac.</string>
     <string name="offline_title">Sync folder unavailable</string>
     <string name="offline_body">The saved folder permission was revoked. Choose the folder again to continue.</string>
+    <string name="offline_body_session">Android could not keep access to this folder, so it is gone now. Choose the folder again to continue reading.</string>
     <string name="action_retry">Retry</string>
     <string name="action_refresh">Refresh</string>
     <string name="action_back">Back</string>
