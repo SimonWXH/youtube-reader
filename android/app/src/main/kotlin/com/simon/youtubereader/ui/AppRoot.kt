@@ -17,10 +17,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Article
+import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Article
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -38,11 +38,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.ArticleItem
+import com.simon.youtubereader.data.FeedError
+import com.simon.youtubereader.data.RssCacheSnapshot
+import com.simon.youtubereader.data.RssRepository
 import com.simon.youtubereader.data.SyncLoadResult
 import com.simon.youtubereader.data.SyncFileUnreadableException
 import com.simon.youtubereader.data.SyncRepository
@@ -69,6 +73,10 @@ data class WorkspaceUiState(
     val unreadOnly: Boolean = false,
     val reason: String? = null,
     val sessionOnlyFolder: Boolean = false,
+    val rssFeedsCount: Int = 0,
+    val rssTotalArticleCount: Int = 0,
+    val rssRefreshing: Boolean = false,
+    val rssFeedErrors: List<FeedError> = emptyList(),
 )
 
 /** The one search predicate every destination shares. */
@@ -96,6 +104,11 @@ fun AppRoot(
     var videoQuery by rememberSaveable { mutableStateOf("") }
     var videoUnreadOnly by rememberSaveable { mutableStateOf(false) }
     var articleQuery by rememberSaveable { mutableStateOf("") }
+    var articleUnreadOnly by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val rssRepository = remember(context) { RssRepository(context.applicationContext) }
+    var cachedRss by remember { mutableStateOf(RssCacheSnapshot(emptyList(), emptyList())) }
+    var rssRefreshing by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val readDoneLabel = stringResource(R.string.action_read_done)
@@ -103,13 +116,28 @@ fun AppRoot(
     val syncUnreadableLabel = stringResource(R.string.error_sync_unreadable)
     val detailOpen = detailVideoId != null || detailArticleId != null
 
-    suspend fun reload() {
+    suspend fun refreshRssFeeds(feeds: List<com.simon.youtubereader.data.SyncedFeed>) {
+        if (feeds.isEmpty() || rssRefreshing) return
+        rssRefreshing = true
+        try {
+            cachedRss = rssRepository.refresh(feeds)
+        } finally {
+            rssRefreshing = false
+        }
+    }
+
+    suspend fun reload(fetchRss: Boolean = false) {
         if (snapshot == null) status = Status.Loading
         when (val result = repository.load()) {
             is SyncLoadResult.Success -> {
-                snapshot = result.file.snapshot()
+                val snap = result.file.snapshot()
+                snapshot = snap
                 status = Status.Ready
                 reason = null
+                cachedRss = rssRepository.loadCached(snap.feeds)
+                if (fetchRss && snap.feeds.isNotEmpty()) {
+                    scope.launch { refreshRssFeeds(snap.feeds) }
+                }
             }
             SyncLoadResult.NoDirectory -> {
                 status = Status.EmptySetup
@@ -122,6 +150,7 @@ fun AppRoot(
             }
             SyncLoadResult.MissingFile -> {
                 snapshot = SyncSnapshot(emptyList(), emptyList(), emptySet(), emptySet())
+                cachedRss = RssCacheSnapshot(emptyList(), emptyList())
                 status = Status.Ready
                 reason = null
             }
@@ -132,31 +161,38 @@ fun AppRoot(
         }
     }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { reload() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { reload(fetchRss = true) } }
 
     fun workspaceState(): WorkspaceUiState {
+        val current = snapshot
         val base = WorkspaceUiState(
             status = status,
-            snapshot = snapshot,
+            snapshot = current,
             query = if (destination == Destination.Rss) articleQuery else videoQuery,
-            unreadOnly = destination == Destination.Videos && videoUnreadOnly,
+            unreadOnly = if (destination == Destination.Rss) articleUnreadOnly else videoUnreadOnly,
             reason = reason,
             sessionOnlyFolder = sessionOnlyFolder,
+            rssFeedsCount = current?.feeds?.size ?: 0,
+            rssTotalArticleCount = cachedRss.articles.size,
+            rssRefreshing = rssRefreshing,
+            rssFeedErrors = cachedRss.feedErrors,
         )
-        val current = snapshot
         if (status != Status.Ready || current == null) return base
         val videos = current.videos.filter { video ->
             (!videoUnreadOnly || !current.readVideoIds.contains(video.id)) &&
                 matchesQuery(videoQuery, video.id, video.title, video.channelTitle)
         }
-        val articles = current.articles.filter { article ->
-            matchesQuery(articleQuery, article.id, article.title, article.sourceTitle)
-        }
+        val articles = RssRepository.filterAndSort(
+            articles = cachedRss.articles,
+            readIds = current.readArticleIds,
+            unreadOnly = articleUnreadOnly,
+            query = articleQuery,
+        )
         val state = base.copy(videos = videos, articles = articles)
         val (total, matching) = if (destination == Destination.Videos) {
             current.videos.size to videos.size
         } else {
-            current.articles.size to articles.size
+            cachedRss.articles.size to articles.size
         }
         return if (total > 0 && matching == 0) state.copy(status = Status.FilteredEmpty) else state
     }
@@ -208,7 +244,7 @@ fun AppRoot(
                         onClick = { destination = Destination.Rss },
                         icon = {
                             Icon(
-                                if (destination == Destination.Rss) Icons.Filled.Article else Icons.Outlined.Article,
+                                if (destination == Destination.Rss) Icons.AutoMirrored.Filled.Article else Icons.AutoMirrored.Outlined.Article,
                                 contentDescription = null,
                             )
                         },
@@ -243,11 +279,17 @@ fun AppRoot(
                 )
                 Destination.Rss -> RssScreen(
                     state = state,
-                    onOpenArticle = { detailArticleId = it },
+                    onOpenArticle = { id ->
+                        detailArticleId = id
+                        if (snapshot?.readArticleIds?.contains(id) != true) {
+                            markArticleRead(id)
+                        }
+                    },
                     onChooseFolder = onPickFolder,
-                    onRefresh = { scope.launch { reload() } },
+                    onRefresh = { scope.launch { reload(fetchRss = true) } },
                     onQueryChange = { articleQuery = it },
-                    onClearFilters = { articleQuery = "" },
+                    onUnreadOnlyChange = { articleUnreadOnly = it },
+                    onClearFilters = { articleQuery = ""; articleUnreadOnly = false },
                 )
                 Destination.Settings -> SettingsScreen(
                     repository = repository,
@@ -286,7 +328,8 @@ fun AppRoot(
             val currentSnapshot = snapshot
             if (currentSnapshot != null) {
                 val openVideo = currentSnapshot.videos.firstOrNull { it.id == detailVideoId }
-                val openArticle = currentSnapshot.articles.firstOrNull { it.id == detailArticleId }
+                val openArticle = cachedRss.articles.firstOrNull { it.id == detailArticleId }
+                    ?: currentSnapshot.articles.firstOrNull { it.id == detailArticleId }
 
                 LaunchedEffect(currentSnapshot, detailVideoId, detailArticleId) {
                     if (detailVideoId != null && openVideo == null) detailVideoId = null

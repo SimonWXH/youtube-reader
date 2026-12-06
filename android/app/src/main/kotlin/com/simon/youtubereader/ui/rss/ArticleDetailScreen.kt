@@ -1,6 +1,7 @@
 package com.simon.youtubereader.ui.rss
 
 import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +16,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.BottomSheetDefaults
@@ -55,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.ArticleItem
+import com.simon.youtubereader.ui.NetworkThumbnail
+import com.simon.youtubereader.ui.relativeTime
 import kotlinx.coroutines.launch
 
 /** Space the bottom floating toolbar occupies, shared by the scroll padding and the snackbar. */
@@ -85,6 +88,7 @@ fun ArticleDetailScreen(
     val largeLabel = stringResource(R.string.text_size_large)
     val shareLabel = stringResource(R.string.action_share)
     val idCopiedLabel = stringResource(R.string.id_copied)
+    val linkCopiedLabel = stringResource(R.string.link_copied)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -123,16 +127,28 @@ fun ArticleDetailScreen(
             IconButton(onClick = {}, enabled = false) {
                 Icon(Icons.Filled.StarBorder, stringResource(R.string.action_star))
             }
-            IconButton(onClick = {}, enabled = false) {
-                Icon(Icons.Filled.OpenInNew, stringResource(R.string.action_show_original))
+            IconButton(
+                onClick = {
+                    if (article.link.isNotBlank()) {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(article.link)))
+                    }
+                },
+                enabled = article.link.isNotBlank(),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.action_show_original))
             }
             IconButton(onClick = { showTextSize = true }) {
                 Icon(Icons.Filled.FormatSize, stringResource(R.string.text_size))
             }
             IconButton(onClick = {
+                val shareText = if (article.link.isNotBlank()) {
+                    "${article.title}\n${article.link}"
+                } else {
+                    article.id
+                }
                 val send = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, article.id)
+                    putExtra(Intent.EXTRA_TEXT, shareText)
                 }
                 context.startActivity(Intent.createChooser(send, shareLabel))
             }) {
@@ -151,8 +167,15 @@ fun ArticleDetailScreen(
                 .padding(horizontal = 24.dp),
         ) {
             Spacer(Modifier.height(16.dp))
+            val sourceLine = buildString {
+                append(article.sourceTitle.ifBlank { stringResource(R.string.source_label) })
+                if (article.publishedAt.isNotBlank()) {
+                    append(" · ")
+                    append(relativeTime(article.publishedAt))
+                }
+            }
             Text(
-                article.sourceTitle.ifBlank { stringResource(R.string.source_label) },
+                sourceLine,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -163,23 +186,28 @@ fun ArticleDetailScreen(
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(16.dp))
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        stringResource(R.string.article_id_label),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(article.id, style = bodyStyle)
+            if (article.author.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    article.author,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (article.heroImageUrl.isNotBlank()) {
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    NetworkThumbnail(article.heroImageUrl)
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Text(stringResource(R.string.original_unavailable), style = bodyStyle)
+            Text(
+                article.summary.ifBlank { stringResource(R.string.original_unavailable) },
+                style = bodyStyle,
+            )
             Spacer(Modifier.height(FloatingToolbarSpace))
         }
         }
@@ -228,6 +256,26 @@ fun ArticleDetailScreen(
             Column(Modifier.fillMaxWidth().padding(24.dp)) {
                 BottomSheetDefaults.DragHandle()
                 Spacer(Modifier.height(12.dp))
+                if (article.link.isNotBlank()) {
+                    androidx.compose.material3.ListItem(
+                        onClick = {
+                            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                            if (clipboard != null) {
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("article-link", article.link))
+                                showMore = false
+                                scope.launch { snackbarHostState.showSnackbar(linkCopiedLabel) }
+                            }
+                        },
+                        leadingContent = {
+                            Icon(Icons.Filled.ContentCopy, null, Modifier.size(24.dp))
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                    ) {
+                        Text(stringResource(R.string.action_copy_link))
+                    }
+                }
                 androidx.compose.material3.ListItem(
                     onClick = {
                         val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)

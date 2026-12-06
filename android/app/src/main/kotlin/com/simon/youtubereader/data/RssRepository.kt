@@ -1,0 +1,73 @@
+package com.simon.youtubereader.data
+
+import android.content.Context
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import java.io.File
+
+class RssRepository internal constructor(
+    private val store: RssLocalStore,
+    private val fetcher: RssFetcher,
+) {
+    constructor(context: Context) : this(
+        store = RssLocalStore(File(context.filesDir, RssLocalStore.CACHE_FILE_NAME)),
+        fetcher = RssFetcher(),
+    )
+
+    suspend fun loadCached(feeds: List<SyncedFeed>): RssCacheSnapshot =
+        store.loadSnapshot(feeds)
+
+    suspend fun refresh(feeds: List<SyncedFeed>): RssCacheSnapshot {
+        if (feeds.isEmpty()) return store.loadSnapshot(feeds)
+        val semaphore = Semaphore(MAX_CONCURRENT_FEEDS)
+        val outcomes = coroutineScope {
+            feeds.map { feed ->
+                async {
+                    semaphore.withPermit {
+                        val (etag, lastModified) = store.headersFor(feed.id)
+                        feed.id to fetcher.fetchFeed(feed, etag, lastModified)
+                    }
+                }
+            }.awaitAll().toMap()
+        }
+        return store.applyOutcomes(feeds, outcomes)
+    }
+
+    companion object {
+        private const val MAX_CONCURRENT_FEEDS = 4
+
+        /**
+         * Sorts [articles] unread-first, then newest-published-first (`publishedAtMillis DESC`),
+         * breaking ties by `id ASC`, and applies [unreadOnly] and [query] filters.
+         */
+        fun filterAndSort(
+            articles: List<ArticleItem>,
+            readIds: Set<String>,
+            unreadOnly: Boolean,
+            query: String,
+        ): List<ArticleItem> {
+            val q = query.trim()
+            return articles
+                .asSequence()
+                .filter { article ->
+                    val isRead = readIds.contains(article.id)
+                    (!unreadOnly || !isRead) && (
+                        q.isEmpty() ||
+                            article.id.contains(q, ignoreCase = true) ||
+                            article.title.contains(q, ignoreCase = true) ||
+                            article.sourceTitle.contains(q, ignoreCase = true) ||
+                            article.author.contains(q, ignoreCase = true)
+                        )
+                }
+                .sortedWith(
+                    compareBy<ArticleItem> { readIds.contains(it.id) }
+                        .thenByDescending { it.publishedAtMillis }
+                        .thenBy { it.id },
+                )
+                .toList()
+        }
+    }
+}
