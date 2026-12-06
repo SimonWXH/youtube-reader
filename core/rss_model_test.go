@@ -274,3 +274,129 @@ func TestRSSReadRecordUsesMapKeys(t *testing.T) {
 		}
 	}
 }
+
+// TestRSSSubscriptionRecordCarriesOnlyWhatAPeerNeeds pins the record a device
+// publishes for one feed: the stable id, the title the reader shows, the feed
+// URL and the record's own stamp. Everything else a feed row holds - the HTTP
+// validators, the fetch timestamps, the error state, the local grouping - is
+// this device's own fetching and reading, and a peer must not receive it.
+func TestRSSSubscriptionRecordCarriesOnlyWhatAPeerNeeds(t *testing.T) {
+	feed := RSSFeed{
+		ID:                  "feed:a1b2c3d4e5f60718",
+		FeedURL:             "https://feeds.example.com/tech.xml",
+		SiteURL:             "https://feeds.example.com",
+		Title:               "Fetched Title",
+		CustomTitle:         "My Tech",
+		GroupIDs:            []string{"rss-group-1"},
+		AvatarURL:           "https://feeds.example.com/icon.png",
+		ETag:                `"v1"`,
+		LastModified:        "Wed, 21 Oct 2015 07:28:00 GMT",
+		LastFetchedAt:       900,
+		FailureCount:        3,
+		LastError:           "boom",
+		LastErrorAt:         950,
+		RefreshIntervalMins: 60,
+		UpdatedAt:           1000,
+	}
+
+	rec := feed.SubscriptionRecord()
+	if rec.ID != feed.ID || rec.FeedURL != feed.FeedURL {
+		t.Fatalf("record = %+v, want the feed's id and URL", rec)
+	}
+	if rec.Title != "My Tech" {
+		t.Fatalf("record title = %q, want the title the reader shows", rec.Title)
+	}
+	if rec.UpdatedAt != feed.UpdatedAt {
+		t.Fatalf("record stamp = %d, want the feed's own %d", rec.UpdatedAt, feed.UpdatedAt)
+	}
+
+	raw, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"id": true, "title": true, "feedUrl": true, "updatedAt": true}
+	for key := range fields {
+		if !want[key] {
+			t.Fatalf("the published record carries %q, which a peer does not need: %s", key, raw)
+		}
+	}
+	if len(fields) != len(want) {
+		t.Fatalf("the published record carries %v, want exactly %v", fields, want)
+	}
+}
+
+// TestRSSPublishSubscriptionsKeepsAPeersListAndItsTombstones covers the three
+// rules the shared subscription list lives by: publishing unions this device's
+// feeds into whatever the payload already holds, an unsubscribe is a tombstone
+// that every older copy of the feed loses to, and a newer record - a genuine
+// re-subscribe - brings the feed back.
+func TestRSSPublishSubscriptionsKeepsAPeersListAndItsTombstones(t *testing.T) {
+	state := NewRSSSyncState("device-mac")
+	live := func(id string, stamp int64) RSSFeed {
+		return RSSFeed{ID: id, FeedURL: "https://feeds.example.com/" + id + ".xml", Title: "Feed " + id, UpdatedAt: stamp}
+	}
+
+	if !state.PublishSubscriptions([]RSSFeed{live("a", 100)}) {
+		t.Fatal("publishing into an empty list reported no change")
+	}
+	if rec, ok := state.Feeds["a"]; !ok || rec.Title != "Feed a" || rec.Deleted {
+		t.Fatalf("published record = %+v, want a live feed", rec)
+	}
+	if state.PublishSubscriptions([]RSSFeed{live("a", 100)}) {
+		t.Fatal("republishing an unchanged feed reported a change")
+	}
+
+	peer := NewRSSSyncState("device-android")
+	peer.Feeds["b"] = live("b", 200)
+	state.MergeFeeds(&peer)
+	if _, ok := state.Feeds["b"]; !ok {
+		t.Fatalf("the peer's feed did not survive the merge: %+v", state.Feeds)
+	}
+	if _, ok := state.Feeds["a"]; !ok {
+		t.Fatalf("the merge dropped this device's own feed: %+v", state.Feeds)
+	}
+
+	// The user unsubscribes feed a on this device.
+	tombstone := live("a", 300)
+	tombstone.Deleted = true
+	tombstone.DeletedAt = 300
+	if !state.PublishSubscriptions([]RSSFeed{tombstone}) {
+		t.Fatal("publishing the tombstone reported no change")
+	}
+	if rec := state.Feeds["a"]; !rec.Deleted || rec.DeletedAt != 300 {
+		t.Fatalf("published record = %+v, want the unsubscribe", rec)
+	}
+
+	// A peer's stale copy of the same feed, republished on every one of its
+	// saves, never brings it back.
+	stale := NewRSSSyncState("device-android")
+	stale.Feeds["a"] = live("a", 200)
+	for i := 0; i < 3; i++ {
+		state.MergeFeeds(&stale)
+		state.PublishSubscriptions([]RSSFeed{stale.Feeds["a"]})
+		if rec := state.Feeds["a"]; !rec.Deleted {
+			t.Fatalf("save %d revived the unsubscribed feed: %+v", i+1, rec)
+		}
+	}
+
+	// A copy of the same age loses to the tombstone too, so two devices that
+	// stamp the same millisecond cannot undo an unsubscribe by accident.
+	tie := NewRSSSyncState("device-ipad")
+	tie.Feeds["a"] = live("a", 300)
+	state.MergeFeeds(&tie)
+	if rec := state.Feeds["a"]; !rec.Deleted {
+		t.Fatalf("a live record of the same stamp undid the unsubscribe: %+v", rec)
+	}
+
+	// Subscribing again is a newer record, and it brings the feed back.
+	if !state.PublishSubscriptions([]RSSFeed{live("a", 400)}) {
+		t.Fatal("re-subscribing reported no change")
+	}
+	if rec := state.Feeds["a"]; rec.Deleted || rec.Title != "Feed a" {
+		t.Fatalf("re-subscribed record = %+v, want the live feed", rec)
+	}
+}

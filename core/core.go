@@ -150,8 +150,10 @@ type SyncState struct {
 	Channels      map[string]Channel               `json:"channels"`
 	ReadStates    map[string]map[string]ReadRecord `json:"readStates"`
 	Favorites     map[string]FavoriteRecord        `json:"favorites"`
-	// RSS carries RSS metadata in the same sync file. v1 uses ReadStates only:
-	// articleID -> deviceID -> record. Older files simply omit this field.
+	// RSS carries RSS metadata in the same sync file: the published
+	// subscription list (feeds: feedID -> record) and the read vector
+	// (readStates: articleID -> deviceID -> record). Older files simply omit
+	// this field, or the section they predate, and load with it empty.
 	RSS *RSSSyncState `json:"rss,omitempty"`
 }
 
@@ -254,6 +256,21 @@ func (s *SyncState) MergeRSSReads(other *RSSSyncState) {
 	}
 	normalizeSync(s)
 	absorbRSSReads(s.RSS.ReadStates, other.ReadStates)
+	if other.UpdatedAt > s.RSS.UpdatedAt {
+		s.RSS.UpdatedAt = other.UpdatedAt
+	}
+}
+
+// MergeRSSFeeds unions another state's published subscription list into s. Per
+// feed resolution is by the record's own stamp, so a save can take the peer's
+// list in whatever the payload's timestamp says, and a tombstone stands over
+// every older copy of the feed.
+func (s *SyncState) MergeRSSFeeds(other *RSSSyncState) {
+	if s == nil || other == nil {
+		return
+	}
+	normalizeSync(s)
+	s.RSS.MergeFeeds(other)
 	if other.UpdatedAt > s.RSS.UpdatedAt {
 		s.RSS.UpdatedAt = other.UpdatedAt
 	}

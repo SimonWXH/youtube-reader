@@ -820,3 +820,174 @@ func TestFetchKeepsTheFeedsOwnBodyWhenItExtractsTheFullText(t *testing.T) {
 		t.Fatalf("the article list carried a body: %+v", summaries[0])
 	}
 }
+
+// TestFetchKeepsTheFeedStampWhenNothingTheRecordPublishesChanged pins the
+// meaning of a feed's UpdatedAt for the shared sync file: it stamps the feed as
+// a subscription, and another device's unsubscribe is carried forward only by
+// beating it. A refresh that revalidates the feed and changes nothing the
+// record publishes is this device's own fetching, so it must leave the stamp
+// alone - otherwise a device that keeps fetching a feed would quietly undo a
+// peer's unsubscribe every half hour.
+func TestFetchKeepsTheFeedStampWhenNothingTheRecordPublishesChanged(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+
+	stamp := time.Now().Add(-time.Hour).UnixMilli()
+	feed := RSSFeed{
+		ID:        "feed:stamped",
+		FeedURL:   "https://go.dev/blog/feed.atom",
+		Title:     "The Go Blog",
+		SiteURL:   "https://go.dev/blog",
+		UpdatedAt: stamp,
+	}
+	if err := store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+
+	body := sampleRSS20
+	client := &http.Client{
+		Transport: &mockTransport{
+			roundTripFunc: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Status:     "200 OK",
+					Header: http.Header{
+						"ETag":          []string{`"etag-1234"`},
+						"Last-Modified": []string{"Tue, 11 Feb 2026 12:00:00 GMT"},
+						"Content-Type":  []string{"application/rss+xml"},
+					},
+					Body: io.NopCloser(strings.NewReader(body)),
+				}, nil
+			},
+		},
+	}
+	fetcher := NewRSSFetcher(store, WithHTTPClient(client), WithExtractFullText(false))
+	if _, err := fetcher.FetchFeed(ctx, feed); err != nil {
+		t.Fatalf("FetchFeed: %v", err)
+	}
+
+	fetched, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || fetched == nil {
+		t.Fatalf("read the fetched feed: %v", err)
+	}
+	if fetched.LastFetchedAt == 0 || fetched.ETag == "" {
+		t.Fatalf("the fetch did not record its own bookkeeping: %+v", fetched)
+	}
+	if fetched.UpdatedAt != stamp {
+		t.Fatalf("feed stamp = %d, want the unchanged %d: a refresh that publishes nothing new moved it", fetched.UpdatedAt, stamp)
+	}
+
+	// The feed's avatar and site URL are this device's fetching, not part of the
+	// published subscription, so learning them leaves the stamp alone as well.
+	body = strings.Replace(sampleRSS20, "</channel>", "  <image><url>https://go.dev/blog/icon.png</url><title>The Go Blog</title><link>https://go.dev/blog</link></image>\n</channel>", 1)
+	if _, err := fetcher.FetchFeed(ctx, *fetched); err != nil {
+		t.Fatalf("FetchFeed with an avatar: %v", err)
+	}
+	withAvatar, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || withAvatar == nil {
+		t.Fatalf("read the feed after the avatar fetch: %v", err)
+	}
+	if withAvatar.AvatarURL == "" {
+		t.Fatalf("the fetch did not learn the feed's avatar: %+v", withAvatar)
+	}
+	if withAvatar.UpdatedAt != stamp {
+		t.Fatalf("feed stamp = %d, want the unchanged %d: learning the avatar moved it", withAvatar.UpdatedAt, stamp)
+	}
+
+	// A refresh that does learn something the record publishes moves the stamp,
+	// because that is a change a peer's copy should pick up.
+	fetched.Title = ""
+	fetched.SiteURL = ""
+	if err := store.SaveRSSFeed(ctx, *fetched); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fetcher.FetchFeed(ctx, *fetched); err != nil {
+		t.Fatalf("FetchFeed again: %v", err)
+	}
+	learned, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || learned == nil {
+		t.Fatalf("read the feed after the second fetch: %v", err)
+	}
+	if learned.Title != "The Go Blog" || learned.UpdatedAt <= stamp {
+		t.Fatalf("feed after the second fetch = %+v, want the learned title and a moved stamp", learned)
+	}
+}
+
+// TestFetchKeepsWhatTheReaderChangedWhileItWasRunning covers the write-back: a
+// fetch holds the copy of the row it loaded before the request, so the columns
+// the reader owns must keep the values that are stored when the fetch finishes.
+// Filing the feed into another folder or turning its automatic full text on
+// while a refresh runs is an ordinary sequence, and the refresh must not undo it.
+func TestFetchKeepsWhatTheReaderChangedWhileItWasRunning(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+
+	stamp := time.Now().Add(-time.Hour).UnixMilli()
+	off := false
+	feed := RSSFeed{
+		ID:            "feed:changed-during-fetch",
+		FeedURL:       "https://go.dev/blog/feed.atom",
+		Title:         "The Go Blog",
+		SiteURL:       "https://go.dev/blog",
+		GroupIDs:      []string{"rss-group-a"},
+		FetchFullText: &off,
+		UpdatedAt:     stamp,
+	}
+	if err := store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+
+	// The refresh starts with this copy of the row.
+	held := feed
+
+	// While it is in flight the reader files the feed elsewhere and turns its
+	// automatic full text on. Neither is part of what a fetch publishes, so
+	// neither moves the stamp.
+	moved := held
+	moved.GroupIDs = []string{"rss-group-b"}
+	if err := store.SaveRSSFeed(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+	// The toggle loads the row as it is now, the way the reader's switch does.
+	current, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || current == nil {
+		t.Fatalf("read the row the toggle edits: %v", err)
+	}
+	on := true
+	toggled := *current
+	toggled.FetchFullText = &on
+	if err := store.SaveRSSFeed(ctx, toggled); err != nil {
+		t.Fatal(err)
+	}
+
+	client := &http.Client{
+		Transport: &mockTransport{
+			roundTripFunc: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Status:     "200 OK",
+					Header:     http.Header{"Content-Type": []string{"application/rss+xml"}},
+					Body:       io.NopCloser(strings.NewReader(sampleRSS20)),
+				}, nil
+			},
+		},
+	}
+	fetcher := NewRSSFetcher(store, WithHTTPClient(client), WithExtractFullText(false))
+	if _, err := fetcher.FetchFeed(ctx, held); err != nil {
+		t.Fatalf("FetchFeed: %v", err)
+	}
+
+	stored, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || stored == nil {
+		t.Fatalf("read the fetched feed: %v", err)
+	}
+	if len(stored.GroupIDs) != 1 || stored.GroupIDs[0] != "rss-group-b" {
+		t.Fatalf("the fetch left the feed in %v, want the folder the reader moved it to", stored.GroupIDs)
+	}
+	if stored.FetchFullText == nil || !*stored.FetchFullText {
+		t.Fatalf("the fetch reverted the reader's automatic full-text choice to %v", stored.FetchFullText)
+	}
+	if stored.LastFetchedAt == 0 {
+		t.Fatalf("the fetch did not record its own bookkeeping: %+v", stored)
+	}
+}

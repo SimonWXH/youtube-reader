@@ -260,8 +260,9 @@ func TestSyncLoadAttributesRSSReadsToTheLoadingDevice(t *testing.T) {
 }
 
 // TestSyncFileRSSShapeMatchesTheAndroidContract pins the `rss` object to the
-// shape docs/android/parity.md 9.1 freezes for Android: the four keys the
-// contract documents, and no always-empty sections beside them.
+// shape docs/android/parity.md 9.1 freezes for Android: the keys the contract
+// documents, `feeds` only when a device published a subscription list, and no
+// always-empty sections beside them.
 func TestSyncFileRSSShapeMatchesTheAndroidContract(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "youtube-reader-sync.json")
@@ -270,23 +271,39 @@ func TestSyncFileRSSShapeMatchesTheAndroidContract(t *testing.T) {
 	if err := SaveSyncAtomic(path, state); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+	readRSSKeys := func() map[string]bool {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var payload struct {
+			RSS map[string]json.RawMessage `json:"rss"`
+		}
+		if err := json.Unmarshal(data, &payload); err != nil {
+			t.Fatal(err)
+		}
+		got := make(map[string]bool, len(payload.RSS))
+		for key := range payload.RSS {
+			got[key] = true
+		}
+		return got
 	}
-	var payload struct {
-		RSS map[string]json.RawMessage `json:"rss"`
-	}
-	if err := json.Unmarshal(data, &payload); err != nil {
-		t.Fatal(err)
-	}
-	got := make(map[string]bool, len(payload.RSS))
-	for key := range payload.RSS {
-		got[key] = true
-	}
+
 	want := map[string]bool{"schemaVersion": true, "deviceId": true, "updatedAt": true, "readStates": true}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("the rss object carries %v, want the contract's %v", payload.RSS, want)
+	if got := readRSSKeys(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the rss object carries %v, want the contract's %v", got, want)
+	}
+
+	// A published subscription list adds exactly the one key the contract names
+	// for it.
+	state.RSS.PublishSubscriptions([]RSSFeed{{ID: "feed:mine", FeedURL: "https://feeds.example.com/mine.xml", Title: "Mine", UpdatedAt: 5}})
+	if err := SaveSyncAtomic(path, state); err != nil {
+		t.Fatal(err)
+	}
+	want["feeds"] = true
+	if got := readRSSKeys(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the rss object carries %v, want the contract's %v", got, want)
 	}
 
 	// A section a peer filled in is carried unchanged by this device's save.

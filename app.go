@@ -318,6 +318,12 @@ func LoadApp() (*App, error) {
 	if err := app.PublishRSSReadHistory(); err != nil {
 		log.Printf("publish RSS read history: %v", err)
 	}
+	// The subscription list is what a peer needs to fetch the feeds itself, and
+	// an install whose feeds predate the list never published them. A file that
+	// already carries the list is left alone.
+	if err := app.PublishRSSSubscriptions(); err != nil {
+		log.Printf("publish RSS subscriptions: %v", err)
+	}
 	// The destination is restored after the reload, because whether the
 	// stored group or channel still exists is a question only the loaded
 	// library answers. A notification click that launched the app runs
@@ -1103,8 +1109,15 @@ func (a *App) SaveSync() error {
 	syncPath := a.Settings.SyncPath
 	a.settingsMu.RUnlock()
 	now := time.Now().UnixMilli()
+	if _, err := a.publishRSSSubscriptions(); err != nil {
+		// The subscription list is derived from the store, so a store that
+		// cannot be read must not stop this device's own state from reaching
+		// the file: what the payload already carries is written as it is.
+		log.Printf("publish RSS subscriptions: %v", err)
+	}
 	if current, err := core.LoadSyncWithConflicts(syncPath, a.DeviceID); err == nil {
 		a.Sync.MergeRSSReads(current.RSS)
+		a.Sync.MergeRSSFeeds(current.RSS)
 		if current.UpdatedAt > a.Sync.UpdatedAt {
 			a.Sync = core.MergeSync(current, a.Sync)
 		}

@@ -377,7 +377,6 @@ func (a *App) DeleteRSSGroup(id string) error {
 						}
 					}
 					feed.GroupIDs = newGroups
-					feed.UpdatedAt = time.Now().UnixMilli()
 					_ = a.Store.SaveRSSFeed(ctx, *feed)
 				}
 			}
@@ -472,7 +471,11 @@ func (a *App) SubscribeRSSFeed(feed core.RSSFeed, groupID string) error {
 		}
 	}
 
-	return a.ReloadRSS()
+	if err := a.ReloadRSS(); err != nil {
+		return err
+	}
+	a.publishSubscriptionChange()
+	return nil
 }
 
 // RenameRSSFeed sets a feed's custom display title and persists it to SQLite.
@@ -498,7 +501,11 @@ func (a *App) RenameRSSFeed(id, newName string) error {
 		}
 	}
 
-	return a.ReloadRSS()
+	if err := a.ReloadRSS(); err != nil {
+		return err
+	}
+	a.publishSubscriptionChange()
+	return nil
 }
 
 // DeleteRSSFeed soft-deletes a feed from the local store and removes it from its group's FeedIDs.
@@ -539,7 +546,14 @@ func (a *App) DeleteRSSFeed(id string) error {
 		return true
 	})
 
-	return a.ReloadRSS()
+	if err := a.ReloadRSS(); err != nil {
+		return err
+	}
+	// An unsubscribe is the one feed change a peer acts on by stopping work, so
+	// the tombstone reaches the shared file right away rather than at whatever
+	// save happens next.
+	a.publishSubscriptionChange()
+	return nil
 }
 
 // MoveRSSFeedToGroup moves feedID to targetGroupID (or to ungrouped if targetGroupID is empty).
@@ -598,7 +612,6 @@ func (a *App) MoveRSSFeedToGroup(feedID string, targetGroupID string) error {
 			feed.GroupIDs = nil
 		}
 
-		feed.UpdatedAt = now
 		if err := a.Store.SaveRSSFeed(ctx, *feed); err != nil {
 			return err
 		}
@@ -742,7 +755,6 @@ func (a *App) SetRSSFeedAutoFullText(feedID string, fetch bool) error {
 		return fmt.Errorf("feed %q not found", feedID)
 	}
 	feed.FetchFullText = &fetch
-	feed.UpdatedAt = time.Now().UnixMilli()
 	if err := a.Store.SaveRSSFeed(ctx, *feed); err != nil {
 		return err
 	}
@@ -938,7 +950,7 @@ func (a *App) ImportRSSOPMLPaths(ctx context.Context, paths []string) (RSSOPMLIm
 		}
 		if subscribed && !existing.Deleted {
 			result.FeedsSkipped++
-			if err := a.addRSSFeedToGroups(ctx, existing, mappedGroupIDs, now); err != nil {
+			if err := a.addRSSFeedToGroups(ctx, existing.ID, mappedGroupIDs, now); err != nil {
 				return result, err
 			}
 			continue
@@ -957,7 +969,7 @@ func (a *App) ImportRSSOPMLPaths(ctx context.Context, paths []string) (RSSOPMLIm
 		if err := a.Store.SubscribeRSSFeed(ctx, feedToSave); err != nil {
 			return result, err
 		}
-		if err := a.addRSSFeedToGroups(ctx, feedToSave, mappedGroupIDs, now); err != nil {
+		if err := a.addRSSFeedToGroups(ctx, feedToSave.ID, mappedGroupIDs, now); err != nil {
 			return result, err
 		}
 
@@ -968,11 +980,20 @@ func (a *App) ImportRSSOPMLPaths(ctx context.Context, paths []string) (RSSOPMLIm
 	return result, nil
 }
 
-// addRSSFeedToGroups makes feed a member of every group in groupIDs on both
+// addRSSFeedToGroups makes the feed a member of every group in groupIDs on both
 // membership records, the feed's GroupIDs and each group's FeedIDs, so no
-// active group lists a feed whose own GroupIDs omit it.
-func (a *App) addRSSFeedToGroups(ctx context.Context, feed core.RSSFeed, groupIDs []string, now int64) error {
+// active group lists a feed whose own GroupIDs omit it. It reads the row here
+// instead of taking a copy the caller listed earlier, so a folder move or a
+// rename the reader made while an import runs is not written back.
+func (a *App) addRSSFeedToGroups(ctx context.Context, feedID string, groupIDs []string, now int64) error {
 	if len(groupIDs) == 0 {
+		return nil
+	}
+	feed, err := a.Store.GetRSSFeed(ctx, feedID)
+	if err != nil {
+		return err
+	}
+	if feed == nil {
 		return nil
 	}
 
@@ -984,8 +1005,7 @@ func (a *App) addRSSFeedToGroups(ctx context.Context, feed core.RSSFeed, groupID
 		}
 	}
 	if feedChanged {
-		feed.UpdatedAt = now
-		if err := a.Store.SaveRSSFeed(ctx, feed); err != nil {
+		if err := a.Store.SaveRSSFeed(ctx, *feed); err != nil {
 			return err
 		}
 	}
@@ -1062,4 +1082,52 @@ func (a *App) PublishRSSReadHistory() error {
 		a.Sync.RSS.PublishRead(read.ID, ts)
 	}
 	return a.SaveSync()
+}
+
+// publishRSSSubscriptions copies this device's subscription list into the sync
+// payload - every feed the store holds, live or tombstoned, with the stamp the
+// store already keeps for it - so a peer client knows which feeds to fetch
+// itself and which one was unsubscribed. It only adds a record or supersedes an
+// older one: feeds a peer published stay in the list, and a record this
+// device's stamp does not beat is left alone, so republishing can never undo
+// another device's unsubscribe. It reports whether the list changed.
+func (a *App) publishRSSSubscriptions() (bool, error) {
+	if a.Store == nil {
+		return false, nil
+	}
+	feeds, err := a.Store.ListRSSFeeds(context.Background(), true)
+	if err != nil {
+		return false, err
+	}
+	if a.Sync.RSS == nil {
+		rss := core.NewRSSSyncState(a.DeviceID)
+		a.Sync.RSS = &rss
+	}
+	a.Sync.RSS.DeviceID = a.DeviceID
+	return a.Sync.RSS.PublishSubscriptions(feeds), nil
+}
+
+// PublishRSSSubscriptions publishes the subscription list into the shared sync
+// file, so a launch of an install whose feeds predate the list fills it in
+// without waiting for the next save. A file that already carries this device's
+// list is left alone.
+func (a *App) PublishRSSSubscriptions() error {
+	changed, err := a.publishRSSSubscriptions()
+	if err != nil || !changed {
+		return err
+	}
+	return a.SaveSync()
+}
+
+// publishSubscriptionChange makes a subscription change visible in the shared
+// sync file at once, because a peer keeps fetching a feed the file still lists.
+// It is best effort: the local change has landed, and the next save - or the
+// next launch, which publishes a list that is out of date - takes it in anyway.
+func (a *App) publishSubscriptionChange() {
+	if a.settingsSnapshot().SyncPath == "" {
+		return
+	}
+	if err := a.PublishRSSSubscriptions(); err != nil {
+		log.Printf("publish RSS subscriptions: %v", err)
+	}
 }

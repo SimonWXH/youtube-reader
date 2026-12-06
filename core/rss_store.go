@@ -17,7 +17,10 @@ import (
 // ======================================================================================
 
 // SaveRSSFeed inserts or updates RSS feed metadata. It never clears an existing
-// tombstone; re-subscribing goes through SubscribeRSSFeed.
+// tombstone; re-subscribing goes through SubscribeRSSFeed. It writes the row it
+// is given, so a caller changing one field saves the row it read just before the
+// change. Its stamp only moves forward, and an empty value keeps a stored title,
+// custom title, site or avatar URL, HTTP validator, or full-text answer.
 func (s *Store) SaveRSSFeed(ctx context.Context, f RSSFeed) error {
 	groupJSON, _ := json.Marshal(f.GroupIDs)
 	sql := `INSERT INTO rss_feeds(
@@ -39,13 +42,39 @@ func (s *Store) SaveRSSFeed(ctx context.Context, f RSSFeed) error {
 		last_error=excluded.last_error,
 		last_error_at=excluded.last_error_at,
 		refresh_interval_mins=excluded.refresh_interval_mins,
-		updated_at=excluded.updated_at,
+		updated_at=MAX(rss_feeds.updated_at, excluded.updated_at),
 		fetch_full_text=COALESCE(excluded.fetch_full_text, rss_feeds.fetch_full_text)`
 
 	_, err := s.db.Execute(ctx, sql,
 		f.ID, f.FeedURL, f.SiteURL, f.Title, f.CustomTitle, string(groupJSON), f.AvatarURL,
 		f.ETag, f.LastModified, f.LastFetchedAt, f.FailureCount, f.LastError, f.LastErrorAt,
 		f.RefreshIntervalMins, f.UpdatedAt, boolInt(f.Deleted), f.DeletedAt, feedFetchFullText(f),
+	)
+	return err
+}
+
+// SaveRSSFeedFetchState records what a fetch learned about a feed: the title,
+// site and avatar it resolved, the HTTP validators, and its own fetch
+// bookkeeping. The columns the reader owns - the custom title, the grouping and
+// the automatic full-text choice - keep their stored values, because a fetch
+// holds the copy of the row it loaded before the network call. Its stamp only
+// moves forward, like SaveRSSFeed's.
+func (s *Store) SaveRSSFeedFetchState(ctx context.Context, f RSSFeed) error {
+	sql := `UPDATE rss_feeds SET
+		title=COALESCE(NULLIF(?, ''), title),
+		site_url=COALESCE(NULLIF(?, ''), site_url),
+		avatar_url=COALESCE(NULLIF(?, ''), avatar_url),
+		etag=COALESCE(NULLIF(?, ''), etag),
+		last_modified=COALESCE(NULLIF(?, ''), last_modified),
+		last_fetched_at=?,
+		failure_count=?,
+		last_error=?,
+		last_error_at=?,
+		updated_at=MAX(updated_at, ?)
+	WHERE id=?`
+	_, err := s.db.Execute(ctx, sql,
+		f.Title, f.SiteURL, f.AvatarURL, f.ETag, f.LastModified,
+		f.LastFetchedAt, f.FailureCount, f.LastError, f.LastErrorAt, f.UpdatedAt, f.ID,
 	)
 	return err
 }

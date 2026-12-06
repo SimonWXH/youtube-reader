@@ -146,6 +146,114 @@ func TestSaveRSSFeedMetadataDoesNotReviveTombstone(t *testing.T) {
 	}
 }
 
+// TestSaveRSSFeedKeepsTheFeedStampMovingForward covers the store half of the
+// stamp docs/android/parity.md gives the shared subscription list: a rename or
+// an unsubscribe is stamped with the moment it happened, and a refresh that
+// loaded the row before that moment cannot save it back to the older stamp - or
+// the change could never win the file's per-feed ordering against it.
+func TestSaveRSSFeedKeepsTheFeedStampMovingForward(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+
+	stamp := time.Now().Add(-time.Hour).UnixMilli()
+	feed := RSSFeed{ID: "feed:monotonic", FeedURL: "https://example.com/rss", Title: "Old Title", UpdatedAt: stamp}
+	if err := store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+
+	renamed := feed
+	renamed.CustomTitle = "My Title"
+	renamed.UpdatedAt = stamp + 5000
+	if err := store.SaveRSSFeed(ctx, renamed); err != nil {
+		t.Fatal(err)
+	}
+
+	// The refresh that started before the rename finishes and saves the copy it
+	// took then.
+	if err := store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || stored == nil {
+		t.Fatalf("read the feed after the held-over save: %v", err)
+	}
+	if stored.UpdatedAt != renamed.UpdatedAt {
+		t.Fatalf("the held-over save moved the feed stamp from %d to %d", renamed.UpdatedAt, stored.UpdatedAt)
+	}
+
+	// The published record the rename produced still stands against a copy of
+	// the feed that is older than the rename.
+	state := NewRSSSyncState("device-mac")
+	state.PublishSubscriptions([]RSSFeed{*stored})
+	if rec := state.Feeds[feed.ID]; rec.UpdatedAt != renamed.UpdatedAt || rec.Title != "My Title" {
+		t.Fatalf("published record %+v, want the rename at %d", rec, renamed.UpdatedAt)
+	}
+
+	// The unsubscribe's tombstone keeps its stamp when a save from before it
+	// lands afterwards.
+	if err := store.DeleteRSSFeed(ctx, feed.ID, false); err != nil {
+		t.Fatalf("unsubscribe: %v", err)
+	}
+	tombstone, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || tombstone == nil || !tombstone.Deleted {
+		t.Fatalf("read the tombstone: %v %+v", err, tombstone)
+	}
+	if err := store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+	afterSave, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || afterSave == nil {
+		t.Fatalf("read the feed after the held-over save: %v", err)
+	}
+	if !afterSave.Deleted || afterSave.UpdatedAt != tombstone.UpdatedAt {
+		t.Fatalf("the held-over save left %+v, want the tombstone at %d", afterSave, tombstone.UpdatedAt)
+	}
+}
+
+// TestSaveRSSFeedAppliesARowReadBeforeATitleFlush covers the toggle that read
+// the row, then a fetch learned the feed's own title and raised the stamp, then
+// the toggle saved: the reader's choice still reaches the row, because a save
+// writes the row it carries and a fetch never writes this column.
+func TestSaveRSSFeedAppliesARowReadBeforeATitleFlush(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+
+	stamp := time.Now().Add(-time.Hour).UnixMilli()
+	off := false
+	feed := RSSFeed{ID: "feed:flushed", FeedURL: "https://example.com/rss", Title: "Feed", FetchFullText: &off, UpdatedAt: stamp}
+	if err := store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+
+	// The reader's toggle reads the row here.
+	toggle := feed
+	on := true
+	toggle.FetchFullText = &on
+
+	// A fetch learns the feed's own title, which raises the stamp.
+	flushed := feed
+	flushed.Title = "The Feed's Own Title"
+	flushed.UpdatedAt = stamp + 5000
+	if err := store.SaveRSSFeedFetchState(ctx, flushed); err != nil {
+		t.Fatal(err)
+	}
+
+	// The toggle saves the row it read.
+	if err := store.SaveRSSFeed(ctx, toggle); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || stored == nil {
+		t.Fatalf("read the feed after the toggle: %v", err)
+	}
+	if stored.FetchFullText == nil || !*stored.FetchFullText {
+		t.Fatalf("the toggle was dropped: %v", stored.FetchFullText)
+	}
+	if stored.UpdatedAt != stamp+5000 {
+		t.Fatalf("the toggle moved the feed stamp from %d to %d", stamp+5000, stored.UpdatedAt)
+	}
+}
+
 func TestRSSStoreGroupCRUDAndTombstone(t *testing.T) {
 	ctx := context.Background()
 	store := openTestStore(t)

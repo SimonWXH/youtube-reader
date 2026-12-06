@@ -208,7 +208,7 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 		feed.FailureCount = 0
 		feed.LastError = ""
 		feed.LastFetchedAt = now
-		_ = f.store.SaveRSSFeed(ctx, feed)
+		_ = f.store.SaveRSSFeedFetchState(ctx, feed)
 		res.NotModified = true
 		return res, nil
 	}
@@ -232,7 +232,13 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 		return res, parseErr
 	}
 
-	// Update feed metadata
+	// Update feed metadata. UpdatedAt is the record's own last-change stamp,
+	// and the shared sync file orders this device's subscription against a
+	// peer's unsubscribe by it, so only a change to what the record publishes
+	// moves it: a refresh that merely revalidates the feed's HTTP headers, or
+	// succeeds with nothing new, is this device's fetch bookkeeping, not a
+	// change to the subscription.
+	before := feed
 	if newETag := getHeader(resp.Header, "ETag"); newETag != "" {
 		feed.ETag = newETag
 	}
@@ -256,8 +262,10 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 	feed.FailureCount = 0
 	feed.LastError = ""
 	feed.LastFetchedAt = now
-	feed.UpdatedAt = now
-	_ = f.store.SaveRSSFeed(ctx, feed)
+	if feed.DisplayName() != before.DisplayName() {
+		feed.UpdatedAt = now
+	}
+	_ = f.store.SaveRSSFeedFetchState(ctx, feed)
 
 	res.Title = feed.DisplayName()
 	res.ItemsFetched = len(parsed.Items)
@@ -449,7 +457,7 @@ func (f *RSSFetcher) recordFeedFailure(ctx context.Context, feed *RSSFeed, errMs
 	feed.LastError = errMsg
 	feed.LastErrorAt = now
 	feed.LastFetchedAt = now
-	_ = f.store.SaveRSSFeed(ctx, *feed)
+	_ = f.store.SaveRSSFeedFetchState(ctx, *feed)
 }
 
 func getHeader(h http.Header, key string) string {
