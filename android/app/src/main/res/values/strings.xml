@@ -67,6 +67,7 @@
     <string name="source_label">Source</string>
     <string name="article_id_label">Article ID</string>
     <string name="original_unavailable">No summary provided by this feed.</string>
+    <string name="article_summary_label">Feed summary</string>
     <string name="text_size">Text size</string>
     <string name="text_size_small">S</string>
     <string name="text_size_medium">M</string>

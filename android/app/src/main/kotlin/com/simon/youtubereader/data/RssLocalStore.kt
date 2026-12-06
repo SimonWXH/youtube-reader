@@ -18,6 +18,7 @@ data class FeedError(
 data class RssCacheSnapshot(
     val articles: List<ArticleItem>,
     val feedErrors: List<FeedError>,
+    val lastRefreshedAt: Long = 0L,
 )
 
 /**
@@ -123,9 +124,11 @@ class RssLocalStore(
         val feedTitleById = feeds.associate { it.id to it.title }
         val articles = ArrayList<ArticleItem>()
         val errors = ArrayList<FeedError>()
+        var lastRefreshedAt = 0L
 
         for (feed in feeds) {
             val entry = entries[feed.id] ?: continue
+            if (entry.lastFetchedAt > lastRefreshedAt) lastRefreshedAt = entry.lastFetchedAt
             val resolvedSource = feedTitleById[feed.id]?.ifBlank { entry.title } ?: entry.title
             for (art in entry.articles) {
                 articles += ArticleItem(
@@ -151,7 +154,7 @@ class RssLocalStore(
                 )
             }
         }
-        return RssCacheSnapshot(articles = articles, feedErrors = errors)
+        return RssCacheSnapshot(articles = articles, feedErrors = errors, lastRefreshedAt = lastRefreshedAt)
     }
 
     private fun ensureLoaded(): MutableMap<String, FeedCacheEntry> {

@@ -40,6 +40,15 @@ class RssRepository internal constructor(
         private const val MAX_CONCURRENT_FEEDS = 4
 
         /**
+         * An app resume fetches feeds at most once per 15 minutes, measured from
+         * the last fetch this device persisted for any subscribed feed.
+         */
+        private const val AUTO_REFRESH_INTERVAL_MS = 15 * 60 * 1000L
+
+        fun isRefreshDue(lastRefreshedAt: Long, now: Long = System.currentTimeMillis()): Boolean =
+            now - lastRefreshedAt >= AUTO_REFRESH_INTERVAL_MS
+
+        /**
          * Sorts [articles] unread-first, then newest-published-first (`publishedAtMillis DESC`),
          * breaking ties by `id ASC`, and applies [unreadOnly] and [query] filters.
          */

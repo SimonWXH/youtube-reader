@@ -67,6 +67,7 @@
     <string name="source_label">来源</string>
     <string name="article_id_label">文章 ID</string>
     <string name="original_unavailable">该订阅源未提供摘要。</string>
+    <string name="article_summary_label">订阅源摘要</string>
     <string name="text_size">字号</string>
     <string name="text_size_small">S</string>
     <string name="text_size_medium">M</string>

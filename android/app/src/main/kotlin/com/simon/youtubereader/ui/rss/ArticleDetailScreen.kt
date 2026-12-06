@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -92,6 +94,17 @@ fun ArticleDetailScreen(
     val linkCopiedLabel = stringResource(R.string.link_copied)
     val linkUnavailableLabel = stringResource(R.string.error_open_link)
 
+    fun openOriginal() {
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(article.link))
+        val opened = try {
+            context.startActivity(view)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+        if (!opened) scope.launch { snackbarHostState.showSnackbar(linkUnavailableLabel) }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = {
@@ -130,16 +143,7 @@ fun ArticleDetailScreen(
                 Icon(Icons.Filled.StarBorder, stringResource(R.string.action_star))
             }
             IconButton(
-                onClick = {
-                    val view = Intent(Intent.ACTION_VIEW, Uri.parse(article.link))
-                    val opened = try {
-                        context.startActivity(view)
-                        true
-                    } catch (_: ActivityNotFoundException) {
-                        false
-                    }
-                    if (!opened) scope.launch { snackbarHostState.showSnackbar(linkUnavailableLabel) }
-                },
+                onClick = { openOriginal() },
                 enabled = article.link.isNotBlank(),
             ) {
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.action_show_original))
@@ -210,11 +214,36 @@ fun ArticleDetailScreen(
                     NetworkThumbnail(article.heroImageUrl, placeholderIcon = null)
                 }
             }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                article.summary.ifBlank { stringResource(R.string.original_unavailable) },
-                style = bodyStyle,
-            )
+            if (article.summary.isNotBlank()) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    stringResource(R.string.article_summary_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(article.summary, style = bodyStyle)
+            } else {
+                Spacer(Modifier.height(16.dp))
+                Text(stringResource(R.string.original_unavailable), style = bodyStyle)
+            }
+            if (article.link.isNotBlank()) {
+                Spacer(Modifier.height(16.dp))
+                OutlinedButton(
+                    onClick = { openOriginal() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.action_show_original))
+                }
+            }
             Spacer(Modifier.height(FloatingToolbarSpace))
         }
         }

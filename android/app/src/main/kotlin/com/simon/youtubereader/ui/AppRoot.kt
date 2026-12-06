@@ -171,7 +171,15 @@ fun AppRoot(
         }
     }
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { reload(fetchRss = true) } }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        scope.launch {
+            reload()
+            val feeds = snapshot?.feeds.orEmpty()
+            if (feeds.isNotEmpty() && RssRepository.isRefreshDue(cachedRss.lastRefreshedAt)) {
+                refreshRssFeeds(feeds)
+            }
+        }
+    }
 
     fun workspaceState(): WorkspaceUiState {
         val current = snapshot

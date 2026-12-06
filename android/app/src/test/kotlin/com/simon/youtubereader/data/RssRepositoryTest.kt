@@ -2,6 +2,7 @@ package com.simon.youtubereader.data
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -139,6 +140,38 @@ class RssRepositoryTest {
         val restarted = RssRepository(RssLocalStore(cacheFile), RssFetcher(transport))
             .loadCached(listOf(feed1))
         assertTrue(restarted.feedErrors.single().unsupportedFormat)
+    }
+
+    @Test
+    fun automaticRefreshIsDueOnlyAfterFifteenMinutes() {
+        val lastFetch = 1_700_000_000_000L
+        assertFalse(RssRepository.isRefreshDue(lastFetch, lastFetch + 14 * 60 * 1000L))
+        assertFalse(RssRepository.isRefreshDue(lastFetch, lastFetch + 15 * 60 * 1000L - 1))
+        assertTrue(RssRepository.isRefreshDue(lastFetch, lastFetch + 15 * 60 * 1000L))
+        assertTrue(RssRepository.isRefreshDue(0L, lastFetch))
+    }
+
+    @Test
+    fun snapshotReportsThePersistedLastRefreshTime() = runBlocking {
+        val cacheFile = File(tempFolder.root, "rss_cache.json")
+        val transport = object : RssTransport {
+            override fun get(url: String, etag: String?, lastModified: String?) =
+                RssTransport.HttpResult(
+                    code = 200,
+                    body = rssXml(listOf(Triple("g1", "First", "Sun, 06 Dec 2026 01:00:00 +0000")))
+                        .toByteArray(),
+                    etag = null,
+                    lastModified = null,
+                )
+        }
+        val repo = RssRepository(RssLocalStore(cacheFile), RssFetcher(transport))
+        assertEquals(0L, repo.loadCached(listOf(feed1)).lastRefreshedAt)
+
+        val refreshedAt = repo.refresh(listOf(feed1)).lastRefreshedAt
+        assertTrue(refreshedAt > 0L)
+
+        val restarted = RssRepository(RssLocalStore(cacheFile), RssFetcher(transport))
+        assertEquals(refreshedAt, restarted.loadCached(listOf(feed1)).lastRefreshedAt)
     }
 
     @Test
