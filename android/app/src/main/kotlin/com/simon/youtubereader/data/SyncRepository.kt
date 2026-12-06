@@ -97,9 +97,12 @@ class SyncRepository(private val context: Context) {
             try {
                 val tree = treeUri ?: return@withContext SyncLoadResult.NoDirectory
                 if (!hasPermission) return@withContext SyncLoadResult.PermissionRevoked(sessionOnly)
-                val cycle = planSyncCycle(readSources(listDocuments(tree)))
+                val documents = listDocuments(tree)
+                    ?: return@withContext SyncLoadResult.Error("Could not read the sync file")
+                val cycle = planSyncCycle(readSources(documents))
                 val file = cycle.file
                 when {
+                    cycle.unreadableMain -> SyncLoadResult.Error("Could not read the sync file")
                     file != null -> SyncLoadResult.Success(file)
                     cycle.sources.isEmpty() -> SyncLoadResult.MissingFile
                     // Nothing parses: the documents count as absent, as macOS
@@ -126,6 +129,7 @@ class SyncRepository(private val context: Context) {
                 val tree = treeUri
                 if (tree == null || !hasPermission) return@withContext Result.failure(IllegalStateException("No sync directory"))
                 val documents = listDocuments(tree)
+                    ?: return@withContext Result.failure(IllegalStateException("Could not read the sync file"))
                 val cycle = planSyncCycle(readSources(documents))
                 if (cycle.unreadableMain) return@withContext Result.failure(SyncFileUnreadableException())
 
@@ -181,19 +185,25 @@ class SyncRepository(private val context: Context) {
         return rename(staged, SyncFile.SYNC_FILE_NAME)
     }
 
-    private fun listDocuments(tree: Uri): List<Document> {
+    /** Null when the tree could not be enumerated, which an empty folder is not. */
+    private fun listDocuments(tree: Uri): List<Document>? {
         val rootId = try {
             DocumentsContract.getTreeDocumentId(tree)
         } catch (_: Exception) {
-            return emptyList()
+            return null
         }
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, rootId)
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
             DocumentsContract.Document.COLUMN_DISPLAY_NAME,
         )
+        val cursor = try {
+            resolver.query(children, projection, null, null, null)
+        } catch (_: Exception) {
+            null
+        } ?: return null
         val result = mutableListOf<Document>()
-        resolver.query(children, projection, null, null, null)?.use { cursor ->
+        cursor.use {
             val idIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
             val nameIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             while (cursor.moveToNext()) {
