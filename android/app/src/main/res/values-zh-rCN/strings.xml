@@ -20,7 +20,7 @@
 
     <!-- Empty, error and offline states -->
     <string name="empty_setup_title">设置同步文件夹</string>
-    <string name="empty_setup_body">选择存有 youtube-reader-sync.json 的文件夹，即可阅读 Mac 上的视频和 RSS 已读记录。</string>
+    <string name="empty_setup_body">选择存放 youtube-reader-sync.json 的文件夹，这个共享文件承载订阅和已读状态。</string>
     <string name="action_choose_folder">选择文件夹</string>
     <string name="empty_videos_title">暂无视频</string>
     <string name="empty_videos_body">设置同步文件夹后，Mac 上收藏的视频会显示在这里。</string>
