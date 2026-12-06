@@ -19,8 +19,8 @@ import (
 // SaveRSSFeed inserts or updates RSS feed metadata. It never clears an existing
 // tombstone; re-subscribing goes through SubscribeRSSFeed. It writes the row it
 // is given, so a caller changing one field saves the row it read just before the
-// change; its stamp only moves forward, and an empty value never clears a stored
-// one.
+// change. Its stamp only moves forward, and an empty value keeps a stored title,
+// custom title, site or avatar URL, HTTP validator, or full-text answer.
 func (s *Store) SaveRSSFeed(ctx context.Context, f RSSFeed) error {
 	groupJSON, _ := json.Marshal(f.GroupIDs)
 	sql := `INSERT INTO rss_feeds(
