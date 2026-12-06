@@ -44,13 +44,22 @@ object RssParser {
     private const val CONTENT_NS = "http://purl.org/rss/1.0/modules/content/"
     private const val DC_NS = "http://purl.org/dc/elements/1.1/"
 
+    private val uriIllegalChars = setOf(' ', '"', '<', '>', '[', ']', '\\', '^', '`', '{', '}', '|')
+    private const val URI_HEX_UPPER = "0123456789ABCDEF"
+
     private val imgSrcRegex = Regex("""<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val scriptStyleRegex = Regex("""<(script|style)\b[^>]*>.*?</\1>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val htmlTagRegex = Regex("""<[^>]+>""")
     private val whitespaceRegex = Regex("""\s+""")
     private val numericEntityRegex = Regex("""&#(x?[0-9a-fA-F]+);""")
 
-    fun parse(xml: String, feedId: String, fallbackSourceTitle: String): ParsedFeed {
+    fun parse(
+        xml: String,
+        feedId: String,
+        fallbackSourceTitle: String,
+        feedUrl: String,
+        siteUrl: String,
+    ): ParsedFeed {
         val trimmed = xml.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
         if (trimmed.isEmpty()) throw RssParseException("Empty feed response")
 
@@ -71,17 +80,24 @@ object RssParser {
         val rootName = (root.localName ?: root.tagName).lowercase()
 
         return when {
-            rootName == "rss" || rootName == "rdf" -> parseRss(root, feedId, fallbackSourceTitle)
-            rootName == "feed" -> parseAtom(root, feedId, fallbackSourceTitle)
+            rootName == "rss" || rootName == "rdf" -> parseRss(root, feedId, fallbackSourceTitle, feedUrl, siteUrl)
+            rootName == "feed" -> parseAtom(root, feedId, fallbackSourceTitle, feedUrl, siteUrl)
             else -> throw RssParseException("Unsupported feed format: <$rootName>")
         }
     }
 
-    private fun parseRss(root: Element, feedId: String, fallbackSourceTitle: String): ParsedFeed {
+    private fun parseRss(
+        root: Element,
+        feedId: String,
+        fallbackSourceTitle: String,
+        feedUrl: String,
+        siteUrl: String,
+    ): ParsedFeed {
         val channel = childElements(root, "channel").firstOrNull()
         val container = channel ?: root
         val feedTitle = firstChildText(container, "title").ifBlank { fallbackSourceTitle }
         val sourceTitle = fallbackSourceTitle.ifBlank { feedTitle }
+        val feedBase = feedBase(feedUrl, siteUrl, firstChildText(container, "link"))
 
         val items = childElements(root, "item") +
             if (channel != null) childElements(channel, "item") else emptyList()
@@ -90,7 +106,7 @@ object RssParser {
         val articles = ArrayList<ParsedArticle>(items.size)
         for (item in items) {
             val guid = firstChildText(item, "guid")
-            val link = firstChildText(item, "link")
+            val link = resolveRelativeUrl(feedBase, firstChildText(item, "link"))
             val title = cleanPlainText(firstChildText(item, "title"))
             val dedupKey = RssIdentity.articleDeduplicationKey(guid, link, title)
             val id = RssIdentity.articleId(feedId, dedupKey)
@@ -110,7 +126,7 @@ object RssParser {
             val description = firstChildText(item, "description")
             val rawHtml = contentEncoded.ifBlank { description }
             val summary = htmlToSummary(description.ifBlank { contentEncoded })
-            val heroImage = extractRssHeroImage(item, rawHtml, link)
+            val heroImage = extractRssHeroImage(item, rawHtml, link.ifBlank { feedBase })
 
             articles += ParsedArticle(
                 id = id,
@@ -128,16 +144,23 @@ object RssParser {
         return ParsedFeed(title = feedTitle, articles = articles)
     }
 
-    private fun parseAtom(root: Element, feedId: String, fallbackSourceTitle: String): ParsedFeed {
+    private fun parseAtom(
+        root: Element,
+        feedId: String,
+        fallbackSourceTitle: String,
+        feedUrl: String,
+        siteUrl: String,
+    ): ParsedFeed {
         val feedTitle = cleanPlainText(firstChildText(root, "title")).ifBlank { fallbackSourceTitle }
         val sourceTitle = fallbackSourceTitle.ifBlank { feedTitle }
+        val feedBase = feedBase(feedUrl, siteUrl, extractAtomLink(root))
         val entries = childElements(root, "entry")
 
         val seenIds = HashSet<String>(entries.size)
         val articles = ArrayList<ParsedArticle>(entries.size)
         for (entry in entries) {
             val atomId = firstChildText(entry, "id")
-            val link = extractAtomLink(entry)
+            val link = resolveRelativeUrl(feedBase, extractAtomLink(entry))
             val title = cleanPlainText(firstChildText(entry, "title"))
             val dedupKey = RssIdentity.articleDeduplicationKey(atomId, link, title)
             val id = RssIdentity.articleId(feedId, dedupKey)
@@ -158,7 +181,7 @@ object RssParser {
             val contentRaw = firstChildText(entry, "content")
             val rawHtml = contentRaw.ifBlank { summaryRaw }
             val summary = htmlToSummary(summaryRaw.ifBlank { contentRaw })
-            val heroImage = extractAtomHeroImage(entry, rawHtml, link)
+            val heroImage = extractAtomHeroImage(entry, rawHtml, link.ifBlank { feedBase })
 
             articles += ParsedArticle(
                 id = id,
@@ -240,13 +263,52 @@ object RssParser {
             path.endsWith(".png") || path.endsWith(".webp") || path.endsWith(".gif")
     }
 
+    private fun feedBase(feedUrl: String, siteUrl: String, parsedSiteLink: String): String {
+        val site = siteUrl.ifBlank { parsedSiteLink }
+        return resolveRelativeUrl(feedUrl, site).ifBlank { feedUrl }
+    }
+
+    /**
+     * Go `core.resolveAssetURL`: trim, keep absolute and empty references, and
+     * otherwise resolve against [baseUrl] when it carries a scheme.
+     */
     private fun resolveRelativeUrl(baseUrl: String, ref: String): String {
-        if (ref.isBlank() || baseUrl.isBlank()) return ref
-        return try {
-            val parsed = URI(ref)
-            if (parsed.isAbsolute) ref else URI(baseUrl).resolve(parsed).toString()
+        val trimmed = ref.trim()
+        if (trimmed.isEmpty() || baseUrl.isEmpty()) return trimmed
+        val parsedRef = try {
+            URI(trimmed)
         } catch (_: Exception) {
-            ref
+            try {
+                URI(escapeUriIllegal(trimmed))
+            } catch (_: Exception) {
+                return trimmed
+            }
+        }
+        if (parsedRef.isAbsolute) return trimmed
+        val parsedBase = try {
+            URI(baseUrl.trim())
+        } catch (_: Exception) {
+            return trimmed
+        }
+        if (parsedBase.scheme.isNullOrEmpty()) return trimmed
+        return try {
+            parsedBase.resolve(parsedRef).toString().replace("%5B", "[").replace("%5D", "]")
+        } catch (_: Exception) {
+            trimmed
+        }
+    }
+
+    /** Percent-encodes the ASCII bytes `java.net.URI` rejects but Go's parser accepts. */
+    private fun escapeUriIllegal(value: String): String = buildString(value.length) {
+        for (ch in value) {
+            if (ch in uriIllegalChars) {
+                val code = ch.code
+                append('%')
+                append(URI_HEX_UPPER[code shr 4])
+                append(URI_HEX_UPPER[code and 0x0f])
+            } else {
+                append(ch)
+            }
         }
     }
 

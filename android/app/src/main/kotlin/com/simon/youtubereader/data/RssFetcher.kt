@@ -130,7 +130,7 @@ class RssFetcher(
                 response.code == HttpURLConnection.HTTP_NOT_MODIFIED -> FeedFetchOutcome.NotModified
                 response.code in 200..299 -> {
                     val xml = response.body.orEmpty()
-                    val parsed = RssParser.parse(xml, feed.id, feed.title)
+                    val parsed = RssParser.parse(xml, feed.id, feed.title, feed.feedUrl, feed.siteUrl)
                     FeedFetchOutcome.Updated(
                         etag = response.etag,
                         lastModified = response.lastModified,

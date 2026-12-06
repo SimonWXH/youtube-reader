@@ -19,6 +19,7 @@ data class SyncedFeed(
     val id: String,
     val title: String,
     val feedUrl: String,
+    val siteUrl: String = "",
 )
 
 /** A display-ready RSS article, either from the local RSS cache or the sync read vector. */
@@ -104,7 +105,12 @@ class SyncFile internal constructor(private val root: JSONObject) {
                 val title = obj.optString("customTitle", "")
                     .ifEmpty { obj.optString("title", "") }
                     .ifEmpty { feedUrl }
-                syncedFeeds += SyncedFeed(id = id, title = title, feedUrl = feedUrl)
+                syncedFeeds += SyncedFeed(
+                    id = id,
+                    title = title,
+                    feedUrl = feedUrl,
+                    siteUrl = obj.optString("siteUrl", "").trim(),
+                )
             }
         }
 

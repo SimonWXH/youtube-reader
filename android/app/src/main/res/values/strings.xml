@@ -43,6 +43,7 @@
     <string name="error_save_read">Read state was not saved. Try again.</string>
     <string name="error_sync_unreadable">The sync file cannot be read, so nothing was saved. Check it on your Mac.</string>
     <string name="error_rss_cache">The RSS cache is unavailable. Check the device storage.</string>
+    <string name="error_open_link">No app on this device can open this link.</string>
     <string name="offline_title">Sync folder unavailable</string>
     <string name="offline_body">The saved folder permission was revoked. Choose the folder again to continue.</string>
     <string name="offline_body_session">Android could not keep access to this folder, so it is gone now. Choose the folder again to continue reading.</string>

@@ -37,8 +37,7 @@ class RssLocalStore(
     suspend fun loadSnapshot(feeds: List<SyncedFeed>): RssCacheSnapshot = withContext(Dispatchers.IO) {
         mutex.withLock {
             val entries = ensureLoaded()
-            val activeIds = feeds.mapTo(HashSet()) { it.id }
-            if (entries.keys.retainAll(activeIds)) {
+            if (feeds.isNotEmpty() && entries.keys.retainAll(feeds.mapTo(HashSet()) { it.id })) {
                 persistLocked(entries)
             }
             snapshotLocked(entries, feeds)
@@ -59,8 +58,9 @@ class RssLocalStore(
     ): RssCacheSnapshot = withContext(Dispatchers.IO) {
         mutex.withLock {
             val entries = ensureLoaded()
-            val activeIds = feeds.mapTo(HashSet()) { it.id }
-            entries.keys.retainAll(activeIds)
+            if (feeds.isNotEmpty()) {
+                entries.keys.retainAll(feeds.mapTo(HashSet()) { it.id })
+            }
 
             for (feed in feeds) {
                 val outcome = outcomes[feed.id] ?: continue

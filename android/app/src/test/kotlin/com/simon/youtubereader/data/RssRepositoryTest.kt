@@ -81,6 +81,29 @@ class RssRepositoryTest {
     }
 
     @Test
+    fun emptyFeedListKeepsCachedArticlesOnDisk() = runBlocking {
+        val cacheFile = File(tempFolder.root, "rss_cache.json")
+        val transport = object : RssTransport {
+            override fun get(url: String, etag: String?, lastModified: String?) =
+                RssTransport.HttpResult(
+                    code = 200,
+                    body = rssXml(listOf(Triple("g1", "First", "Sun, 06 Dec 2026 01:00:00 +0000"))),
+                    etag = null,
+                    lastModified = null,
+                )
+        }
+        val repo = RssRepository(RssLocalStore(cacheFile), RssFetcher(transport))
+        assertEquals(1, repo.refresh(listOf(feed1)).articles.size)
+
+        assertTrue(repo.loadCached(emptyList()).articles.isEmpty())
+
+        val restarted = RssRepository(RssLocalStore(cacheFile), RssFetcher(transport))
+        val cached = restarted.loadCached(listOf(feed1))
+        assertEquals(1, cached.articles.size)
+        assertEquals("First", cached.articles.single().title)
+    }
+
+    @Test
     fun enforcesPerFeedCapKeepingNewestArticles() = runBlocking {
         val cacheFile = File(tempFolder.root, "rss_cache.json")
         val items = (1..5).map { idx ->

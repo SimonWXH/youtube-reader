@@ -1,5 +1,6 @@
 package com.simon.youtubereader.ui.rss
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -89,6 +90,7 @@ fun ArticleDetailScreen(
     val shareLabel = stringResource(R.string.action_share)
     val idCopiedLabel = stringResource(R.string.id_copied)
     val linkCopiedLabel = stringResource(R.string.link_copied)
+    val linkUnavailableLabel = stringResource(R.string.error_open_link)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -129,9 +131,14 @@ fun ArticleDetailScreen(
             }
             IconButton(
                 onClick = {
-                    if (article.link.isNotBlank()) {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(article.link)))
+                    val view = Intent(Intent.ACTION_VIEW, Uri.parse(article.link))
+                    val opened = try {
+                        context.startActivity(view)
+                        true
+                    } catch (_: ActivityNotFoundException) {
+                        false
                     }
+                    if (!opened) scope.launch { snackbarHostState.showSnackbar(linkUnavailableLabel) }
                 },
                 enabled = article.link.isNotBlank(),
             ) {

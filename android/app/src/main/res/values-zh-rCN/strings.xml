@@ -43,6 +43,7 @@
     <string name="error_save_read">已读状态未保存，请重试。</string>
     <string name="error_sync_unreadable">无法读取同步文件，因此没有保存。请在 Mac 上检查该文件。</string>
     <string name="error_rss_cache">RSS 缓存不可用，请检查设备存储空间。</string>
+    <string name="error_open_link">此设备上没有可以打开该链接的应用。</string>
     <string name="offline_title">同步文件夹不可用</string>
     <string name="offline_body">已保存的文件夹权限已被撤销。请重新选择文件夹以继续。</string>
     <string name="offline_body_session">Android 无法保留对该文件夹的访问，因此已失效。请重新选择文件夹以继续阅读。</string>

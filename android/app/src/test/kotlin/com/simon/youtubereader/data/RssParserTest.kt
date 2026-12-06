@@ -33,7 +33,7 @@ class RssParserTest {
             </rss>
         """.trimIndent()
 
-        val parsed = RssParser.parse(xml, feedId, "Custom Feed")
+        val parsed = RssParser.parse(xml, feedId, "Custom Feed", "https://example.com/feed.xml", "")
         assertEquals("Example RSS", parsed.title)
         assertEquals(1, parsed.articles.size)
         val art = parsed.articles.single()
@@ -66,7 +66,7 @@ class RssParserTest {
             </feed>
         """.trimIndent()
 
-        val parsed = RssParser.parse(xml, feedId, "")
+        val parsed = RssParser.parse(xml, feedId, "", "https://example.com/feed.xml", "")
         assertEquals("Atom Feed", parsed.title)
         assertEquals(1, parsed.articles.size)
         val art = parsed.articles.single()
@@ -97,7 +97,7 @@ class RssParserTest {
             </rdf:RDF>
         """.trimIndent()
 
-        val parsed = RssParser.parse(xml, feedId, "")
+        val parsed = RssParser.parse(xml, feedId, "", "https://example.com/feed.xml", "")
         assertEquals("RDF Feed", parsed.title)
         assertEquals(1, parsed.articles.size)
         val art = parsed.articles.single()
@@ -107,13 +107,67 @@ class RssParserTest {
         assertEquals("2026-12-04T08:00:00Z", art.publishedAt)
     }
 
+    @Test
+    fun resolvesRelativeItemLinksAndHeroImagesAgainstSiteUrl() {
+        val xml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <rss version="2.0">
+            <channel>
+              <title>Relative Links Blog</title>
+              <link>https://example.com/blog/</link>
+              <item>
+                <title>Post with relative link</title>
+                <link>/blog/post/1</link>
+                <description><![CDATA[<p>Body text.</p><img src="cover.png" alt="cover">]]></description>
+              </item>
+              <item>
+                <title>Post with dot-relative link</title>
+                <link>post/2</link>
+              </item>
+            </channel>
+            </rss>
+        """.trimIndent()
+
+        val parsed = RssParser.parse(xml, feedId, "", "https://example.com/feed.xml", "")
+        assertEquals(
+            listOf("https://example.com/blog/post/1", "https://example.com/blog/post/2"),
+            parsed.articles.map { it.link },
+        )
+        val first = parsed.articles.first()
+        assertEquals("art:feed:7a775db75c1d6d17:bef8d1064f359a80", first.id)
+        assertEquals("https://example.com/blog/post/cover.png", first.heroImageUrl)
+
+        val mirrored = RssParser.parse(xml, feedId, "", "https://example.com/feed.xml", "https://mirror.example.com/")
+        assertEquals(
+            listOf("https://mirror.example.com/blog/post/1", "https://mirror.example.com/post/2"),
+            mirrored.articles.map { it.link },
+        )
+    }
+
+    @Test
+    fun resolvesRelativeAtomEntryLinkAgainstFeedUrl() {
+        val xml = """
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <title>Atom</title>
+              <entry>
+                <id>tag:example.com,2026:2</id>
+                <title>Entry</title>
+                <link rel="alternate" href="posts/2" />
+              </entry>
+            </feed>
+        """.trimIndent()
+
+        val parsed = RssParser.parse(xml, feedId, "", "https://example.com/atom.xml", "")
+        assertEquals("https://example.com/posts/2", parsed.articles.single().link)
+    }
+
     @Test(expected = RssParseException::class)
     fun throwsOnMalformedXml() {
-        RssParser.parse("<rss><channel><item><title>unclosed", feedId, "Broken")
+        RssParser.parse("<rss><channel><item><title>unclosed", feedId, "Broken", "https://example.com/feed.xml", "")
     }
 
     @Test(expected = RssParseException::class)
     fun throwsOnUnsupportedRootElement() {
-        RssParser.parse("<html><body>Not a feed</body></html>", feedId, "Html")
+        RssParser.parse("<html><body>Not a feed</body></html>", feedId, "Html", "https://example.com/feed.xml", "")
     }
 }
