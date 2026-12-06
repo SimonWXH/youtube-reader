@@ -262,7 +262,7 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 	feed.FailureCount = 0
 	feed.LastError = ""
 	feed.LastFetchedAt = now
-	if feed.Title != before.Title || feed.SiteURL != before.SiteURL || feed.AvatarURL != before.AvatarURL {
+	if feed.DisplayName() != before.DisplayName() {
 		feed.UpdatedAt = now
 	}
 	_ = f.store.SaveRSSFeed(ctx, feed)

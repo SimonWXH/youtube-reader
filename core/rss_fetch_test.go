@@ -844,6 +844,7 @@ func TestFetchKeepsTheFeedStampWhenNothingTheRecordPublishesChanged(t *testing.T
 		t.Fatal(err)
 	}
 
+	body := sampleRSS20
 	client := &http.Client{
 		Transport: &mockTransport{
 			roundTripFunc: func(req *http.Request) (*http.Response, error) {
@@ -855,7 +856,7 @@ func TestFetchKeepsTheFeedStampWhenNothingTheRecordPublishesChanged(t *testing.T
 						"Last-Modified": []string{"Tue, 11 Feb 2026 12:00:00 GMT"},
 						"Content-Type":  []string{"application/rss+xml"},
 					},
-					Body: io.NopCloser(strings.NewReader(sampleRSS20)),
+					Body: io.NopCloser(strings.NewReader(body)),
 				}, nil
 			},
 		},
@@ -874,6 +875,23 @@ func TestFetchKeepsTheFeedStampWhenNothingTheRecordPublishesChanged(t *testing.T
 	}
 	if fetched.UpdatedAt != stamp {
 		t.Fatalf("feed stamp = %d, want the unchanged %d: a refresh that publishes nothing new moved it", fetched.UpdatedAt, stamp)
+	}
+
+	// The feed's avatar and site URL are this device's fetching, not part of the
+	// published subscription, so learning them leaves the stamp alone as well.
+	body = strings.Replace(sampleRSS20, "</channel>", "  <image><url>https://go.dev/blog/icon.png</url><title>The Go Blog</title><link>https://go.dev/blog</link></image>\n</channel>", 1)
+	if _, err := fetcher.FetchFeed(ctx, *fetched); err != nil {
+		t.Fatalf("FetchFeed with an avatar: %v", err)
+	}
+	withAvatar, err := store.GetRSSFeed(ctx, feed.ID)
+	if err != nil || withAvatar == nil {
+		t.Fatalf("read the feed after the avatar fetch: %v", err)
+	}
+	if withAvatar.AvatarURL == "" {
+		t.Fatalf("the fetch did not learn the feed's avatar: %+v", withAvatar)
+	}
+	if withAvatar.UpdatedAt != stamp {
+		t.Fatalf("feed stamp = %d, want the unchanged %d: learning the avatar moved it", withAvatar.UpdatedAt, stamp)
 	}
 
 	// A refresh that does learn something the record publishes moves the stamp,

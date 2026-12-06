@@ -411,3 +411,68 @@ func TestSyncLoadsALegacyFileWithoutTheRSSFeedsSection(t *testing.T) {
 		t.Fatalf("the rewritten file is still attributed to the old device: %q", deviceID)
 	}
 }
+
+// TestSyncFeedStampIgnoresLocalOnlyChanges covers the stamp's one job in the
+// shared file: ordering this device's subscription against a peer's
+// unsubscribe. Only a change to what the record publishes may move it, so the
+// local actions that change just the feed's folder or its automatic full-text
+// switch must leave it alone - otherwise their next save would outvote the
+// peer's tombstone and the phone would resume fetching a feed the user removed.
+func TestSyncFeedStampIgnoresLocalOnlyChanges(t *testing.T) {
+	syncPath := filepath.Join(t.TempDir(), "youtube-reader-sync.json")
+	a := newSyncTestApp(t, "device-mac", syncPath)
+
+	feed := core.RSSFeed{ID: core.FeedID("https://feeds.example.com/kept.xml"), FeedURL: "https://feeds.example.com/kept.xml", Title: "Kept"}
+	if err := a.SubscribeRSSFeed(feed, ""); err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+	_, published, _ := readSharedRSSFeeds(t, syncPath)
+	stamp := published[feed.ID].UpdatedAt
+	if stamp == 0 {
+		t.Fatalf("the subscribe published no stamp: %+v", published)
+	}
+
+	// The peer unsubscribed while this device was offline, so the file's newest
+	// record for the feed is a tombstone.
+	shared, err := core.LoadSyncWithConflicts(syncPath, "device-android")
+	if err != nil {
+		t.Fatalf("load the shared file: %v", err)
+	}
+	shared.DeviceID = "device-android"
+	shared.RSS.Feeds[feed.ID] = core.RSSFeed{ID: feed.ID, FeedURL: feed.FeedURL, Title: feed.Title, UpdatedAt: stamp + 1, Deleted: true, DeletedAt: stamp + 1}
+	if err := core.SaveSyncAtomic(syncPath, shared); err != nil {
+		t.Fatalf("write the peer's unsubscribe: %v", err)
+	}
+
+	group, err := a.CreateRSSGroup("Reading")
+	if err != nil {
+		t.Fatalf("create the folder: %v", err)
+	}
+	local := []struct {
+		name string
+		run  func() error
+	}{
+		{"moving the feed into a folder", func() error { return a.MoveRSSFeedToGroup(feed.ID, group.ID) }},
+		{"turning automatic full text off", func() error { return a.SetRSSFeedAutoFullText(feed.ID, false) }},
+		{"deleting the folder", func() error { return a.DeleteRSSGroup(group.ID) }},
+	}
+	for _, action := range local {
+		if err := action.run(); err != nil {
+			t.Fatalf("%s: %v", action.name, err)
+		}
+		stored, err := a.Store.GetRSSFeed(context.Background(), feed.ID)
+		if err != nil || stored == nil {
+			t.Fatalf("read the stored feed after %s: %v", action.name, err)
+		}
+		if stored.UpdatedAt != stamp {
+			t.Fatalf("%s moved the feed stamp to %d, want the unchanged %d", action.name, stored.UpdatedAt, stamp)
+		}
+		if err := a.SaveSync(); err != nil {
+			t.Fatalf("save after %s: %v", action.name, err)
+		}
+		_, after, _ := readSharedRSSFeeds(t, syncPath)
+		if rec := after[feed.ID]; !rec.Deleted {
+			t.Fatalf("%s revived the peer's unsubscribe: %+v", action.name, rec)
+		}
+	}
+}

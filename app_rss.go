@@ -377,7 +377,6 @@ func (a *App) DeleteRSSGroup(id string) error {
 						}
 					}
 					feed.GroupIDs = newGroups
-					feed.UpdatedAt = time.Now().UnixMilli()
 					_ = a.Store.SaveRSSFeed(ctx, *feed)
 				}
 			}
@@ -609,7 +608,6 @@ func (a *App) MoveRSSFeedToGroup(feedID string, targetGroupID string) error {
 			feed.GroupIDs = nil
 		}
 
-		feed.UpdatedAt = now
 		if err := a.Store.SaveRSSFeed(ctx, *feed); err != nil {
 			return err
 		}
@@ -753,7 +751,6 @@ func (a *App) SetRSSFeedAutoFullText(feedID string, fetch bool) error {
 		return fmt.Errorf("feed %q not found", feedID)
 	}
 	feed.FetchFullText = &fetch
-	feed.UpdatedAt = time.Now().UnixMilli()
 	if err := a.Store.SaveRSSFeed(ctx, *feed); err != nil {
 		return err
 	}
@@ -995,7 +992,6 @@ func (a *App) addRSSFeedToGroups(ctx context.Context, feed core.RSSFeed, groupID
 		}
 	}
 	if feedChanged {
-		feed.UpdatedAt = now
 		if err := a.Store.SaveRSSFeed(ctx, feed); err != nil {
 			return err
 		}
