@@ -504,7 +504,7 @@ func TestRSSAllUnreadEmptyStateSaysUpToDate(t *testing.T) {
 				if art.read {
 					continue
 				}
-				if err := a.MarkRSSArticleRead(art.id, true); err != nil {
+				if err := a.MarkRSSArticleRead(art.id); err != nil {
 					t.Fatalf("mark %q read: %v", art.id, err)
 				}
 			}
@@ -795,7 +795,7 @@ func TestRSSTodayEmptyStateFollowsTheWindow(t *testing.T) {
 				if art.read {
 					continue
 				}
-				if err := a.MarkRSSArticleRead(art.id, true); err != nil {
+				if err := a.MarkRSSArticleRead(art.id); err != nil {
 					t.Fatalf("mark %q read: %v", art.id, err)
 				}
 			}

@@ -187,18 +187,17 @@ func TestRSSKeyboardKeepsTheOpenedRowInTheUnreadColumn(t *testing.T) {
 		t.Fatalf("K chose %q, want art-01", a.SelectedRSSArticleID)
 	}
 
-	// M flips the open article back to unread in place: the dot returns, the
-	// count returns, and the row never leaves the column.
+	// M is one-way: the open article was read by J/K, and M keeps it read.
 	tt.Key(0, ui.KeyM)
 	tt.Frame()
-	if art := a.SelectedRSSArticle(); art == nil || art.Read {
-		t.Fatalf("M left the article read: %+v", art)
+	if art := a.SelectedRSSArticle(); art == nil || !art.Read {
+		t.Fatalf("M took the article back to unread: %+v", art)
 	}
-	if _, ok := tt.Find("Unread: Article 01"); !ok {
-		t.Fatal("the article M returned to unread shows no unread dot")
+	if _, ok := tt.Find("Unread: Article 01"); ok {
+		t.Fatal("M brought back an unread dot")
 	}
-	if a.RSSTotalUnread != 3 {
-		t.Fatalf("unread total after marking one unread = %d, want 3", a.RSSTotalUnread)
+	if a.RSSTotalUnread != 2 {
+		t.Fatalf("unread total after M = %d, want 2", a.RSSTotalUnread)
 	}
 	if visible := a.VisibleRSSArticles(); len(visible) != 6 {
 		t.Fatalf("the unread column holds %d articles, want all 6", len(visible))
@@ -308,13 +307,13 @@ func TestRSSKeyboardStarKeepsTheAnchorInStarred(t *testing.T) {
 	}
 }
 
-// TestRSSKeyboardTogglesTakeThePressAlone checks holding M, S or Cmd+O acts
-// once, while J and K still step once per auto-repeat.
-func TestRSSKeyboardTogglesTakeThePressAlone(t *testing.T) {
+// TestRSSKeyboardMarksTakeThePressAlone checks a held M, S or Cmd+O acts once,
+// while J and K still step once per auto-repeat.
+func TestRSSKeyboardMarksTakeThePressAlone(t *testing.T) {
 	a, _, tt := rssShortcutFixture(t, 6)
 
-	// Opening the article marked it read, so M's single press is the one that
-	// puts it back to unread, and the auto-repeats must leave that alone.
+	// Opening the article marked it read. M's press is one-way, so the
+	// auto-repeats must not take that read back.
 	tt.Key(0, ui.KeyJ)
 	tt.Frame()
 
@@ -324,11 +323,11 @@ func TestRSSKeyboardTogglesTakeThePressAlone(t *testing.T) {
 		tt.KeyRepeat(0, ui.KeyM)
 		tt.Frame()
 	}
-	if art := a.SelectedRSSArticle(); art == nil || art.Read {
-		t.Fatalf("the auto-repeats flipped the article again: %+v", art)
+	if art := a.SelectedRSSArticle(); art == nil || !art.Read {
+		t.Fatalf("the auto-repeats took the article back to unread: %+v", art)
 	}
-	if a.RSSTotalUnread != 6 {
-		t.Fatalf("unread total after holding M = %d, want 6", a.RSSTotalUnread)
+	if a.RSSTotalUnread != 5 {
+		t.Fatalf("unread total after holding M = %d, want 5", a.RSSTotalUnread)
 	}
 
 	tt.Key(0, ui.KeyS)
@@ -368,10 +367,10 @@ func TestRSSKeyboardTogglesTakeThePressAlone(t *testing.T) {
 	}
 }
 
-// TestRSSKeyboardTogglesRead checks M flips the chosen article between read
-// and unread, that the store keeps it, and that the header's unread count and
-// the row's unread dot follow at once.
-func TestRSSKeyboardTogglesRead(t *testing.T) {
+// TestRSSKeyboardMarksRead checks M marks an unread article read, that the
+// store keeps it, and that M on an already read article is a no-op. The header's
+// unread count and the row's unread dot follow at once.
+func TestRSSKeyboardMarksRead(t *testing.T) {
 	a, _, tt := rssShortcutFixture(t, 3)
 	ctx := context.Background()
 
@@ -411,35 +410,42 @@ func TestRSSKeyboardTogglesRead(t *testing.T) {
 		t.Fatalf("the reloaded article is unread: %+v", art)
 	}
 
-	// M returns it to unread: the dot comes back, the count follows, and the
-	// store keeps it.
+	// M on a read article is one-way: nothing moves, and nothing unreads it.
 	tt.Key(0, ui.KeyM)
 	tt.Frame()
-	if art := a.SelectedRSSArticle(); art == nil || art.Read || art.ReadAt != 0 {
-		t.Fatalf("M did not return the article to unread: %+v", art)
+	if art := a.SelectedRSSArticle(); art == nil || !art.Read || art.ReadAt == 0 {
+		t.Fatalf("M took the article back to unread: %+v", art)
 	}
-	if a.RSSTotalUnread != 3 {
-		t.Fatalf("unread total after M = %d, want 3", a.RSSTotalUnread)
+	if a.RSSTotalUnread != 2 {
+		t.Fatalf("unread total after M on a read article = %d, want 2", a.RSSTotalUnread)
 	}
-	if _, ok := tt.Find("Unread: Article 00"); !ok {
-		t.Fatal("the article M marked unread shows no unread dot")
+	if _, ok := tt.Find("Unread: Article 00"); ok {
+		t.Fatal("M brought back an unread dot")
 	}
-	stored, err = a.Store.GetRSSArticle(ctx, "art-00")
+
+	// Selecting an article without opening it leaves it unread; M marks it.
+	a.SelectRSSArticle("art-02")
+	tt.Frame()
+	if art := a.SelectedRSSArticle(); art == nil || art.Read {
+		t.Fatalf("a restored selection marked the article read: %+v", art)
+	}
+	tt.Key(0, ui.KeyM)
+	tt.Frame()
+	if art := a.SelectedRSSArticle(); art == nil || !art.Read || art.ReadAt == 0 {
+		t.Fatalf("M did not mark the article read: %+v", art)
+	}
+	if a.RSSTotalUnread != 1 {
+		t.Fatalf("unread total after M = %d, want 1", a.RSSTotalUnread)
+	}
+	if _, ok := tt.Find("Unread: Article 02"); ok {
+		t.Fatal("the article M marked read shows an unread dot")
+	}
+	stored, err = a.Store.GetRSSArticle(ctx, "art-02")
 	if err != nil || stored == nil {
 		t.Fatalf("read the article back: %v", err)
 	}
-	if stored.Read {
-		t.Fatalf("the store kept the article read: %+v", stored)
-	}
-
-	// M takes it back to read.
-	tt.Key(0, ui.KeyM)
-	tt.Frame()
-	if art := a.SelectedRSSArticle(); art == nil || !art.Read {
-		t.Fatalf("the second M left the article unread: %+v", art)
-	}
-	if a.RSSTotalUnread != 2 {
-		t.Fatalf("unread total after the second M = %d, want 2", a.RSSTotalUnread)
+	if !stored.Read || stored.ReadAt == 0 {
+		t.Fatalf("the store kept the article unread: %+v", stored)
 	}
 }
 

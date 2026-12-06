@@ -956,7 +956,7 @@ func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActi
 }
 
 // rssHeaderActions is the reading header's action group, in NetNewsWire's
-// order: the read toggle, the star, the original/full-text toggle, share, open
+// order: the read action, the star, the original/full-text toggle, share, open
 // in browser, and the full-text fetch that doubles as the refresh.
 func (w *Window) rssHeaderActions(c *ui.Context, t mui.Tokens, art core.RSSArticle) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
@@ -988,26 +988,28 @@ func rssActionFace(el ui.Element, t mui.Tokens) func(p *ui.Painter, r ui.Rect) {
 	}
 }
 
-// rssReadAction toggles the open article's read state. A filled circle marks an
-// article already read and a hollow one an unread article, the pair
-// NetNewsWire's list uses, so the control shows the state and changes it.
+// rssReadAction is the open article's read state. A hollow circle offers the one
+// way forward while the article is unread; once it is read the box takes the
+// disabled face and a filled circle, and says the state, because no press can
+// change it.
 func (w *Window) rssReadAction(c *ui.Context, t mui.Tokens, art core.RSSArticle) ui.Element {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
-	label, glyph := "Mark as Read (M)", "circle"
+	label := "Mark as Read (M)"
 	if zh {
 		label = "标记为已读 (M)"
 	}
-	color := t.Muted
+	spec := rssHeaderActionSpec{key: "rss-reader-read", label: label, glyph: "circle"}
 	if art.Read {
-		label, glyph, color = "Mark as Unread (M)", "largecircle.fill.circle", t.Accent
+		spec.glyph = "largecircle.fill.circle"
+		spec.disabled = true
+		spec.tooltip = "Read"
 		if zh {
-			label = "标记为未读 (M)"
+			spec.tooltip = "已读"
 		}
+	} else {
+		spec.onClick = func() { w.markRSSArticleRead(c, art) }
 	}
-	return w.rssHeaderAction(c, t, rssHeaderActionSpec{
-		key: "rss-reader-read", label: label, glyph: glyph, color: color,
-		onClick: func() { w.toggleRSSArticleRead(c, art) },
-	})
+	return w.rssHeaderAction(c, t, spec)
 }
 
 // rssStarAction is the header's star toggle: it fills and takes the accent while

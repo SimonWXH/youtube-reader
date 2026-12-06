@@ -33,9 +33,9 @@ func TestRSSReaderActionGroupIsSixIcons(t *testing.T) {
 	a, w, tt := rssReaderTestWindow(t)
 	openRSSReaderFullTextArticle(t, tt)
 
-	// Opening the article marked it read, so the read control names the state
-	// it would move the article back to.
-	want := []string{"Mark as Unread (M)", "Star article (S)", "Show Original", "Share", "Open in Browser", "Refetch"}
+	// Opening the article marked it read, and the read action still offers the
+	// one way forward rather than a way back to unread.
+	want := []string{"Mark as Read (M)", "Star article (S)", "Show Original", "Share", "Open in Browser", "Refetch"}
 	if got := rssHeaderActionNames(t, tt); !slices.Equal(got, want) {
 		t.Fatalf("header actions = %q, want %q", got, want)
 	}
@@ -85,10 +85,17 @@ func TestRSSReaderActionGroupIsSixIcons(t *testing.T) {
 		t.Fatalf("the feed name at %v does not follow the action pill %v", feed, area)
 	}
 
-	// Every control but share acts on this article, which carries a link, and
-	// every one of them is reachable without a mouse.
+	// Every control but the read box, which states the read the article already
+	// has, acts on this article, which carries a link, and every one of them is
+	// reachable without a mouse.
 	for _, name := range want {
 		info := rssHeaderAction(t, tt, name)
+		if name == "Mark as Read (M)" {
+			if !info.Disabled || info.Description != "Read" {
+				t.Fatalf("the read action on the read article = %+v, want it disabled and describing Read", info)
+			}
+			continue
+		}
 		if info.Disabled {
 			t.Fatalf("%s is disabled on an article it can act on", name)
 		}
@@ -353,10 +360,13 @@ func TestRSSReaderLinklessArticleActions(t *testing.T) {
 		tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
 		tt.Frame()
 
-		for _, name := range []string{"Mark as Unread (M)", "Star article (S)", "Fetch Full Text", "Share", "Open in Browser", "Refetch"} {
+		for _, name := range []string{"Star article (S)", "Fetch Full Text", "Share", "Open in Browser", "Refetch"} {
 			if info := rssHeaderAction(t, tt, name); info.Disabled {
 				t.Fatalf("%s is disabled on an article with a link", name)
 			}
+		}
+		if info := rssHeaderAction(t, tt, "Mark as Read (M)"); !info.Disabled || info.Description != "Read" {
+			t.Fatalf("the read action on the read article = %+v, want it disabled and describing Read", info)
 		}
 		if !tt.HasText("Showing the feed's summary. Open the original article in your browser for the full text.") {
 			t.Fatalf("the linked summary notice does not offer the browser: %v", tt.Texts())
@@ -364,51 +374,56 @@ func TestRSSReaderLinklessArticleActions(t *testing.T) {
 	})
 }
 
-// TestRSSReaderReadToggleFlipsAndPersists covers the manual read toggle: it
-// flips the open article's flag, the row's unread mark follows, the sidebar
-// count follows, and the state the store keeps is the one the next launch
-// reads.
-func TestRSSReaderReadToggleFlipsAndPersists(t *testing.T) {
+// TestRSSReaderReadActionMarksReadOnly covers the manual read action: it marks
+// an unread article read, keeps it read on a second press, and the row's mark
+// and the sidebar count follow. The one-way state is what the store keeps.
+func TestRSSReaderReadActionMarksReadOnly(t *testing.T) {
 	a, w, tt := rssReaderTestWindow(t)
 	before := a.RSSTotalUnread
-	openRSSReaderFullTextArticle(t, tt)
 
-	// Opening the article is what marked it read, and the control named the
-	// state it would move back to.
+	// Showing an article without opening it leaves it unread, with the read
+	// action ready.
+	a.SelectRSSArticle("art-summary")
+	tt.Frame()
+	if art := a.SelectedRSSArticle(); art == nil || art.Read {
+		t.Fatalf("a restored selection marked the article read: %+v", art)
+	}
+	if info := rssHeaderAction(t, tt, "Mark as Read (M)"); info.Disabled {
+		t.Fatalf("the read action is disabled on an unread article: %q", rssHeaderActionNames(t, tt))
+	}
+
+	clickRSSHeaderAction(t, tt, "Mark as Read (M)")
+	tt.Frame()
 	if !a.SelectedRSSArticle().Read {
-		t.Fatal("opening the article left it unread")
+		t.Fatal("the read action did not mark the article read")
 	}
 	if got := a.RSSTotalUnread; got != before-1 {
-		t.Fatalf("total unread = %d after opening one article, want %d", got, before-1)
+		t.Fatalf("total unread = %d after marking one read, want %d", got, before-1)
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Unread (M)"); !ok {
-		t.Fatalf("the toggle did not take the read state's name: %q", rssHeaderActionNames(t, tt))
+	if _, ok := tt.Find("Unread: A Summary Only Post"); ok {
+		t.Fatal("the read article still shows its unread dot")
 	}
 
-	// The store keeps what opening wrote, so the next read of the article
-	// finds it read.
-	stored, err := a.Store.GetRSSArticle(context.Background(), "art-reader")
+	// Once the article is read the box states it instead of offering it again:
+	// it is dimmed, says Read, and a press moves nothing.
+	firstReadAt := a.SelectedRSSArticle().ReadAt
+	if info := rssHeaderAction(t, tt, "Mark as Read (M)"); !info.Disabled || info.Description != "Read" {
+		t.Fatalf("the read action on the read article = %+v, want it disabled and describing Read", info)
+	}
+	clickRSSHeaderAction(t, tt, "Mark as Read (M)")
+	tt.Frame()
+	if art := a.SelectedRSSArticle(); art == nil || !art.Read || art.ReadAt != firstReadAt {
+		t.Fatalf("the second read moved the state or stamp: %+v", art)
+	}
+	if got := a.RSSTotalUnread; got != before-1 {
+		t.Fatalf("total unread = %d after the second read, want %d", got, before-1)
+	}
+	stored, err := a.Store.GetRSSArticle(context.Background(), "art-summary")
 	if err != nil || stored == nil {
 		t.Fatalf("read the article back: %v, %v", stored, err)
 	}
-	if !stored.Read {
-		t.Fatal("the store kept the article unread")
-	}
-
-	// The control flips it back, and the count returns with it.
-	clickRSSHeaderAction(t, tt, "Mark as Unread (M)")
-	if a.SelectedRSSArticle().Read {
-		t.Fatal("the read toggle did not mark the article unread again")
-	}
-	if got := a.RSSTotalUnread; got != before {
-		t.Fatalf("total unread = %d after flipping back, want %d", got, before)
-	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Mark as Read (M)"); !ok {
-		t.Fatalf("the toggle did not name the unread state: %q", rssHeaderActionNames(t, tt))
-	}
-	clickRSSHeaderAction(t, tt, "Mark as Read (M)")
-	if !a.SelectedRSSArticle().Read {
-		t.Fatal("the read toggle did not mark the article read again")
+	if !stored.Read || stored.ReadAt != firstReadAt {
+		t.Fatalf("the store did not keep the read state: %+v", stored)
 	}
 	_ = w
 }
@@ -445,7 +460,13 @@ func TestRSSReaderActionsTakeTheKeyboard(t *testing.T) {
 	a, _, tt := rssReaderTestWindow(t)
 	openRSSReaderFullTextArticle(t, tt)
 
+	if info := rssHeaderAction(t, tt, "Mark as Read (M)"); !info.Disabled {
+		t.Fatalf("the read action is not disabled on the read article: %+v", info)
+	}
 	for _, name := range rssHeaderActionNames(t, tt) {
+		if name == "Mark as Read (M)" {
+			continue
+		}
 		reached := false
 		for range 200 {
 			if rssHeaderAction(t, tt, name).Focused {
@@ -458,18 +479,8 @@ func TestRSSReaderActionsTakeTheKeyboard(t *testing.T) {
 			t.Fatalf("Tab never reached %q", name)
 		}
 	}
-	// The read toggle ran by keyboard behaves exactly as its click does:
-	// opening the article marked it read, so Return puts it back to unread.
-	for range 200 {
-		if rssHeaderAction(t, tt, "Mark as Unread (M)").Focused {
-			break
-		}
-		tt.Key(0, ui.KeyTab)
-	}
-	tt.Key(0, ui.KeyEnter)
-	tt.Frame()
-	if a.SelectedRSSArticle().Read {
-		t.Fatal("Return on the read toggle did not mark the article unread")
+	if art := a.SelectedRSSArticle(); art == nil || !art.Read {
+		t.Fatalf("the keyboard left the article %+v, want it read", art)
 	}
 }
 

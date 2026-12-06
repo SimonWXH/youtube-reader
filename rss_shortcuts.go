@@ -8,16 +8,16 @@ import (
 )
 
 // The RSS workspace's keyboard reading flow: J and K step the article list, M
-// toggles the open article's read state, S toggles its star, Cmd+O opens its
-// original page in the default browser, and Shift+Cmd+U marks the whole
-// destination read. The keys are declared as window shortcuts while the RSS
+// marks the open article read, S toggles its star, Cmd+O opens its original
+// page in the default browser, and Shift+Cmd+U marks the whole destination
+// read. The keys are declared as window shortcuts while the RSS
 // page builds, so no other workspace hears them, and the single-key ones stand
 // aside while a field takes typing, so J in the search field is the letter and
 // not the next article.
 func (w *Window) installRSSShortcuts(c *ui.Context) {
 	c.OnWindowShortcut(0, ui.KeyJ, func() { w.rssStepSelection(c, 1) })
 	c.OnWindowShortcut(0, ui.KeyK, func() { w.rssStepSelection(c, -1) })
-	c.OnWindowShortcut(0, ui.KeyM, func() { w.rssToggleOpenArticleRead(c) })
+	c.OnWindowShortcut(0, ui.KeyM, func() { w.rssMarkOpenArticleRead(c) })
 	c.OnWindowShortcut(0, ui.KeyS, func() { w.rssToggleOpenArticleStar(c) })
 	c.OnWindowShortcut(ui.Cmd, ui.KeyO, func() { w.rssOpenArticleInBrowser(c) })
 	c.OnWindowShortcut(ui.Cmd|ui.Shift, ui.KeyU, func() { w.rssMarkDestinationRead(c) })
@@ -45,10 +45,10 @@ func (w *Window) rssStepSelection(c *ui.Context, delta int) {
 	c.Invalidate()
 }
 
-// rssToggleOpenArticleRead flips the open article between read and unread. The
-// column header and the sidebar counts follow through the app's own count
-// reload.
-func (w *Window) rssToggleOpenArticleRead(c *ui.Context) {
+// rssMarkOpenArticleRead marks the open article read. The column header and
+// the sidebar counts follow through the app's own count reload; a read is
+// never taken back, because any device's read wins across devices.
+func (w *Window) rssMarkOpenArticleRead(c *ui.Context) {
 	if !w.rssSingleKeyReady(c) || c.ShortcutRepeated() {
 		return
 	}
@@ -56,7 +56,7 @@ func (w *Window) rssToggleOpenArticleRead(c *ui.Context) {
 	if art == nil {
 		return
 	}
-	w.toggleRSSArticleRead(c, *art)
+	w.markRSSArticleRead(c, *art)
 }
 
 // rssToggleOpenArticleStar stars or unstars the open article.
@@ -79,7 +79,7 @@ func (w *Window) rssMarkDestinationRead(c *ui.Context) {
 	if w.app == nil || w.activeWorkspaceName() != WorkspaceRSS || c.ShortcutRepeated() {
 		return
 	}
-	w.markRSSScopeRead(c, w.app.RSSBulkReadScope(), true)
+	w.markRSSScopeRead(c, w.app.RSSBulkReadScope())
 }
 
 // rssOpenArticleInBrowser opens the open article's original page in the
@@ -95,13 +95,14 @@ func (w *Window) rssOpenArticleInBrowser(c *ui.Context) {
 	c.OpenURL(art.Link)
 }
 
-// toggleRSSArticleRead writes an article's new read state and repaints the
-// page, so the header count and the row's unread dot move together.
-func (w *Window) toggleRSSArticleRead(c *ui.Context, art core.RSSArticle) {
+// markRSSArticleRead marks an article read and repaints the page, so the
+// header count and the row's unread dot move together. There is no way back:
+// unread would be undone by the next sync.
+func (w *Window) markRSSArticleRead(c *ui.Context, art core.RSSArticle) {
 	if w.app == nil {
 		return
 	}
-	if err := w.app.MarkRSSArticleRead(art.ID, !art.Read); err != nil {
+	if err := w.app.MarkRSSArticleRead(art.ID); err != nil {
 		w.toast(c, "Couldn't update the read state", true)
 		return
 	}
