@@ -17,7 +17,9 @@ import (
 // ======================================================================================
 
 // SaveRSSFeed inserts or updates RSS feed metadata. It never clears an existing
-// tombstone; re-subscribing goes through SubscribeRSSFeed.
+// tombstone; re-subscribing goes through SubscribeRSSFeed. Its stamp only moves
+// forward, so a save that carries a copy of the row taken before a newer change
+// cannot undo that change.
 func (s *Store) SaveRSSFeed(ctx context.Context, f RSSFeed) error {
 	groupJSON, _ := json.Marshal(f.GroupIDs)
 	sql := `INSERT INTO rss_feeds(
@@ -39,7 +41,7 @@ func (s *Store) SaveRSSFeed(ctx context.Context, f RSSFeed) error {
 		last_error=excluded.last_error,
 		last_error_at=excluded.last_error_at,
 		refresh_interval_mins=excluded.refresh_interval_mins,
-		updated_at=excluded.updated_at,
+		updated_at=MAX(rss_feeds.updated_at, excluded.updated_at),
 		fetch_full_text=COALESCE(excluded.fetch_full_text, rss_feeds.fetch_full_text)`
 
 	_, err := s.db.Execute(ctx, sql,
