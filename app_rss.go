@@ -1024,3 +1024,42 @@ func (a *App) ExportRSSOPMLToFile(path string) error {
 	orderedGroups := orderRSSGroups(groups, a.settingsSnapshot().RSSGroupOrder)
 	return core.ExportRSSOPMLFile(path, orderedGroups, feeds, "YouTube Reader RSS Subscriptions")
 }
+
+// PublishRSSReadHistory publishes this device's pre-existing RSS read history:
+// the articles its store holds as read that the merged sync state does not
+// record as read on any device, published under this device's id with the read
+// timestamp the store already holds. It is monotonic (never downgrades an
+// existing record) and completes itself - once the shared file carries a read,
+// nothing is left to publish - so it runs once without a separate completion
+// marker, and a sync file that is replaced or repointed is filled again on the
+// next launch. It returns an error when the publish could not be written, so a
+// later launch retries.
+func (a *App) PublishRSSReadHistory() error {
+	reads, err := a.Store.ListRSSReadStamps(context.Background())
+	if err != nil {
+		return err
+	}
+	missing := make([]core.RSSReadStamp, 0, len(reads))
+	for _, read := range reads {
+		if !a.Sync.IsRSSRead(read.ID) {
+			missing = append(missing, read)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	if a.Sync.RSS == nil {
+		rss := core.NewRSSSyncState(a.DeviceID)
+		a.Sync.RSS = &rss
+	}
+	a.Sync.RSS.DeviceID = a.DeviceID
+	a.Sync.RSS.Normalize()
+	for _, read := range missing {
+		ts := read.ReadAt
+		if ts == 0 {
+			ts = read.UpdatedAt
+		}
+		a.Sync.RSS.PublishRead(read.ID, ts)
+	}
+	return a.SaveSync()
+}

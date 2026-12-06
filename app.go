@@ -312,6 +312,12 @@ func LoadApp() (*App, error) {
 		lock.Release()
 		return nil, err
 	}
+	// Publish any RSS read history that predates the sync file once. The
+	// launch thread does both the store read and the sync write, so the
+	// publish cannot race the window that starts after this returns.
+	if err := app.PublishRSSReadHistory(); err != nil {
+		log.Printf("publish RSS read history: %v", err)
+	}
 	// The destination is restored after the reload, because whether the
 	// stored group or channel still exists is a question only the loaded
 	// library answers. A notification click that launched the app runs
