@@ -3,11 +3,13 @@ package com.simon.youtubereader.data
 /**
  * The three states an article view can be in. The article screen always renders
  * something: feed content is never replaced by an empty view, and the original
- * link stays visible in every state, including [ERROR] and while a future
- * extraction is pending.
+ * link stays visible in every state, including [ERROR] and while extraction
+ * is pending.
  *
- * [EXTRACTED] is a typed hole: extraction is not implemented yet, so any
- * attempt to fill it throws instead of silently producing content.
+ * [EXTRACTED] content only ever appears after an explicit trigger - the
+ * user asking for the reader view, or the feed setting
+ * `readerViewAlwaysEnabled` (report section 2.1). There is no length
+ * heuristic and extraction never silently replaces feed content.
  */
 enum class ArticleContentState(val wireValue: String) {
     FEED_CONTENT("feedContent"),
@@ -23,12 +25,26 @@ enum class ArticleContentState(val wireValue: String) {
     }
 }
 
+/** Why an extraction was triggered; recorded with the extraction, never guessed. */
+enum class ExtractionTrigger {
+    USER,
+    FEED_SETTING,
+}
+
 /**
- * Typed hole for the not-yet-implemented extraction result. Calling this always
- * throws; it exists so the state model has a named, unreachable slot rather
- * than an ad-hoc string.
+ * Trigger resolution for local extraction. Returns null when nothing asked
+ * for extraction, so no network call happens on the strength of content
+ * length or any other heuristic (report sections 2.1 and 8.2).
  */
 object ArticleExtraction {
-    fun fill(html: String, baseUrl: String): Nothing =
-        throw UnsupportedOperationException("article extraction is not implemented yet")
+
+    fun resolveTrigger(userRequested: Boolean, feedSettingEnabled: Boolean): ExtractionTrigger? = when {
+        userRequested -> ExtractionTrigger.USER
+        feedSettingEnabled -> ExtractionTrigger.FEED_SETTING
+        else -> null
+    }
+
+    /** A feed with the setting on extracts on open, unless already extracted. */
+    fun shouldExtractOnOpen(feedSettingEnabled: Boolean, alreadyExtracted: Boolean): Boolean =
+        feedSettingEnabled && !alreadyExtracted
 }
