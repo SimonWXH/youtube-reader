@@ -142,6 +142,14 @@ class RssLocalStore(
                     publishedAtMillis = art.publishedAtMillis,
                     summary = art.summary,
                     heroImageUrl = art.heroImageUrl,
+                    renderedHtml = ArticleHtmlSanitizer.sanitize(
+                        art.contentHtml.ifBlank { art.summary },
+                        art.link.ifBlank { "" },
+                    ),
+                    renderedSource = "feed",
+                    baseUrl = art.link,
+                    templateVersion = ArticleHtmlSanitizer.VERSION.toString(),
+                    extractorVersion = "",
                 )
             }
             val err = entry.lastError
@@ -184,6 +192,7 @@ class RssLocalStore(
                                 publishedAtMillis = a.optLong("publishedAtMillis", 0L),
                                 summary = a.optString("summary", ""),
                                 heroImageUrl = a.optString("heroImageUrl", ""),
+                                contentHtml = a.optString("contentHtml", ""),
                             )
                         }
                         map[feedId] = FeedCacheEntry(
@@ -224,6 +233,7 @@ class RssLocalStore(
                         .put("publishedAtMillis", art.publishedAtMillis)
                         .put("summary", art.summary)
                         .put("heroImageUrl", art.heroImageUrl)
+                        .put("contentHtml", art.contentHtml)
                 )
             }
             val obj = JSONObject()

@@ -53,6 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import android.webkit.WebView
+import com.simon.youtubereader.data.ArticleContentState
+import com.simon.youtubereader.ui.rss.ArticleTemplate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -214,18 +218,39 @@ fun ArticleDetailScreen(
                     NetworkThumbnail(article.heroImageUrl, placeholderIcon = null)
                 }
             }
-            if (article.summary.isNotBlank()) {
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    stringResource(R.string.article_summary_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(article.summary, style = bodyStyle)
-            } else {
-                Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(16.dp))
+            val templateIndex = when (textSize) { 0 -> 0; 2 -> 4; else -> 2 }
+            val renderedHtml = article.renderedHtml.ifBlank { article.summary }
+            val baseUrl = article.baseUrl.ifBlank { article.link }
+            val contentState = when {
+                article.errorKind.isNotBlank() -> ArticleContentState.ERROR
+                article.renderedSource == "extracted" -> ArticleContentState.EXTRACTED
+                else -> ArticleContentState.FEED_CONTENT
+            }
+            if (contentState == ArticleContentState.ERROR) {
                 Text(stringResource(R.string.original_unavailable), style = bodyStyle)
+            } else {
+                val html = ArticleTemplate.document(renderedHtml, baseUrl, templateIndex)
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            settings.javaScriptEnabled = false
+                            settings.domStorageEnabled = false
+                            settings.loadWithOverviewMode = true
+                            settings.useWideViewPort = true
+                        }
+                    },
+                    update = { wv ->
+                        val key = html
+                        if (wv.tag != key) {
+                            wv.tag = key
+                            wv.loadDataWithBaseURL(baseUrl, html, "text/html", "UTF-8", null)
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(600.dp),
+                )
             }
             if (article.link.isNotBlank()) {
                 Spacer(Modifier.height(16.dp))
