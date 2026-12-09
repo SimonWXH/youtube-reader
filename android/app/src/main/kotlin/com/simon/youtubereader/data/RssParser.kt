@@ -27,6 +27,7 @@ data class ParsedArticle(
     val publishedAtMillis: Long,
     val summary: String,
     val heroImageUrl: String,
+    val contentHtml: String = "",
 )
 
 data class ParsedFeed(
@@ -145,6 +146,7 @@ object RssParser {
                 publishedAtMillis = publishedMillis,
                 summary = summary,
                 heroImageUrl = heroImage,
+                contentHtml = rawHtml,
             )
         }
         return ParsedFeed(title = feedTitle, articles = articles)
@@ -200,6 +202,7 @@ object RssParser {
                 publishedAtMillis = publishedMillis,
                 summary = summary,
                 heroImageUrl = heroImage,
+                contentHtml = rawHtml,
             )
         }
         return ParsedFeed(title = feedTitle, articles = articles)

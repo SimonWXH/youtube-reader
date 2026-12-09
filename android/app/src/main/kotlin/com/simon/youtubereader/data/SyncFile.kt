@@ -34,6 +34,13 @@ data class ArticleItem(
     val publishedAtMillis: Long = 0L,
     val summary: String = "",
     val heroImageUrl: String = "",
+    val renderedHtml: String = "",
+    val renderedSource: String = "",
+    val baseUrl: String = "",
+    val templateVersion: String = "",
+    val extractorVersion: String = "",
+    val errorKind: String = "",
+    val retryAfterAt: Long = 0L,
 )
 
 /** Everything the UI needs, read from one sync file. */
