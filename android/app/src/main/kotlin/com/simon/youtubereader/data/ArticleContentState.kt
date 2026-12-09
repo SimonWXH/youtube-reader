@@ -47,4 +47,7 @@ object ArticleExtraction {
     /** A feed with the setting on extracts on open, unless already extracted. */
     fun shouldExtractOnOpen(feedSettingEnabled: Boolean, alreadyExtracted: Boolean): Boolean =
         feedSettingEnabled && !alreadyExtracted
+
+    /** Typed hole left by the render base; extraction wiring replaces it at call sites. */
+    fun fill(html: String, url: String): Nothing = throw UnsupportedOperationException()
 }
