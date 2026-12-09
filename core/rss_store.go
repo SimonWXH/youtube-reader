@@ -299,8 +299,9 @@ func (s *Store) SaveRSSArticles(ctx context.Context, articles []RSSArticle) erro
 	upsertSQL := `INSERT INTO rss_articles(
 		id, feed_id, title, link, guid, author, published_at, snippet,
 		content_html, feed_content_html, is_full_text, hero_image, blocks_json,
-		read, read_at, starred, starred_at, updated_at
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		read, read_at, starred, starred_at, updated_at,
+		rendered_html, rendered_source, base_url, template_version, extractor_version
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 	ON CONFLICT(id) DO UPDATE SET
 		feed_id=excluded.feed_id,
 		title=excluded.title,
@@ -320,7 +321,12 @@ func (s *Store) SaveRSSArticles(ctx context.Context, articles []RSSArticle) erro
 			WHEN rss_articles.is_full_text = 1 AND excluded.is_full_text = 0 THEN rss_articles.blocks_json
 			ELSE COALESCE(NULLIF(NULLIF(excluded.blocks_json, ''), '[]'), rss_articles.blocks_json)
 		END,
-		updated_at=excluded.updated_at`
+		updated_at=excluded.updated_at,
+		rendered_html=COALESCE(NULLIF(excluded.rendered_html, ''), rss_articles.rendered_html),
+		rendered_source=COALESCE(NULLIF(excluded.rendered_source, ''), rss_articles.rendered_source),
+		base_url=COALESCE(NULLIF(excluded.base_url, ''), rss_articles.base_url),
+		template_version=COALESCE(NULLIF(excluded.template_version, ''), rss_articles.template_version),
+		extractor_version=COALESCE(NULLIF(excluded.extractor_version, ''), rss_articles.extractor_version)`
 
 	for _, a := range articles {
 		blocksJSON := EncodeBlocksJSON(a.Blocks)
@@ -330,6 +336,7 @@ func (s *Store) SaveRSSArticles(ctx context.Context, articles []RSSArticle) erro
 				a.ID, a.FeedID, a.Title, a.Link, a.GUID, a.Author, a.PublishedAt, a.Snippet,
 				a.ContentHTML, a.FeedContentHTML, boolInt(a.IsFullText), a.HeroImage, blocksJSON,
 				boolInt(a.Read), a.ReadAt, boolInt(a.Starred), a.StarredAt, a.UpdatedAt,
+				a.RenderedHTML, a.RenderedSource, a.BaseURL, a.TemplateVersion, a.ExtractorVersion,
 			},
 		})
 	}
@@ -345,7 +352,8 @@ func (s *Store) GetRSSArticle(ctx context.Context, id string) (*RSSArticle, erro
 	rows, err := s.db.Query(ctx, `SELECT
 		id, feed_id, title, link, guid, author, published_at, snippet,
 		content_html, is_full_text, hero_image, blocks_json,
-		read, read_at, starred, starred_at, updated_at, feed_content_html
+		read, read_at, starred, starred_at, updated_at, feed_content_html,
+		rendered_html, rendered_source, base_url, template_version, extractor_version
 	FROM rss_articles WHERE id = ?`, id)
 	if err != nil {
 		return nil, err
@@ -868,11 +876,23 @@ func rowToArticle(r []any) RSSArticle {
 	a.Starred = intFromAnyBool(r[14])
 	a.StarredAt, _ = int64FromAny(r[15])
 	a.UpdatedAt, _ = int64FromAny(r[16])
-	// Only the single-article read selects the feed's own body: the list
-	// queries stop at the row's summary fields, so a row without it is a
-	// listed article rather than one that never had a body.
 	if len(r) > 17 {
 		a.FeedContentHTML, _ = r[17].(string)
+	}
+	if len(r) > 18 {
+		a.RenderedHTML, _ = r[18].(string)
+	}
+	if len(r) > 19 {
+		a.RenderedSource, _ = r[19].(string)
+	}
+	if len(r) > 20 {
+		a.BaseURL, _ = r[20].(string)
+	}
+	if len(r) > 21 {
+		a.TemplateVersion, _ = r[21].(string)
+	}
+	if len(r) > 22 {
+		a.ExtractorVersion, _ = r[22].(string)
 	}
 	return a
 }

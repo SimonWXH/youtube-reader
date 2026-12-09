@@ -132,7 +132,15 @@ type RSSArticle struct {
 	// this was kept: the reader falls back to the summary there. Local SQLite
 	// only, and never loaded by the list queries.
 	FeedContentHTML string         `json:"feedContentHtml,omitempty"`
-	IsFullText      bool           `json:"isFullText"`          // True if full text was extracted; false if degraded to summary
+	// RenderedHTML is the sanitised article body prepared for the reader view,
+	// persisted so an article opens offline. RenderedSource says whether it
+	// came from the feed ("feed") or an extraction ("extracted").
+	RenderedHTML    string `json:"renderedHtml,omitempty"`
+	RenderedSource  string `json:"renderedSource,omitempty"`
+	BaseURL         string `json:"baseUrl,omitempty"`
+	TemplateVersion string `json:"templateVersion,omitempty"`
+	ExtractorVersion string `json:"extractorVersion,omitempty"`
+	IsFullText      bool   `json:"isFullText"`          // True if full text was extracted; false if degraded to summary
 	HeroImage       string         `json:"heroImage,omitempty"` // Hero/lead image URL
 	Blocks          []ArticleBlock `json:"blocks,omitempty"`    // Structured blocks for native reading view
 	Read            bool           `json:"read"`                // Local read state

@@ -45,7 +45,7 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 		`CREATE TABLE IF NOT EXISTS notified (video_id TEXT PRIMARY KEY, notified_at INTEGER NOT NULL)`,
 		`CREATE TABLE IF NOT EXISTS rss_feeds (id TEXT PRIMARY KEY, feed_url TEXT NOT NULL, site_url TEXT, title TEXT, custom_title TEXT, group_ids TEXT, avatar_url TEXT, etag TEXT, last_modified TEXT, last_fetched_at INTEGER NOT NULL DEFAULT 0, failure_count INTEGER NOT NULL DEFAULT 0, last_error TEXT, last_error_at INTEGER NOT NULL DEFAULT 0, refresh_interval_mins INTEGER NOT NULL DEFAULT 30, updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER NOT NULL DEFAULT 0, fetch_full_text INTEGER)`,
 		`CREATE TABLE IF NOT EXISTS rss_groups (id TEXT PRIMARY KEY, name TEXT NOT NULL, feed_ids TEXT, sort_order INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER NOT NULL DEFAULT 0)`,
-		`CREATE TABLE IF NOT EXISTS rss_articles (id TEXT PRIMARY KEY, feed_id TEXT NOT NULL, title TEXT NOT NULL, link TEXT, guid TEXT, author TEXT, published_at TEXT, snippet TEXT, content_html TEXT, is_full_text INTEGER NOT NULL DEFAULT 0, hero_image TEXT, blocks_json TEXT, read INTEGER NOT NULL DEFAULT 0, read_at INTEGER NOT NULL DEFAULT 0, starred INTEGER NOT NULL DEFAULT 0, starred_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, feed_content_html TEXT)`,
+		`CREATE TABLE IF NOT EXISTS rss_articles (id TEXT PRIMARY KEY, feed_id TEXT NOT NULL, title TEXT NOT NULL, link TEXT, guid TEXT, author TEXT, published_at TEXT, snippet TEXT, content_html TEXT, is_full_text INTEGER NOT NULL DEFAULT 0, hero_image TEXT, blocks_json TEXT, read INTEGER NOT NULL DEFAULT 0, read_at INTEGER NOT NULL DEFAULT 0, starred INTEGER NOT NULL DEFAULT 0, starred_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, feed_content_html TEXT, rendered_html TEXT, rendered_source TEXT, base_url TEXT, template_version TEXT, extractor_version TEXT)`,
 		`CREATE INDEX IF NOT EXISTS idx_rss_articles_feed_id ON rss_articles(feed_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_rss_articles_published ON rss_articles(published_at DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_rss_articles_read ON rss_articles(read)`,
@@ -74,6 +74,11 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 		// written before it holds rows whose column is NULL, which reads as
 		// an empty value and leaves those articles on their summary.
 		{"rss_articles", "feed_content_html", "feed_content_html TEXT"},
+		{"rss_articles", "rendered_html", "rendered_html TEXT"},
+		{"rss_articles", "rendered_source", "rendered_source TEXT"},
+		{"rss_articles", "base_url", "base_url TEXT"},
+		{"rss_articles", "template_version", "template_version TEXT"},
+		{"rss_articles", "extractor_version", "extractor_version TEXT"},
 	} {
 		if err := s.ensureColumn(ctx, column[0], column[1], column[2]); err != nil {
 			db.Close()
