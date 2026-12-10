@@ -10,24 +10,27 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
 )
 
 // The Settings window takes its geometry from the agreed design (board A4,
-// 4.6, and the gap table's row E): a separate 520 x 460 window with a 52 pt
+// 4.6, and the gap table's row E): a separate 520 x 540 window with a 52 pt
 // title bar that macOS's window controls sit in, a 40 pt pane toolbar under
 // it, and a scrollable form body of a 140 pt label column beside a control
-// column. Minimize and zoom stay in the title bar, dimmed, because the board
-// fixes the window's size; only the close button acts.
+// column. The board draws 460 pt tall, before the General pane carried a
+// language row; the 80 pt more show that row and every row under it without
+// scrolling. Minimize and zoom stay in the title bar, dimmed, because the
+// window's size is fixed; only the close button acts.
 //
 // The fixed lengths below are the board's own measurements, named once. Every
 // colour, radius, spacing step, focus ring, and transition comes from the T0
 // token layer in ui/theme.go and ui/typography.go.
 const (
 	settingsWindowWidth  float32 = 520
-	settingsWindowHeight float32 = 460
+	settingsWindowHeight float32 = 540
 	settingsTitleBarH    float32 = 52
 	settingsPaneBarH     float32 = 40
 	settingsPaneInset    float32 = 16
@@ -179,7 +182,67 @@ func refreshChoiceMinutes(label string) int {
 	return defaultRefreshMinutes
 }
 
-// settingsWindowOptions is the board's settings window: 520 x 460 and fixed,
+// languageSystem is the General pane's option that follows the system's
+// languages.
+const languageSystem = "System"
+
+// languageChoices are the options of the General pane's language popup: the
+// system's languages, then each language the app is written in, named in
+// itself as a language menu names it.
+func languageChoices() []settingsChoice {
+	choices := []settingsChoice{{value: languageSystem, label: languageSystem}}
+	for _, tag := range appLanguages {
+		name := i18n.Autonym(tag)
+		choices = append(choices, settingsChoice{value: name, label: name})
+	}
+	return choices
+}
+
+// languageChoiceLocale returns the tag SetLocale takes for a language option;
+// "" follows the system's languages.
+func languageChoiceLocale(label string) string {
+	if label == languageSystem {
+		return ""
+	}
+	for _, tag := range appLanguages {
+		if i18n.Autonym(tag) == label {
+			return tag
+		}
+	}
+	return ""
+}
+
+// languageChoiceLabel is the option the language popup shows for a chosen
+// language: the system's while the app follows it, else the language named in
+// itself. A saved language this build does not ship shows as the system's,
+// which choosing it forgets.
+func languageChoiceLabel(chosen string) string {
+	for _, tag := range appLanguages {
+		if tag == chosen {
+			return i18n.Autonym(tag)
+		}
+	}
+	return languageSystem
+}
+
+// chosenLanguage and setLanguage are MyGo's language choice: the language the
+// reader picked in Settings, "" while the app follows the system's, and the
+// way to pick another, which MyGo shows at once and keeps for the next launch.
+// Tests replace them to drive the popup without starting an app.
+var (
+	// ChosenLocale waits for the main thread, which a window rendered outside
+	// a running app, as the tests render it, never reaches: there is no
+	// chosen language there anyway.
+	chosenLanguage = func() string {
+		if !mygo.App.IsReady() {
+			return ""
+		}
+		return mygo.App.ChosenLocale()
+	}
+	setLanguage = mygo.App.SetLocale
+)
+
+// settingsWindowOptions is the board's settings window: 520 x 540 and fixed,
 // which is why minimize and zoom stay in the title bar dimmed and only the
 // close button acts. MyGo draws the controls over the view, so the view draws
 // the 52 pt title bar itself.
@@ -412,6 +475,7 @@ func (w *Window) settingsDivider(c *ui.Context, t mui.Tokens) {
 // background helper, and the subscription import, as the board's A4 General
 // pane draws it.
 func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
+	language := chosenLanguage()
 	apiKey := strings.TrimSpace(settings.APIKey)
 	invalidKey := false
 	w.settingsRow(c, t, "API key", func() {
@@ -524,6 +588,17 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 			})
 			w.settingsHelper(c, t, fmt.Sprintf("%d to %d columns", minMaxGridColumns, maxMaxGridColumns), false)
 		})
+	})
+
+	w.settingsRow(c, t, "Language", func() {
+		selected := languageChoiceLabel(language)
+		popup := w.settingsPopup(c, t, "settings-language", settingsPopupWidth, languageChoices(), &selected)
+		if popup.Changed() {
+			if tag := languageChoiceLocale(selected); tag != language {
+				setLanguage(tag)
+			}
+		}
+		w.settingsHelper(c, t, "System follows this Mac's language. A system asking for neither language reads English.", false)
 	})
 
 	w.settingsDivider(c, t)

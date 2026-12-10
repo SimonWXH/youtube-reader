@@ -79,6 +79,7 @@ func runNotifyOnly(app *App) {
 }
 
 func realMain() {
+	declareLanguages()
 	// Pictures download through one client: it bounds every download netimage
 	// makes so a server that stalls ends in the reader's failed-image
 	// placeholder instead of holding the frame, and it sends the Referer a
