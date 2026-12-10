@@ -192,7 +192,7 @@ func (w *Window) historyDisabledReason(locale string) (bool, string) {
 	case w.app.BackfillBusy != "":
 		return true, mui.ChannelHistoryCopy(locale).Loading
 	case w.offline:
-		return true, mui.OfflineTooltip
+		return true, mui.OfflineTooltipIn(locale)
 	case w.app.refreshBlocked(time.Now()):
 		return true, ""
 	}

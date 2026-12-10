@@ -224,14 +224,14 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 func (w *Window) videoCardFooter(c *ui.Context, t mui.Tokens, v core.Video) {
 	ui.Row(c).Height(18).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
 		if !w.app.Sync.IsRead(v.ID) {
-			ui.Row(c).Size(6, 6).Radius(mui.RadiusCheck).Background(t.Accent).Label("Unwatched")
+			ui.Row(c).Size(6, 6).Radius(mui.RadiusCheck).Background(t.Accent).Label(unwatchedDotLabel(c.Locale()))
 		}
 		mui.ChannelAvatar(c, t, v.AvatarURL, v.ChannelTitle, 18)
 		w.channelLink(c, t, v)
 		if v.IsShort {
 			mui.Metadata.Apply(ui.Text(c, "Shorts")).TextColor(t.Muted).SingleLine()
 		}
-		mui.Metadata.Apply(ui.Text(c, core.RelativeDate(v.PublishedAt, time.Now()))).TextColor(t.Muted).SingleLine()
+		mui.Metadata.Apply(ui.Text(c, core.RelativeDateIn(c.Locale(), v.PublishedAt, time.Now()))).TextColor(t.Muted).SingleLine()
 	})
 }
 
@@ -242,6 +242,14 @@ func (w *Window) channelLink(c *ui.Context, t mui.Tokens, v core.Video) {
 	}
 	open := func() { w.navigateToChannel(v.ChannelID) }
 	link.Cursor(ui.CursorPointer).Tooltip(channelLinkTooltip(v.ChannelTitle, c.Locale())).Role(ui.RoleLink).Focusable().OnClick(open).OnShortcut(0, ui.KeyEnter, open)
+}
+
+// unwatchedDotLabel names the card footer's unread dot for assistive technology.
+func unwatchedDotLabel(locale string) string {
+	if localeIsChinese(locale) {
+		return "未看"
+	}
+	return "Unwatched"
 }
 
 func channelLinkTooltip(title, locale string) string {

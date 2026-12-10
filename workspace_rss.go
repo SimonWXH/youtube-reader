@@ -891,10 +891,26 @@ func (w *Window) settleRSSGroupDrag(c *ui.Context, drag *rssGroupDragFrame) {
 	}
 }
 
+// rssActionsLabel and newGroupOrRSSSubscriptionLabel name the RSS sidebar
+// footer's controls in the reader's language.
+func rssActionsLabel(locale string) string {
+	if localeIsChinese(locale) {
+		return "RSS 操作"
+	}
+	return "RSS actions"
+}
+
+func newGroupOrRSSSubscriptionLabel(locale string) string {
+	if localeIsChinese(locale) {
+		return "新建分组或 RSS 订阅"
+	}
+	return "New group or RSS subscription"
+}
+
 func (w *Window) rssSidebarFooter(c *ui.Context, t mui.Tokens) {
 	bar := ui.Row(c).Key("rss-sidebar-footer").Height(sidebarFooterHeight).Shrink(0).FillWidth().
 		AlignItems(ui.Center).Padding(0, sidebarFooterInset).Background(t.Sidebar).
-		Role(ui.RoleGroup).Label("RSS actions")
+		Role(ui.RoleGroup).Label(rssActionsLabel(c.Locale()))
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
@@ -905,7 +921,7 @@ func (w *Window) rssSidebarFooter(c *ui.Context, t mui.Tokens) {
 
 func (w *Window) rssSidebarAddButton(c *ui.Context, t mui.Tokens) {
 	button := ui.ButtonBase(c).Key("rss-sidebar-add").Size(sidebarAddSize, sidebarAddSize).Padding(0).
-		Radius(mui.RadiusControl).Label("New group or RSS subscription").
+		Radius(mui.RadiusControl).Label(newGroupOrRSSSubscriptionLabel(c.Locale())).
 		Cursor(ui.CursorPointer).Transition(mui.Fade).
 		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 	color := t.Muted

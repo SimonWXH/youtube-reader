@@ -111,7 +111,7 @@ func TestSidebarPlusMenuOffersTwoCommands(t *testing.T) {
 		tt := ui.NewTester(w.shell, 1280, 808)
 		tt.SetLocale(locale)
 		tt.Frame()
-		if err := tt.Click("New group or subscription"); err != nil {
+		if err := tt.Click(newGroupOrSubscriptionLabel(locale)); err != nil {
 			t.Fatalf("%s: click the plus button: %v", locale, err)
 		}
 		menu := tt.Menu()

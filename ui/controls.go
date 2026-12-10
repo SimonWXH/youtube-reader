@@ -3,6 +3,7 @@ package ui
 import (
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
+	"strings"
 )
 
 // SidebarRowHeight is the height of a navigation row or a group fold row.
@@ -139,7 +140,7 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 				Width(16).Height(rowHeight).
 				Radius(RadiusControl).
 				Cursor(ui.CursorPointer).
-				Label("Toggle " + r.Label).
+				Label(toggleLabel(c.Locale(), r.Label)).
 				Role(ui.RoleDisclosure).Expanded(r.Expanded)
 			chevron.Children(func() {
 				sfsymbols.Symbol(c, glyph).Size(12).Color(chevronColor).Element.Role(ui.RoleNone)
@@ -155,7 +156,7 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 					Height(SidebarRenameFieldHeight).Grow(1).
 					Padding(0, Space(2)).Radius(RadiusControl).
 					Background(tokens.Surface).Border(Hairline, tokens.Border).
-					TextColor(tokens.Text).Label("Rename " + r.Label).
+					TextColor(tokens.Text).Label(renameLabel(c.Locale(), r.Label)).
 					FocusRingColor(tokens.Focus).FocusRingOffset(FocusRingGap)
 				Control.Apply(input).FontSize(13)
 				// MyGo paints a focused input's outline with its theme accent,
@@ -261,7 +262,7 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 				Height(SidebarRenameFieldHeight).Grow(1).
 				Padding(0, Space(2)).Radius(RadiusControl).
 				Background(tokens.Surface).Border(Hairline, tokens.Border).
-				TextColor(tokens.Text).Label("Rename " + r.Label).
+				TextColor(tokens.Text).Label(renameLabel(c.Locale(), r.Label)).
 				FocusRingColor(tokens.Focus).FocusRingOffset(FocusRingGap)
 			Control.Apply(input).FontSize(13)
 			input.DrawOver(func(p *ui.Painter, box ui.Rect) {
@@ -340,4 +341,20 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 		r.OnClick()
 	}
 	return el
+}
+
+// toggleLabel and renameLabel name a sidebar group's fold button and rename
+// field in the reader's language.
+func toggleLabel(locale, label string) string {
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		return "折叠 " + label
+	}
+	return "Toggle " + label
+}
+
+func renameLabel(locale, label string) string {
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		return "重命名 " + label
+	}
+	return "Rename " + label
 }

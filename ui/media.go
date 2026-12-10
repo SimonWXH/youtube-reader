@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/netimage"
+	"strings"
 )
 
 // FeedIcon renders a subscription feed's icon at the size a feed row gives
@@ -61,11 +62,27 @@ func Thumbnail(c *ui.Context, tokens Tokens, url string, w, h float32) {
 			return
 		}
 		if err != nil {
-			thumbnailFrame(thumbnailPlaceholder(c, tokens, "Thumbnail unavailable", true), w, h)
+			thumbnailFrame(thumbnailPlaceholder(c, tokens, thumbnailUnavailableLabel(c.Locale()), true), w, h)
 			return
 		}
 	}
-	thumbnailFrame(thumbnailPlaceholder(c, tokens, "Thumbnail loading", false), w, h)
+	thumbnailFrame(thumbnailPlaceholder(c, tokens, thumbnailLoadingLabel(c.Locale()), false), w, h)
+}
+
+// thumbnailUnavailableLabel and thumbnailLoadingLabel name the thumbnail
+// placeholder states in the reader's language.
+func thumbnailUnavailableLabel(locale string) string {
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		return "缩略图不可用"
+	}
+	return "Thumbnail unavailable"
+}
+
+func thumbnailLoadingLabel(locale string) string {
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		return "缩略图加载中"
+	}
+	return "Thumbnail loading"
 }
 
 // thumbnailFrame sizes a picture to the frame its caller gives it, or fills

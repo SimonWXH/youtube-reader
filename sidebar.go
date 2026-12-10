@@ -107,9 +107,9 @@ func (w *Window) videosSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) 
 	ui.Scroll(c.Key("videos-sidebar-scroll")).Grow(1).MinHeight(0).Clip().
 		TrackScroll(w.workspaceSidebarScroll(WorkspaceVideos)).
 		Padding(0, mui.Space(2), mui.Space(2)+mui.ScrollBottomInset).Children(func() {
-		sectionHeader(c, t, "Library")
+		sectionHeader(c, t, libraryHeader(c.Locale()))
 		nav.row(c, t, mui.SidebarRow{
-			Key: "all", Label: "All videos", Symbol: "play.rectangle", Count: fmt.Sprintf("%d", counts.total),
+			Key: "all", Label: allVideosLabel(c.Locale()), Symbol: "play.rectangle", Count: fmt.Sprintf("%d", counts.total),
 			Selected: w.app.Selected == "all",
 			OnClick: func() {
 				if w.renamingGroupID != "" {
@@ -119,7 +119,7 @@ func (w *Window) videosSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) 
 			},
 		})
 		nav.row(c, t, mui.SidebarRow{
-			Key: "favorites", Label: "Favorites", Symbol: "star", Count: fmt.Sprintf("%d", counts.favorites),
+			Key: "favorites", Label: favoritesLabel(c.Locale()), Symbol: "star", Count: fmt.Sprintf("%d", counts.favorites),
 			Selected: w.app.Selected == "favorites",
 			OnClick: func() {
 				if w.renamingGroupID != "" {
@@ -223,7 +223,7 @@ func (w *Window) videosSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) 
 func (w *Window) sidebarFooter(c *ui.Context, t mui.Tokens) {
 	bar := ui.Row(c).Key("sidebar-footer").Height(sidebarFooterHeight).Shrink(0).FillWidth().
 		AlignItems(ui.Center).Padding(0, sidebarFooterInset).Background(t.Sidebar).
-		Role(ui.RoleGroup).Label("Library actions")
+		Role(ui.RoleGroup).Label(libraryActionsLabel(c.Locale()))
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
@@ -237,7 +237,7 @@ func (w *Window) sidebarFooter(c *ui.Context, t mui.Tokens) {
 // under the pointer, and keeps the accent face while its menu shows.
 func (w *Window) sidebarAddButton(c *ui.Context, t mui.Tokens) {
 	button := ui.ButtonBase(c).Key("sidebar-add").Size(sidebarAddSize, sidebarAddSize).Padding(0).
-		Radius(mui.RadiusControl).Label("New group or subscription").
+		Radius(mui.RadiusControl).Label(newGroupOrSubscriptionLabel(c.Locale())).
 		Cursor(ui.CursorPointer).Transition(mui.Fade).
 		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 	color := t.Muted
@@ -315,6 +315,43 @@ func ungroupedHeader(locale string) string {
 	return "Ungrouped"
 }
 
+// libraryHeader, allVideosLabel, and favoritesLabel name the videos
+// sidebar's fixed rows in the reader's language.
+func libraryHeader(locale string) string {
+	if localeIsChinese(locale) {
+		return "资料库"
+	}
+	return "Library"
+}
+
+func allVideosLabel(locale string) string {
+	if localeIsChinese(locale) {
+		return "全部视频"
+	}
+	return "All videos"
+}
+
+func favoritesLabel(locale string) string {
+	if localeIsChinese(locale) {
+		return "收藏"
+	}
+	return "Favorites"
+}
+
+func libraryActionsLabel(locale string) string {
+	if localeIsChinese(locale) {
+		return "资料库操作"
+	}
+	return "Library actions"
+}
+
+func newGroupOrSubscriptionLabel(locale string) string {
+	if localeIsChinese(locale) {
+		return "新建分组或订阅"
+	}
+	return "New group or subscription"
+}
+
 // moveHereLabel returns the label for the drop target badge when hovering a valid group.
 func moveHereLabel(locale string) string {
 	if strings.HasPrefix(strings.ToLower(locale), "zh") {
@@ -386,7 +423,11 @@ func (w *Window) confirmUnsubscribeChannel(c *ui.Context, ch core.Channel) {
 		return
 	}
 	if err := w.app.UnsubscribeChannel(ch.ID); err != nil {
-		w.toast(c, "Unsubscribe failed: "+err.Error(), true)
+		msg := "Unsubscribe failed: " + err.Error()
+		if localeIsChinese(c.Locale()) {
+			msg = "取消订阅失败：" + err.Error()
+		}
+		w.toast(c, msg, true)
 		return
 	}
 	c.Invalidate()

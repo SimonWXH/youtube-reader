@@ -762,7 +762,7 @@ func TestRSSSidebarMenuOPMLEntries(t *testing.T) {
 	tt.SetLocale("zh-CN")
 	tt.Frame()
 
-	if err := tt.Click("New group or RSS subscription"); err != nil {
+	if err := tt.Click(newGroupOrRSSSubscriptionLabel("zh-Hans")); err != nil {
 		t.Fatalf("click rss sidebar add button (zh): %v", err)
 	}
 

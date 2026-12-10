@@ -38,6 +38,42 @@ const (
 	toolbarSymbolUnwatchedOn = "checkmark.square"
 )
 
+// toolbarWords are the toolbar, overflow menu, and menu bar commands in the
+// reader's language. The menu bar's custom items take them again when the
+// language changes, so no surface keeps the previous language's words.
+type toolbarWords struct {
+	refresh          string
+	refreshing       string
+	more             string
+	settings         string
+	importOPML       string
+	exportOPML       string
+	exportFavorites  string
+	restoreFavorites string
+	showSidebar      string
+	hideSidebar      string
+	file             string
+	view             string
+}
+
+// toolbarCopy returns the toolbar words in locale.
+func toolbarCopy(locale string) toolbarWords {
+	if localeIsChinese(locale) {
+		return toolbarWords{
+			refresh: "刷新", refreshing: "正在刷新", more: "更多", settings: "设置…",
+			importOPML: "导入 OPML…", exportOPML: "导出 OPML…",
+			exportFavorites: "导出收藏…", restoreFavorites: "恢复收藏…",
+			showSidebar: "显示边栏", hideSidebar: "隐藏边栏", file: "文件", view: "视图",
+		}
+	}
+	return toolbarWords{
+		refresh: "Refresh", refreshing: "Refreshing", more: "More", settings: "Settings…",
+		importOPML: "Import OPML…", exportOPML: "Export OPML…",
+		exportFavorites: "Export Favorites…", restoreFavorites: "Restore Favorites…",
+		showSidebar: "Show Sidebar", hideSidebar: "Hide Sidebar", file: "File", view: "View",
+	}
+}
+
 // shell is the window root: the toolbar spans the window, as the title bar it
 // replaces does, so the traffic lights sit inside it; the panes sit below.
 // Keeping the toolbar here leaves the split layout in detail.go as it is,
@@ -93,7 +129,7 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 		ui.Row(c).Absolute().Left(0).Right(0).Top(0).Height(toolbarHeight).
 			Justify(ui.Center).AlignItems(ui.Center).
 			HitTest(func(x, y float32, r ui.Rect) bool { return false }).Children(func() {
-			title := ui.Text(c, w.title()).SingleLine()
+			title := ui.Text(c, w.titleIn(c.Locale())).SingleLine()
 			if room := windowWidth(c) - 2*(leading+searchFieldWidth); room > 0 {
 				title = title.MaxWidth(room)
 			}
@@ -152,10 +188,11 @@ func (w *Window) toolbarControl(c *ui.Context, t mui.Tokens, spec toolbarControl
 // sidebarToggle shows and hides the sidebar. It stays lit while the sidebar
 // is hidden so the frame says where the navigation went.
 func (w *Window) sidebarToggle(c *ui.Context, t mui.Tokens) {
+	label := w.sidebarMenuLabelIn(c.Locale())
 	w.toolbarControl(c, t, toolbarControlSpec{
 		key:     "sidebar-toggle",
-		label:   w.sidebarMenuLabel(),
-		tooltip: w.sidebarMenuLabel(),
+		label:   label,
+		tooltip: label,
 		on:      w.sidebarHidden,
 		content: func() {
 			color := t.Muted
@@ -173,10 +210,11 @@ func (w *Window) sidebarToggle(c *ui.Context, t mui.Tokens) {
 // is running: a spinner replaces the glyph in the same 28 pt box, and repeat
 // activation is disabled until the refresh returns.
 func (w *Window) refreshControl(c *ui.Context, t mui.Tokens) {
+	words := toolbarCopy(c.Locale())
 	spec := toolbarControlSpec{
 		key:     "refresh",
-		label:   "Refresh",
-		tooltip: "Refresh",
+		label:   words.refresh,
+		tooltip: words.refresh,
 		content: func() {
 			sfsymbols.Symbol(c, toolbarSymbolRefresh).Size(toolbarGlyph).
 				Color(t.Muted).Element.Role(ui.RoleNone)
@@ -190,10 +228,10 @@ func (w *Window) refreshControl(c *ui.Context, t mui.Tokens) {
 	// the status surface keeps the Retry that can actually run.
 	if w.offline {
 		spec.disabled = true
-		spec.tooltip = mui.OfflineTooltip
+		spec.tooltip = mui.OfflineTooltipIn(c.Locale())
 	}
 	if w.app.Busy {
-		spec.label, spec.tooltip, spec.disabled = "Refreshing", "Refreshing", true
+		spec.label, spec.tooltip, spec.disabled = words.refreshing, words.refreshing, true
 		spec.content = func() { ui.Spinner(c).Size(toolbarGlyph, toolbarGlyph).TextColor(t.Muted) }
 	}
 	w.toolbarControl(c, t, spec)
@@ -202,59 +240,73 @@ func (w *Window) refreshControl(c *ui.Context, t mui.Tokens) {
 // overflowControl opens the menu of the app's secondary commands. MyGo draws
 // it in the window, so it lines up with the control's trailing edge.
 func (w *Window) overflowControl(c *ui.Context, t mui.Tokens) {
+	words := toolbarCopy(c.Locale())
 	el := w.toolbarControl(c, t, toolbarControlSpec{
 		key:     "more",
-		label:   "More",
-		tooltip: "More",
+		label:   words.more,
+		tooltip: words.more,
 		content: func() {
 			sfsymbols.Symbol(c, toolbarSymbolMore).Size(toolbarGlyph).
 				Color(t.Muted).Element.Role(ui.RoleNone)
 		},
 	})
-	el.PopoverMenuButton(func(m *ui.Menu) { w.overflowMenu(m) },
+	el.PopoverMenuButton(func(m *ui.Menu) { w.overflowMenuIn(c.Locale(), m) },
 		ui.PopoverMenuButtonOptions{At: ui.AnchorBottomEnd, Self: ui.AnchorTopEnd})
 }
 
 // overflowMenu is the toolbar's overflow: the commands that also exist as
 // toolbar controls or menu commands, then the secondary ones. Anything that
 // cannot run right now is dimmed, not hidden.
-func (w *Window) overflowMenu(m *ui.Menu) {
+func (w *Window) overflowMenu(m *ui.Menu) { w.overflowMenuIn(effectiveLocale(), m) }
+
+// overflowMenuIn is overflowMenu in the reader's language.
+func (w *Window) overflowMenuIn(locale string, m *ui.Menu) {
+	words := toolbarCopy(locale)
 	blocked := w.app.refreshBlocked(time.Now())
-	if m.Item("Refresh").Shortcut(ui.Cmd, ui.KeyR).Disabled(w.app.Busy || blocked || w.offline).Chosen() {
+	if m.Item(words.refresh).Shortcut(ui.Cmd, ui.KeyR).Disabled(w.app.Busy || blocked || w.offline).Chosen() {
 		w.runRefresh(true)
 	}
-	if m.Item("Settings…").Shortcut(ui.Cmd, ui.KeyComma).Chosen() {
+	if m.Item(words.settings).Shortcut(ui.Cmd, ui.KeyComma).Chosen() {
 		w.openSettingsWindow()
 	}
 	m.Separator()
-	if m.Item("Import OPML…").Chosen() {
+	if m.Item(words.importOPML).Chosen() {
 		if w.activeWorkspaceName() == WorkspaceRSS {
 			w.importRSSOPML(w.frame)
 		} else {
 			w.importOPML(w.frame)
 		}
 	}
-	if m.Item("Export OPML…").Disabled(w.activeWorkspaceName() != WorkspaceRSS).Chosen() {
+	if m.Item(words.exportOPML).Disabled(w.activeWorkspaceName() != WorkspaceRSS).Chosen() {
 		w.exportRSSOPML(w.frame)
 	}
-	if m.Item("Export Favorites…").Chosen() {
+	if m.Item(words.exportFavorites).Chosen() {
 		w.exportFavorites(w.frame)
 	}
-	if m.Item("Restore Favorites…").Chosen() {
+	if m.Item(words.restoreFavorites).Chosen() {
 		w.restoreFavorites(w.frame)
 	}
 }
 
 func (w *Window) exportFavorites(c *ui.Context) {
+	locale := frameLocale(c)
 	if err := w.app.ExportFavorites(); err != nil {
-		w.toast(c, "Export failed: "+err.Error(), true)
+		msg := "Export failed: " + err.Error()
+		if localeIsChinese(locale) {
+			msg = "导出失败：" + err.Error()
+		}
+		w.toast(c, msg, true)
 		return
 	}
 	w.saveSettings(func(s *core.Settings) bool {
 		s.LastFavoritesExport = core.FormatRFC3339(time.Now())
 		return true
 	})
-	w.toast(c, "Favorites exported", false)
+	msg := "Favorites exported"
+	if localeIsChinese(locale) {
+		msg = "收藏已导出"
+	}
+	w.toast(c, msg, false)
 	w.refreshSettingsWindow()
 }
 
@@ -265,14 +317,20 @@ func (w *Window) exportFavorites(c *ui.Context) {
 // the one control that ends the load belongs here and the skeleton stays free
 // of buttons and spinners.
 func (w *Window) contentStrip(c *ui.Context, t mui.Tokens) {
+	locale := c.Locale()
+	zh := localeIsChinese(locale)
+	allChannels, unwatched := "All channels", "Unwatched"
+	if zh {
+		allChannels, unwatched = "全部频道", "未看"
+	}
 	loading := mui.ContentPaneState(w.contentPaneInput()) == mui.PaneLoading
-	options := []string{"All channels"}
+	options := []string{allChannels}
 	ids := []string{""}
 	for _, ch := range w.app.Channels {
 		options = append(options, ch.Title)
 		ids = append(ids, ch.ID)
 	}
-	selected := "All channels"
+	selected := allChannels
 	for i, id := range ids {
 		if id == w.app.ChannelFilter {
 			selected = options[i]
@@ -280,13 +338,16 @@ func (w *Window) contentStrip(c *ui.Context, t mui.Tokens) {
 	}
 	n := len(w.app.VisibleVideos())
 	count := fmt.Sprintf("%d video%s", n, plural(n))
-	labelWidth, _ := c.MeasureText(0, ui.Span{Text: "Unwatched", Size: mui.Control.Size, Weight: int(mui.Control.Weight)})
+	if zh {
+		count = fmt.Sprintf("%d 个视频", n)
+	}
+	labelWidth, _ := c.MeasureText(0, ui.Span{Text: unwatched, Size: mui.Control.Size, Weight: int(mui.Control.Weight)})
 	countWidth, _ := c.MeasureText(0, ui.Span{Text: count, Size: mui.Metadata.Size, Weight: int(mui.Metadata.Weight)})
 	trailingWidth := countWidth + 2
 	if loading {
 		// The trailing item is the Cancel button: its label plus the action's
 		// horizontal padding and hairline.
-		cancelWidth, _ := c.MeasureText(0, ui.Span{Text: mui.LoadingCancelLabel, Size: mui.Control.Size, Weight: int(mui.Control.Weight)})
+		cancelWidth, _ := c.MeasureText(0, ui.Span{Text: mui.LoadingCancelLabelIn(locale), Size: mui.Control.Size, Weight: int(mui.Control.Weight)})
 		trailingWidth = cancelWidth + 2*mui.Space(3) + 2*mui.Hairline
 	}
 	checkboxWidth := mui.Space(4) + mui.Space(2) + labelWidth
@@ -299,7 +360,7 @@ func (w *Window) contentStrip(c *ui.Context, t mui.Tokens) {
 	)
 	strip := ui.Row(c).Height(contentStripHeight).Shrink(0).FillWidth().
 		Padding(0, mui.Space(4)).AlignItems(ui.Center).Gap(gap).
-		Role(ui.RoleGroup).Label("Video filters")
+		Role(ui.RoleGroup).Label(filterGroupLabel(locale))
 	strip.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
@@ -315,7 +376,7 @@ func (w *Window) contentStrip(c *ui.Context, t mui.Tokens) {
 			channel.Size(channelWidth, toolbarControl).
 				MinWidth(channelWidth).MaxWidth(channelWidth).Shrink(0).Padding(0).
 				Background(ui.Color{}).Border(0, ui.Color{}).
-				Label("Channel filter").Tooltip(selected).
+				Label(channelFilterLabel(locale)).Tooltip(selected).
 				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Cursor(ui.CursorPointer)
 			channel.Draw(func(p *ui.Painter, r ui.Rect) {
 				if channel.Pressed() || channel.Hovered() {
@@ -337,17 +398,17 @@ func (w *Window) contentStrip(c *ui.Context, t mui.Tokens) {
 		}
 		ui.SearchField(c.Key("search"), &w.app.Search).
 			Width(searchWidth).MinWidth(searchWidth).MaxWidth(searchWidth).Shrink(0).
-			Height(toolbarControl).FontSize(mui.Control.Size).Label("Search videos")
+			Height(toolbarControl).FontSize(mui.Control.Size).Label(searchVideosLabel(locale))
 		if collapsed {
 			box := ui.CheckboxBase(c.Key("unwatched"), &w.app.UnreadOnly).
 				Size(toolbarControl, toolbarControl).Center().Shrink(0).
-				Label("Unwatched").Tooltip("Unwatched").
+				Label(unwatched).Tooltip(unwatched).
 				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 				Cursor(ui.CursorPointer)
 			face := t.Muted
-			glyph, state := toolbarSymbolUnwatched, "Unwatched off"
+			glyph, state := toolbarSymbolUnwatched, unwatchedStateLabel(locale, false)
 			if w.app.UnreadOnly {
-				face, glyph, state = t.Accent, toolbarSymbolUnwatchedOn, "Unwatched on"
+				face, glyph, state = t.Accent, toolbarSymbolUnwatchedOn, unwatchedStateLabel(locale, true)
 			}
 			box.Draw(func(p *ui.Painter, r ui.Rect) {
 				if box.Pressed() || box.Hovered() {
@@ -359,12 +420,12 @@ func (w *Window) contentStrip(c *ui.Context, t mui.Tokens) {
 					Color(face).Element.Role(ui.RoleNone).Label(state)
 			})
 		} else {
-			ui.Checkbox(c.Key("unwatched"), &w.app.UnreadOnly, "Unwatched").
-				Shrink(0).FontSize(mui.Control.Size).Label("Unwatched")
+			ui.Checkbox(c.Key("unwatched"), &w.app.UnreadOnly, unwatched).
+				Shrink(0).FontSize(mui.Control.Size).Label(unwatched)
 		}
 		ui.Spacer(c)
 		if loading {
-			mui.PaneAction(c, t, "loading-cancel", mui.LoadingCancelLabel, false, false, "", w.cancelRefreshRun)
+			mui.PaneAction(c, t, "loading-cancel", mui.LoadingCancelLabelIn(locale), false, false, "", w.cancelRefreshRun)
 			return
 		}
 		mui.Metadata.Apply(ui.Text(c, count)).
@@ -415,19 +476,76 @@ func fitFilterStrip(inner, channel, checkbox, checkboxIcon, count float32, gaps 
 	return channelWidth, search, gap, collapsed
 }
 
-func (w *Window) title() string {
+// filterGroupLabel, channelFilterLabel, searchVideosLabel, and
+// unwatchedStateLabel name the filter strip's controls in the reader's
+// language.
+func filterGroupLabel(locale string) string {
+	if localeIsChinese(locale) {
+		return "视频筛选"
+	}
+	return "Video filters"
+}
+
+func channelFilterLabel(locale string) string {
+	if localeIsChinese(locale) {
+		return "频道筛选"
+	}
+	return "Channel filter"
+}
+
+func searchVideosLabel(locale string) string {
+	if localeIsChinese(locale) {
+		return "搜索视频"
+	}
+	return "Search videos"
+}
+
+func unwatchedStateLabel(locale string, on bool) string {
+	if localeIsChinese(locale) {
+		if on {
+			return "仅看未看"
+		}
+		return "未看筛选关闭"
+	}
+	if on {
+		return "Unwatched on"
+	}
+	return "Unwatched off"
+}
+
+func (w *Window) title() string { return w.titleIn("en") }
+
+// titleIn is title() in the reader's language: the fixed destinations read
+// in that language, while a group or channel keeps the name it was given.
+func (w *Window) titleIn(locale string) string {
+	zh := localeIsChinese(locale)
 	switch w.activeWorkspaceName() {
 	case WorkspaceRSS:
+		if zh {
+			return "RSS 文章"
+		}
 		return "RSS"
 	case WorkspaceReadLater:
+		if zh {
+			return "稍后读"
+		}
 		return "Read Later"
 	case WorkspaceWeChatNotes:
+		if zh {
+			return "微信读书笔记"
+		}
 		return "WeChat Notes"
 	}
 	switch {
 	case w.app.Selected == "all":
+		if zh {
+			return "全部视频"
+		}
 		return "All videos"
 	case w.app.Selected == "favorites":
+		if zh {
+			return "收藏"
+		}
 		return "Favorites"
 	case strings.HasPrefix(w.app.Selected, "group:"):
 		gid := strings.TrimPrefix(w.app.Selected, "group:")
@@ -451,13 +569,15 @@ func (w *Window) title() string {
 // Close Window in File, and every toolbar command mirrored, so the toolbar is
 // a shortcut surface and never the only way to run a command.
 func (w *Window) installMenu() {
-	settings := &mygo.MenuItem{Label: "Settings…", Accelerator: "Cmd+,", Click: func(*mygo.MenuItem, *mygo.Window) {
+	words := toolbarCopy(effectiveLocale())
+	settings := &mygo.MenuItem{Label: words.settings, Accelerator: "Cmd+,", Click: func(*mygo.MenuItem, *mygo.Window) {
 		w.openSettingsWindow()
 	}}
-	w.menuSidebar = &mygo.MenuItem{Label: w.sidebarMenuLabel(), Accelerator: "Ctrl+Cmd+S", Click: func(*mygo.MenuItem, *mygo.Window) {
+	w.menuSettings = settings
+	w.menuSidebar = &mygo.MenuItem{Label: w.sidebarMenuLabelIn(effectiveLocale()), Accelerator: "Ctrl+Cmd+S", Click: func(*mygo.MenuItem, *mygo.Window) {
 		w.setSidebarHidden(!w.sidebarHidden)
 	}}
-	w.menuRefresh = &mygo.MenuItem{Label: "Refresh", Accelerator: "Cmd+R", Click: func(*mygo.MenuItem, *mygo.Window) {
+	w.menuRefresh = &mygo.MenuItem{Label: words.refresh, Accelerator: "Cmd+R", Click: func(*mygo.MenuItem, *mygo.Window) {
 		w.runRefresh(true)
 	}}
 	appMenu := &mygo.MenuItem{Label: mygo.App.Name(), Submenu: []*mygo.MenuItem{
@@ -473,34 +593,40 @@ func (w *Window) installMenu() {
 		mygo.Separator(),
 		{Role: mygo.RoleQuit},
 	}}
-	fileMenu := &mygo.MenuItem{Label: "File", Submenu: []*mygo.MenuItem{
-		{Label: "Import OPML…", Click: func(*mygo.MenuItem, *mygo.Window) {
-			if w.activeWorkspaceName() == WorkspaceRSS {
-				w.importRSSOPML(nil)
-			} else {
-				w.importOPML(nil)
-			}
-		}},
-		{Label: "Export OPML…", Click: func(*mygo.MenuItem, *mygo.Window) {
-			w.exportRSSOPML(nil)
-		}},
-		{Label: "Export Favorites…", Click: func(*mygo.MenuItem, *mygo.Window) { w.exportFavorites(nil) }},
-		{Label: "Restore Favorites…", Click: func(*mygo.MenuItem, *mygo.Window) { w.restoreFavorites(nil) }},
+	w.menuFileImport = &mygo.MenuItem{Label: words.importOPML, Click: func(*mygo.MenuItem, *mygo.Window) {
+		if w.activeWorkspaceName() == WorkspaceRSS {
+			w.importRSSOPML(nil)
+		} else {
+			w.importOPML(nil)
+		}
+	}}
+	w.menuFileExportOPML = &mygo.MenuItem{Label: words.exportOPML, Click: func(*mygo.MenuItem, *mygo.Window) {
+		w.exportRSSOPML(nil)
+	}}
+	w.menuFileExportFavorites = &mygo.MenuItem{Label: words.exportFavorites, Click: func(*mygo.MenuItem, *mygo.Window) { w.exportFavorites(nil) }}
+	w.menuFileRestoreFavorites = &mygo.MenuItem{Label: words.restoreFavorites, Click: func(*mygo.MenuItem, *mygo.Window) { w.restoreFavorites(nil) }}
+	fileMenu := &mygo.MenuItem{Label: words.file, Submenu: []*mygo.MenuItem{
+		w.menuFileImport,
+		w.menuFileExportOPML,
+		w.menuFileExportFavorites,
+		w.menuFileRestoreFavorites,
 		mygo.Separator(),
 		{Role: mygo.RoleClose},
 	}}
+	w.menuFile = fileMenu
 	// MyGo's Reload, Force Reload, Toggle DevTools and Zoom roles are
 	// omitted: this window draws its own content with Content: ui.View, so
 	// performRole returns before acting on them, and RoleReload's default
 	// accelerator is Command-R, which is already the app's Refresh. A menu
 	// command that cannot act is worse than no command.
-	viewMenu := &mygo.MenuItem{Label: "View", Submenu: []*mygo.MenuItem{
+	viewMenu := &mygo.MenuItem{Label: words.view, Submenu: []*mygo.MenuItem{
 		w.menuRefresh,
 		mygo.Separator(),
 		w.menuSidebar,
 		mygo.Separator(),
 		{Role: mygo.RoleToggleFullScreen},
 	}}
+	w.menuView = viewMenu
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		appMenu,
 		fileMenu,
@@ -509,6 +635,39 @@ func (w *Window) installMenu() {
 		{Role: mygo.RoleWindowMenu},
 		{Role: mygo.RoleHelp, Submenu: []*mygo.MenuItem{}},
 	}))
+	// The menu bar is built once: a language change relabels it here, and
+	// refreshes the status item and the settings window's title, which are
+	// the other surfaces built outside a frame.
+	mygo.App.OnLocaleChanged(func(locale string) {
+		w.applyMenuLocale(locale)
+		if w.settingsWindow.win != nil {
+			w.settingsWindow.win.SetTitle(w.settingsWindow.pane.titleIn(locale))
+		}
+		if w.status != nil {
+			w.status.refresh()
+			w.status.invalidate()
+		}
+	})
+}
+
+// applyMenuLocale relabels the custom menu bar items in locale. MyGo's own
+// role menus already redraw in the shown language.
+func (w *Window) applyMenuLocale(locale string) {
+	words := toolbarCopy(locale)
+	set := func(item *mygo.MenuItem, label string) {
+		if item != nil {
+			item.SetLabel(label)
+		}
+	}
+	set(w.menuSettings, words.settings)
+	set(w.menuRefresh, words.refresh)
+	set(w.menuSidebar, w.sidebarMenuLabelIn(locale))
+	set(w.menuFile, words.file)
+	set(w.menuView, words.view)
+	set(w.menuFileImport, words.importOPML)
+	set(w.menuFileExportOPML, words.exportOPML)
+	set(w.menuFileExportFavorites, words.exportFavorites)
+	set(w.menuFileRestoreFavorites, words.restoreFavorites)
 }
 
 // setSidebarHidden hides or shows the sidebar pane from a toolbar control or
@@ -517,7 +676,7 @@ func (w *Window) setSidebarHidden(hidden bool) {
 	apply := func() {
 		w.sidebarHidden = hidden
 		if w.menuSidebar != nil {
-			w.menuSidebar.SetLabel(w.sidebarMenuLabel())
+			w.menuSidebar.SetLabel(w.sidebarMenuLabelIn(effectiveLocale()))
 		}
 	}
 	if w.window != nil {
@@ -527,11 +686,15 @@ func (w *Window) setSidebarHidden(hidden bool) {
 	apply()
 }
 
-func (w *Window) sidebarMenuLabel() string {
+func (w *Window) sidebarMenuLabel() string { return w.sidebarMenuLabelIn("en") }
+
+// sidebarMenuLabelIn is sidebarMenuLabel in locale.
+func (w *Window) sidebarMenuLabelIn(locale string) string {
+	words := toolbarCopy(locale)
 	if w.sidebarHidden {
-		return "Show Sidebar"
+		return words.showSidebar
 	}
-	return "Hide Sidebar"
+	return words.hideSidebar
 }
 
 // syncRefreshMenu dims the View menu's Refresh command while a refresh is
