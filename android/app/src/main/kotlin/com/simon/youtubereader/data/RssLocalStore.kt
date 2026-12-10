@@ -131,26 +131,7 @@ class RssLocalStore(
             if (entry.lastFetchedAt > lastRefreshedAt) lastRefreshedAt = entry.lastFetchedAt
             val resolvedSource = feedTitleById[feed.id]?.ifBlank { entry.title } ?: entry.title
             for (art in entry.articles) {
-                articles += ArticleItem(
-                    id = art.id,
-                    feedId = art.feedId,
-                    sourceTitle = resolvedSource.ifBlank { art.sourceTitle },
-                    title = art.title,
-                    link = art.link,
-                    author = art.author,
-                    publishedAt = art.publishedAt,
-                    publishedAtMillis = art.publishedAtMillis,
-                    summary = art.summary,
-                    heroImageUrl = art.heroImageUrl,
-                    renderedHtml = ArticleHtmlSanitizer.sanitize(
-                        art.contentHtml.ifBlank { art.summary },
-                        art.link.ifBlank { "" },
-                    ),
-                    renderedSource = "feed",
-                    baseUrl = art.link,
-                    templateVersion = ArticleHtmlSanitizer.VERSION.toString(),
-                    extractorVersion = "",
-                )
+                articles += toArticleItem(entry, art, resolvedSource, feed.readerViewAlwaysEnabled)
             }
             val err = entry.lastError
             if (!err.isNullOrBlank()) {
@@ -163,6 +144,110 @@ class RssLocalStore(
             }
         }
         return RssCacheSnapshot(articles = articles, feedErrors = errors, lastRefreshedAt = lastRefreshedAt)
+    }
+
+    /**
+     * Builds the display-ready [ArticleItem] for one cached feed article.
+     * When an extraction was stored for it, the extracted HTML is the
+     * rendered body and the feed rendering rides along in
+     * [ArticleItem.feedRenderedHtml] so the view can toggle back - the
+     * cached feed record itself (`contentHtml`, `summary`) is untouched.
+     */
+    private fun toArticleItem(
+        entry: FeedCacheEntry,
+        art: ParsedArticle,
+        resolvedSource: String,
+        feedReaderViewAlwaysEnabled: Boolean,
+    ): ArticleItem {
+        val feedRendered = ArticleHtmlSanitizer.sanitize(
+            art.contentHtml.ifBlank { art.summary },
+            art.link.ifBlank { "" },
+        )
+        val extracted = entry.extracted[art.id]
+        if (extracted == null) {
+            return ArticleItem(
+                id = art.id,
+                feedId = art.feedId,
+                sourceTitle = resolvedSource.ifBlank { art.sourceTitle },
+                title = art.title,
+                link = art.link,
+                author = art.author,
+                publishedAt = art.publishedAt,
+                publishedAtMillis = art.publishedAtMillis,
+                summary = art.summary,
+                heroImageUrl = art.heroImageUrl,
+                renderedHtml = feedRendered,
+                renderedSource = "feed",
+                baseUrl = art.link,
+                templateVersion = ArticleHtmlSanitizer.VERSION.toString(),
+                extractorVersion = "",
+                feedRenderedHtml = feedRendered,
+                feedBaseUrl = art.link,
+                extractOnOpen = feedReaderViewAlwaysEnabled,
+            )
+        }
+        return ArticleItem(
+            id = art.id,
+            feedId = art.feedId,
+            sourceTitle = resolvedSource.ifBlank { extracted.siteName }.ifBlank { art.sourceTitle },
+            title = art.title.ifBlank { extracted.title },
+            link = art.link,
+            author = art.author.ifBlank { extracted.author },
+            publishedAt = art.publishedAt.ifBlank { extracted.publishedAt },
+            publishedAtMillis = art.publishedAtMillis.takeIf { it > 0L } ?: extracted.publishedAtMillis,
+            summary = art.summary,
+            heroImageUrl = art.heroImageUrl.ifBlank { extracted.leadImageUrl },
+            renderedHtml = extracted.html,
+            renderedSource = "extracted",
+            baseUrl = extracted.baseUrl,
+            templateVersion = ArticleHtmlSanitizer.VERSION.toString(),
+            extractorVersion = extracted.extractorVersion,
+            feedRenderedHtml = feedRendered,
+            feedBaseUrl = art.link,
+            extractOnOpen = feedReaderViewAlwaysEnabled,
+        )
+    }
+
+    /**
+     * Persists one extraction beside - never inside - the feed record.
+     * The extracted fragment goes through the render sanitiser before it
+     * is stored, so what is persisted is exactly what the template safely
+     * renders offline. Returns the updated display item, or null when the
+     * article is unknown or the extraction sanitises to nothing.
+     */
+    suspend fun saveExtraction(
+        feedId: String,
+        articleId: String,
+        extracted: ExtractedArticle,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): ArticleItem? = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val entries = ensureLoaded()
+            val entry = entries[feedId] ?: return@withLock null
+            val article = entry.articles.firstOrNull { it.id == articleId } ?: return@withLock null
+            if (extracted.content.isBlank()) return@withLock null
+            val sanitized = ArticleHtmlSanitizer.sanitize(extracted.content, extracted.url)
+            if (sanitized.isBlank()) return@withLock null
+            val stored = StoredExtraction(
+                html = sanitized,
+                baseUrl = extracted.url.ifBlank { article.link },
+                title = extracted.title,
+                author = extracted.author,
+                publishedAt = extracted.datePublished,
+                publishedAtMillis = RssParser.parseDate(extracted.datePublished).second,
+                leadImageUrl = extracted.leadImageUrl,
+                siteName = extracted.siteName,
+                excerpt = extracted.excerpt,
+                dek = extracted.dek,
+                extractorName = extracted.extractorName,
+                extractorVersion = extracted.extractorVersion,
+                fetchedAt = nowMillis,
+            )
+            val updated = entry.copy(extracted = entry.extracted + (articleId to stored))
+            entries[feedId] = updated
+            persistLocked(entries)
+            toArticleItem(updated, article, entry.title, feedReaderViewAlwaysEnabled = false)
+        }
     }
 
     private fun ensureLoaded(): MutableMap<String, FeedCacheEntry> {
@@ -195,6 +280,28 @@ class RssLocalStore(
                                 contentHtml = a.optString("contentHtml", ""),
                             )
                         }
+                        val extractedObj = obj.optJSONObject("extracted")
+                        val extractedMap = LinkedHashMap<String, StoredExtraction>()
+                        if (extractedObj != null) {
+                            for (articleId in extractedObj.keys()) {
+                                val e = extractedObj.optJSONObject(articleId) ?: continue
+                                extractedMap[articleId] = StoredExtraction(
+                                    html = e.optString("html", ""),
+                                    baseUrl = e.optString("baseUrl", ""),
+                                    title = e.optString("title", ""),
+                                    author = e.optString("author", ""),
+                                    publishedAt = e.optString("publishedAt", ""),
+                                    publishedAtMillis = e.optLong("publishedAtMillis", 0L),
+                                    leadImageUrl = e.optString("leadImageUrl", ""),
+                                    siteName = e.optString("siteName", ""),
+                                    excerpt = e.optString("excerpt", ""),
+                                    dek = e.optString("dek", ""),
+                                    extractorName = e.optString("extractorName", ""),
+                                    extractorVersion = e.optString("extractorVersion", ""),
+                                    fetchedAt = e.optLong("fetchedAt", 0L),
+                                )
+                            }
+                        }
                         map[feedId] = FeedCacheEntry(
                             feedId = feedId,
                             feedUrl = obj.optString("feedUrl", ""),
@@ -205,6 +312,7 @@ class RssLocalStore(
                             lastError = obj.optString("lastError", "").ifEmpty { null },
                             unsupportedFormat = obj.optBoolean("unsupportedFormat", false),
                             articles = articles,
+                            extracted = extractedMap,
                         )
                     }
                 }
@@ -245,6 +353,29 @@ class RssLocalStore(
             if (!entry.lastModified.isNullOrBlank()) obj.put("lastModified", entry.lastModified)
             if (!entry.lastError.isNullOrBlank()) obj.put("lastError", entry.lastError)
             if (entry.unsupportedFormat) obj.put("unsupportedFormat", true)
+            if (entry.extracted.isNotEmpty()) {
+                val extractedObj = JSONObject()
+                for ((articleId, ex) in entry.extracted) {
+                    extractedObj.put(
+                        articleId,
+                        JSONObject()
+                            .put("html", ex.html)
+                            .put("baseUrl", ex.baseUrl)
+                            .put("title", ex.title)
+                            .put("author", ex.author)
+                            .put("publishedAt", ex.publishedAt)
+                            .put("publishedAtMillis", ex.publishedAtMillis)
+                            .put("leadImageUrl", ex.leadImageUrl)
+                            .put("siteName", ex.siteName)
+                            .put("excerpt", ex.excerpt)
+                            .put("dek", ex.dek)
+                            .put("extractorName", ex.extractorName)
+                            .put("extractorVersion", ex.extractorVersion)
+                            .put("fetchedAt", ex.fetchedAt),
+                    )
+                }
+                obj.put("extracted", extractedObj)
+            }
             feedsObj.put(feedId, obj)
         }
         val root = JSONObject()
@@ -269,6 +400,24 @@ class RssLocalStore(
         val lastError: String? = null,
         val unsupportedFormat: Boolean = false,
         val articles: List<ParsedArticle> = emptyList(),
+        /** Extractions keyed by article id; kept apart from [articles] on purpose. */
+        val extracted: Map<String, StoredExtraction> = emptyMap(),
+    )
+
+    private data class StoredExtraction(
+        val html: String,
+        val baseUrl: String,
+        val title: String,
+        val author: String,
+        val publishedAt: String,
+        val publishedAtMillis: Long,
+        val leadImageUrl: String,
+        val siteName: String,
+        val excerpt: String,
+        val dek: String,
+        val extractorName: String,
+        val extractorVersion: String,
+        val fetchedAt: Long,
     )
 
     companion object {

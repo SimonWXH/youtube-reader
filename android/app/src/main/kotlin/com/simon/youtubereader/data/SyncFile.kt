@@ -20,6 +20,8 @@ data class SyncedFeed(
     val title: String,
     val feedUrl: String,
     val siteUrl: String = "",
+    /** Per-feed reader-view opt-in (report 2.1); absent in files that predate it. */
+    val readerViewAlwaysEnabled: Boolean = false,
 )
 
 /** A display-ready RSS article, either from the local RSS cache or the sync read vector. */
@@ -41,6 +43,11 @@ data class ArticleItem(
     val extractorVersion: String = "",
     val errorKind: String = "",
     val retryAfterAt: Long = 0L,
+    /** Feed-rendered HTML kept beside possibly-extracted [renderedHtml], so the view can toggle back. */
+    val feedRenderedHtml: String = "",
+    val feedBaseUrl: String = "",
+    /** The owning feed asked for reader view on open (transient, derived from [SyncedFeed]). */
+    val extractOnOpen: Boolean = false,
 )
 
 /** Everything the UI needs, read from one sync file. */
@@ -117,6 +124,7 @@ class SyncFile internal constructor(private val root: JSONObject) {
                     title = title,
                     feedUrl = feedUrl,
                     siteUrl = obj.optString("siteUrl", "").trim(),
+                    readerViewAlwaysEnabled = obj.optBoolean("readerViewAlwaysEnabled", false),
                 )
             }
         }

@@ -11,6 +11,7 @@ import java.io.File
 class RssRepository internal constructor(
     private val store: RssLocalStore,
     private val fetcher: RssFetcher,
+    private val pageFetcher: ArticlePageFetcher = ArticlePageFetcher(),
 ) {
     constructor(context: Context) : this(
         store = RssLocalStore(File(context.filesDir, RssLocalStore.CACHE_FILE_NAME)),
@@ -19,6 +20,20 @@ class RssRepository internal constructor(
 
     suspend fun loadCached(feeds: List<SyncedFeed>): RssCacheSnapshot =
         store.loadSnapshot(feeds)
+
+    /**
+     * Fetches the article's own link, extracts the full text locally and
+     * persists it beside the feed record. Returns the updated display
+     * item, or null on any failure - the caller keeps showing feed
+     * content. Cancellation propagates silently (no error UI). The feed
+     * record is never mutated.
+     */
+    suspend fun extractAndPersist(article: ArticleItem): ArticleItem? {
+        val target = article.link.trim()
+        if (target.isEmpty() || article.feedId.isBlank()) return null
+        val extracted = pageFetcher.fetchAndExtract(target) ?: return null
+        return store.saveExtraction(article.feedId, article.id, extracted)
+    }
 
     suspend fun refresh(feeds: List<SyncedFeed>): RssCacheSnapshot {
         if (feeds.isEmpty()) return store.loadSnapshot(feeds)
