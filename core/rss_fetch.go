@@ -319,17 +319,27 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 		var contentHTML string
 		var blocks []ArticleBlock
 		var isFullText bool
+		// The reader's rendered body is filled from an extraction so an article
+		// opens offline; a feed body needs no second copy beside itself.
+		var renderedHTML, renderedSource, renderBaseURL, templateVersion, extractorVersion string
 		// feedBody is the body the feed itself delivered, kept when extraction
 		// replaces it so the reader can show either version.
 		var feedBody string
 
 		if f.extractFullText && articleLink != "" {
-			extractedHTML, parsedBlocks, fullTextOK, extractedHero, _ := ExtractFullText(ctx, f.client, articleLink, feedContent, snippet)
-			contentHTML = extractedHTML
-			blocks = parsedBlocks
-			isFullText = fullTextOK
-			if heroImage == "" && extractedHero != "" {
-				heroImage = extractedHero
+			extraction, _ := ExtractFullText(ctx, f.client, articleLink, feedContent, snippet)
+			contentHTML = extraction.ContentHTML
+			blocks = extraction.Blocks
+			isFullText = extraction.IsFullText
+			if heroImage == "" && extraction.HeroImage != "" {
+				heroImage = extraction.HeroImage
+			}
+			if isFullText {
+				renderedHTML = SanitizeArticleHTML(contentHTML, extraction.BaseURL)
+				renderedSource = string(ArticleContentStateExtracted)
+				renderBaseURL = extraction.BaseURL
+				templateVersion = ArticleTemplateVersion
+				extractorVersion = MercuryExtractorVersion
 			}
 		} else {
 			contentHTML = feedContent
@@ -365,13 +375,18 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 			Snippet:     snippet,
 			ContentHTML: contentHTML,
 			// The feed's own body, empty when the feed carried none.
-			FeedContentHTML: feedBody,
-			IsFullText:      isFullText,
-			HeroImage:       heroImage,
-			Blocks:          blocks,
-			Read:            false, // Will not overwrite if already read in DB
-			Starred:         false, // Will not overwrite if already starred in DB
-			UpdatedAt:       now,
+			FeedContentHTML:  feedBody,
+			IsFullText:       isFullText,
+			HeroImage:        heroImage,
+			Blocks:           blocks,
+			RenderedHTML:     renderedHTML,
+			RenderedSource:   renderedSource,
+			BaseURL:          renderBaseURL,
+			TemplateVersion:  templateVersion,
+			ExtractorVersion: extractorVersion,
+			Read:             false, // Will not overwrite if already read in DB
+			Starred:          false, // Will not overwrite if already starred in DB
+			UpdatedAt:        now,
 		})
 	}
 

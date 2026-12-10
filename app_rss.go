@@ -712,7 +712,8 @@ func (a *App) RefetchRSSArticleContent(ctx context.Context, articleID string) (c
 		feedOriginal = art.ContentHTML
 	}
 
-	contentHTML, blocks, isFullText, hero, _ := core.ExtractFullText(ctx, a.rssArticleClient(), art.Link, art.ContentHTML, art.Snippet)
+	extraction, _ := core.ExtractFullText(ctx, a.rssArticleClient(), art.Link, art.ContentHTML, art.Snippet)
+	contentHTML, blocks, isFullText, hero := extraction.ContentHTML, extraction.Blocks, extraction.IsFullText, extraction.HeroImage
 	if strings.TrimSpace(contentHTML) == "" {
 		return *art, errors.New("the article page returned no content")
 	}
@@ -723,6 +724,13 @@ func (a *App) RefetchRSSArticleContent(ctx context.Context, articleID string) (c
 	}
 	art.Blocks = blocks
 	art.IsFullText = isFullText
+	if isFullText {
+		art.RenderedHTML = core.SanitizeArticleHTML(contentHTML, extraction.BaseURL)
+		art.RenderedSource = string(core.ArticleContentStateExtracted)
+		art.BaseURL = extraction.BaseURL
+		art.TemplateVersion = core.ArticleTemplateVersion
+		art.ExtractorVersion = core.MercuryExtractorVersion
+	}
 	if art.HeroImage == "" && hero != "" {
 		art.HeroImage = hero
 	}
