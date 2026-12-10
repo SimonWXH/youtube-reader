@@ -209,20 +209,67 @@ var (
 // history was read, so it reads ChannelEmptyCopy; the words here are that
 // function's English answer for a channel whose history nobody has loaded yet.
 func CopyForEmpty(v EmptyVariant) EmptyStateCopy {
+	return CopyForEmptyIn("en", v)
+}
+
+// CopyForEmptyIn is CopyForEmpty in the reader's language. The empty channel
+// state's words already follow the language through ChannelEmptyCopy.
+func CopyForEmptyIn(locale string, v EmptyVariant) EmptyStateCopy {
+	if !strings.HasPrefix(strings.ToLower(locale), "zh") {
+		switch v {
+		case EmptySetup:
+			return emptyCopySetup
+		case EmptyImportChannels:
+			return emptyCopyImportChannels
+		case EmptyChannel:
+			return ChannelEmptyCopy("en", false)
+		case EmptyFavorites:
+			return emptyCopyFavorites
+		case EmptyFiltered:
+			return emptyCopyFiltered
+		default:
+			return emptyCopyNoVideos
+		}
+	}
 	switch v {
 	case EmptySetup:
-		return emptyCopySetup
+		return EmptyStateCopy{Symbol: "key.fill", Title: "设置 YouTube Reader", Sentence: "在设置中添加 YouTube Data API 密钥，即可开始关注频道。", Action: "打开设置…"}
 	case EmptyImportChannels:
-		return emptyCopyImportChannels
+		return EmptyStateCopy{Symbol: "tray.and.arrow.down", Title: "导入你的频道", Sentence: "选择 Mac 上的 OPML 文件，导入频道分组。", Action: "导入 OPML"}
 	case EmptyChannel:
-		return ChannelEmptyCopy("en", false)
+		return ChannelEmptyCopy(locale, false)
 	case EmptyFavorites:
-		return emptyCopyFavorites
+		return EmptyStateCopy{Symbol: "star", Title: "暂无收藏", Sentence: "在视频上点「收藏」，它就会留在这里。", Action: "浏览视频"}
 	case EmptyFiltered:
-		return emptyCopyFiltered
+		return EmptyStateCopy{Symbol: "magnifyingglass", Title: "没有符合筛选的视频", Sentence: "清除搜索与筛选，即可在这里看到全部视频。", Action: "清除筛选"}
 	default:
-		return emptyCopyNoVideos
+		return EmptyStateCopy{Symbol: "play.rectangle", Title: "暂无视频", Sentence: "刷新以查看订阅的新视频。", Action: "立即刷新"}
 	}
+}
+
+// LoadingCancelLabelIn is LoadingCancelLabel in the reader's language.
+func LoadingCancelLabelIn(locale string) string {
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		return "取消"
+	}
+	return LoadingCancelLabel
+}
+
+// OfflineTooltipIn is OfflineTooltip in the reader's language.
+func OfflineTooltipIn(locale string) string {
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		return "当前离线"
+	}
+	return OfflineTooltip
+}
+
+// EmptySidebarCopyIn is the sidebar empty state's words in the reader's
+// language.
+func EmptySidebarCopyIn(locale string) (title, sentence, action string) {
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		return "暂无频道", "导入 OPML 文件，添加你关注的频道。", "添加频道…"
+	}
+	return EmptySidebarTitle, EmptySidebarSentence, EmptySidebarAction
 }
 
 // The sidebar's empty copy and the strings the loading and offline states
@@ -273,6 +320,25 @@ const (
 // action. The recorded reason travels separately, so the sentence stays short
 // and never quotes a full request URL.
 func RefreshErrorCopy(cause ErrorCause) (title, sentence string) {
+	return RefreshErrorCopyIn("en", cause)
+}
+
+// RefreshErrorCopyIn is RefreshErrorCopy in the reader's language.
+func RefreshErrorCopyIn(locale string, cause ErrorCause) (title, sentence string) {
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		title = "无法刷新订阅"
+		switch cause {
+		case CauseRejectedKey:
+			sentence = "YouTube API 拒绝了该密钥。请在设置中检查后重试。"
+		case CauseQuota:
+			sentence = "YouTube API 配额已用尽。暂停结束后再试。"
+		case CauseQuotaExpired:
+			sentence = "YouTube API 配额已用尽。重试以再次刷新。"
+		default:
+			sentence = "请检查网络连接，然后重试。"
+		}
+		return title, sentence
+	}
 	title = "Could not refresh subscriptions"
 	switch cause {
 	case CauseRejectedKey:
@@ -348,15 +414,20 @@ type OfflineSpec struct {
 // to keep: the refresh face stays visible and disabled, with the reason, while
 // the status surface holds the Retry that can run.
 func OfflinePane(c *ui.Context, tokens Tokens, spec OfflineSpec) ui.Element {
+	locale := c.Locale()
+	title, sentence, action, tooltip := OfflineTitle, OfflineSentence, OfflineActionLabel, OfflineTooltip
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		title, sentence, action, tooltip = "当前离线", "先前加载的视频仍可查看。重新联网后即可刷新。", "重试", OfflineTooltipIn(locale)
+	}
 	return statePane(c, tokens, statePaneSpec{
 		Key:            spec.Key,
 		Symbol:         "wifi.slash",
 		SymbolColor:    tokens.Warning,
-		Title:          OfflineTitle,
-		Sentence:       OfflineSentence,
-		Action:         OfflineActionLabel,
+		Title:          title,
+		Sentence:       sentence,
+		Action:         action,
 		ActionDisabled: true,
-		ActionTooltip:  OfflineTooltip,
+		ActionTooltip:  tooltip,
 	})
 }
 
@@ -376,7 +447,12 @@ type ErrorSpec struct {
 // technology reads it when it appears; it is not an alert dialog, because a
 // refresh failure loses nothing.
 func ErrorPane(c *ui.Context, tokens Tokens, spec ErrorSpec) ui.Element {
-	title, sentence := RefreshErrorCopy(spec.Cause)
+	locale := c.Locale()
+	title, sentence := RefreshErrorCopyIn(locale, spec.Cause)
+	action := "Retry"
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		action = "重试"
+	}
 	return statePane(c, tokens, statePaneSpec{
 		Key:            spec.Key,
 		Symbol:         "exclamationmark.triangle",
@@ -384,7 +460,7 @@ func ErrorPane(c *ui.Context, tokens Tokens, spec ErrorSpec) ui.Element {
 		Title:          title,
 		Sentence:       sentence,
 		Reason:         spec.Reason,
-		Action:         "Retry",
+		Action:         action,
 		ActionDisabled: spec.ActionDisabled,
 		ActionTooltip:  spec.ActionTooltip,
 		OnAction:       spec.OnRetry,
@@ -498,18 +574,19 @@ func PaneAction(c *ui.Context, tokens Tokens, key, label string, primary, disabl
 // imported: a 13 pt Semibold title, one 12 pt secondary sentence, and a 28 pt
 // quiet "Add channel…" action, so the sidebar is never a blank column.
 func SidebarEmpty(c *ui.Context, tokens Tokens, onAdd func()) ui.Element {
+	title, sentence, actionLabel := EmptySidebarCopyIn(c.Locale())
 	el := ui.Column(c).Padding(Space(2)).Gap(Space(1))
 	el.Children(func() {
-		SectionHeader.Apply(ui.Text(c, EmptySidebarTitle)).TextColor(tokens.Text).SingleLine()
-		Secondary.Apply(ui.Text(c, EmptySidebarSentence)).TextColor(tokens.Muted).Wrap()
+		SectionHeader.Apply(ui.Text(c, title)).TextColor(tokens.Text).SingleLine()
+		Secondary.Apply(ui.Text(c, sentence)).TextColor(tokens.Muted).Wrap()
 		add := ui.ButtonBase(c).Key("sidebar-add-channel").Height(SidebarRowHeight).
 			FillWidth().Gap(Space(2)).Padding(0, Space(2)).Radius(RadiusControl).
-			Background(tokens.Sidebar).TextColor(tokens.Accent).Label(EmptySidebarAction).
+			Background(tokens.Sidebar).TextColor(tokens.Accent).Label(actionLabel).
 			Justify(ui.Start).Transition(Fade).FocusRingColor(tokens.Focus).
 			FocusRingOffset(FocusRingGap).Cursor(ui.CursorPointer)
 		add.Children(func() {
 			sfsymbols.Symbol(c, "plus").Size(Space(4)).Color(tokens.Accent).Element.Role(ui.RoleNone)
-			Control.Apply(ui.Text(c, EmptySidebarAction)).SingleLine()
+			Control.Apply(ui.Text(c, actionLabel)).SingleLine()
 		})
 		add.Draw(func(p *ui.Painter, r ui.Rect) {
 			switch {

@@ -59,6 +59,46 @@ const (
 	detailContentError
 )
 
+// detailWords are the video detail pane's words in the reader's language.
+type detailWords struct {
+	details, closeDetails, couldNotLoad, couldNotLoadBody, retry  string
+	description, more, showLess, showFullDescription              string
+	openOnYouTube, copyLink, favorite, unfavorite, read           string
+	published, duration, channel, videoID                         string
+	thumbnailUnavailable, loadingThumbnail                        string
+	couldNotReload, stillUnavailable, couldNotCopy, linkCopied    string
+	addedFavorites, removedFavorites, resizeDetails, videoDetails string
+	resizeSidebar                                                 string
+}
+
+// detailCopy returns the detail pane's words in locale.
+func detailCopy(locale string) detailWords {
+	if localeIsChinese(locale) {
+		return detailWords{
+			details: "详情", closeDetails: "关闭详情", couldNotLoad: "无法加载此视频",
+			couldNotLoadBody: "该视频可能已被删除，或你的列表已变化。请重试以重新加载。", retry: "重试",
+			description: "描述", more: "更多", showLess: "收起", showFullDescription: "显示完整描述",
+			openOnYouTube: "在 YouTube 上打开…", copyLink: "复制链接", favorite: "收藏", unfavorite: "取消收藏", read: "已读",
+			published: "发布时间", duration: "时长", channel: "频道", videoID: "视频 ID",
+			thumbnailUnavailable: "缩略图不可用", loadingThumbnail: "正在加载缩略图",
+			couldNotReload: "无法重新加载视频", stillUnavailable: "该视频仍不可用", couldNotCopy: "无法复制链接", linkCopied: "链接已复制",
+			addedFavorites: "已加入收藏", removedFavorites: "已从收藏移除", resizeDetails: "调整详情面板大小", videoDetails: "视频详情",
+			resizeSidebar: "调整边栏大小",
+		}
+	}
+	return detailWords{
+		details: "Details", closeDetails: "Close details", couldNotLoad: "Couldn't load this video",
+		couldNotLoadBody: "It may have been removed, or your list changed. Try again to reload it.", retry: "Retry",
+		description: "Description", more: "More", showLess: "Show less", showFullDescription: "Show the full description",
+		openOnYouTube: "Open on YouTube…", copyLink: "Copy link", favorite: "Favorite", unfavorite: "Unfavorite", read: "Read",
+		published: "Published", duration: "Duration", channel: "Channel", videoID: "Video ID",
+		thumbnailUnavailable: "Thumbnail unavailable", loadingThumbnail: "Loading thumbnail",
+		couldNotReload: "Couldn't reload videos", stillUnavailable: "This video is still unavailable", couldNotCopy: "Couldn't copy link", linkCopied: "Link copied",
+		addedFavorites: "Added to favorites", removedFavorites: "Removed from favorites", resizeDetails: "Resize details pane", videoDetails: "Video details",
+		resizeSidebar: "Resize sidebar",
+	}
+}
+
 func (d *detailState) contentKind() detailContent {
 	switch {
 	case d.errID != "":
@@ -304,7 +344,7 @@ var sidebarKeyStep = mui.Space(2.5)
 // area, on either side of the line, receives the pointer.
 func (w *Window) sidebarDivider(c *ui.Context, t mui.Tokens, shown, detailShown, total float32) ui.Element {
 	line := ui.Box(c).Key("sidebar-divider").Width(splitDividerWidth()).FillHeight().
-		Focusable().Role(ui.RoleSplitter).Label("Resize sidebar").
+		Focusable().Role(ui.RoleSplitter).Label(detailCopy(c.Locale()).resizeSidebar).
 		Range(float64(minSidebarWidth), float64(maxSidebarWidth), float64(shown)).
 		Step(float64(sidebarKeyStep)).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 	line.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -382,7 +422,7 @@ func (w *Window) setSidebarWidth(width, detailShown, total float32) {
 func (w *Window) detailsDivider(c *ui.Context, t mui.Tokens) ui.Element {
 	d := &w.detail
 	line := ui.Box(c).Key("details-divider").Width(splitDividerWidth()).FillHeight().
-		Background(t.Border).Focusable().Role(ui.RoleSplitter).Label("Resize details pane").
+		Background(t.Border).Focusable().Role(ui.RoleSplitter).Label(detailCopy(c.Locale()).resizeDetails).
 		Range(float64(minDetailsWidth), float64(maxDetailsWidth), float64(d.shown)).
 		Step(float64(detailKeyStep)).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 		OnShortcut(0, ui.KeyEscape, func() {
@@ -508,7 +548,7 @@ func (w *Window) closeDetails(c *ui.Context) {
 func (w *Window) drawer(c *ui.Context, t mui.Tokens) {
 	d := &w.detail
 	pane := ui.Column(c).Fill().Background(t.App).Clip().Bind(&d.pane).
-		Role(ui.RoleGroup).Label("Video details").OnShortcut(0, ui.KeyEscape, func() {
+		Role(ui.RoleGroup).Label(detailCopy(c.Locale()).videoDetails).OnShortcut(0, ui.KeyEscape, func() {
 		w.closeDetails(c)
 	})
 	pane.Children(func() {
@@ -529,12 +569,12 @@ func (w *Window) detailHeader(c *ui.Context, t mui.Tokens) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
 	head.Children(func() {
-		mui.SectionHeader.Apply(ui.Text(c, "Details")).TextColor(t.Muted).SingleLine().Grow(1)
+		mui.SectionHeader.Apply(ui.Text(c, detailCopy(c.Locale()).details)).TextColor(t.Muted).SingleLine().Grow(1)
 		close := ui.ButtonBase(c).Key("details-close").Size(mui.Space(7), mui.Space(7)).
 			Radius(mui.RadiusControl).Border(0, ui.Color{}).Background(ui.Color{}).
 			TextColor(t.Muted).Cursor(ui.CursorPointer).Transition(mui.Fade).
 			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
-			Role(ui.RoleButton).Label("Close details").Tooltip("Close details").Bind(&w.detail.close)
+			Role(ui.RoleButton).Label(detailCopy(c.Locale()).closeDetails).Tooltip(detailCopy(c.Locale()).closeDetails).Bind(&w.detail.close)
 		close.Children(func() {
 			sfsymbols.Symbol(c, "xmark").Size(mui.Space(4)).Color(t.Muted).Element.Role(ui.RoleNone)
 		})
@@ -556,25 +596,27 @@ func (w *Window) detailError(c *ui.Context, t mui.Tokens) {
 	ui.Column(c).Grow(1).Padding(mui.Space(4), mui.Space(4), mui.Space(4)+mui.ScrollBottomInset, mui.Space(4)).Gap(mui.Space(3)).Children(func() {
 		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Start).Children(func() {
 			sfsymbols.Symbol(c, "exclamationmark.triangle").Size(mui.Space(4)).Color(t.Danger).Element.Role(ui.RoleNone)
-			mui.SectionHeader.Apply(ui.Text(c, "Couldn't load this video")).TextColor(t.Text).Wrap().Grow(1)
+			words := detailCopy(c.Locale())
+			mui.SectionHeader.Apply(ui.Text(c, words.couldNotLoad)).TextColor(t.Text).Wrap().Grow(1)
 		})
-		mui.Body.Apply(ui.Text(c, "It may have been removed, or your list changed. Try again to reload it.")).
+		mui.Body.Apply(ui.Text(c, detailCopy(c.Locale()).couldNotLoadBody)).
 			TextColor(t.Muted).Wrap()
-		w.detailAction(c, t, "details-retry", "Retry", false, func() {
+		w.detailAction(c, t, "details-retry", detailCopy(c.Locale()).retry, false, func() {
 			w.retryDetails(c)
 		})
 	})
 }
 
 func (w *Window) retryDetails(c *ui.Context) {
+	words := detailCopy(frameLocale(c))
 	id := w.detail.errID
 	if err := w.app.reload(); err != nil {
-		w.toast(c, "Couldn't reload videos", true)
+		w.toast(c, words.couldNotReload, true)
 		return
 	}
 	v, ok := w.app.VideoByID(id)
 	if !ok {
-		w.toast(c, "This video is still unavailable", true)
+		w.toast(c, words.stillUnavailable, true)
 		return
 	}
 	w.detail.videoID, w.detail.video, w.detail.hasVideo, w.detail.more = id, v, true, false
@@ -599,7 +641,8 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 		desc := strings.TrimSpace(v.Description)
 		if desc != "" {
 			ui.Column(c).Gap(mui.Space(1)).Children(func() {
-				mui.SectionHeader.Apply(ui.Text(c, "Description")).TextColor(t.Text).
+				words := detailCopy(c.Locale())
+				mui.SectionHeader.Apply(ui.Text(c, words.description)).TextColor(t.Text).
 					Margin(mui.Space(2), 0, mui.Space(1), 0)
 				text := mui.Body.Apply(ui.Text(c, desc)).TextColor(t.Muted).Wrap()
 				if !d.more {
@@ -612,14 +655,14 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 						Justify(ui.Start).Transition(mui.Fade).FocusRingColor(t.Focus).
 						FocusRingOffset(mui.FocusRingGap)
 					if d.more {
-						more.Label("Show less").Tooltip("Show less")
+						more.Label(words.showLess).Tooltip(words.showLess)
 					} else {
-						more.Label("More").Tooltip("Show the full description")
+						more.Label(words.more).Tooltip(words.showFullDescription)
 					}
 					more.Children(func() {
-						label := "More"
+						label := words.more
 						if d.more {
-							label = "Show less"
+							label = words.showLess
 						}
 						mui.Body.Apply(ui.Text(c, label)).TextColor(t.Accent).SingleLine()
 					})
@@ -639,30 +682,31 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
 	actions.Children(func() {
-		w.detailAction(c, t, "details-open-youtube", "Open on YouTube…", true, func() {
+		words := detailCopy(c.Locale())
+		w.detailAction(c, t, "details-open-youtube", words.openOnYouTube, true, func() {
 			w.app.MarkRead(v)
 			c.OpenURL(youtubeWatchURL(v.ID))
 		}).FillWidth()
 		ui.Row(c).Gap(mui.Space(2)).Children(func() {
-			w.detailAction(c, t, "details-copy-link", "Copy link", false, func() {
+			w.detailAction(c, t, "details-copy-link", words.copyLink, false, func() {
 				c.WriteClipboardThen(youtubeWatchURL(v.ID), func(err error) {
 					if err != nil {
-						w.toast(c, "Couldn't copy link", true)
+						w.toast(c, words.couldNotCopy, true)
 						return
 					}
-					w.toast(c, "Link copied", false)
+					w.toast(c, words.linkCopied, false)
 				})
 			}).Grow(1).Basis(0).MinWidth(0)
-			label, key := "Favorite", "details-favorite"
+			label, key := words.favorite, "details-favorite"
 			if w.app.Sync.IsFavorite(v.ID) {
-				label = "Unfavorite"
+				label = words.unfavorite
 			}
 			w.detailAction(c, t, key, label, false, func() {
 				w.app.ToggleFavorite(v)
 				if w.app.Sync.IsFavorite(v.ID) {
-					w.toast(c, "Added to favorites", false)
+					w.toast(c, words.addedFavorites, false)
 				} else {
-					w.toast(c, "Removed from favorites", false)
+					w.toast(c, words.removedFavorites, false)
 				}
 			}).Grow(1).Basis(0).MinWidth(0)
 		})
@@ -695,12 +739,12 @@ func (w *Window) detailHero(c *ui.Context, t mui.Tokens, v core.Video, width flo
 			ui.Image(c, src).Fit(ui.Cover).Fill()
 		})
 	case err != nil:
-		frame.Tooltip("Thumbnail unavailable").Children(func() {
+		frame.Tooltip(detailCopy(c.Locale()).thumbnailUnavailable).Children(func() {
 			sfsymbols.Symbol(c, "play.fill").Size(mui.Space(7)).Color(t.Muted).Element.Role(ui.RoleNone)
 		})
 	default:
 		frame.Children(func() {
-			ui.Spinner(c).Size(mui.Space(4), mui.Space(4)).TextColor(t.Muted).Label("Loading thumbnail")
+			ui.Spinner(c).Size(mui.Space(4), mui.Space(4)).TextColor(t.Muted).Label(detailCopy(c.Locale()).loadingThumbnail)
 		})
 	}
 }
@@ -720,13 +764,13 @@ func (w *Window) detailMeta(c *ui.Context, t mui.Tokens, v core.Video) {
 			add(v.ChannelTitle, t.Muted)
 		}
 		if stamp := strings.TrimSpace(v.PublishedAt); stamp != "" {
-			add(core.RelativeDate(v.PublishedAt, time.Now()), t.Muted)
+			add(core.RelativeDateIn(c.Locale(), v.PublishedAt, time.Now()), t.Muted)
 		}
 		if v.Duration != "" {
 			add(detailDuration(v.Duration), t.Muted)
 		}
 		if w.app.Sync.IsRead(v.ID) {
-			add("Read", t.Success)
+			add(detailCopy(c.Locale()).read, t.Success)
 		}
 	})
 }
@@ -736,10 +780,11 @@ func (w *Window) detailMeta(c *ui.Context, t mui.Tokens, v core.Video) {
 func (w *Window) detailFacts(c *ui.Context, t mui.Tokens, v core.Video) {
 	ui.Column(c).Gap(mui.Space(2)).Children(func() {
 		ui.Box(c).Height(mui.Hairline).FillWidth().Background(t.BorderSoft)
-		detailFact(c, t, "Published", publishedLabel(v.PublishedAt))
-		detailFact(c, t, "Duration", detailDuration(v.Duration))
-		detailFact(c, t, "Channel", v.ChannelTitle)
-		detailFact(c, t, "Video ID", v.ID)
+		words := detailCopy(c.Locale())
+		detailFact(c, t, words.published, publishedLabelIn(c.Locale(), v.PublishedAt))
+		detailFact(c, t, words.duration, detailDuration(v.Duration))
+		detailFact(c, t, words.channel, v.ChannelTitle)
+		detailFact(c, t, words.videoID, v.ID)
 	})
 }
 
@@ -815,10 +860,16 @@ func detailDuration(raw string) string {
 	return fmt.Sprintf("%d:%02d", m, s)
 }
 
-func publishedLabel(stamp string) string {
+func publishedLabel(stamp string) string { return publishedLabelIn("en", stamp) }
+
+// publishedLabelIn is publishedLabel in the reader's language.
+func publishedLabelIn(locale, stamp string) string {
 	t, err := time.Parse(time.RFC3339, stamp)
 	if err != nil {
 		return stamp
+	}
+	if localeIsChinese(locale) {
+		return t.Local().Format("2006年1月2日 15:04")
 	}
 	return t.Local().Format("Jan 2, 2006 at 15:04")
 }

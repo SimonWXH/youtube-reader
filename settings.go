@@ -87,6 +87,22 @@ func (p settingsPane) title() string {
 	return settingsPaneNames[p]
 }
 
+// titleIn is the pane's name in the reader's language, for the window title
+// and the pane bar. The stored name stays the English one in name().
+func (p settingsPane) titleIn(locale string) string {
+	if localeIsChinese(locale) {
+		switch p {
+		case settingsBackups:
+			return "备份"
+		case settingsNotifications:
+			return "通知"
+		default:
+			return "通用"
+		}
+	}
+	return p.title()
+}
+
 // name is the pane's name as settings.json keeps it.
 func (p settingsPane) name() string { return p.title() }
 
@@ -138,6 +154,65 @@ func refreshChoiceLabel(minutes int) string {
 		}
 	}
 	return fmt.Sprintf("%d min", minutes)
+}
+
+// refreshChoiceLabelIn is refreshChoiceLabel in the reader's language.
+func refreshChoiceLabelIn(locale string, minutes int) string {
+	if localeIsChinese(locale) {
+		if minutes <= 0 {
+			return "手动"
+		}
+		return fmt.Sprintf("%d 分钟", minutes)
+	}
+	return refreshChoiceLabel(minutes)
+}
+
+// refreshChoicesForIn is refreshChoicesFor in the reader's language.
+func refreshChoicesForIn(locale string, minutes int) []settingsChoice {
+	if !localeIsChinese(locale) {
+		return refreshChoicesFor(minutes)
+	}
+	choices := make([]settingsChoice, 0, len(refreshChoices)+1)
+	for _, choice := range refreshChoices {
+		label := refreshChoiceLabelIn(locale, choice.minutes)
+		choices = append(choices, settingsChoice{value: label, label: label})
+	}
+	if minutes <= 0 {
+		return choices
+	}
+	for _, choice := range refreshChoices {
+		if choice.minutes == minutes {
+			return choices
+		}
+	}
+	legacy := settingsChoice{value: refreshChoiceLabelIn(locale, minutes), label: refreshChoiceLabelIn(locale, minutes)}
+	at := len(choices)
+	for i, choice := range refreshChoices {
+		if choice.minutes > minutes {
+			at = i
+			break
+		}
+	}
+	choices = append(choices, settingsChoice{})
+	copy(choices[at+1:], choices[at:])
+	choices[at] = legacy
+	return choices
+}
+
+// refreshChoiceMinutesIn is refreshChoiceMinutes in the reader's language; a
+// label from either language parses to its minutes.
+func refreshChoiceMinutesIn(locale, label string) int {
+	if localeIsChinese(locale) {
+		if label == "手动" {
+			return 0
+		}
+		var minutes int
+		if _, err := fmt.Sscanf(label, "%d", &minutes); err == nil && minutes > 0 {
+			return minutes
+		}
+		return defaultRefreshMinutes
+	}
+	return refreshChoiceMinutes(label)
 }
 
 // refreshChoicesFor lists the board's five intervals plus any other stored
@@ -225,6 +300,93 @@ func languageChoiceLabel(chosen string) string {
 	return languageSystem
 }
 
+// settingsWords are the Settings window's rows and labels in the reader's
+// language. The Notifications pane's own copy already follows the language
+// through its helpers; the General and Backups panes take these.
+type settingsWords struct {
+	apiKey, apiKeyTooltip, revealAPIKey, hideAPIKey, invalidAPIKey, apiKeyHelper string
+	refreshInterval, refreshManualHelper                                         string
+	showShorts, gridColumns, gridColumnsHelper                                   string
+	language, languageHelper                                                     string
+	backgroundHelper                                                             string
+	helperWhileInterval, helperInstalledManual, helperChooseInterval             string
+	installHelper, uninstallHelper, helperInstalled, helperNotInstalled          string
+	subscriptions, importOPML, subscriptionsHelper                               string
+	backupFile, choose, chooseBackupFile, favoritesBackup                        string
+	exportFavorites, restoreFavorites                                            string
+	lastExportNever                                                              string
+	syncFile, chooseSyncFile, syncHelper, forceTakeOver, takeOverFailed          string
+	syncTakenOver                                                                string
+	eraseFavorites, eraseHelper                                                  string
+	eraseTitle, eraseMessageFmt, eraseDetail, cancel, erase                      string
+	eraseFailed, favoritesErased                                                 string
+	decrease, increase, settingsPanes                                            string
+	importOPMLTitle, importFailed, importedChannels                              string
+	restoreFavoritesTitle, favoritesBackupFilter, restoreFailed                  string
+	noNewerFavorites, restoredFmt                                                string
+	notificationsDenied, openSystemSettings, helperPrefix                        string
+}
+
+// settingsCopy returns the Settings window's words in locale.
+func settingsCopy(locale string) settingsWords {
+	if localeIsChinese(locale) {
+		return settingsWords{
+			apiKey: "API 密钥", apiKeyTooltip: "YouTube Data API v3 密钥", revealAPIKey: "显示 API 密钥", hideAPIKey: "隐藏 API 密钥",
+			invalidAPIKey: "这不是 YouTube Data API 密钥。", apiKeyHelper: "仅保存在这台 Mac 上，不会同步。",
+			refreshInterval: "刷新间隔", refreshManualHelper: "仅在点按「刷新」时刷新。",
+			showShorts: "显示 Shorts", gridColumns: "网格列数", gridColumnsHelper: "%d 到 %d 列",
+			language: "语言", languageHelper: "「跟随系统」使用这台 Mac 的语言；系统语言不是中文或英文时显示英文。",
+			backgroundHelper:      "后台助手",
+			helperWhileInterval:   "应用关闭时仍刷新订阅。会安装一个登录项，可随时移除。",
+			helperInstalledManual: "设置间隔时安装。手动模式不运行后台助手。",
+			helperChooseInterval:  "在上方选择刷新间隔，应用关闭时后台助手会运行。",
+			installHelper:         "安装助手…", uninstallHelper: "卸载助手…", helperInstalled: "已安装", helperNotInstalled: "未安装",
+			subscriptions: "订阅", importOPML: "导入 OPML…", subscriptionsHelper: "频道与分组按 ID 合并。",
+			backupFile: "备份文件", choose: "选择…", chooseBackupFile: "选择备份文件", favoritesBackup: "收藏备份",
+			exportFavorites: "导出收藏…", restoreFavorites: "恢复收藏…",
+			lastExportNever: "上次导出：从未",
+			syncFile:        "同步文件", chooseSyncFile: "选择同步文件", syncHelper: "一个与 Syncthing 共享的 JSON 文件。仅含分组、已读与收藏。",
+			forceTakeOver: "强制接管同步", takeOverFailed: "接管失败：", syncTakenOver: "同步锁已接管",
+			eraseFavorites: "清除本地收藏…", eraseHelper: "移除这台 Mac 上的全部收藏。此处无法撤销。",
+			eraseTitle: "清除本地收藏？", eraseMessageFmt: "清除这台 Mac 上的全部 %d 个收藏？",
+			eraseDetail: "此处无法撤销。其他设备上仍保留这些收藏的，同步时可能会带回来。",
+			cancel:      "取消", erase: "清除", eraseFailed: "清除失败：", favoritesErased: "收藏已清除",
+			decrease: "减少", increase: "增加", settingsPanes: "设置面板",
+			importOPMLTitle: "导入 OPML", importFailed: "导入失败：", importedChannels: "频道已导入",
+			restoreFavoritesTitle: "恢复收藏", favoritesBackupFilter: "收藏备份",
+			restoreFailed: "恢复失败：", noNewerFavorites: "没有更新的收藏可恢复", restoredFmt: "已恢复 %d 个收藏",
+			notificationsDenied: "已在系统设置中关闭 YouTube Reader 的通知。", openSystemSettings: "打开系统设置…", helperPrefix: "助手：",
+		}
+	}
+	return settingsWords{
+		apiKey: "API key", apiKeyTooltip: "YouTube Data API v3 key", revealAPIKey: "Reveal API key", hideAPIKey: "Hide API key",
+		invalidAPIKey: "That is not a YouTube Data API key.", apiKeyHelper: "Stored on this Mac only. Never synced.",
+		refreshInterval: "Refresh interval", refreshManualHelper: "Refreshes only when you choose Refresh.",
+		showShorts: "Show Shorts", gridColumns: "Grid columns", gridColumnsHelper: "%d to %d columns",
+		language: "Language", languageHelper: "System follows this Mac's language. A system asking for neither language reads English.",
+		backgroundHelper:      "Background helper",
+		helperWhileInterval:   "Refreshes subscriptions while the app is closed. Installs a login item you can remove at any time.",
+		helperInstalledManual: "Installed while an interval was set. Manual runs no background helper.",
+		helperChooseInterval:  "Choose a refresh interval above to run the helper while the app is closed.",
+		installHelper:         "Install helper…", uninstallHelper: "Uninstall helper…", helperInstalled: "Installed", helperNotInstalled: "Not installed",
+		subscriptions: "Subscriptions", importOPML: "Import OPML…", subscriptionsHelper: "Channels and groups merge by ID.",
+		backupFile: "Backup file", choose: "Choose…", chooseBackupFile: "Choose backup file", favoritesBackup: "Favorites backup",
+		exportFavorites: "Export favorites…", restoreFavorites: "Restore favorites…",
+		lastExportNever: "Last export: Never",
+		syncFile:        "Sync file", chooseSyncFile: "Choose sync file", syncHelper: "One JSON file shared with Syncthing. Groups, reads and favorites only.",
+		forceTakeOver: "Force take over sync", takeOverFailed: "Take over failed: ", syncTakenOver: "Sync lock taken over",
+		eraseFavorites: "Erase local favorites…", eraseHelper: "Removes every favorite from this Mac. Cannot be undone here.",
+		eraseTitle: "Erase local favorites?", eraseMessageFmt: "Erase all %d %s from this Mac?",
+		eraseDetail: "This cannot be undone here. Other devices that still hold these favorites can bring them back when they sync.",
+		cancel:      "Cancel", erase: "Erase", eraseFailed: "Erase failed: ", favoritesErased: "Favorites erased",
+		decrease: "Decrease", increase: "Increase", settingsPanes: "Settings panes",
+		importOPMLTitle: "Import OPML", importFailed: "Import failed: ", importedChannels: "Imported channels",
+		restoreFavoritesTitle: "Restore favorites", favoritesBackupFilter: "Favorites backup",
+		restoreFailed: "Restore failed: ", noNewerFavorites: "No newer favorites to restore", restoredFmt: "Restored %d favorite%s",
+		notificationsDenied: "Notifications are turned off for YouTube Reader in System Settings.", openSystemSettings: "Open System Settings…", helperPrefix: "Helper: ",
+	}
+}
+
 // chosenLanguage and setLanguage are MyGo's language choice: the language the
 // reader picked in Settings, "" while the app follows the system's, and the
 // way to pick another, which MyGo shows at once and keeps for the next launch.
@@ -248,7 +410,7 @@ var (
 // the 52 pt title bar itself.
 func settingsWindowOptions(pane settingsPane, view func(*ui.Context)) mygo.WindowOptions {
 	return mygo.WindowOptions{
-		Title:             pane.title(),
+		Title:             pane.titleIn(effectiveLocale()),
 		Width:             int(settingsWindowWidth),
 		Height:            int(settingsWindowHeight),
 		DisableResize:     true,
@@ -305,7 +467,7 @@ func (w *Window) setSettingsPane(pane settingsPane) {
 	}
 	w.settingsWindow.pane = pane
 	if win := w.settingsWindow.win; win != nil {
-		win.SetTitle(pane.title())
+		win.SetTitle(pane.titleIn(effectiveLocale()))
 		win.Invalidate()
 	}
 	w.saveSettings(func(s *core.Settings) bool {
@@ -394,7 +556,7 @@ func (w *Window) settingsTitleBar(c *ui.Context, t mui.Tokens) {
 	})
 	bar.Children(func() {
 		ui.Box(c).Grow(1)
-		mui.ToolbarTitle.Apply(ui.Text(c, w.settingsWindow.pane.title())).TextColor(t.Text).SingleLine()
+		mui.ToolbarTitle.Apply(ui.Text(c, w.settingsWindow.pane.titleIn(c.Locale()))).TextColor(t.Text).SingleLine()
 		ui.Box(c).Grow(1)
 	})
 }
@@ -414,9 +576,10 @@ func (w *Window) settingsPaneBar(c *ui.Context, t mui.Tokens) {
 		// the visual order and the arrows switch panes straight away.
 		track := parts.Track.Height(settingsControlH).Shrink(0).Padding(settingsSegmentInset).Gap(settingsSegmentGap).
 			Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
-			AlignItems(ui.Center).Label("Settings panes")
+			AlignItems(ui.Center).Label(settingsCopy(c.Locale()).settingsPanes)
 		track.Children(func() {
-			for i, name := range settingsPaneNames {
+			for i := range settingsPaneNames {
+				name := settingsPane(i).titleIn(c.Locale())
 				segment := parts.Segment(i).Height(settingsSegmentH).Padding(0, settingsSegmentPadX).
 					Radius(settingsSegmentRadius).Center().FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 				if i == int(w.settingsWindow.pane) {
@@ -475,14 +638,15 @@ func (w *Window) settingsDivider(c *ui.Context, t mui.Tokens) {
 // background helper, and the subscription import, as the board's A4 General
 // pane draws it.
 func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
+	words := settingsCopy(c.Locale())
 	language := chosenLanguage()
 	apiKey := strings.TrimSpace(settings.APIKey)
 	invalidKey := false
-	w.settingsRow(c, t, "API key", func() {
+	w.settingsRow(c, t, words.apiKey, func() {
 		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
 			field := ui.TextInput(c.Key("settings-api-key"), &apiKey).Width(settingsAPIKeyWidth).Height(settingsControlH).
 				PaddingX(mui.Space(2)).Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
-				TextColor(t.Text).Label("API key").Tooltip("YouTube Data API v3 key").
+				TextColor(t.Text).Label(words.apiKey).Tooltip(words.apiKeyTooltip).
 				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 			mui.Control.Apply(field)
 			if !w.settingsWindow.revealAPIKey {
@@ -502,10 +666,10 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 					return true
 				})
 			}
-			revealLabel := "Reveal API key"
+			revealLabel := words.revealAPIKey
 			revealGlyph := settingsIconEye
 			if w.settingsWindow.revealAPIKey {
-				revealLabel = "Hide API key"
+				revealLabel = words.hideAPIKey
 				revealGlyph = settingsIconEyeOff
 			}
 			w.settingsButton(c, t, "settings-reveal-key", "", revealGlyph, settingsButtonSecondary, true, revealLabel, func() {
@@ -514,17 +678,17 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 			})
 		})
 		if invalidKey {
-			w.settingsHelper(c, t, "That is not a YouTube Data API key.", true)
+			w.settingsHelper(c, t, words.invalidAPIKey, true)
 			return
 		}
-		w.settingsHelper(c, t, "Stored on this Mac only. Never synced.", false)
+		w.settingsHelper(c, t, words.apiKeyHelper, false)
 	})
 
-	w.settingsRow(c, t, "Refresh interval", func() {
-		selected := refreshChoiceLabel(settings.RefreshMinutes)
-		popup := w.settingsPopup(c, t, "settings-refresh-interval", settingsPopupWidth, refreshChoicesFor(settings.RefreshMinutes), &selected)
+	w.settingsRow(c, t, words.refreshInterval, func() {
+		selected := refreshChoiceLabelIn(c.Locale(), settings.RefreshMinutes)
+		popup := w.settingsPopup(c, t, "settings-refresh-interval", settingsPopupWidth, refreshChoicesForIn(c.Locale(), settings.RefreshMinutes), &selected)
 		if popup.Changed() {
-			minutes := refreshChoiceMinutes(selected)
+			minutes := refreshChoiceMinutesIn(c.Locale(), selected)
 			changed := false
 			w.saveSettings(func(s *core.Settings) bool {
 				if s.RefreshMinutes == minutes {
@@ -541,25 +705,25 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 				case !helperInstalled():
 				case minutes <= 0:
 					if err := uninstallHelper(); err != nil {
-						w.toast(c, "Helper: "+err.Error(), true)
+						w.toast(c, words.helperPrefix+err.Error(), true)
 					}
 					w.refreshSettingsWindow()
 				default:
 					if err := installHelper(minutes); err != nil {
-						w.toast(c, "Helper: "+err.Error(), true)
+						w.toast(c, words.helperPrefix+err.Error(), true)
 					}
 				}
 			}
 		}
 		if settings.RefreshMinutes <= 0 {
-			w.settingsHelper(c, t, "Refreshes only when you choose Refresh.", false)
+			w.settingsHelper(c, t, words.refreshManualHelper, false)
 		}
 	})
 
 	showShorts := settings.ShowShorts
-	w.settingsRow(c, t, "Show Shorts", func() {
+	w.settingsRow(c, t, words.showShorts, func() {
 		ui.Row(c).Height(settingsControlH).AlignItems(ui.Center).Children(func() {
-			if w.settingsSwitch(c, t, "settings-show-shorts", &showShorts, "Show Shorts").Changed() {
+			if w.settingsSwitch(c, t, "settings-show-shorts", &showShorts, words.showShorts).Changed() {
 				w.saveSettings(func(s *core.Settings) bool {
 					if s.ShowShorts == showShorts {
 						return false
@@ -575,7 +739,7 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 	if columns < minMaxGridColumns || columns > maxMaxGridColumns {
 		columns = defaultMaxGridColumns
 	}
-	w.settingsRow(c, t, "Grid columns", func() {
+	w.settingsRow(c, t, words.gridColumns, func() {
 		ui.Row(c).Height(settingsControlH).AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
 			w.settingsStepper(c, t, "settings-grid-columns", columns, minMaxGridColumns, maxMaxGridColumns, func(next int) {
 				w.saveSettings(func(s *core.Settings) bool {
@@ -586,11 +750,11 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 					return true
 				})
 			})
-			w.settingsHelper(c, t, fmt.Sprintf("%d to %d columns", minMaxGridColumns, maxMaxGridColumns), false)
+			w.settingsHelper(c, t, fmt.Sprintf(words.gridColumnsHelper, minMaxGridColumns, maxMaxGridColumns), false)
 		})
 	})
 
-	w.settingsRow(c, t, "Language", func() {
+	w.settingsRow(c, t, words.language, func() {
 		selected := languageChoiceLabel(language)
 		popup := w.settingsPopup(c, t, "settings-language", settingsPopupWidth, languageChoices(), &selected)
 		if popup.Changed() {
@@ -598,29 +762,29 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 				setLanguage(tag)
 			}
 		}
-		w.settingsHelper(c, t, "System follows this Mac's language. A system asking for neither language reads English.", false)
+		w.settingsHelper(c, t, words.languageHelper, false)
 	})
 
 	w.settingsDivider(c, t)
 
-	w.settingsSectionHeader(c, t, "Background helper")
+	w.settingsSectionHeader(c, t, words.backgroundHelper)
 	installed := helperInstalled()
 	switch {
 	case settings.RefreshMinutes > 0:
-		mui.Secondary.Apply(ui.Text(c, "Refreshes subscriptions while the app is closed. Installs a login item you can remove at any time.")).
+		mui.Secondary.Apply(ui.Text(c, words.helperWhileInterval)).
 			TextColor(t.Muted).MaxLines(2).Wrap()
 	case installed:
-		mui.Secondary.Apply(ui.Text(c, "Installed while an interval was set. Manual runs no background helper.")).
+		mui.Secondary.Apply(ui.Text(c, words.helperInstalledManual)).
 			TextColor(t.Muted).MaxLines(2).Wrap()
 	default:
-		mui.Secondary.Apply(ui.Text(c, "Choose a refresh interval above to run the helper while the app is closed.")).
+		mui.Secondary.Apply(ui.Text(c, words.helperChooseInterval)).
 			TextColor(t.Muted).MaxLines(2).Wrap()
 	}
 	if installed || settings.RefreshMinutes > 0 {
 		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			label := "Install helper…"
+			label := words.installHelper
 			if installed {
-				label = "Uninstall helper…"
+				label = words.uninstallHelper
 			}
 			w.settingsButton(c, t, "settings-helper", label, nil, settingsButtonSecondary, true, "", func() {
 				var err error
@@ -636,20 +800,20 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 				w.refreshSettingsWindow()
 				w.invalidateMainWindow()
 			})
-			status := "Not installed"
+			status := words.helperNotInstalled
 			if installed {
-				status = "Installed"
+				status = words.helperInstalled
 			}
 			w.settingsHelper(c, t, status, false)
 		})
 	}
 
-	w.settingsRow(c, t, "Subscriptions", func() {
+	w.settingsRow(c, t, words.subscriptions, func() {
 		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			w.settingsButton(c, t, "settings-import-opml", "Import OPML…", nil, settingsButtonSecondary, true, "", func() {
+			w.settingsButton(c, t, "settings-import-opml", words.importOPML, nil, settingsButtonSecondary, true, "", func() {
 				w.importOPML(c)
 			})
-			w.settingsHelper(c, t, "Channels and groups merge by ID.", false)
+			w.settingsHelper(c, t, words.subscriptionsHelper, false)
 		})
 	})
 }
@@ -657,12 +821,13 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 // backupsPane holds the favorites backup file, its export and import, the
 // shared sync file, and the pane's one destructive action.
 func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
+	words := settingsCopy(c.Locale())
 	backupPath := settings.BackupPath
-	w.settingsRow(c, t, "Backup file", func() {
+	w.settingsRow(c, t, words.backupFile, func() {
 		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			w.settingsPathField(c, t, "settings-backup-path", "Backup file", &backupPath)
-			w.settingsButton(c, t, "settings-choose-backup", "Choose…", nil, settingsButtonSecondary, true, "Choose backup file", func() {
-				path, ok := w.chooseSavePath("Favorites backup", backupPath, "Favorites backup", "json")
+			w.settingsPathField(c, t, "settings-backup-path", words.backupFile, &backupPath)
+			w.settingsButton(c, t, "settings-choose-backup", words.choose, nil, settingsButtonSecondary, true, words.chooseBackupFile, func() {
+				path, ok := w.chooseSavePath(words.favoritesBackup, backupPath, words.favoritesBackup, "json")
 				if !ok {
 					return
 				}
@@ -677,16 +842,20 @@ func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings
 			})
 		})
 		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			w.settingsButton(c, t, "settings-export-favorites", "Export favorites…", nil, settingsButtonSecondary, true, "", func() {
+			w.settingsButton(c, t, "settings-export-favorites", words.exportFavorites, nil, settingsButtonSecondary, true, "", func() {
 				w.exportFavorites(c)
 			}).Grow(1)
-			w.settingsButton(c, t, "settings-import-favorites", "Restore favorites…", nil, settingsButtonSecondary, true, "", func() {
+			w.settingsButton(c, t, "settings-import-favorites", words.restoreFavorites, nil, settingsButtonSecondary, true, "", func() {
 				w.restoreFavorites(c)
 			}).Grow(1)
 		})
-		lastExport := "Last export: Never"
-		if at := core.RelativeDate(settings.LastFavoritesExport, time.Now()); at != "" {
-			lastExport = "Last export: " + at
+		lastExport := words.lastExportNever
+		if at := core.RelativeDateIn(c.Locale(), settings.LastFavoritesExport, time.Now()); at != "" {
+			prefix := "Last export: "
+			if localeIsChinese(c.Locale()) {
+				prefix = "上次导出："
+			}
+			lastExport = prefix + at
 		}
 		mui.Secondary.Apply(ui.Text(c, lastExport)).TextColor(t.Muted).SingleLine()
 	})
@@ -694,11 +863,11 @@ func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings
 	w.settingsDivider(c, t)
 
 	syncPath := settings.SyncPath
-	w.settingsRow(c, t, "Sync file", func() {
+	w.settingsRow(c, t, words.syncFile, func() {
 		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			w.settingsPathField(c, t, "settings-sync-path", "Sync file", &syncPath)
-			w.settingsButton(c, t, "settings-choose-sync", "Choose…", nil, settingsButtonSecondary, true, "Choose sync file", func() {
-				path, ok := w.chooseSavePath("Sync file", syncPath, "Sync file", "json")
+			w.settingsPathField(c, t, "settings-sync-path", words.syncFile, &syncPath)
+			w.settingsButton(c, t, "settings-choose-sync", words.choose, nil, settingsButtonSecondary, true, words.chooseSyncFile, func() {
+				path, ok := w.chooseSavePath(words.syncFile, syncPath, words.syncFile, "json")
 				if !ok {
 					return
 				}
@@ -712,18 +881,18 @@ func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings
 				w.refreshSettingsWindow()
 			})
 		})
-		w.settingsHelper(c, t, "One JSON file shared with Syncthing. Groups, reads and favorites only.", false)
-		w.settingsButton(c, t, "settings-force-takeover", "Force take over sync", nil, settingsButtonSecondary, true, "", func() {
+		w.settingsHelper(c, t, words.syncHelper, false)
+		w.settingsButton(c, t, "settings-force-takeover", words.forceTakeOver, nil, settingsButtonSecondary, true, "", func() {
 			if w.app.Lock != nil {
 				w.app.Lock.Release()
 			}
 			lock, err := core.AcquireLock(localLockDir())
 			if err != nil {
-				w.toast(c, "Take over failed: "+err.Error(), true)
+				w.toast(c, words.takeOverFailed+err.Error(), true)
 				return
 			}
 			w.app.Lock = lock
-			w.toast(c, "Sync lock taken over", false)
+			w.toast(c, words.syncTakenOver, false)
 		}).AlignSelf(ui.Start)
 	})
 
@@ -732,11 +901,11 @@ func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings
 	w.settingsDivider(c, t)
 	w.settingsRow(c, t, "", func() {
 		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			w.settingsButton(c, t, "settings-erase-favorites", "Erase local favorites…", nil, settingsButtonDanger, len(w.app.Sync.Favorites) > 0, "", func() {
+			w.settingsButton(c, t, "settings-erase-favorites", words.eraseFavorites, nil, settingsButtonDanger, len(w.app.Sync.Favorites) > 0, "", func() {
 				w.confirmEraseFavorites(c)
 			})
 		})
-		w.settingsHelper(c, t, "Removes every favorite from this Mac. Cannot be undone here.", false)
+		w.settingsHelper(c, t, words.eraseHelper, false)
 	})
 }
 
@@ -1070,9 +1239,9 @@ func (w *Window) notificationsDeniedBanner(c *ui.Context, t mui.Tokens) {
 		AlignItems(ui.Center).Radius(mui.RadiusNotice).
 		Background(t.Warning.Alpha(0.12)).Border(mui.Hairline, t.Warning.Alpha(0.28)).Children(func() {
 		ui.Icon(c, mui.IconAlert).Size(settingsGlyph, settingsGlyph).TextColor(t.Warning)
-		mui.Secondary.Apply(ui.Text(c, "Notifications are turned off for YouTube Reader in System Settings.")).
+		mui.Secondary.Apply(ui.Text(c, settingsCopy(c.Locale()).notificationsDenied)).
 			TextColor(t.Warning).Grow(1).MaxLines(2).Wrap()
-		w.settingsButton(c, t, "settings-open-notification-settings", "Open System Settings…", nil, settingsButtonSecondary, true, "", func() {
+		w.settingsButton(c, t, "settings-open-notification-settings", settingsCopy(c.Locale()).openSystemSettings, nil, settingsButtonSecondary, true, "", func() {
 			c.OpenURL("x-apple.systempreferences:com.apple.Notifications-Settings.extension")
 		})
 	})
@@ -1134,14 +1303,14 @@ func (w *Window) settingsStepper(c *ui.Context, t mui.Tokens, key string, value,
 	step := ui.Row(c).Height(settingsControlH).Shrink(0).AlignItems(ui.Center).
 		Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).Clip()
 	step.Children(func() {
-		w.settingsStepperButton(c, t, key+"-minus", "Decrease", settingsIconMinus, value > lo, func() {
+		w.settingsStepperButton(c, t, key+"-minus", settingsCopy(c.Locale()).decrease, settingsIconMinus, value > lo, func() {
 			onChange(clampValue(value - 1))
 		})
 		ui.Box(c).Width(settingsStepperValue).Height(settingsControlH).Center().
 			BorderStartWidth(mui.Hairline).BorderEndWidth(mui.Hairline).BorderColor(t.BorderSoft).Children(func() {
 			mui.Metadata.Apply(ui.Text(c, fmt.Sprintf("%d", value))).TextColor(t.Text)
 		})
-		w.settingsStepperButton(c, t, key+"-plus", "Increase", settingsIconPlus, value < hi, func() {
+		w.settingsStepperButton(c, t, key+"-plus", settingsCopy(c.Locale()).increase, settingsIconPlus, value < hi, func() {
 			onChange(clampValue(value + 1))
 		})
 	})
@@ -1361,6 +1530,7 @@ func (w *Window) chooseSavePath(title, current, filterName, extension string) (s
 // that loses data. The Erase button is marked destructive, and Cancel is both
 // the default and what Escape chooses.
 func (w *Window) confirmEraseFavorites(c *ui.Context) {
+	words := settingsCopy(frameLocale(c))
 	count := len(w.app.Sync.Favorites)
 	if count == 0 {
 		return
@@ -1369,29 +1539,33 @@ func (w *Window) confirmEraseFavorites(c *ui.Context) {
 	if count == 1 {
 		plural = "favorite"
 	}
+	message := fmt.Sprintf(words.eraseMessageFmt, count, plural)
+	if localeIsChinese(frameLocale(c)) {
+		message = fmt.Sprintf(words.eraseMessageFmt, count)
+	}
 	result, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent:             w.dialogParent(),
 		Type:               mygo.MessageWarning,
-		Title:              "Erase local favorites?",
-		Message:            fmt.Sprintf("Erase all %d %s from this Mac?", count, plural),
-		Detail:             "This cannot be undone here. Other devices that still hold these favorites can bring them back when they sync.",
-		Buttons:            []string{"Cancel", "Erase"},
+		Title:              words.eraseTitle,
+		Message:            message,
+		Detail:             words.eraseDetail,
+		Buttons:            []string{words.cancel, words.erase},
 		DefaultButton:      0,
 		CancelButton:       0,
 		DestructiveButtons: []int{1},
 	})
 	if err != nil {
-		w.toast(c, "Erase failed: "+err.Error(), true)
+		w.toast(c, words.eraseFailed+err.Error(), true)
 		return
 	}
 	if result.Button != 1 {
 		return
 	}
 	if err := w.app.eraseFavorites(); err != nil {
-		w.toast(c, "Erase failed: "+err.Error(), true)
+		w.toast(c, words.eraseFailed+err.Error(), true)
 		return
 	}
-	w.toast(c, "Favorites erased", false)
+	w.toast(c, words.favoritesErased, false)
 	w.invalidateMainWindow()
 	w.refreshSettingsWindow()
 }
@@ -1461,25 +1635,26 @@ func toggleID(ids []string, id string, add bool) []string {
 }
 
 func (w *Window) importOPML(c *ui.Context) {
+	words := settingsCopy(frameLocale(c))
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:      w.dialogParent(),
-		Title:       "Import OPML",
+		Title:       words.importOPMLTitle,
 		DefaultPath: filepath.Join(os.Getenv("HOME"), "Downloads"),
 		Filters:     []mygo.FileFilter{{Name: "OPML", Extensions: []string{"opml", "xml"}}},
 		Multiple:    true,
 	})
 	if err != nil {
-		w.toast(c, "Import failed: "+err.Error(), true)
+		w.toast(c, words.importFailed+err.Error(), true)
 		return
 	}
 	if len(paths) == 0 {
 		return
 	}
 	if err := w.app.ImportOPMLPaths(paths); err != nil {
-		w.toast(c, "Import failed: "+err.Error(), true)
+		w.toast(c, words.importFailed+err.Error(), true)
 		return
 	}
-	w.toast(c, "Imported channels", false)
+	w.toast(c, words.importedChannels, false)
 	w.invalidateMainWindow()
 	w.refreshSettingsWindow()
 }
@@ -1489,14 +1664,15 @@ func (w *Window) restoreFavorites(c *ui.Context) {
 	if defaultPath == "" {
 		defaultPath = filepath.Join(os.Getenv("HOME"), "Downloads")
 	}
+	words := settingsCopy(frameLocale(c))
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:      w.dialogParent(),
-		Title:       "Restore favorites",
+		Title:       words.restoreFavoritesTitle,
 		DefaultPath: defaultPath,
-		Filters:     []mygo.FileFilter{{Name: "Favorites backup", Extensions: []string{"json"}}},
+		Filters:     []mygo.FileFilter{{Name: words.favoritesBackupFilter, Extensions: []string{"json"}}},
 	})
 	if err != nil {
-		w.toast(c, "Restore failed: "+err.Error(), true)
+		w.toast(c, words.restoreFailed+err.Error(), true)
 		return
 	}
 	if len(paths) == 0 {
@@ -1504,14 +1680,18 @@ func (w *Window) restoreFavorites(c *ui.Context) {
 	}
 	changed, err := w.app.ImportFavorites(paths[0])
 	if err != nil {
-		w.toast(c, "Restore failed: "+err.Error(), true)
+		w.toast(c, words.restoreFailed+err.Error(), true)
 		return
 	}
 	if changed == 0 {
-		w.toast(c, "No newer favorites to restore", false)
+		w.toast(c, words.noNewerFavorites, false)
 		return
 	}
-	w.toast(c, fmt.Sprintf("Restored %d favorite%s", changed, plural(changed)), false)
+	restored := fmt.Sprintf(words.restoredFmt, changed, plural(changed))
+	if localeIsChinese(frameLocale(c)) {
+		restored = fmt.Sprintf(words.restoredFmt, changed)
+	}
+	w.toast(c, restored, false)
 	w.invalidateMainWindow()
 	w.refreshSettingsWindow()
 }

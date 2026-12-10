@@ -706,30 +706,58 @@ func DurationSeconds(s string) (int, bool) {
 }
 
 func RelativeDate(raw string, now time.Time) string {
+	return RelativeDateIn("", raw, now)
+}
+
+// RelativeDateIn is RelativeDate in the interface's language: the compact
+// units read “3d ago” in English and “3天前” in Simplified Chinese. An
+// empty or other locale keeps the English answer.
+func RelativeDateIn(locale, raw string, now time.Time) string {
 	t, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
 		return ""
 	}
 	d := now.Sub(t)
-	if d < time.Minute {
+	zh := strings.HasPrefix(strings.ToLower(locale), "zh")
+	switch {
+	case d < time.Minute:
+		if zh {
+			return "刚刚"
+		}
 		return "just now"
-	}
-	if d < time.Hour {
+	case d < time.Hour:
+		if zh {
+			return fmt.Sprintf("%d分钟前", int(d.Minutes()))
+		}
 		return fmt.Sprintf("%dm ago", int(d.Minutes()))
-	}
-	if d < 24*time.Hour {
+	case d < 24*time.Hour:
+		if zh {
+			return fmt.Sprintf("%d小时前", int(d.Hours()))
+		}
 		return fmt.Sprintf("%dh ago", int(d.Hours()))
 	}
 	days := int(d.Hours() / 24)
-	if days < 35 {
+	switch {
+	case days < 35:
+		if zh {
+			return fmt.Sprintf("%d天前", days)
+		}
 		return fmt.Sprintf("%dd ago", days)
-	}
-	if days < 365 {
+	case days < 365:
+		if zh {
+			return fmt.Sprintf("%d周前", days/7)
+		}
 		return fmt.Sprintf("%dw ago", days/7)
 	}
 	months := days / 30
 	if months < 12 {
+		if zh {
+			return fmt.Sprintf("%d个月前", months)
+		}
 		return fmt.Sprintf("%dmo ago", months)
+	}
+	if zh {
+		return fmt.Sprintf("%d年前", days/365)
 	}
 	return fmt.Sprintf("%dy ago", days/365)
 }

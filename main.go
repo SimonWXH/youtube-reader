@@ -148,8 +148,16 @@ type Window struct {
 	// workspaceStates holds the isolated state for each workspace.
 	workspaceStates map[string]*WorkspaceState
 	// menuRefresh and menuSidebar are the system menu's mirror of the toolbar.
-	menuRefresh *mygo.MenuItem
-	menuSidebar *mygo.MenuItem
+	// The rest are relabelled when the shown language changes.
+	menuRefresh              *mygo.MenuItem
+	menuSidebar              *mygo.MenuItem
+	menuSettings             *mygo.MenuItem
+	menuFile                 *mygo.MenuItem
+	menuView                 *mygo.MenuItem
+	menuFileImport           *mygo.MenuItem
+	menuFileExportOPML       *mygo.MenuItem
+	menuFileExportFavorites  *mygo.MenuItem
+	menuFileRestoreFavorites *mygo.MenuItem
 
 	// offline is macOS's network answer, kept by the status surface: the
 	// content pane and the refresh control read it, so no surface asks the
@@ -410,14 +418,20 @@ var showNotificationForApp = showNotification
 // showNotification displays one local notification and reports what the system
 // said, so a refusal can be recorded for the Notifications pane.
 func showNotification(plan NotificationPlan) error {
+	zh := localeIsChinese(effectiveLocale())
 	body := fmt.Sprintf("%d new video%s", plan.Count, plural(plan.Count))
+	subtitle := "New videos"
+	if zh {
+		body = fmt.Sprintf("%d 个新视频", plan.Count)
+		subtitle = "新视频"
+	}
 	if plan.NewestTitle != "" {
 		body += "\n" + plan.NewestTitle
 	}
 	n := mygo.NewNotification(mygo.NotificationOptions{
 		ID:       core.ChannelNotificationID(plan.ChannelID),
 		Title:    plan.ChannelName,
-		Subtitle: "New videos",
+		Subtitle: subtitle,
 		Body:     body,
 	})
 	if err := n.Show(); err != nil {
@@ -609,7 +623,7 @@ func (w *Window) emptyPane(c *ui.Context, t mui.Tokens, in mui.PaneInput) {
 	}
 
 	variant := mui.EmptyVariantFor(in)
-	spec := mui.EmptySpec{Key: "empty-pane", Copy: mui.CopyForEmpty(variant)}
+	spec := mui.EmptySpec{Key: "empty-pane", Copy: mui.CopyForEmptyIn(c.Locale(), variant)}
 	switch variant {
 	case mui.EmptySetup:
 		spec.OnAction = func() { w.openSettingsWindow() }
@@ -720,11 +734,16 @@ func refreshErrorCause(message string) mui.ErrorCause {
 // disabled without inventing a short explanation the status surface already
 // gives.
 func (w *Window) refreshDisabledReason() (bool, string) {
+	return w.refreshDisabledReasonIn(effectiveLocale())
+}
+
+// refreshDisabledReasonIn is refreshDisabledReason in the reader's language.
+func (w *Window) refreshDisabledReasonIn(locale string) (bool, string) {
 	switch {
 	case w.offline:
-		return true, mui.OfflineTooltip
+		return true, mui.OfflineTooltipIn(locale)
 	case w.app.Busy:
-		return true, "Refreshing"
+		return true, toolbarCopy(locale).refreshing
 	case w.app.refreshBlocked(time.Now()):
 		return true, ""
 	}

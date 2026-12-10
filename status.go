@@ -138,6 +138,9 @@ type statusDetail struct {
 // without a window or a menu bar.
 type status struct {
 	State statusState
+	// Locale is the language Title, Body, and Details are written in, so the
+	// popover's buttons are named in the same language they were built in.
+	Locale string
 	// Title is the 13 pt Semibold heading, Body the 12 pt line under it.
 	Title string
 	Body  string
@@ -160,7 +163,9 @@ type status struct {
 // statusInput is everything the status surface reads. The clock is an input so
 // the same settings can be read at any time in a test.
 type statusInput struct {
-	Now        time.Time
+	Now time.Time
+	// Locale is the interface language the copy is written in; empty is English.
+	Locale     string
 	Online     bool
 	Refreshing bool
 	Started    time.Time // when the refresh in flight began, zero when none is
@@ -175,13 +180,17 @@ type statusInput struct {
 // refreshed are setup conditions, so neither is reported as healthy or as a
 // failed refresh, and setup owns the panel until a key exists: a pause in
 // force adds no row there and raises no alert.
-func deriveStatus(in statusInput) status {
+func deriveStatus(in statusInput) status { return deriveStatusIn(in) }
+
+// deriveStatusIn builds the status model in the input's language.
+func deriveStatusIn(in statusInput) status {
+	zh := localeIsChinese(in.Locale)
 	settings := in.Settings
 	last, hasLast := stampTime(settings.LastRefresh)
 	pausedUntil, paused := stampTime(settings.QuotaPausedUntil)
 	paused = paused && in.Now.Before(pausedUntil)
 
-	m := status{State: statusUpToDate, Primary: statusRefreshNow, Secondary: statusOpenSettings}
+	m := status{State: statusUpToDate, Primary: statusRefreshNow, Secondary: statusOpenSettings, Locale: in.Locale}
 	if paused {
 		m.PausedUntil = pausedUntil
 	}
@@ -190,34 +199,43 @@ func deriveStatus(in statusInput) status {
 	switch {
 	case settings.APIKey == "":
 		m.State = statusNotConfigured
-		m.Title = "Set up YouTube Reader"
-		m.Body = "Add a YouTube Data API key in Settings to get started."
+		m.Title, m.Body = "Set up YouTube Reader", "Add a YouTube Data API key in Settings to get started."
+		if zh {
+			m.Title, m.Body = "设置 YouTube Reader", "在设置中添加 YouTube Data API 密钥即可开始。"
+		}
 		m.Primary = statusOpenSettings
 		m.Secondary = statusNoAction
 		pauseShown = true
-		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: "Channels", Value: fmt.Sprintf("%d", in.Channels)})
+		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: statusDetailLabel(in.Locale, "Channels"), Value: fmt.Sprintf("%d", in.Channels)})
 
 	case in.Refreshing:
 		m.State = statusRefreshing
 		m.Title = "Refreshing"
 		m.Body = fmt.Sprintf("%d channel%s", in.Channels, plural(in.Channels))
+		if zh {
+			m.Title, m.Body = "正在刷新", fmt.Sprintf("%d 个频道", in.Channels)
+		}
 		m.Secondary = statusNoAction
 		if !in.Started.IsZero() {
-			m.Details = append(m.Details, statusDetail{Symbol: "clock", Label: "Started", Value: in.Started.Local().Format("15:04")})
+			m.Details = append(m.Details, statusDetail{Symbol: "clock", Label: statusDetailLabel(in.Locale, "Started"), Value: in.Started.Local().Format("15:04")})
 		}
-		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: "Channels", Value: fmt.Sprintf("%d", in.Channels)})
+		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: statusDetailLabel(in.Locale, "Channels"), Value: fmt.Sprintf("%d", in.Channels)})
 
 	case paused:
 		m.State = statusPaused
 		m.Title = "Refresh paused"
 		m.Body = "YouTube API quota reached. Refresh resumes on " + pausedUntil.Local().Format("2 Jan, 15:04") + "."
+		if zh {
+			m.Title = "刷新已暂停"
+			m.Body = "YouTube API 配额已用尽。刷新将于 " + pausedUntil.Local().Format("1月2日 15:04") + " 恢复。"
+		}
 		m.Primary = statusRefreshNow
 		m.Secondary = statusOpenSettings
 		pauseShown = true
 		if hasLast {
-			m.Details = append(m.Details, statusDetail{Symbol: "clock", Label: "Last refresh", Value: relativeTime(in.Now, last)})
+			m.Details = append(m.Details, statusDetail{Symbol: "clock", Label: statusDetailLabel(in.Locale, "Last refresh"), Value: relativeTimeIn(in.Locale, in.Now, last)})
 		}
-		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: "Channels", Value: fmt.Sprintf("%d", in.Channels)})
+		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: statusDetailLabel(in.Locale, "Channels"), Value: fmt.Sprintf("%d", in.Channels)})
 
 	case !in.Online:
 		m.State = statusOffline
@@ -226,15 +244,24 @@ func deriveStatus(in statusInput) status {
 		if hasLast {
 			m.Body += " from " + last.Local().Format("15:04")
 		}
+		if zh {
+			m.Title, m.Body = "离线", "显示的是已缓存的视频"
+			if hasLast {
+				m.Body += "（加载于 " + last.Local().Format("15:04") + "）"
+			}
+		}
 		m.Primary = statusRetry
 		if hasLast {
-			m.Details = append(m.Details, statusDetail{Symbol: "clock", Label: "Last refresh", Value: relativeTime(in.Now, last)})
+			m.Details = append(m.Details, statusDetail{Symbol: "clock", Label: statusDetailLabel(in.Locale, "Last refresh"), Value: relativeTimeIn(in.Locale, in.Now, last)})
 		}
-		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: "Channels", Value: fmt.Sprintf("%d", in.Channels)})
+		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: statusDetailLabel(in.Locale, "Channels"), Value: fmt.Sprintf("%d", in.Channels)})
 
 	case len(settings.RecentFailures) > 0:
 		m.State = statusFailed
 		m.Title = "Couldn't refresh subscriptions"
+		if zh {
+			m.Title = "无法刷新订阅"
+		}
 		message := statusFailureText(settings.RecentFailures[0].Message)
 		m.Body = message
 		m.Primary = statusRetry
@@ -244,37 +271,54 @@ func deriveStatus(in statusInput) status {
 			// The stored quota failure carries a machine stamp; the pause has
 			// ended, so the row keeps the human sentence instead.
 			m.Body = "YouTube API quota reached. Retry to refresh again."
+			if zh {
+				m.Body = "YouTube API 配额已用尽。重试以再次刷新。"
+			}
 		case rejectedKey(message):
 			// The API answered, so the connection is not what to check.
 			m.Body = "The YouTube API rejected the key. Check it in Settings, then try again."
+			if zh {
+				m.Body = "YouTube API 拒绝了该密钥。请在设置中检查后重试。"
+			}
 		}
 		if hasAt {
-			m.Details = append(m.Details, statusDetail{Symbol: "clock", Label: "Failed", Value: relativeTime(in.Now, at)})
+			m.Details = append(m.Details, statusDetail{Symbol: "clock", Label: statusDetailLabel(in.Locale, "Failed"), Value: relativeTimeIn(in.Locale, in.Now, at)})
 		}
-		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: "Channels", Value: fmt.Sprintf("%d", in.Channels)})
+		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: statusDetailLabel(in.Locale, "Channels"), Value: fmt.Sprintf("%d", in.Channels)})
 
 	case !hasLast:
 		m.State = statusNotRefreshed
 		m.Title = "Not refreshed yet"
 		m.Body = "Refresh to fetch your subscriptions and videos."
-		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: "Channels", Value: fmt.Sprintf("%d", in.Channels)})
+		if zh {
+			m.Title, m.Body = "尚未刷新", "刷新以获取你的订阅和视频。"
+		}
+		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: statusDetailLabel(in.Locale, "Channels"), Value: fmt.Sprintf("%d", in.Channels)})
 
 	default:
 		m.Title = "Up to date"
 		m.Body = "Last refresh " + relativeTime(in.Now, last)
+		if zh {
+			m.Title = "已是最新"
+			m.Body = "上次刷新 " + relativeTimeIn(in.Locale, in.Now, last)
+		}
 		// Manual schedules no automatic refresh, so naming a next one would
 		// promise a run that never comes.
 		if settings.RefreshMinutes > 0 {
 			next := last.Add(time.Duration(settings.RefreshMinutes) * time.Minute)
-			m.Details = append(m.Details, statusDetail{Symbol: "clock", Label: "Next refresh", Value: remainingTime(in.Now, next)})
+			m.Details = append(m.Details, statusDetail{Symbol: "clock", Label: statusDetailLabel(in.Locale, "Next refresh"), Value: remainingTimeIn(in.Locale, in.Now, next)})
 		}
-		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: "Channels", Value: fmt.Sprintf("%d", in.Channels)})
-		m.Details = append(m.Details, statusDetail{Symbol: "play.rectangle", Label: "New videos today", Value: fmt.Sprintf("%d", videosToday(in.Videos, in.Now))})
+		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: statusDetailLabel(in.Locale, "Channels"), Value: fmt.Sprintf("%d", in.Channels)})
+		m.Details = append(m.Details, statusDetail{Symbol: "play.rectangle", Label: statusDetailLabel(in.Locale, "New videos today"), Value: fmt.Sprintf("%d", videosToday(in.Videos, in.Now))})
 	}
 
 	if paused {
 		if !pauseShown {
-			m.Details = append([]statusDetail{{Symbol: "clock", Label: "Next refresh", Value: "Paused until " + pausedUntil.Local().Format("2 Jan, 15:04")}}, m.Details...)
+			pausedValue := "Paused until " + pausedUntil.Local().Format("2 Jan, 15:04")
+			if zh {
+				pausedValue = "暂停至 " + pausedUntil.Local().Format("1月2日 15:04")
+			}
+			m.Details = append([]statusDetail{{Symbol: "clock", Label: statusDetailLabel(in.Locale, "Next refresh"), Value: pausedValue}}, m.Details...)
 		}
 		if m.Primary == statusRefreshNow || m.Primary == statusRetry {
 			m.PrimaryDisabled = true
@@ -319,7 +363,46 @@ func stampTime(raw string) (time.Time, bool) {
 // relativeTime renders a past instant in the status surface's one wording:
 // "just now", "5 min ago", "3 hr ago", "2 days ago", then a date. Every status
 // call site reads this function, so the tests assert this copy.
-func relativeTime(now, t time.Time) string {
+func relativeTime(now, t time.Time) string { return relativeTimeIn("en", now, t) }
+
+// statusDetailLabel names one popover detail row in the reader's language.
+func statusDetailLabel(locale, key string) string {
+	if localeIsChinese(locale) {
+		switch key {
+		case "Channels":
+			return "频道"
+		case "Started":
+			return "开始时间"
+		case "Last refresh":
+			return "上次刷新"
+		case "Failed":
+			return "失败时间"
+		case "Next refresh":
+			return "下次刷新"
+		case "New videos today":
+			return "今日新视频"
+		}
+	}
+	return key
+}
+
+// relativeTimeIn is relativeTime in the reader's language.
+func relativeTimeIn(locale string, now, t time.Time) string {
+	if localeIsChinese(locale) {
+		d := now.Sub(t)
+		switch {
+		case d < time.Minute:
+			return "刚刚"
+		case d < time.Hour:
+			return fmt.Sprintf("%d 分钟前", int(d.Minutes()))
+		case d < 24*time.Hour:
+			return fmt.Sprintf("%d 小时前", int(d.Hours()))
+		case d < 7*24*time.Hour:
+			return fmt.Sprintf("%d 天前", int(d.Hours()/24))
+		default:
+			return t.Local().Format("2006年1月2日")
+		}
+	}
 	d := now.Sub(t)
 	switch {
 	case d < time.Minute:
@@ -339,7 +422,26 @@ func relativeTime(now, t time.Time) string {
 // remainingTime renders a future instant as the time left, the popover's "Next
 // refresh" value. It rounds up, so a refresh due in 40 seconds reads "1 min"
 // rather than "0 min".
-func remainingTime(now, t time.Time) string {
+func remainingTime(now, t time.Time) string { return remainingTimeIn("en", now, t) }
+
+// remainingTimeIn is remainingTime in the reader's language.
+func remainingTimeIn(locale string, now, t time.Time) string {
+	if localeIsChinese(locale) {
+		d := t.Sub(now)
+		if d <= 0 {
+			return "现在"
+		}
+		minutes := int((d + time.Minute - 1) / time.Minute)
+		if minutes < 60 {
+			return fmt.Sprintf("%d 分钟", minutes)
+		}
+		hours := int((d + time.Hour - 1) / time.Hour)
+		if hours < 24 {
+			return fmt.Sprintf("%d 小时", hours)
+		}
+		days := int((d + 24*time.Hour - 1) / (24 * time.Hour))
+		return fmt.Sprintf("%d 天", days)
+	}
 	d := t.Sub(now)
 	if d <= 0 {
 		return "now"
@@ -378,14 +480,32 @@ func videosToday(videos []core.Video, now time.Time) int {
 // "Settings…" opens the app's settings from a healthy or offline state; a
 // failure names them in full as the repair it suggests.
 func statusActionLabel(a statusAction, state statusState) string {
+	return statusActionLabelIn("en", a, state)
+}
+
+// statusActionLabelIn is statusActionLabel in the reader's language.
+func statusActionLabelIn(locale string, a statusAction, state statusState) string {
+	zh := localeIsChinese(locale)
 	switch a {
 	case statusRefreshNow:
+		if zh {
+			return "立即刷新"
+		}
 		return "Refresh now"
 	case statusRetry:
+		if zh {
+			return "重试"
+		}
 		return "Retry"
 	case statusOpenSettings:
 		if state == statusFailed || state == statusNotConfigured {
+			if zh {
+				return "打开设置…"
+			}
 			return "Open Settings…"
+		}
+		if zh {
+			return "设置…"
 		}
 		return "Settings…"
 	}
@@ -396,7 +516,25 @@ func statusActionLabel(a statusAction, state statusState) string {
 // the reader is working, and the state's short name when the user has to know
 // without clicking. It keeps offline and failed legible without colour, and
 // keeps the item's width steady while a refresh runs.
-func statusItemTitle(s statusState) string {
+func statusItemTitle(s statusState) string { return statusItemTitleIn("en", s) }
+
+// statusItemTitleIn is statusItemTitle in the reader's language.
+func statusItemTitleIn(locale string, s statusState) string {
+	if localeIsChinese(locale) {
+		switch s {
+		case statusPaused:
+			return "已暂停"
+		case statusOffline:
+			return "离线"
+		case statusFailed:
+			return "刷新失败"
+		case statusNotConfigured:
+			return "去设置"
+		case statusNotRefreshed:
+			return "未刷新"
+		}
+		return ""
+	}
 	switch s {
 	case statusPaused:
 		return "Paused"
@@ -425,6 +563,16 @@ func statusTooltip(m status) string {
 // popover shows its resume time. It says what stopped, when refreshes resume,
 // and the one action that helps.
 func pausedAlert(until time.Time) (title, message, detail string) {
+	return pausedAlertIn("en", until)
+}
+
+// pausedAlertIn is pausedAlert in the reader's language.
+func pausedAlertIn(locale string, until time.Time) (title, message, detail string) {
+	if localeIsChinese(locale) {
+		return "刷新已暂停",
+			"YouTube API 配额已用尽，自动刷新已停止。",
+			"刷新将于 " + until.Local().Format("1月2日 15:04") + " 恢复。"
+	}
 	return "Refresh paused",
 		"YouTube API quota reached, so automatic refresh has stopped.",
 		"Refresh resumes on " + until.Local().Format("2 Jan at 15:04") + "."
@@ -544,7 +692,7 @@ func statusGlyphColor(s statusState, tokens mui.Tokens) ui.Color {
 func statusActionButtons(c *ui.Context, tokens mui.Tokens, m status, actions statusActions) {
 	if m.Primary != statusNoAction {
 		disabled := m.State == statusRefreshing || m.PrimaryDisabled
-		statusButton(c, tokens, "status-primary", statusActionLabel(m.Primary, m.State), true, disabled, func() {
+		statusButton(c, tokens, "status-primary", statusActionLabelIn(m.Locale, m.Primary, m.State), true, disabled, func() {
 			switch m.Primary {
 			case statusRefreshNow, statusRetry:
 				actions.refresh()
@@ -554,7 +702,7 @@ func statusActionButtons(c *ui.Context, tokens mui.Tokens, m status, actions sta
 		})
 	}
 	if m.Secondary != statusNoAction {
-		statusButton(c, tokens, "status-secondary", statusActionLabel(m.Secondary, m.State), false, false, func() {
+		statusButton(c, tokens, "status-secondary", statusActionLabelIn(m.Locale, m.Secondary, m.State), false, false, func() {
 			if m.Secondary == statusOpenSettings {
 				actions.settings()
 			}
@@ -704,6 +852,7 @@ func newStatusBar(w *Window) *statusBar {
 func (s *statusBar) model(now time.Time) status {
 	in := statusInput{
 		Now:        now,
+		Locale:     effectiveLocale(),
 		Online:     s.online,
 		Refreshing: s.w.app.Busy,
 		Started:    s.started,
@@ -753,7 +902,7 @@ func (s *statusBar) refresh() {
 			s.shownIcon = m.State
 		}
 	}
-	if title := statusItemTitle(m.State); title != s.shownTitle {
+	if title := statusItemTitleIn(m.Locale, m.State); title != s.shownTitle {
 		s.tray.SetTitle(title)
 		s.shownTitle = title
 	}
@@ -868,14 +1017,14 @@ func (s *statusBar) close() {
 // sheet over the panel: the popover is closed first.
 func (s *statusBar) raisePaused(until time.Time) {
 	s.close()
-	title, message, detail := pausedAlert(until)
+	title, message, detail := pausedAlertIn(effectiveLocale(), until)
 	go func() {
 		result, err := mygo.Dialog.Message(mygo.MessageOptions{
 			Type:          mygo.MessageWarning,
 			Title:         title,
 			Message:       message,
 			Detail:        detail,
-			Buttons:       []string{"Open Settings…", "OK"},
+			Buttons:       []string{statusActionLabelIn(effectiveLocale(), statusOpenSettings, statusFailed), "OK"},
 			DefaultButton: 1,
 			CancelButton:  1,
 		})
