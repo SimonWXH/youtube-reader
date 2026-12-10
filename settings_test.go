@@ -52,7 +52,7 @@ func settingsTestApp(t *testing.T) *App {
 }
 
 // settingsTester renders one pane of the Settings window at the board's
-// 520 x 460.
+// 520 x 540.
 func settingsTester(t *testing.T, a *App, pane settingsPane) (*Window, *ui.Tester) {
 	t.Helper()
 	w := &Window{app: a, selectedIndex: new(int)}
@@ -338,6 +338,53 @@ func TestSettingsRefreshPopupChoosesPersists(t *testing.T) {
 	}
 }
 
+// TestSettingsLanguagePopupSwitches drives the General pane's language popup:
+// choosing 简体中文 asks MyGo to show it, the popup then names it, and choosing
+// System asks MyGo to follow the system's languages again.
+func TestSettingsLanguagePopupSwitches(t *testing.T) {
+	previousChosen, previousSet := chosenLanguage, setLanguage
+	chosen, applied := "", []string(nil)
+	chosenLanguage = func() string { return chosen }
+	setLanguage = func(tag string) {
+		applied = append(applied, tag)
+		chosen = tag
+	}
+	t.Cleanup(func() { chosenLanguage, setLanguage = previousChosen, previousSet })
+	a := settingsTestApp(t)
+	_, tt := settingsTester(t, a, settingsGeneral)
+	if !tt.HasText("Language") {
+		t.Fatal("the General pane has no Language row")
+	}
+	if _, ok := tt.AccessByRole(ui.RolePopUpButton, languageSystem); !ok {
+		t.Fatalf("the language popup does not show %q", languageSystem)
+	}
+	if err := tt.Click(languageSystem); err != nil {
+		t.Fatalf("opening the language popup: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("简体中文"); err != nil {
+		t.Fatalf("choosing 简体中文: %v", err)
+	}
+	tt.Frame()
+	if len(applied) != 1 || applied[0] != "zh-Hans" {
+		t.Fatalf("choosing 简体中文 asked MyGo for %v, want zh-Hans", applied)
+	}
+	if _, ok := tt.AccessByRole(ui.RolePopUpButton, "简体中文"); !ok {
+		t.Fatal("the language popup does not show the chosen 简体中文")
+	}
+	if err := tt.Click("简体中文"); err != nil {
+		t.Fatalf("opening the language popup again: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click(languageSystem); err != nil {
+		t.Fatalf("choosing %q: %v", languageSystem, err)
+	}
+	tt.Frame()
+	if len(applied) != 2 || applied[1] != "" {
+		t.Fatalf("choosing %q asked MyGo for %v, want the system's languages", languageSystem, applied)
+	}
+}
+
 // TestSettingsTabOrderFollowsVisualOrder walks the pane with Tab and checks
 // each focused control is at or below the one before it, as reading order. The
 // pane toolbar is one stop, as a segmented control is: it holds the focus on
@@ -549,12 +596,12 @@ func TestSettingsUnknownPaneRestoresGeneral(t *testing.T) {
 	}
 }
 
-// TestSettingsWindowOptions pins the board's window: 520 x 460, fixed size so
+// TestSettingsWindowOptions pins the board's window: 520 x 540, fixed size so
 // minimize and zoom stay dimmed, with the view drawing the title bar.
 func TestSettingsWindowOptions(t *testing.T) {
 	opts := settingsWindowOptions(settingsBackups, func(*ui.Context) {})
-	if opts.Width != 520 || opts.Height != 460 {
-		t.Fatalf("window = %dx%d, want 520x460", opts.Width, opts.Height)
+	if opts.Width != 520 || opts.Height != 540 {
+		t.Fatalf("window = %dx%d, want 520x540", opts.Width, opts.Height)
 	}
 	if !opts.DisableResize || !opts.DisableMinimize || !opts.DisableMaximize || !opts.DisableFullScreen {
 		t.Fatalf("window controls are not dimmed: %+v", opts)
