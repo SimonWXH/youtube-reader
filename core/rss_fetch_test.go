@@ -810,6 +810,21 @@ func TestFetchKeepsTheFeedsOwnBodyWhenItExtractsTheFullText(t *testing.T) {
 		t.Fatalf("the feed's own body = %q, want it kept beside the extracted text", stored.FeedContentHTML)
 	}
 
+	// The reader's rendered body and the versions it came from are stored with
+	// the article, so it opens offline and a rules change can invalidate it.
+	if stored.RenderedSource != string(ArticleContentStateExtracted) {
+		t.Fatalf("RenderedSource = %q, want %q", stored.RenderedSource, ArticleContentStateExtracted)
+	}
+	if !strings.Contains(stored.RenderedHTML, "carries the whole argument") {
+		t.Fatalf("RenderedHTML = %q, want the sanitised extracted body", stored.RenderedHTML)
+	}
+	if stored.BaseURL != "https://example.com/one-post" {
+		t.Fatalf("BaseURL = %q, want the article page", stored.BaseURL)
+	}
+	if stored.ExtractorVersion != MercuryExtractorVersion || stored.TemplateVersion != ArticleTemplateVersion {
+		t.Fatalf("versions = %q/%q, want %q/%q", stored.ExtractorVersion, stored.TemplateVersion, MercuryExtractorVersion, ArticleTemplateVersion)
+	}
+
 	// The article list the reader scrolls holds summaries only: the feed's own
 	// body is read one article at a time, as the full text is.
 	summaries, err := store.ListRSSArticleSummaries(ctx, RSSArticleFilter{})

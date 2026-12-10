@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <base href="https://sspai.example.com/p/post-a1b2/">
+  <meta charset="utf-8">
+  <title>我把订阅阅读器改成了本地提取正文 - 少数派</title>
+  <meta property="og:title" content="我把订阅阅读器改成了本地提取正文">
+  <meta name="og:description" content="用一个本地提取引擎取代在线服务，正文、图片和排版都留在机器上。">
+  <script>window.dataLayer = window.dataLayer || [];</script>
+</head>
+<body>
+<div class="app-layout">
+  <nav class="app-nav"><a href="/feed">信息流</a><a href="/settings">设置</a></nav>
+
+  <div class="hentry">
+    <h1 class="entry-title">我把订阅阅读器改成了本地提取正文</h1>
+    <div class="entry-meta"><span class="author">少数派编辑部</span><time class="published" datetime="2026-12-02">2026 年 12 月 2 日</time></div>
+    <div class="entry-content">
+      <p>过去两年，我一直在用在线服务提取订阅文章的正文：把链接交给服务，服务返回一段干净的 HTML，我再把它塞进阅读视图。这条路省事，但它把每一篇我读过的文章都交给了第三方，也让我在断网时只能看到订阅源里那短短的摘要。</p>
+
+      <figure>
+        <img data-src="https://cdn.sspai.example.com/2026/12/local-extract.jpg?imageView2/2/w/1120" data-srcset="https://cdn.sspai.example.com/2026/12/local-extract.jpg?imageView2/2/w/560 560w, https://cdn.sspai.example.com/2026/12/local-extract.jpg?imageView2/2/w/1120 1120w" alt="本地提取的阅读视图">
+        <figcaption>提取结果直接进入本地数据库，断网也能读。</figcaption>
+      </figure>
+
+      <p>本地提取的难点不在抓取，而在判断：页面里哪一块才是正文。导航、侧栏、分享按钮、评论区都不是文章，但它们和正文一样是 div。规则得先排除这些不可信的容器，再按段落长度、标点数量和链接密度打分，最后把分数最高的那一块当作正文。</p>
+
+      <h2>图片要单独处理</h2>
+
+      <p>懒加载的图片把真实地址藏在 data-src 里，src 常常只是一个占位图。提取前要把这些属性翻出来，把相对地址补全，再按宽度挑选 srcset 里最合适的那一张。至于一像素的追踪图、透明的占位图，以及宽度小于十像素的图标，都应该在进入正文之前删掉。</p>
+
+      <img src="images/2026/12/flow.png" srcset="images/2026/12/flow.png 1x, https://cdn.sspai.example.com/2026/12/flow@2x.png 2x" alt="提取流程" width="900" height="500">
+
+      <p>剩下的工作交给阅读视图：标题、作者、日期和头图都是独立的字段，正文只负责正文。这样一来，换一套排版不需要重新提取，重新提取也不会动到订阅源里原始的那份内容。</p>
+
+      <p>整套规则都可以用夹具测试固定下来：给一段真实的页面，断言正文里有什么、没有什么。回归测试比人工检查可靠，也比“看起来没问题”诚实。</p>
+    </div>
+  </div>
+
+  <aside class="related-posts">
+    <h2>相关文章</h2>
+    <ul><li><a href="/p/other">阅读器的排版</a></li></ul>
+  </aside>
+</div>
+</body>
+</html>

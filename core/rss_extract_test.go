@@ -171,7 +171,7 @@ func TestExtractFullTextSuccess(t *testing.T) {
 		},
 	}
 
-	contentHTML, blocks, isFullText, heroImage, err := ExtractFullText(
+	result, err := ExtractFullText(
 		context.Background(),
 		client,
 		"https://example.com/article/1",
@@ -182,16 +182,18 @@ func TestExtractFullTextSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ExtractFullText returned unexpected error: %v", err)
 	}
-	if !isFullText {
-		t.Fatalf("isFullText should be true on successful extraction")
+	if !result.IsFullText {
+		t.Fatalf("IsFullText should be true on successful extraction")
 	}
-	if len(blocks) == 0 {
+	if len(result.Blocks) == 0 {
 		t.Fatalf("blocks should not be empty")
 	}
-	if !strings.Contains(contentHTML, "comprehensive article") {
-		t.Fatalf("contentHTML missing expected extracted text: %s", contentHTML)
+	if !strings.Contains(result.ContentHTML, "comprehensive article") {
+		t.Fatalf("ContentHTML missing expected extracted text: %s", result.ContentHTML)
 	}
-	_ = heroImage
+	if result.BaseURL != "https://example.com/article/1" {
+		t.Fatalf("BaseURL = %q", result.BaseURL)
+	}
 }
 
 func TestExtractFullTextFailureDegradation(t *testing.T) {
@@ -211,7 +213,7 @@ func TestExtractFullTextFailureDegradation(t *testing.T) {
 	fallbackHTML := "<p>This is the original feed summary description.</p>"
 	fallbackSnippet := "This is the original feed summary description."
 
-	contentHTML, blocks, isFullText, _, err := ExtractFullText(
+	degraded, err := ExtractFullText(
 		context.Background(),
 		client404,
 		"https://example.com/article/missing",
@@ -223,14 +225,14 @@ func TestExtractFullTextFailureDegradation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected nil error on degradation, got: %v", err)
 	}
-	if isFullText {
-		t.Fatalf("isFullText must be false on degradation")
+	if degraded.IsFullText {
+		t.Fatalf("IsFullText must be false on degradation")
 	}
-	if contentHTML != fallbackHTML {
-		t.Fatalf("contentHTML should be fallbackHTML, got: %s", contentHTML)
+	if degraded.ContentHTML != fallbackHTML {
+		t.Fatalf("ContentHTML should be fallbackHTML, got: %s", degraded.ContentHTML)
 	}
-	if len(blocks) != 1 || blocks[0].Text != fallbackSnippet {
-		t.Fatalf("blocks should degrade to fallback summary block, got: %+v", blocks)
+	if len(degraded.Blocks) != 1 || degraded.Blocks[0].Text != fallbackSnippet {
+		t.Fatalf("blocks should degrade to fallback summary block, got: %+v", degraded.Blocks)
 	}
 
 	// Also verify network error degradation
@@ -242,7 +244,7 @@ func TestExtractFullTextFailureDegradation(t *testing.T) {
 		},
 	}
 
-	_, _, isFullTextNet, _, errNet := ExtractFullText(
+	failedFetch, errNet := ExtractFullText(
 		context.Background(),
 		clientNetErr,
 		"https://example.com/article/down",
@@ -252,8 +254,8 @@ func TestExtractFullTextFailureDegradation(t *testing.T) {
 	if errNet != nil {
 		t.Fatalf("expected nil error on network failure degradation, got: %v", errNet)
 	}
-	if isFullTextNet {
-		t.Fatalf("isFullText must be false on network failure")
+	if failedFetch.IsFullText {
+		t.Fatalf("IsFullText must be false on network failure")
 	}
 }
 
@@ -273,7 +275,7 @@ func TestExtractFullTextAntiHotlink403(t *testing.T) {
 	fallbackHTML := "<p>Feed summary for 403 hotlink article.</p>"
 	fallbackSnippet := "Feed summary for 403 hotlink article."
 
-	contentHTML, blocks, isFullText, _, err := ExtractFullText(
+	blocked, err := ExtractFullText(
 		context.Background(),
 		client403,
 		"https://anti-hotlink.example.com/post/1",
@@ -284,14 +286,14 @@ func TestExtractFullTextAntiHotlink403(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error on 403 anti-hotlink: %v", err)
 	}
-	if isFullText {
-		t.Fatalf("isFullText should be false on 403 anti-hotlink")
+	if blocked.IsFullText {
+		t.Fatalf("IsFullText should be false on 403 anti-hotlink")
 	}
-	if contentHTML != fallbackHTML {
-		t.Fatalf("contentHTML = %q, want %q", contentHTML, fallbackHTML)
+	if blocked.ContentHTML != fallbackHTML {
+		t.Fatalf("ContentHTML = %q, want %q", blocked.ContentHTML, fallbackHTML)
 	}
-	if len(blocks) != 1 || blocks[0].Text != fallbackSnippet {
-		t.Fatalf("blocks should hold fallback snippet, got: %+v", blocks)
+	if len(blocked.Blocks) != 1 || blocked.Blocks[0].Text != fallbackSnippet {
+		t.Fatalf("blocks should hold fallback snippet, got: %+v", blocked.Blocks)
 	}
 }
 
@@ -313,7 +315,7 @@ func TestExtractFullTextMalformedTruncatedHTML(t *testing.T) {
 	fallbackHTML := "<p>Truncated article fallback summary.</p>"
 	fallbackSnippet := "Truncated article fallback summary."
 
-	contentHTML, blocks, isFullText, _, err := ExtractFullText(
+	truncatedResult, err := ExtractFullText(
 		context.Background(),
 		client,
 		"https://example.com/truncated",
@@ -324,14 +326,14 @@ func TestExtractFullTextMalformedTruncatedHTML(t *testing.T) {
 	if err != nil {
 		t.Fatalf("malformed truncated HTML must not cause error: %v", err)
 	}
-	if isFullText {
-		t.Fatalf("isFullText should be false for insufficient truncated text")
+	if truncatedResult.IsFullText {
+		t.Fatalf("IsFullText should be false for insufficient truncated text")
 	}
-	if len(blocks) == 0 {
+	if len(truncatedResult.Blocks) == 0 {
 		t.Fatalf("blocks should not be empty")
 	}
-	if !strings.Contains(contentHTML, "Truncated article fallback summary") {
-		t.Fatalf("contentHTML missing fallback: %s", contentHTML)
+	if !strings.Contains(truncatedResult.ContentHTML, "Truncated article fallback summary") {
+		t.Fatalf("ContentHTML missing fallback: %s", truncatedResult.ContentHTML)
 	}
 }
 
@@ -347,7 +349,7 @@ func TestExtractFullTextTimeoutResponse(t *testing.T) {
 	fallbackHTML := "<p>Timeout fallback content</p>"
 	fallbackSnippet := "Timeout fallback content"
 
-	_, blocks, isFullText, _, err := ExtractFullText(
+	timedOut, err := ExtractFullText(
 		context.Background(),
 		clientTimeout,
 		"https://slow.example.com/timeout",
@@ -358,11 +360,11 @@ func TestExtractFullTextTimeoutResponse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected nil error on timeout degradation, got: %v", err)
 	}
-	if isFullText {
-		t.Fatalf("isFullText must be false on timeout")
+	if timedOut.IsFullText {
+		t.Fatalf("IsFullText must be false on timeout")
 	}
-	if len(blocks) == 0 || blocks[0].Text != fallbackSnippet {
-		t.Fatalf("expected degraded blocks on timeout, got: %+v", blocks)
+	if len(timedOut.Blocks) == 0 || timedOut.Blocks[0].Text != fallbackSnippet {
+		t.Fatalf("expected degraded blocks on timeout, got: %+v", timedOut.Blocks)
 	}
 }
 
@@ -381,15 +383,15 @@ func TestExtractFullTextEmptyAndShortText(t *testing.T) {
 		},
 	}
 
-	_, _, isFullText1, _, err1 := ExtractFullText(
+	empty, err1 := ExtractFullText(
 		context.Background(),
 		clientEmpty,
 		"https://example.com/empty",
 		"<p>Fallback</p>",
 		"Fallback",
 	)
-	if err1 != nil || isFullText1 {
-		t.Fatalf("empty HTML should degrade with nil error: err=%v, isFullText=%v", err1, isFullText1)
+	if err1 != nil || empty.IsFullText {
+		t.Fatalf("empty HTML should degrade with nil error: err=%v, IsFullText=%v", err1, empty.IsFullText)
 	}
 
 	// 2. Short text below 100 runes (e.g. paywall stub "Please subscribe to read the full article.")
@@ -406,14 +408,39 @@ func TestExtractFullTextEmptyAndShortText(t *testing.T) {
 		},
 	}
 
-	_, _, isFullText2, _, err2 := ExtractFullText(
+	short, err2 := ExtractFullText(
 		context.Background(),
 		clientShort,
 		"https://example.com/paywall",
 		"<p>Fallback</p>",
 		"Fallback",
 	)
-	if err2 != nil || isFullText2 {
-		t.Fatalf("short paywall text should degrade with nil error: err=%v, isFullText=%v", err2, isFullText2)
+	if err2 != nil || short.IsFullText {
+		t.Fatalf("short paywall text should degrade with nil error: err=%v, IsFullText=%v", err2, short.IsFullText)
+	}
+}
+
+// The reader's gate counts characters, not bytes: a 69 character Chinese post
+// is 207 bytes long and still too short to stand in for the feed's own body.
+func TestExtractFullTextCountsCharactersNotBytes(t *testing.T) {
+	page := readMercuryFixture(t, "short-chinese-post.html")
+	client := &http.Client{Transport: &mockTransport{roundTripFunc: func(req *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Status:     "200 OK",
+			Header:     http.Header{"Content-Type": []string{"text/html; charset=utf-8"}},
+			Body:       io.NopCloser(strings.NewReader(page)),
+		}, nil
+	}}}
+
+	result, err := ExtractFullText(context.Background(), client, "https://tiny.example/note", "<p>只有摘要。</p>", "只有摘要。")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if result.IsFullText {
+		t.Fatalf("a 69 character page was taken as full text; the gate counted bytes")
+	}
+	if result.ContentHTML != "<p>只有摘要。</p>" {
+		t.Fatalf("content = %q, want the feed's own body kept", result.ContentHTML)
 	}
 }

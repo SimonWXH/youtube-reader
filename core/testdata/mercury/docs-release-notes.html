@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Release notes 2.4 &mdash; Toolkit</title>
+  <meta property="og:site_name" content="Toolkit">
+</head>
+<body>
+<header class="masthead">
+  <a href="/">Toolkit</a>
+  <nav><a href="/docs">Docs</a> <a href="/releases">Releases</a></nav>
+</header>
+
+<div class="layout">
+  <nav class="docs-nav toc">
+    <h2>On this page</h2>
+    <ul><li><a href="#highlights">Highlights</a></li><li><a href="#upgrade">Upgrade</a></li></ul>
+  </nav>
+
+  <main>
+    <h1>Release notes 2.4</h1>
+    <p>Toolkit 2.4 is a maintenance release: it fixes the job runner's retry budget, makes the scheduler respect daylight saving changes, and shortens the cold start of the command line client by about forty percent.</p>
+
+    <h2 id="highlights">Highlights</h2>
+    <ul>
+      <li>A failed job now retries with the backoff you configured instead of the built-in one.</li>
+      <li>Scheduled runs keep their local time across a daylight saving change.</li>
+      <li>The client starts without loading the full plugin index.</li>
+    </ul>
+
+    <h2 id="upgrade">Upgrade</h2>
+    <p>Upgrade with the package manager, then restart the daemon so the new runner picks up the change:</p>
+    <pre><code class="language-bash">toolkit upgrade --to 2.4
+toolkit daemon restart</code></pre>
+
+    <table>
+      <thead><tr><th>Component</th><th>Old</th><th>New</th></tr></thead>
+      <tbody>
+        <tr><td>Runner</td><td>2.3.9</td><td>2.4.0</td></tr>
+        <tr><td>Scheduler</td><td>2.3.9</td><td>2.4.0</td></tr>
+      </tbody>
+    </table>
+
+    <ol>
+      <li>Stop the daemon.</li>
+      <li>Upgrade the package.</li>
+      <li>Start the daemon again.</li>
+    </ol>
+
+    <p>Nothing else changes for existing installations, and the configuration file format is unchanged.</p>
+  </main>
+
+  <aside class="related">
+    <h2>Related</h2>
+    <ul><li><a href="/releases/2.3">Release notes 2.3</a></li></ul>
+  </aside>
+</div>
+
+<footer class="foot">&copy; 2026 Toolkit contributors</footer>
+</body>
+</html>

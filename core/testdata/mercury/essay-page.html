@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>The Quiet Cost of a Refresh Button &mdash; Field Notes</title>
+  <meta name="description" content="A reading app is a small promise that the world can wait while you read.">
+  <meta property="og:title" content="The Quiet Cost of a Refresh Button">
+  <meta property="og:site_name" content="Field Notes">
+  <meta property="og:description" content="Every manual refresh is a small bet that the world changed while you were reading.">
+  <meta property="og:image" content="/media/2026/11/refresh-hero.jpg">
+  <meta property="article:published_time" content="2026-11-18T09:30:00+08:00">
+  <link rel="stylesheet" href="/assets/site.css">
+  <link rel="image_src" href="/media/2026/11/refresh-hero.jpg">
+  <style>.hero { color: #c00; }</style>
+  <script src="/assets/site.js"></script>
+</head>
+<body class="post-template-default">
+<div id="page">
+  <header class="site-header">
+    <a class="logo" href="/">Field Notes</a>
+    <nav class="menu"><a href="/archive">Archive</a> <a href="/about">About</a> <a href="/login">Log in</a></nav>
+  </header>
+
+  <div class="site-content">
+    <main class="content-area">
+      <article class="post type-post">
+        <h1 class="entry-title">The Quiet Cost of a Refresh Button</h1>
+        <div class="byline vcard">
+          <span class="fn">Mei Lin</span>
+          <time class="entry-date" datetime="2026-11-18T09:30:00+08:00">November 18, 2026</time>
+        </div>
+
+        <div class="entry-content">
+          <p>A reader that refreshes on its own, quietly, in the background, is easy to describe and surprisingly hard to make calm. The refresh has to guess when the reader is finished, how much new material is welcome, and whether the last scroll position still means anything once three new items appear above it.</p>
+
+          <figure class="wp-block-image">
+            <img src="/media/2026/11/refresh-hero.jpg" alt="A hand reaching for a refresh arrow" width="1200" height="800">
+            <figcaption>The refresh control is the smallest promise an app makes.</figcaption>
+          </figure>
+
+          <p>Manual refresh is the opposite bargain: the reader decides, the app waits, and nothing shifts unless the reader asked for it. It costs one tap, and it buys a stable page, a stable reading position, and a stable sense of how much there is left.</p>
+
+          <h2>What a refresh really costs</h2>
+
+          <p>We instrumented two thousand sessions, split evenly between automatic and manual refresh builds, and watched three numbers: time to first visible change, how often the reading position moved, and how many articles were opened a second time after their position shifted.</p>
+
+          <ul>
+            <li>The automatic build changed the page before the reader finished the first paragraph in one of every five sessions.</li>
+            <li>The manual build never moved content the reader had not asked to move.</li>
+            <li>Neither build changed how many articles people read in a day.</li>
+          </ul>
+
+          <blockquote>
+            <p>A refresh the reader did not ask for is a bet placed with the reader's attention.</p>
+          </blockquote>
+
+          <p>The full measurements, including the latency budget we used for each fetch, are in <a href="/study/2026/latency">our latency study</a> and the raw counters are in the appendix below.</p>
+
+          <div class="share-tools">
+            <a href="https://twitter.com/share?url=%2F2026%2F11%2F18%2Frefresh-button">Share on Twitter</a>
+            <a href="https://facebook.com/sharer">Share on Facebook</a>
+          </div>
+
+          <div class="ad-slot">
+            <a href="https://ads.example.com/click">Buy the 2027 planner now</a>
+          </div>
+
+          <iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="A talk about latency budgets"></iframe>
+          <iframe src="https://ads.example.com/frame" width="300" height="250"></iframe>
+
+          <img src="/assets/img/spacer.gif" width="1" height="1" alt="">
+          <img data-src="https://fieldnotes.example/media/2026/11/lazy-diagram.jpg" data-original="/media/2026/11/lazy-diagram.jpg" alt="Diagram of a refresh cycle" width="800" height="600">
+
+          <p></p>
+
+          <form action="/subscribe" method="post">
+            <input type="email" name="email" placeholder="you@example.com">
+            <button type="submit">Subscribe</button>
+          </form>
+        </div>
+
+        <footer class="entry-footer">Tagged performance, reading</footer>
+      </article>
+
+      <section id="comments" class="comments-area">
+        <h2>214 thoughts</h2>
+        <p>Great post, I turned my automatic refresh off this morning and the app feels quieter already, though I did notice that the first launch after the change takes a second longer, which is a price I am glad to pay for a page that stays where I left it.</p>
+        <p>Our team ships a manual refresh and nobody has ever complained about it, but we also cache the list in the client and revalidate on a timer, so the page never rearranges itself while someone is reading the third paragraph of a long article.</p>
+        <p>The comparison I want to see is not automatic versus manual, but a refresh that lands above the reading position and one that lands below it, because the second one is invisible and the first one is the thing that makes me put the phone down and walk away.</p>
+        <p>I have been reading the same twelve feeds for six years, and the only time I noticed a refresh at all was the morning it replaced an article I was halfway through with a correction notice that ran to four paragraphs and said nothing about the original.</p>
+      </section>
+    </main>
+
+    <aside class="sidebar widget-area">
+      <h2>Recent</h2>
+      <ul>
+        <li><a href="/2026/10/on-quiet-software">On quiet software</a></li>
+        <li><a href="/2026/09/reading-positions">Reading positions</a></li>
+      </ul>
+      <div class="adbox"><a href="https://ads.example.com/sidebar">A word from our sponsor</a></div>
+    </aside>
+  </div>
+
+  <footer class="site-footer">&copy; 2026 Field Notes. All rights reserved.</footer>
+</div>
+</body>
+</html>

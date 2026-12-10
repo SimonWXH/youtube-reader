@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/PuerkitoBio/goquery"
-	"github.com/go-shiori/go-readability"
 	xhtml "golang.org/x/net/html"
 )
 
@@ -364,38 +363,37 @@ func collectBlocks(sel *goquery.Selection, blocks *[]ArticleBlock) {
 	})
 }
 
-// ExtractFullText attempts to fetch full readable content from pageURL using go-readability.
-// When extraction fails, times out, or returns empty or insufficient text, it smoothly degrades
-// to fallbackHTML or fallbackSnippet without returning an error to the caller or failing the pipeline.
-func ExtractFullText(ctx context.Context, client *http.Client, pageURL string, fallbackHTML, fallbackSnippet string) (contentHTML string, blocks []ArticleBlock, isFullText bool, heroImage string, err error) {
-	if client != nil && pageURL != "" && (strings.HasPrefix(pageURL, "http://") || strings.HasPrefix(pageURL, "https://")) {
-		parsedURL, parseErr := url.Parse(pageURL)
-		if parseErr == nil {
-			req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
-			if reqErr == nil {
-				req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) YouTubeReader/1.0")
-				req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-				resp, doErr := client.Do(req)
-				if doErr == nil && resp != nil {
-					defer resp.Body.Close()
-					if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-						// Limit read to 10MB to avoid excessive memory usage
-						limitReader := io.LimitReader(resp.Body, 10*1024*1024)
-						art, readErr := readability.FromReader(limitReader, parsedURL)
-						if readErr == nil {
-							cleanText := strings.TrimSpace(art.TextContent)
-							if utf8.RuneCountInString(cleanText) >= MinFullTextLength {
-								parsed := ParseHTMLBlocks(art.Content)
-								if len(parsed) > 0 {
-									contentHTML = art.Content
-									heroImage = art.Image
-									blocks = parsed
-									isFullText = true
-									return contentHTML, blocks, true, heroImage, nil
-								}
-							}
-						}
-					}
+// FullTextResult is one article's body for the reader: the extracted article
+// when the page gave enough text, and the feed's own body when it did not. The
+// feed's body is never replaced in storage by this value.
+type FullTextResult struct {
+	// ContentHTML is the body the reader shows: the extraction's output when
+	// IsFullText is true, otherwise the feed's own HTML.
+	ContentHTML string
+	Blocks      []ArticleBlock
+	IsFullText  bool
+	HeroImage   string
+	// BaseURL is the URL relative references in ContentHTML resolve against.
+	BaseURL string
+}
+
+// ExtractFullText fetches pageURL and reads it with the local Mercury engine.
+// When the fetch fails, times out, or the page holds too little text, it
+// degrades to fallbackHTML or fallbackSnippet without returning an error, so an
+// article always has a body to show.
+func ExtractFullText(ctx context.Context, client *http.Client, pageURL string, fallbackHTML, fallbackSnippet string) (FullTextResult, error) {
+	if client != nil && isArticlePageURL(pageURL) {
+		if pageHTML, ok := fetchArticlePage(ctx, client, pageURL); ok {
+			article := ExtractArticleHTML(pageHTML, pageURL)
+			if utf8.RuneCountInString(article.Text) >= MinFullTextLength {
+				if parsed := ParseHTMLBlocks(article.Content); len(parsed) > 0 {
+					return FullTextResult{
+						ContentHTML: article.Content,
+						Blocks:      parsed,
+						IsFullText:  true,
+						HeroImage:   article.LeadImageURL,
+						BaseURL:     pageURL,
+					}, nil
 				}
 			}
 		}
@@ -404,19 +402,55 @@ func ExtractFullText(ctx context.Context, client *http.Client, pageURL string, f
 	// ==================================================================================
 	// SMOOTH DEGRADATION (平滑降级): Fall back to Feed summary / description
 	// ==================================================================================
-	contentHTML = fallbackHTML
+	contentHTML := fallbackHTML
 	if strings.TrimSpace(contentHTML) == "" {
 		contentHTML = "<p>" + html.EscapeString(fallbackSnippet) + "</p>"
 	}
-	blocks = ParseHTMLBlocks(contentHTML)
+	blocks := ParseHTMLBlocks(contentHTML)
+	heroImage := firstBlockImageURL(blocks)
 	if heroImage == "" {
-		heroImage = firstBlockImageURL(blocks)
-		if heroImage == "" {
-			heroImage = ExtractHeroImage(contentHTML)
-		}
+		heroImage = ExtractHeroImage(contentHTML)
 	}
-	isFullText = false
-	return contentHTML, blocks, false, heroImage, nil
+	return FullTextResult{
+		ContentHTML: contentHTML,
+		Blocks:      blocks,
+		IsFullText:  false,
+		HeroImage:   heroImage,
+	}, nil
+}
+
+// isArticlePageURL reports whether a link can be handed to the page fetch: only
+// plain HTTP and HTTPS addresses are read.
+func isArticlePageURL(pageURL string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(pageURL))
+	if err != nil {
+		return false
+	}
+	return (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
+}
+
+// fetchArticlePage reads one article page, bounded to 10 MB so a runaway
+// response cannot exhaust memory.
+func fetchArticlePage(ctx context.Context, client *http.Client, pageURL string) (string, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pageURL, nil)
+	if err != nil {
+		return "", false
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) YouTubeReader/1.0")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	resp, err := client.Do(req)
+	if err != nil || resp == nil {
+		return "", false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 10*1024*1024))
+	if err != nil {
+		return "", false
+	}
+	return string(body), true
 }
 
 func firstBlockImageURL(blocks []ArticleBlock) string {
