@@ -3,6 +3,9 @@ package com.simon.youtubereader.ui.rss
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.webkit.JavascriptInterface
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
@@ -46,8 +51,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +70,7 @@ import com.simon.youtubereader.ui.rss.ArticleTemplate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -74,6 +82,51 @@ import kotlinx.coroutines.launch
 
 /** Space the bottom floating toolbar occupies, shared by the scroll padding and the snackbar. */
 private val FloatingToolbarSpace = 96.dp
+
+/** Bridge name shared with the failure listener injected into the article document. */
+private const val IMAGE_ERROR_BRIDGE = "ArticleImageError"
+
+private data class FailedImage(val src: String, val alt: String)
+
+/** WebView calls back off the main thread; Compose snapshot state must be edited on it. */
+private class ImageErrorBridge(private val report: (String, String) -> Unit) {
+    @JavascriptInterface
+    fun imageError(src: String, alt: String) {
+        Handler(Looper.getMainLooper()).post { report(src, alt) }
+    }
+}
+
+/**
+ * WebView exposes no image-error event to native code, so the sanitised document
+ * reports failed images itself. The load scan also catches failures that happened
+ * before the capture-phase listener was installed.
+ */
+private val IMAGE_ERROR_SCRIPT = """
+    <script>
+    (function () {
+      function report(img) {
+        if (!img || img.getAttribute('data-ytr-reported')) return;
+        img.setAttribute('data-ytr-reported', '1');
+        var src = img.currentSrc || img.src || '';
+        var alt = img.getAttribute('alt') || '';
+        try { window.$IMAGE_ERROR_BRIDGE.imageError(src, alt); } catch (e) {}
+      }
+      document.addEventListener('error', function (e) {
+        var t = e.target;
+        if (t && t.tagName && t.tagName.toLowerCase() === 'img') report(t);
+      }, true);
+      function scan() {
+        var imgs = document.getElementsByTagName('img');
+        for (var i = 0; i < imgs.length; i++) {
+          var img = imgs[i];
+          if (img.complete && img.naturalWidth === 0) report(img);
+        }
+      }
+      if (document.readyState === 'complete') scan();
+      else window.addEventListener('load', scan);
+    })();
+    </script>
+""".trimIndent()
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -92,6 +145,8 @@ fun ArticleDetailScreen(
     var showTextSize by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var textSize by remember { mutableIntStateOf(1) }
+    val failedImages = remember { mutableStateListOf<FailedImage>() }
+    LaunchedEffect(article.id) { failedImages.clear() }
     val bodyStyle = when (textSize) {
         0 -> MaterialTheme.typography.bodySmall
         2 -> MaterialTheme.typography.bodyLarge
@@ -106,8 +161,9 @@ fun ArticleDetailScreen(
     val linkUnavailableLabel = stringResource(R.string.error_open_link)
     val fetchingLabel = stringResource(R.string.full_text_fetching)
 
-    fun openOriginal() {
-        val view = Intent(Intent.ACTION_VIEW, Uri.parse(article.link))
+    fun openUrl(url: String) {
+        if (url.isBlank()) return
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         val opened = try {
             context.startActivity(view)
             true
@@ -116,6 +172,8 @@ fun ArticleDetailScreen(
         }
         if (!opened) scope.launch { snackbarHostState.showSnackbar(linkUnavailableLabel) }
     }
+
+    fun openOriginal() = openUrl(article.link)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -261,13 +319,23 @@ fun ArticleDetailScreen(
                 Text(stringResource(R.string.original_unavailable), style = bodyStyle)
             } else {
                 val html = ArticleTemplate.document(renderedHtml, baseUrl, templateIndex)
+                    .replace("</body>", "$IMAGE_ERROR_SCRIPT\n</body>")
                 AndroidView(
                     factory = { ctx ->
                         WebView(ctx).apply {
-                            settings.javaScriptEnabled = false
+                            // Feed markup is sanitised and script-free; JS only runs the failure listener.
+                            settings.javaScriptEnabled = true
                             settings.domStorageEnabled = false
                             settings.loadWithOverviewMode = true
                             settings.useWideViewPort = true
+                            addJavascriptInterface(
+                                ImageErrorBridge { src, alt ->
+                                    if (failedImages.none { it.src == src }) {
+                                        failedImages.add(FailedImage(src, alt))
+                                    }
+                                },
+                                IMAGE_ERROR_BRIDGE,
+                            )
                         }
                     },
                     update = { wv ->
@@ -281,6 +349,43 @@ fun ArticleDetailScreen(
                         .fillMaxWidth()
                         .height(600.dp),
                 )
+                for (failed in failedImages) {
+                    Spacer(Modifier.height(12.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.BrokenImage,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                stringResource(
+                                    R.string.image_load_failed,
+                                    failed.alt.ifBlank { failed.src },
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            OutlinedButton(
+                                onClick = { openUrl(failed.src) },
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
+                            ) {
+                                Text(stringResource(R.string.action_open_original_image))
+                            }
+                        }
+                    }
+                }
             }
             if (article.link.isNotBlank()) {
                 Spacer(Modifier.height(16.dp))

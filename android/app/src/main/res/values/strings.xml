@@ -75,6 +75,8 @@
     <string name="text_size_large">L</string>
     <string name="action_star">Star</string>
     <string name="action_show_original">Open in browser</string>
+    <string name="image_load_failed">Failed to load image: %1$s</string>
+    <string name="action_open_original_image">Open original image</string>
     <string name="action_share">Share</string>
     <string name="action_more">More</string>
     <string name="action_copy_link">Copy link</string>

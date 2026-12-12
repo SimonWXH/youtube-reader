@@ -56,4 +56,26 @@ class ArticleHtmlSanitizerTest {
         val out = ArticleHtmlSanitizer.sanitize("<img src=\"pic.jpg\">", "https://example.com/a")
         assertTrue(out.contains("src="))
     }
+
+    @Test
+    fun imageLoadingHintsAndSrcset() {
+        val input = "<img src=\"pic.jpg\" loading=\"eager\" decoding=\"sync\" " +
+            "srcset=\"a.png 1x, b.png 2x\" alt=\"chart\">"
+        val out = ArticleHtmlSanitizer.sanitize(input, "https://example.com/dir/page")
+        assertTrue(out.contains("loading=\"lazy\""))
+        assertTrue(out.contains("decoding=\"async\""))
+        assertFalse(out.contains("loading=\"eager\""))
+        assertFalse(out.contains("decoding=\"sync\""))
+        assertTrue(out.contains("srcset=\"https://example.com/dir/a.png 1x"))
+        assertTrue(out.contains("alt=\"chart\""))
+    }
+
+    @Test
+    fun trackingPixelStillDropped() {
+        val input = "<img src=\"https://example.com/transparent.gif\" width=\"1\" height=\"1\">" +
+            "<img src=\"https://example.com/photo.jpg\">"
+        val out = ArticleHtmlSanitizer.sanitize(input, "https://example.com/a")
+        assertFalse(out.contains("transparent.gif"))
+        assertTrue(out.contains("photo.jpg"))
+    }
 }

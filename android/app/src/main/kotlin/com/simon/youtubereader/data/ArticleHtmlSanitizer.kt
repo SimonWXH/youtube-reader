@@ -21,7 +21,7 @@ import java.net.URI
 object ArticleHtmlSanitizer {
 
     /** Sanitiser generation stamped into feed records; bump when rules change. */
-    const val VERSION = 1
+    const val VERSION = 2
 
     /** Output ceiling so one pathological feed body cannot grow the cache without bound. */
     const val DEFAULT_MAX_LENGTH = 512 * 1024
@@ -244,6 +244,8 @@ object ArticleHtmlSanitizer {
                 val src = attrs["src"]?.trim()?.let { resolveUrl(it, baseUrl, link = false) }
                 if (src.isNullOrEmpty()) return null
                 put("src", src)
+                put("loading", "lazy")
+                put("decoding", "async")
                 resolveSrcset(attrs["srcset"], baseUrl)?.let { put("srcset", it) }
                 attrs["sizes"]?.trim()?.takeIf { it.isNotEmpty() && it.length <= 200 }?.let { put("sizes", it) }
                 attrs["alt"]?.let { put("alt", it) }

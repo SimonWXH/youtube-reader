@@ -75,6 +75,8 @@
     <string name="text_size_large">L</string>
     <string name="action_star">星标</string>
     <string name="action_show_original">在浏览器中打开</string>
+    <string name="image_load_failed">图片加载失败：%1$s</string>
+    <string name="action_open_original_image">在浏览器中打开原图</string>
     <string name="action_share">分享</string>
     <string name="action_more">更多</string>
     <string name="action_copy_link">复制链接</string>
