@@ -84,6 +84,23 @@ type rssFullTextFetcher struct {
 	pending map[string]bool // queued or in flight
 	failed  map[string]bool // attempts that gave up, until the next request
 	running int
+	cancel  map[string]rssFullTextCancel // in-flight fetches, by article
+	nextJob uint64                       // token, so a late finish leaves a newer fetch alone
+}
+
+// rssFullTextCancel stops one in-flight fetch. The token keeps a fetch that is
+// winding down from dropping the cancel of a newer fetch of the same article.
+type rssFullTextCancel struct {
+	token  uint64
+	cancel context.CancelFunc
+}
+
+// rssFullTextRun is one fetch handed to a worker with the context the reader
+// cancels when the selection moves on.
+type rssFullTextRun struct {
+	job   rssFullTextJob
+	ctx   context.Context
+	token uint64
 }
 
 // request asks for one article's full text and reports the phase the reader
@@ -116,13 +133,12 @@ func (f *rssFullTextFetcher) request(articleID string, manual bool) rssFullTextP
 	return f.phase(articleID)
 }
 
-// keepOnly drops queued fetches for the articles the reader has moved past, so
-// sweeping through the list leaves at most the open article waiting. A fetch
-// already in flight runs to its end: its result still belongs in the store,
-// and the pool bounds how many can be under way at once.
+// keepOnly drops queued fetches and stops in-flight fetches for the articles
+// the reader has moved past, so sweeping through the list leaves at most the
+// open article waiting. A stopped fetch's result never reaches the reader: it
+// is neither stored as a failure nor shown as an error over the new article.
 func (f *rssFullTextFetcher) keepOnly(articleID string) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	kept := f.queue[:0]
 	for _, job := range f.queue {
 		if job.articleID != articleID {
@@ -135,6 +151,20 @@ func (f *rssFullTextFetcher) keepOnly(articleID string) {
 		f.queue[i] = rssFullTextJob{}
 	}
 	f.queue = kept
+
+	var stopped []context.CancelFunc
+	for id, inFlight := range f.cancel {
+		if id == articleID {
+			continue
+		}
+		stopped = append(stopped, inFlight.cancel)
+		delete(f.cancel, id)
+		delete(f.pending, id)
+	}
+	f.mu.Unlock()
+	for _, stop := range stopped {
+		stop()
+	}
 }
 
 // pump starts as many queued fetches as the pool has workers for.
@@ -151,32 +181,60 @@ func (f *rssFullTextFetcher) pump() {
 	jobs := append([]rssFullTextJob(nil), f.queue[:free]...)
 	f.queue = f.queue[free:]
 	f.running += len(jobs)
+	// The context is made while the queue lock is held, so a selection change
+	// cannot slip between taking a job and giving the reader a way to stop it.
+	runs := make([]rssFullTextRun, len(jobs))
+	for i, job := range jobs {
+		f.nextJob++
+		ctx, cancel := context.WithTimeout(context.Background(), rssFullTextTimeout)
+		if f.cancel == nil {
+			f.cancel = map[string]rssFullTextCancel{}
+		}
+		f.cancel[job.articleID] = rssFullTextCancel{token: f.nextJob, cancel: cancel}
+		runs[i] = rssFullTextRun{job: job, ctx: ctx, token: f.nextJob}
+	}
 	f.mu.Unlock()
-	for _, job := range jobs {
-		job := job
-		rssFullTextStart(func() { f.run(job) })
+	for _, run := range runs {
+		run := run
+		rssFullTextStart(func() { f.run(run.ctx, run.token, run.job) })
 	}
 }
 
 // run fetches one queued article and keeps its outcome for the next request.
-func (f *rssFullTextFetcher) run(job rssFullTextJob) {
-	ctx, cancel := context.WithTimeout(context.Background(), rssFullTextTimeout)
-	defer cancel()
+// A fetch stopped by a selection change is quiet: its article still shows the
+// feed's own body, and no error is raised over the article now on screen.
+func (f *rssFullTextFetcher) run(ctx context.Context, token uint64, job rssFullTextJob) {
+	defer func() {
+		f.mu.Lock()
+		mine := f.cancel[job.articleID]
+		if mine.token == token {
+			delete(f.cancel, job.articleID)
+		}
+		f.mu.Unlock()
+		// Releasing a finished context is harmless; a newer fetch of the same
+		// article keeps its own cancel because its token differs.
+		if mine.token == token && mine.cancel != nil {
+			mine.cancel()
+		}
+	}()
 	updated, err := f.fetch(ctx, job.articleID)
+	stopped := errors.Is(ctx.Err(), context.Canceled)
 
 	f.mu.Lock()
 	delete(f.pending, job.articleID)
-	// An extraction that degrades to the feed's own text is no better than
-	// the failure the reader is looking at, so it is remembered the same way.
-	if err == nil && updated.IsFullText {
-		delete(f.failed, job.articleID)
-	} else {
-		f.failed[job.articleID] = true
+	if !stopped {
+		// An extraction that degrades to the feed's own text is no better than
+		// the failure the reader is looking at, so it is remembered the same way.
+		if err == nil && updated.IsFullText {
+			delete(f.failed, job.articleID)
+		} else {
+			f.failed[job.articleID] = true
+		}
 	}
 	f.running--
 	f.mu.Unlock()
 
-	if f.onResult != nil {
+	if !stopped && f.onResult != nil {
 		f.onResult(job.articleID, updated, err, job.manual)
 	}
 	f.pump()
@@ -235,7 +293,14 @@ func (w *Window) fetchRSSFullText(ctx context.Context, articleID string) (core.R
 // whole text when the feed carries only its summary, and nothing when the
 // article already holds its text or its feed has the behaviour turned off.
 func (w *Window) openRSSFullText(art core.RSSArticle) {
-	if w.app == nil || strings.TrimSpace(art.Link) == "" || art.IsFullText {
+	if w.app == nil {
+		return
+	}
+	// Every opening retires the previous article's fetch, including an
+	// article that already holds its text or belongs to a feed with fetching
+	// off: neither case may leave the old extraction running unseen.
+	w.rssFullTextFetcherFor().keepOnly(art.ID)
+	if strings.TrimSpace(art.Link) == "" || art.IsFullText {
 		return
 	}
 	if !w.app.RSSFeedByID(art.FeedID).AutoFetchFullText() {

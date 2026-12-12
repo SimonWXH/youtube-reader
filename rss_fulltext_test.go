@@ -636,3 +636,200 @@ func TestRSSFullTextFollowsTheKeyboardSelection(t *testing.T) {
 		t.Fatalf("the article the keyboard opened does not show its full text: %v", tt.Texts())
 	}
 }
+
+// TestRSSFullTextCancellationStopsTheRunningFetch pins the cancellation the
+// reader owes an article it has left: the in-flight fetch sees a cancelled
+// context, its outcome never reaches the reader, and it is not remembered as
+// a failure the article would show on a later visit.
+func TestRSSFullTextCancellationStopsTheRunningFetch(t *testing.T) {
+	withAsyncRSSFullText(t)
+
+	var mu sync.Mutex
+	calls := map[string]int{}
+	results := make(chan string, 4)
+	contexts := make(chan context.Context, 2)
+	release := make(chan struct{})
+	fetcher := &rssFullTextFetcher{
+		fetch: func(ctx context.Context, articleID string) (core.RSSArticle, error) {
+			mu.Lock()
+			calls[articleID]++
+			mu.Unlock()
+			contexts <- ctx
+			<-release
+			return core.RSSArticle{ID: articleID, IsFullText: true}, nil
+		},
+		onResult: func(articleID string, updated core.RSSArticle, err error, manual bool) {
+			results <- articleID
+		},
+	}
+
+	fetcher.request("left", false)
+	var leftCtx context.Context
+	select {
+	case leftCtx = <-contexts:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the first fetch never started")
+	}
+	fetcher.request("open", false)
+	// The window retires the left article's work when the selection moves.
+	fetcher.keepOnly("open")
+	select {
+	case <-contexts:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the fetch for the article the reader stayed on never started")
+	}
+	if !errors.Is(leftCtx.Err(), context.Canceled) {
+		t.Fatalf("moving the selection did not cancel the running fetch: %v", leftCtx.Err())
+	}
+
+	close(release)
+	select {
+	case id := <-results:
+		if id != "open" {
+			t.Fatalf("the reader was told about %q, want only the article still open", id)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the fetch the reader stayed on never reported")
+	}
+	select {
+	case id := <-results:
+		t.Fatalf("a cancelled fetch was reported to the reader: %s", id)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if phase := fetcher.phase("left"); phase != rssFullTextSettled {
+		t.Fatalf("a cancelled fetch left phase %v, want settled", phase)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls["left"] != 1 || calls["open"] != 1 {
+		t.Fatalf("fetch counts = %v, want one call each", calls)
+	}
+}
+
+// TestRSSFullTextSwitchingArticlesMidFetchStaysQuiet proves the reader raises
+// no error when the selection moves during an extraction: the old fetch is
+// stopped, the new article reads from its own body, and the original link is
+// still there. The late arrival of the stopped fetch changes none of that.
+func TestRSSFullTextSwitchingArticlesMidFetchStaysQuiet(t *testing.T) {
+	a, w, tt := rssReaderTestWindow(t)
+	deliveries := withAsyncRSSFullText(t)
+
+	started := make(chan context.Context, 1)
+	release := make(chan struct{})
+	w.onRefetchRSSArticle = func(ctx context.Context, articleID string) (core.RSSArticle, error) {
+		started <- ctx
+		<-release
+		return core.RSSArticle{ID: articleID, IsFullText: true}, nil
+	}
+
+	openRSSFullTextSummaryRow(t, tt)
+	var oldCtx context.Context
+	select {
+	case oldCtx = <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("opening the summary article did not start a fetch")
+	}
+	if !tt.HasText("Fetching the full text…") {
+		t.Fatalf("the first article is not loading: %v", tt.Texts())
+	}
+
+	row, ok := tt.Find("The Quiet Return of the Open Feed")
+	if !ok {
+		t.Fatalf("the full article row is missing: %v", tt.Texts())
+	}
+	tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
+	tt.Frame()
+
+	if !errors.Is(oldCtx.Err(), context.Canceled) {
+		t.Fatalf("switching articles did not stop the old fetch: %v", oldCtx.Err())
+	}
+	if a.SelectedRSSArticleID != "art-reader" {
+		t.Fatalf("SelectedRSSArticleID = %q, want art-reader", a.SelectedRSSArticleID)
+	}
+	if !tt.HasText("A reader is a promise that the words arrive without the algorithm deciding which ones matter.") {
+		t.Fatalf("the article switched to does not show its own body: %v", tt.Texts())
+	}
+	if tt.HasText("Fetching the full text…") || tt.HasText("Fetching…") {
+		t.Fatalf("the old article's progress outlived the switch: %v", tt.Texts())
+	}
+	if tt.HasText("Couldn't fetch the full text. Showing the feed's summary.") {
+		t.Fatalf("a cancelled fetch raised a failure: %v", tt.Texts())
+	}
+	if !tt.HasText("Read the original article") {
+		t.Fatalf("the original link is gone after the switch: %v", tt.Texts())
+	}
+	if len(w.pendingToasts) != 0 {
+		t.Fatalf("switching articles raised toasts: %+v", w.pendingToasts)
+	}
+
+	// Let the stopped fetch come back on the worker. It has no result to
+	// deliver, so settling it cannot put an error over the new article.
+	close(release)
+	select {
+	case deliver := <-deliveries:
+		deliver()
+	case <-time.After(100 * time.Millisecond):
+	}
+	tt.Frame()
+	if len(w.pendingToasts) != 0 {
+		t.Fatalf("the stopped fetch raised a toast when it returned: %+v", w.pendingToasts)
+	}
+	if tt.HasText("Fetching the full text…") || tt.HasText("Couldn't fetch the full text. Showing the feed's summary.") {
+		t.Fatalf("the stopped fetch changed the reading state: %v", tt.Texts())
+	}
+}
+
+// TestRSSFullTextOriginalLinkStaysInEveryState pins the permanent way out of
+// the reader: the original article link is drawn while loading, after a
+// failure that keeps the feed's own text, and once the extracted text lands.
+func TestRSSFullTextOriginalLinkStaysInEveryState(t *testing.T) {
+	a, w, tt := rssReaderTestWindow(t)
+	deliveries := withAsyncRSSFullText(t)
+
+	release := make(chan struct{})
+	w.onRefetchRSSArticle = func(ctx context.Context, articleID string) (core.RSSArticle, error) {
+		<-release
+		return core.RSSArticle{}, errors.New("the site refused the page")
+	}
+	const link = "Read the original article"
+
+	openRSSFullTextSummaryRow(t, tt)
+	if !tt.HasText("Fetching the full text…") || !tt.HasText(link) {
+		t.Fatalf("the loading state lost the original link: %v", tt.Texts())
+	}
+
+	close(release)
+	select {
+	case deliver := <-deliveries:
+		deliver()
+	case <-time.After(2 * time.Second):
+		t.Fatal("the failed fetch never reached the window")
+	}
+	tt.Frame()
+	if !tt.HasText("Couldn't fetch the full text. Showing the feed's summary.") || !tt.HasText(link) {
+		t.Fatalf("the failure state lost the original link: %v", tt.Texts())
+	}
+	if !tt.HasText("The feed carried only this sentence") {
+		t.Fatalf("the feed's own text left the page on failure: %v", tt.Texts())
+	}
+
+	// A successful attempt replaces the failure line but keeps the same way
+	// out of the reader.
+	w.onRefetchRSSArticle = rssFullTextStoreFetch(a)
+	row, ok := tt.Find("A Summary Only Post")
+	if !ok {
+		t.Fatalf("the summary row is missing: %v", tt.Texts())
+	}
+	tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
+	tt.Frame()
+	select {
+	case deliver := <-deliveries:
+		deliver()
+	case <-time.After(2 * time.Second):
+		t.Fatal("the successful fetch never reached the window")
+	}
+	tt.Frame()
+	if !tt.HasText(rssFullTextTestBody) || !tt.HasText(link) {
+		t.Fatalf("the extracted state lost the original link: %v", tt.Texts())
+	}
+}
