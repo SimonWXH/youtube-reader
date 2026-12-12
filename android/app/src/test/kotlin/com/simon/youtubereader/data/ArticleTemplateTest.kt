@@ -13,6 +13,27 @@ class ArticleTemplateTest {
     }
 
     @Test
+    fun documentKeepsArticleBaseUrl() {
+        val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
+        assertTrue(doc.contains("<base href=\"https://example.com/a\">"))
+    }
+
+    @Test
+    fun youtubeLinksBecomePrivacyEnhancedEmbeds() {
+        val forms = listOf(
+            "https://www.youtube.com/watch?v=abcdefghijk&t=42s",
+            "https://youtu.be/abcdefghijk?si=abc",
+            "https://m.youtube.com/watch?v=abcdefghijk",
+        )
+        for (url in forms) {
+            val body = "<a href=\"$url\">Watch</a>"
+            val doc = ArticleTemplate.document(body, "https://example.com/a", 2)
+            assertTrue(doc.contains("<iframe src=\"https://www.youtube-nocookie.com/embed/abcdefghijk\""))
+            assertTrue(doc.contains("<base href=\"https://example.com/a\">"))
+        }
+    }
+
+    @Test
     fun documentContainsKeyNumbers() {
         val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
         assertTrue(doc.contains("max-width: 36em"))

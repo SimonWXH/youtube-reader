@@ -79,10 +79,26 @@ class MercuryExtractorTest {
 
     @Test
     fun nonApprovedIframesRemovedUnlessKept() {
-        val html = "<html><body><article><p>${"x".repeat(120)}</p><iframe src=\"https://www.youtube.com/embed/v\"></iframe><iframe src=\"https://evil.example/x\"></iframe></article></body></html>"
+        val html = "<html><body><article><p>${"x".repeat(120)}</p><iframe src=\"https://www.youtube.com/embed/abcdefghijk\"></iframe><iframe src=\"https://evil.example/x\"></iframe></article></body></html>"
         val r = MercuryExtractor.extract(html, "https://example.com/a")
-        assertTrue(r.content.contains("youtube.com"))
+        assertTrue(r.content.contains("youtube.com/embed/abcdefghijk"))
         assertFalse(r.content.contains("evil.example"))
+    }
+
+    @Test
+    fun youtubeLinkFormsBecomePrivacyEnhancedEmbeds() {
+        val forms = listOf(
+            "https://www.youtube.com/watch?v=abcdefghijk&t=42s",
+            "https://youtu.be/abcdefghijk",
+            "https://m.youtube.com/watch?v=abcdefghijk",
+        )
+        for (url in forms) {
+            val label = if (url.contains("youtu.be")) "Video" else url
+            val html = "<html><body><article><p>${"x".repeat(120)}</p><p><a href=\"$url\">$label</a></p></article></body></html>"
+            val r = MercuryExtractor.extract(html, "https://example.com/a")
+            assertTrue(r.content.contains("<iframe src=\"https://www.youtube-nocookie.com/embed/abcdefghijk\""))
+            assertFalse(r.content.contains("href=\"$url\""))
+        }
     }
 
     @Test
