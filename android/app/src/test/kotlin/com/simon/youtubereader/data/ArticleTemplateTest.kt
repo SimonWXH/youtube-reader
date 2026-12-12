@@ -21,7 +21,15 @@ class ArticleTemplateTest {
         assertTrue(doc.contains("border-inline-start: 3px"))
         assertTrue(doc.contains("font-size: 0.9375em"))
         assertTrue(doc.contains("padding: 8px 11px"))
-        assertTrue(doc.contains("max-width: 100%"))
         assertTrue(doc.contains("prefers-color-scheme: dark"))
+    }
+
+    @Test
+    fun imageCssCapsHeightWithoutDistorting() {
+        val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
+        assertTrue(doc.contains("max-width: 100%"))
+        assertTrue(doc.contains("height: auto"))
+        assertTrue(doc.contains("max-height: 192px"))
+        assertTrue(doc.contains("object-fit: contain"))
     }
 }

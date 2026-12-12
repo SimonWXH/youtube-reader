@@ -6,7 +6,9 @@ package com.simon.youtubereader.ui.rss
  * explicit H1-H6 scale, 3 sp blockquote border / 15 sp indent, monospace
  * code at 1 em and 0.9375 em with 3 sp radius, tables with 1 sp cell borders
  * and 8x11 padding (horizontally scrollable), figures and 0.85 em captions,
- * horizontal rules, footnote pills, and image aspect-ratio reservation.
+ * horizontal rules, footnote pills, image aspect-ratio reservation, and a
+ * 192px (one WebView dp per CSS px) height cap so an outsized image cannot
+ * push the article into an endless scroll.
  */
 object ArticleTemplate {
 
@@ -71,7 +73,7 @@ object ArticleTemplate {
         figure { margin: 1em 0; }
         figcaption { margin-top: 0.5em; font-size: 0.85em; line-height: 1.3em; color: rgba(0,0,0,0.5); }
         hr { border: none; border-top: 1px solid lightgray; }
-        img { max-width: 100%; height: auto; }
+        img { max-width: 100%; height: auto; max-height: 192px; object-fit: contain; }
         sup, sub { position: relative; top: -0.2rem; }
         .footnote { padding: 0.05em 0.75em; border-radius: 1em; font-size: 0.8em; line-height: 1em; }
         /* colour tokens */
