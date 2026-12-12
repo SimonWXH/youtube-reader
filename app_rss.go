@@ -687,9 +687,17 @@ func (a *App) rssArticleClient() *http.Client {
 	return sharedRSSHTTPClient
 }
 
+// rssRefetchNoFullText is the error kind a manual refetch records when the
+// page gave no usable article text, so a later attempt can tell a degraded
+// extraction from one that never ran.
+const rssRefetchNoFullText = "not-full-text"
+
 // RefetchRSSArticleContent re-extracts one article's full text from its
-// original page, keeping the feed's own content as the fallback when the
-// extraction fails, and saves it back without touching read or starred state.
+// original page and keeps it in the extraction record beside the article. The
+// feed's own body, original copy and summary are never written: the reader's
+// original/full-text toggle needs them exactly as the feed delivered them. It
+// returns the article as the store now holds it, without touching read or
+// starred state.
 func (a *App) RefetchRSSArticleContent(ctx context.Context, articleID string) (core.RSSArticle, error) {
 	if a.Store == nil {
 		return core.RSSArticle{}, errors.New("store not initialized")
@@ -705,42 +713,26 @@ func (a *App) RefetchRSSArticleContent(ctx context.Context, articleID string) (c
 		return *art, errors.New("article has no link to fetch")
 	}
 
-	// What the store holds before this extraction is the feed's own body, so it
-	// is kept as the article's original even when the new text replaces it.
-	feedOriginal := art.FeedContentHTML
-	if feedOriginal == "" && !art.IsFullText {
-		feedOriginal = art.ContentHTML
-	}
-
 	extraction, _ := core.ExtractFullText(ctx, a.rssArticleClient(), art.Link, art.ContentHTML, art.Snippet)
-	contentHTML, blocks, isFullText, hero := extraction.ContentHTML, extraction.Blocks, extraction.IsFullText, extraction.HeroImage
-	if strings.TrimSpace(contentHTML) == "" {
+	if strings.TrimSpace(extraction.ContentHTML) == "" {
 		return *art, errors.New("the article page returned no content")
 	}
 
-	art.ContentHTML = contentHTML
-	if isFullText && art.FeedContentHTML == "" {
-		art.FeedContentHTML = feedOriginal
+	// A degraded attempt stores no body: the record keeps only its error kind,
+	// and the article keeps the body it already showed.
+	sanitized := ""
+	errorKind := rssRefetchNoFullText
+	if extraction.IsFullText {
+		sanitized = core.SanitizeArticleHTML(extraction.ContentHTML, extraction.BaseURL)
+		errorKind = ""
 	}
-	art.Blocks = blocks
-	art.IsFullText = isFullText
-	if isFullText {
-		art.RenderedHTML = core.SanitizeArticleHTML(contentHTML, extraction.BaseURL)
-		art.RenderedSource = string(core.ArticleContentStateExtracted)
-		art.BaseURL = extraction.BaseURL
-		art.TemplateVersion = core.ArticleTemplateVersion
-		art.ExtractorVersion = core.MercuryExtractorVersion
-	}
-	if art.HeroImage == "" && hero != "" {
-		art.HeroImage = hero
-	}
-	art.UpdatedAt = time.Now().UnixMilli()
-	if err := a.Store.SaveRSSArticles(ctx, []core.RSSArticle{*art}); err != nil {
+	record := core.NewRSSArticleExtraction(articleID, extraction.Article, sanitized, time.Now().UnixMilli(), errorKind, 0)
+	if err := a.Store.SaveRSSArticleExtraction(ctx, record); err != nil {
 		return core.RSSArticle{}, err
 	}
-	// Read back what the store kept: the upsert never downgrades an article
-	// that already holds full text, so the caller's feedback follows the
-	// stored state rather than this attempt's.
+	// Read back what the store kept: a degraded attempt never downgrades an
+	// article that already holds full text, so the caller's feedback follows
+	// the stored state rather than this attempt's.
 	if stored, err := a.Store.GetRSSArticle(ctx, articleID); err == nil && stored != nil {
 		return *stored, nil
 	}
