@@ -1,6 +1,7 @@
 package com.simon.youtubereader.data
 
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -11,6 +12,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 
 /**
  * The per-feed default-full-text switch and the reader's one-shot
@@ -46,6 +48,19 @@ class RssFullTextTest {
     """.trimIndent()
 
     private fun cacheFile() = File(tempFolder.root, "rss_cache.json")
+
+    private fun feedRecordJson(feedId: String): JSONObject =
+        JSONObject(cacheFile().readText(Charsets.UTF_8))
+            .getJSONObject("feeds")
+            .getJSONObject(feedId)
+
+    private fun extractionJson(feedId: String, articleId: String): JSONObject =
+        feedRecordJson(feedId).getJSONObject("extracted").getJSONObject(articleId)
+
+    private fun sha256Hex(text: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     private fun feedTransport(): RssTransport = object : RssTransport {
         override fun get(url: String, etag: String?, lastModified: String?) =
@@ -111,8 +126,13 @@ class RssFullTextTest {
 
         val outcome = repo.extractAndPersist(article)
 
-        assertNull("a failed fetch persists nothing", outcome)
+        assertNull("a failed fetch returns no display item", outcome)
         assertEquals(FullTextFetchPhase.FAILED, FullTextFetch.outcomePhase(outcome))
+        assertEquals(
+            "the attempt records its error kind beside the feed record",
+            RssRepository.EXTRACTION_ERROR_FETCH,
+            extractionJson(feed.id, article.id).getString("errorKind"),
+        )
         val restarted = RssRepository(RssLocalStore(cacheFile()), RssFetcher(feedTransport()))
             .loadCached(listOf(feed))
         assertEquals(
@@ -142,5 +162,123 @@ class RssFullTextTest {
         val restarted = RssRepository(RssLocalStore(cacheFile()), RssFetcher(feedTransport()))
             .loadCached(listOf(feed))
         assertEquals("extracted", restarted.articles.single().renderedSource)
+    }
+
+    @Test
+    fun savingAnExtractionLeavesTheFeedRecordUnchanged() = runBlocking {
+        val store = RssLocalStore(cacheFile())
+        val repo = RssRepository(store, RssFetcher(feedTransport()), ArticlePageFetcher(pageTransport { okPage() }))
+        val article = repo.refresh(listOf(feed)).articles.single()
+        val feedArticlesBefore = feedRecordJson(feed.id).getJSONArray("articles").toString()
+        val feedRenderedBefore = article.feedRenderedHtml
+
+        val outcome = repo.extractAndPersist(article)
+
+        assertNotNull(outcome)
+        assertEquals(
+            "the cached feed record must stay byte-identical",
+            feedArticlesBefore,
+            feedRecordJson(feed.id).getJSONArray("articles").toString(),
+        )
+        val after = repo.loadCached(listOf(feed)).articles.single()
+        assertEquals(article.title, after.title)
+        assertEquals(article.summary, after.summary)
+        assertEquals(article.publishedAt, after.publishedAt)
+        assertEquals(feedRenderedBefore, after.feedRenderedHtml)
+        assertEquals("extracted", after.renderedSource)
+    }
+
+    @Test
+    fun everyExtractionFieldSurvivesARestart() = runBlocking {
+        val store = RssLocalStore(cacheFile())
+        val repo = RssRepository(store, RssFetcher(feedTransport()))
+        val article = repo.refresh(listOf(feed)).articles.single()
+        val page = ExtractedArticle(
+            title = "Page title",
+            author = "Page author",
+            datePublished = "Mon, 07 Dec 2026 02:00:00 +0000",
+            siteName = "One Example",
+            url = "https://one.example.com/articles/first",
+            content = "<p>This is the extracted body, long enough to keep.</p>",
+            leadImageUrl = "https://one.example.com/lead.png",
+            excerpt = "The excerpt",
+            dek = "The standfirst",
+            wordCount = 321,
+            direction = "rtl",
+        )
+        assertNotNull(store.saveExtraction(feed.id, article.id, page, nowMillis = 1700))
+
+        // A restart is a new store over the same file, with no fetch and no
+        // in-memory state: what is shown now comes only from the cache.
+        val restarted = RssLocalStore(cacheFile())
+        val offline = RssRepository(restarted, RssFetcher(feedTransport()))
+            .loadCached(listOf(feed)).articles.single()
+        assertEquals("extracted", offline.renderedSource)
+        assertTrue(offline.renderedHtml.contains("extracted body"))
+        assertTrue("the feed rendering stays beside it", offline.feedRenderedHtml.isNotBlank())
+
+        val stored = extractionJson(feed.id, article.id)
+        assertEquals("The excerpt", stored.getString("excerpt"))
+        assertEquals("The standfirst", stored.getString("dek"))
+        assertEquals(321, stored.getInt("wordCount"))
+        assertEquals("rtl", stored.getString("direction"))
+        assertEquals(1700L, stored.getLong("fetchedAt"))
+        assertEquals("", stored.getString("errorKind"))
+        assertEquals(0L, stored.getLong("retryAfterAt"))
+        assertEquals(
+            "the content hash fingerprints the stored body",
+            sha256Hex(stored.getString("html")),
+            stored.getString("contentHash"),
+        )
+    }
+
+    @Test
+    fun aFailedAttemptKeepsTheStoredBodyAndRecordsRetryState() = runBlocking {
+        val store = RssLocalStore(cacheFile())
+        val repo = RssRepository(store, RssFetcher(feedTransport()))
+        val article = repo.refresh(listOf(feed)).articles.single()
+        val page = ExtractedArticle(
+            url = article.link,
+            content = "<p>The body kept through a failure.</p>",
+        )
+        assertNotNull(store.saveExtraction(feed.id, article.id, page, nowMillis = 1000))
+        val bodyBefore = extractionJson(feed.id, article.id).getString("html")
+        val hashBefore = extractionJson(feed.id, article.id).getString("contentHash")
+
+        assertTrue(
+            store.recordExtractionFailure(feed.id, article.id, "fetch", retryAfterAt = 1234, nowMillis = 2000),
+        )
+
+        val stored = extractionJson(feed.id, article.id)
+        assertEquals("fetch", stored.getString("errorKind"))
+        assertEquals(1234L, stored.getLong("retryAfterAt"))
+        assertEquals(2000L, stored.getLong("fetchedAt"))
+        assertEquals("a failure never replaces the stored body", bodyBefore, stored.getString("html"))
+        assertEquals(hashBefore, stored.getString("contentHash"))
+
+        val offline = RssRepository(RssLocalStore(cacheFile()), RssFetcher(feedTransport()))
+            .loadCached(listOf(feed)).articles.single()
+        assertEquals("extracted", offline.renderedSource)
+        assertTrue(offline.renderedHtml.contains("body kept"))
+
+        assertNotNull(store.saveExtraction(feed.id, article.id, page, nowMillis = 3000))
+        val retried = extractionJson(feed.id, article.id)
+        assertEquals("a later success clears the failure", "", retried.getString("errorKind"))
+        assertEquals(0L, retried.getLong("retryAfterAt"))
+    }
+
+    @Test
+    fun aFailedAttemptWithoutAStoredBodyKeepsFeedContent() = runBlocking {
+        val store = RssLocalStore(cacheFile())
+        val repo = RssRepository(store, RssFetcher(feedTransport()))
+        val article = repo.refresh(listOf(feed)).articles.single()
+
+        assertTrue(store.recordExtractionFailure(feed.id, article.id, "fetch"))
+
+        val after = RssRepository(RssLocalStore(cacheFile()), RssFetcher(feedTransport()))
+            .loadCached(listOf(feed)).articles.single()
+        assertEquals("feed", after.renderedSource)
+        assertEquals(article.renderedHtml, after.renderedHtml)
+        assertEquals("fetch", extractionJson(feed.id, article.id).getString("errorKind"))
     }
 }
