@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -1376,5 +1377,149 @@ func TestStoreAddsTheFeedsOwnBodyToAnOlderArticleTable(t *testing.T) {
 		t.Fatalf("read the upgraded article back: %v %v", again, err)
 	} else if again.FeedContentHTML != "<p>the feed's own body</p>" {
 		t.Fatalf("the upgraded store did not keep the original body: %q", again.FeedContentHTML)
+	}
+}
+
+// TestSaveRSSArticleExtractionKeepsFeedBodyAndSurvivesRestart covers both
+// promises of a persisted extraction: the write leaves the feed's own body
+// and summary untouched, and a freshly opened store still shows the extracted
+// body without fetching anything.
+func TestSaveRSSArticleExtractionKeepsFeedBodyAndSurvivesRestart(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "test.sqlite")
+	store, err := OpenStore(ctx, path)
+	if err != nil {
+		t.Fatalf("OpenStore failed: %v", err)
+	}
+	defer store.Close()
+
+	original := RSSArticle{
+		ID:              "art-persist",
+		FeedID:          "feed-1",
+		Title:           "The feed's headline",
+		Author:          "Feed byline",
+		PublishedAt:     "2026-12-01T10:00:00Z",
+		Snippet:         "The feed's two-line summary.",
+		ContentHTML:     "<p>The feed's own body.</p>",
+		FeedContentHTML: "<p>The feed's own body.</p>",
+		Blocks:          ParseHTMLBlocks("<p>The feed's own body.</p>"),
+		UpdatedAt:       100,
+	}
+	if err := store.SaveRSSArticles(ctx, []RSSArticle{original}); err != nil {
+		t.Fatalf("seed article: %v", err)
+	}
+
+	page := ExtractedArticle{
+		Title:            "The page's own headline",
+		Author:           "Page byline",
+		DatePublished:    "2026-11-30T09:00:00Z",
+		Dek:              "A standfirst from the page",
+		LeadImageURL:     "https://example.com/lead.png",
+		Excerpt:          "The page's own description",
+		WordCount:        42,
+		Direction:        "rtl",
+		ExtractorName:    MercuryExtractorName,
+		ExtractorVersion: MercuryExtractorVersion,
+		URL:              "https://example.com/persist",
+	}
+	sanitized := SanitizeArticleHTML(`<p>The whole article, with all its argument. <script>evil()</script></p>`, page.URL)
+	record := NewRSSArticleExtraction(original.ID, page, sanitized, 500, "", 0)
+	if strings.Contains(sanitized, "script") {
+		t.Fatalf("the fixture was not sanitised: %q", sanitized)
+	}
+	if err := store.SaveRSSArticleExtraction(ctx, record); err != nil {
+		t.Fatalf("save extraction: %v", err)
+	}
+
+	assertPersisted := func(tag string) {
+		t.Helper()
+		art, err := store.GetRSSArticle(ctx, original.ID)
+		if err != nil || art == nil {
+			t.Fatalf("%s: read article: %v %v", tag, art, err)
+		}
+		if art.ContentHTML != original.ContentHTML || art.FeedContentHTML != original.FeedContentHTML || art.Snippet != original.Snippet {
+			t.Fatalf("%s: the feed's body or summary was overwritten: %+v", tag, art)
+		}
+		if art.Title != original.Title || art.Author != original.Author || art.PublishedAt != original.PublishedAt {
+			t.Fatalf("%s: the feed's metadata was overwritten: %+v", tag, art)
+		}
+		if art.RenderedHTML != sanitized || art.RenderedSource != string(ArticleContentStateExtracted) || !art.IsFullText {
+			t.Fatalf("%s: extracted body did not survive: %+v", tag, art)
+		}
+		if art.BaseURL != page.URL || art.TemplateVersion != ArticleTemplateVersion || art.ExtractorVersion != MercuryExtractorVersion {
+			t.Fatalf("%s: render bookkeeping did not survive: %+v", tag, art)
+		}
+		if len(art.Blocks) == 0 || !strings.Contains(art.Blocks[0].Text, "whole article") {
+			t.Fatalf("%s: no extracted blocks to render offline: %+v", tag, art.Blocks)
+		}
+
+		meta, err := store.GetRSSArticleExtraction(ctx, original.ID)
+		if err != nil || meta == nil {
+			t.Fatalf("%s: read extraction: %v %v", tag, meta, err)
+		}
+		if *meta != record {
+			t.Fatalf("%s: extraction metadata changed: got %+v, want %+v", tag, *meta, record)
+		}
+	}
+	assertPersisted("same store")
+
+	// A restart opens the same file with no fetch and no in-memory state.
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+	reopened, err := OpenStore(ctx, path)
+	if err != nil {
+		t.Fatalf("reopen store: %v", err)
+	}
+	defer reopened.Close()
+	store = reopened
+	assertPersisted("after restart")
+}
+
+// TestSaveRSSArticleExtractionFailureKeepsTheFeedBody proves a failed attempt
+// records its retry state without replacing the body the reader already has.
+func TestSaveRSSArticleExtractionFailureKeepsTheFeedBody(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	original := RSSArticle{
+		ID:              "art-failed",
+		FeedID:          "feed-1",
+		Title:           "A post",
+		Snippet:         "Only the feed's summary.",
+		ContentHTML:     "<p>Only the feed's body.</p>",
+		FeedContentHTML: "<p>Only the feed's body.</p>",
+		Blocks:          ParseHTMLBlocks("<p>Only the feed's body.</p>"),
+		UpdatedAt:       100,
+	}
+	if err := store.SaveRSSArticles(ctx, []RSSArticle{original}); err != nil {
+		t.Fatalf("seed article: %v", err)
+	}
+	failure := RSSArticleExtraction{
+		ArticleID:        original.ID,
+		ErrorKind:        "network",
+		FetchedAt:        200,
+		RetryAfterAt:     600,
+		ExtractorName:    MercuryExtractorName,
+		ExtractorVersion: MercuryExtractorVersion,
+	}
+	if err := store.SaveRSSArticleExtraction(ctx, failure); err != nil {
+		t.Fatalf("save failed extraction: %v", err)
+	}
+	art, err := store.GetRSSArticle(ctx, original.ID)
+	if err != nil || art == nil {
+		t.Fatalf("read article: %v %v", art, err)
+	}
+	if art.ContentHTML != original.ContentHTML || art.FeedContentHTML != original.FeedContentHTML || art.Snippet != original.Snippet {
+		t.Fatalf("a failed extraction changed the feed's body: %+v", art)
+	}
+	if art.RenderedHTML != "" || art.IsFullText || art.RenderedSource != "" {
+		t.Fatalf("a failed extraction claimed a rendered body: %+v", art)
+	}
+	meta, err := store.GetRSSArticleExtraction(ctx, original.ID)
+	if err != nil || meta == nil {
+		t.Fatalf("read failed extraction: %v %v", meta, err)
+	}
+	if *meta != failure {
+		t.Fatalf("failed extraction changed: got %+v, want %+v", *meta, failure)
 	}
 }
