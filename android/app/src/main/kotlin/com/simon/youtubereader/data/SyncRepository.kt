@@ -24,6 +24,110 @@ sealed interface SyncLoadResult {
     data class Error(val message: String) : SyncLoadResult
 }
 
+/** One document in the granted tree, keyed without a platform-specific type. */
+internal data class SyncTreeDocument(val name: String, val key: String)
+
+/** The SAF operations one write cycle needs, separated so failure retry is testable. */
+internal interface SyncFileAccess {
+    /** Null when the tree is missing, permission was revoked, or the provider failed. */
+    fun documents(): List<SyncTreeDocument>?
+
+    /** Null when the document exists but its contents could not be read. */
+    fun read(document: SyncTreeDocument): String?
+
+    /** Stage the merged text and replace the main document; false on any provider failure. */
+    fun writeMain(main: SyncTreeDocument?, text: String): Boolean
+
+    /** Set an unparseable main document aside before it is replaced. */
+    fun quarantine(document: SyncTreeDocument, name: String): Boolean
+
+    fun delete(document: SyncTreeDocument): Boolean
+}
+
+/** Local storage for reads that have not reached the sync file yet. */
+internal interface PendingStore {
+    fun load(): PendingReads
+    fun save(pending: PendingReads)
+    fun clear()
+}
+
+/**
+ * One serialized read-modify-write cycle. Every failed step leaves the journal
+ * intact; only a confirmed write clears it. That makes the next write - and the
+ * next load, including startup - re-read the directory, merge the journal with
+ * whatever another device wrote, and try again without dropping a local read.
+ */
+internal class PendingWriteCoordinator(
+    private val access: SyncFileAccess,
+    private val store: PendingStore,
+    private val deviceId: String,
+    private val now: () -> Long,
+) {
+    /** Record a local read first, then try to make it durable. */
+    fun mark(videoId: String?, articleId: String?): Result<Unit> {
+        val at = now()
+        val previous = store.load()
+        val journal = when {
+            videoId != null -> previous.recordVideo(videoId, at)
+            articleId != null -> previous.recordArticle(articleId, at)
+            else -> return Result.failure(IllegalArgumentException("No read to record"))
+        }
+        store.save(journal)
+        return write()
+    }
+
+    /**
+     * Re-read every sync document, merge the journal and write the result. The
+     * journal is read again here so a retry always uses the newest local reads.
+     */
+    fun write(): Result<Unit> = try {
+        writeAttempt()
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    private fun writeAttempt(): Result<Unit> {
+        val journal = store.load()
+        if (journal.isEmpty()) return Result.success(Unit)
+
+        val documents = access.documents()
+            ?: return Result.failure(IllegalStateException("Could not read the sync file"))
+        val texts = documents.associateWith(access::read)
+        val cycle = planSyncCycle(documents.map { SyncDocument(it.name, texts.getValue(it)) })
+        if (cycle.unreadableMain) return Result.failure(SyncFileUnreadableException())
+
+        val quarantine = cycle.quarantine
+        if (quarantine != null) {
+            val document = documents.first { it.name == quarantine }
+            if (!access.quarantine(document, "$quarantine.sync-conflict-${now()}")) {
+                return Result.failure(IllegalStateException("Could not preserve the unreadable sync file"))
+            }
+        }
+
+        val file = cycle.file ?: SyncFile.empty(deviceId)
+        journal.applyTo(file, deviceId)
+        file.prepareForWrite(deviceId, now())
+
+        val main = documents.firstOrNull { it.name == SyncFile.SYNC_FILE_NAME }
+        if (!access.writeMain(main, file.toJson())) {
+            return Result.failure(IllegalStateException("Could not write the sync file"))
+        }
+        // Cleanup only after the merged file is safely on disk, and only for
+        // copies whose content that file now carries.
+        documents.filter { it.name in cycle.deletable }.forEach { access.delete(it) }
+        store.clear()
+        return Result.success(Unit)
+    }
+
+    /** Show reads that are still pending even while the file cannot be written. */
+    fun overlay(file: SyncFile): SyncFile {
+        val journal = store.load()
+        if (journal.isEmpty()) return file
+        journal.applyTo(file, deviceId)
+        return file
+    }
+}
+
 /**
  * Owns the single user-granted SAF tree and every read-modify-write cycle on
  * `youtube-reader-sync.json`.
@@ -38,6 +142,19 @@ class SyncRepository(private val context: Context) {
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val resolver: ContentResolver = context.contentResolver
     private val mutex = Mutex()
+
+    private val pendingStore: PendingStore = object : PendingStore {
+        override fun load(): PendingReads = PendingReads.fromJson(prefs.getString(KEY_PENDING_READS, null))
+
+        override fun save(pending: PendingReads) {
+            // commit(), not apply(): a killed process must not lose a recorded read.
+            prefs.edit().putString(KEY_PENDING_READS, pending.toJson()).commit()
+        }
+
+        override fun clear() {
+            prefs.edit().remove(KEY_PENDING_READS).commit()
+        }
+    }
 
     val treeUri: Uri?
         get() = prefs.getString(KEY_TREE_URI, null)?.let(Uri::parse)
@@ -93,6 +210,9 @@ class SyncRepository(private val context: Context) {
     }
 
     suspend fun load(): SyncLoadResult = withContext(Dispatchers.IO) {
+        // Startup and resume both call load(), so a pending read is retried
+        // there too, not only when the user marks another video or article.
+        mutex.withLock { coordinator().write() }
         mutex.withLock {
             try {
                 val tree = treeUri ?: return@withContext SyncLoadResult.NoDirectory
@@ -103,11 +223,11 @@ class SyncRepository(private val context: Context) {
                 val file = cycle.file
                 when {
                     cycle.unreadableMain -> SyncLoadResult.Error("Could not read the sync file")
-                    file != null -> SyncLoadResult.Success(file)
+                    file != null -> SyncLoadResult.Success(coordinator().overlay(file))
                     cycle.sources.isEmpty() -> SyncLoadResult.MissingFile
                     // Nothing parses: the documents count as absent, as macOS
                     // treats them; the next write sets them aside and replaces them.
-                    else -> SyncLoadResult.Success(SyncFile.empty(deviceId))
+                    else -> SyncLoadResult.Success(coordinator().overlay(SyncFile.empty(deviceId)))
                 }
             } catch (e: Exception) {
                 SyncLoadResult.Error(e.message ?: "Could not read the sync file")
@@ -115,53 +235,41 @@ class SyncRepository(private val context: Context) {
         }
     }
 
-    suspend fun markVideoRead(videoId: String): Result<Unit> = mutate { file ->
-        file.markVideoRead(videoId, deviceId, System.currentTimeMillis())
+    suspend fun markVideoRead(videoId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        mutex.withLock { coordinator().mark(videoId = videoId, articleId = null) }
     }
 
-    suspend fun markArticleRead(articleId: String): Result<Unit> = mutate { file ->
-        file.markArticleRead(articleId, deviceId, System.currentTimeMillis())
+    suspend fun markArticleRead(articleId: String): Result<Unit> = withContext(Dispatchers.IO) {
+        mutex.withLock { coordinator().mark(videoId = null, articleId = articleId) }
     }
 
-    private suspend fun mutate(change: (SyncFile) -> Unit): Result<Unit> = withContext(Dispatchers.IO) {
-        mutex.withLock {
-            try {
-                val tree = treeUri
-                if (tree == null || !hasPermission) return@withContext Result.failure(IllegalStateException("No sync directory"))
-                val documents = listDocuments(tree)
-                    ?: return@withContext Result.failure(IllegalStateException("Could not read the sync file"))
-                val cycle = planSyncCycle(readSources(documents))
-                if (cycle.unreadableMain) return@withContext Result.failure(SyncFileUnreadableException())
+    private fun coordinator(): PendingWriteCoordinator {
+        val tree = treeUri
+        return PendingWriteCoordinator(
+            access = fileAccess(tree, hasPermission),
+            store = pendingStore,
+            deviceId = deviceId,
+            now = { System.currentTimeMillis() },
+        )
+    }
 
-                val quarantine = cycle.quarantine
-                if (quarantine != null) {
-                    val uri = documents.firstOrNull { it.name == quarantine }?.uri
-                    val stamp = System.currentTimeMillis()
-                    if (uri == null || !rename(uri, "$quarantine.sync-conflict-$stamp")) {
-                        return@withContext Result.failure(IllegalStateException("Could not preserve the unreadable sync file"))
-                    }
-                }
-
-                val snapshot = cycle.file ?: SyncFile.empty(deviceId)
-                change(snapshot)
-                snapshot.prepareForWrite(deviceId, System.currentTimeMillis())
-
-                val target = if (quarantine == null) {
-                    documents.firstOrNull { it.name == SyncFile.SYNC_FILE_NAME }?.uri
-                } else {
-                    null
-                }
-                if (!replaceSyncFile(tree, target, snapshot.toJson())) {
-                    return@withContext Result.failure(IllegalStateException("Could not write the sync file"))
-                }
-                // Cleanup only after the merged file is safely on disk, and only
-                // for copies whose content that file now carries.
-                documents.filter { it.name in cycle.deletable }.forEach { delete(it.uri) }
-                Result.success(Unit)
-            } catch (e: Exception) {
-                Result.failure(e)
-            }
+    private fun fileAccess(tree: Uri?, permitted: Boolean): SyncFileAccess = object : SyncFileAccess {
+        override fun documents(): List<SyncTreeDocument>? {
+            if (tree == null || !permitted) return null
+            return listDocuments(tree)?.map { SyncTreeDocument(it.name, it.uri.toString()) }
         }
+
+        override fun read(document: SyncTreeDocument): String? = readText(Uri.parse(document.key))
+
+        override fun writeMain(main: SyncTreeDocument?, text: String): Boolean {
+            if (tree == null) return false
+            return replaceSyncFile(tree, main?.key?.let(Uri::parse), text)
+        }
+
+        override fun quarantine(document: SyncTreeDocument, name: String): Boolean =
+            rename(Uri.parse(document.key), name)
+
+        override fun delete(document: SyncTreeDocument): Boolean = delete(Uri.parse(document.key))
     }
 
     private fun readSources(documents: List<Document>): List<SyncDocument> =
@@ -256,5 +364,6 @@ class SyncRepository(private val context: Context) {
         private const val KEY_DEVICE_ID = "device_id"
         private const val KEY_LANGUAGE = "language"
         private const val KEY_THEME = "theme"
+        private const val KEY_PENDING_READS = "pending_reads"
     }
 }
