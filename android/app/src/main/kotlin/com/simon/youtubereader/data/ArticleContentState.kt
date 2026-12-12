@@ -51,3 +51,16 @@ object ArticleExtraction {
     /** Typed hole left by the render base; extraction wiring replaces it at call sites. */
     fun fill(html: String, url: String): Nothing = throw UnsupportedOperationException()
 }
+
+/** What the reader's full-text action is showing for the open article. */
+enum class FullTextFetchPhase { SETTLED, FETCHING, FAILED }
+
+object FullTextFetch {
+    /**
+     * The phase one finished attempt leaves behind. Null is the
+     * repository's only failure signal - it keeps feed content on screen
+     * and offers the retry - so anything else settled the article.
+     */
+    fun outcomePhase(extracted: ArticleItem?): FullTextFetchPhase =
+        if (extracted == null) FullTextFetchPhase.FAILED else FullTextFetchPhase.SETTLED
+}

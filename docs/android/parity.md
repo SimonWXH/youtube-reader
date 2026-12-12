@@ -96,11 +96,13 @@ This document is the platform-independent behavioral specification for the nativ
   - EN: `"Fetch failed (%d attempts): %s"` (or `LastError` for 1 failure) (`workspace_rss.go:135-137`)
   - 简体中文: `"抓取失败（连续失败 %d 次）：%s"` (`workspace_rss.go:130-132`)
 
-### 4.2 Full-Text Queue (macOS reference; deferred to v2 on Android)
+### 4.2 Full-Text Extraction
 - [ ] **macOS full-text queue behavior**: `rssFullTextFetcher` (`rss_fulltext.go:15-196`) runs with concurrency `3` (`rssFullTextWorkers = 3`), timeout `45s`, deduplicates `pending` (queued/in-flight) jobs, drops unstarted queued jobs via `keepOnly` when selection moves, and `ExtractFullText` (`core/rss_extract.go:370-420`) degrades to feed summary/snippet if extraction fails or extracted text has `< 100` runes (`MinFullTextLength = 100`, `core/rss_extract.go:24,387`, `TestExtractFullTextFailureDegradation`).
+- [x] **Android: one-shot extraction from the reader**: `RssRepository.extractAndPersist` (`data/RssRepository.kt`) fetches the article's own link, runs the local Mercury-style extractor (`data/MercuryExtractor.kt`) and persists the sanitised fragment through `RssLocalStore.saveExtraction`, which keeps it beside - never inside - the cached feed record. The article screen's action shows exactly one of three states - fetching, failed with a retry, or fetched (the article then renders `renderedSource = "extracted"`); a failure persists nothing and the reader keeps the feed rendering, so the feed text is always the fallback. Extraction stays on the phone: the persisted extraction never enters `youtube-reader-sync.json`. `FullTextFetch.outcomePhase` (`data/ArticleContentState.kt`) is the single mapping from an attempt's outcome to its phase.
+- [x] **Android: per-feed default-full-text switch**: `RssLocalStore.fullTextEnabled` / `setFullTextEnabled` store the choice per feed id in the local `rss_cache.json` (`feedPrefs`), defaulting to on for a feed that has never been configured. It is local-only state, like macOS `RSSFeed.FetchFullText` (`core/rss_model.go:56-69`): it is never written to `youtube-reader-sync.json` and it never moves `rss.feeds[].updatedAt`, so a toggle cannot republish or resurrect a subscription. The choice survives a restart (`RssFullTextTest.switchDefaultsOnAndSurvivesARestart`) and leaves the cached articles and their fetch stamp untouched (`RssFullTextTest.switchingFullTextLeavesCachedArticlesAndTheirFetchStampAlone`).
 - [ ] **Android v1 / `v2` backlog**:
-  - **Deferred to `v2`**: Automatic/manual full-text article extraction queue (`rss_fulltext.go`, `core/rss_extract.go:ExtractFullText`) and OPML import/export (`core/opml.go`, `app_rss.go:ImportRSSOPMLPaths`, `ExportRSSOPMLToFile`).
-  - **Android v1**: Renders feed-provided `content_html` / `snippet` only (plus `hero_image` and `blocks_json` / HTML rendering).
+  - **Still deferred to `v2`**: The automatic background queue behind the macOS reader (`rss_fulltext.go` worker pool) and OPML import/export (`core/opml.go`, `app_rss.go:ImportRSSOPMLPaths`, `ExportRSSOPMLToFile`). Android extracts on the reader's explicit action; a feed with the switch on stores the preference for that action rather than starting hidden fetches.
+  - **Android v1**: Renders the extracted fragment when one is stored, else the feed-provided `content_html` / `snippet` (plus `hero_image` and HTML rendering).
 
 ---
 
@@ -243,4 +245,4 @@ Explicitly **excluded** from Android v1 (phone form factor):
 - **Menu bar, global/keyboard shortcuts**: Desktop-only input & chrome (`rss_shortcuts.go`, `toolbar.go`).
 - **Login-item background helper (`ytreader-helper`)**: macOS-specific LaunchAgent/helper binary (`helper_install.go`); Android v1 uses `WorkManager` periodic background refresh (15-minute system minimum interval) instead.
 - **Window geometry & desktop pane persistence**: `WindowWidth/Height/X/Y`, `SidebarWidth`, `DetailsWidth`, `RSSListWidth`, `MaxGridColumns` (`core/core.go:77-89,119`) do not apply to single-window phone UI.
-- **RSS full-text extraction queue & OPML import/export**: Deferred to `v2` (see §4.2).
+- **RSS automatic full-text queue & OPML import/export**: Deferred to `v2` (see §4.2). On reader full-text and the per-feed switch, see §4.2.
