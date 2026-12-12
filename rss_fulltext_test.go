@@ -296,8 +296,8 @@ func TestRSSFullTextExtractsFromTheArticlePage(t *testing.T) {
 	if !stored.IsFullText {
 		t.Fatalf("the extracted article is not marked full text: %+v", stored)
 	}
-	if !strings.Contains(stored.ContentHTML, "the most dangerous phrase in the language") {
-		t.Fatalf("the stored body is not the page's text: %q", stored.ContentHTML)
+	if !strings.Contains(stored.RenderedHTML, "the most dangerous phrase in the language") {
+		t.Fatalf("the stored rendered body is not the page's text: %q", stored.RenderedHTML)
 	}
 	if !tt.HasText("the most dangerous phrase in the language") {
 		t.Fatalf("the reader does not show the page's text: %v", tt.Texts())

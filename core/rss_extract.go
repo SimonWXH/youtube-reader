@@ -400,6 +400,11 @@ type FullTextResult struct {
 	HeroImage   string
 	// BaseURL is the URL relative references in ContentHTML resolve against.
 	BaseURL string
+	// Article is the page's own extraction when IsFullText, metadata and
+	// cleaned body included, so a caller can keep the whole result in the
+	// extraction record. It is the zero value when the result degraded to the
+	// feed's text.
+	Article ExtractedArticle
 }
 
 // ExtractFullText fetches pageURL and reads it with the local Mercury engine.
@@ -418,6 +423,7 @@ func ExtractFullText(ctx context.Context, client *http.Client, pageURL string, f
 						IsFullText:  true,
 						HeroImage:   article.LeadImageURL,
 						BaseURL:     pageURL,
+						Article:     article,
 					}, nil
 				}
 			}

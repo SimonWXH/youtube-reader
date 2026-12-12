@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -388,5 +391,108 @@ func TestAppRSSGroupDeleteUngroupsEveryDrawnMember(t *testing.T) {
 	slices.Sort(ungrouped)
 	if !slices.Equal(ungrouped, []string{"feed-listed", "feed-named"}) {
 		t.Fatalf("the Ungrouped section draws %q, want both feeds the folder dropped", ungrouped)
+	}
+}
+
+// TestRefetchRSSArticleContentKeepsFeedBodyByteIdentical pins the manual
+// refetch against the extraction store: a successful extraction lands in the
+// rendered body, a degraded one lands only as an error record, and neither
+// moves the feed's body, original copy or summary by a byte.
+func TestRefetchRSSArticleContentKeepsFeedBodyByteIdentical(t *testing.T) {
+	const feedBody = "<p>The feed's own body, word for word.</p>"
+	const snippet = "The feed's two-line summary."
+	longPage := `<!doctype html><html><head><title>Page Title</title><meta name="author" content="Page Author"></head><body><article>` +
+		`<p>Grace Hopper once said that the most dangerous phrase in the language is that we have always done it this way, and the reading room keeps that sentence on the wall.</p>` +
+		`<p>The second paragraph carries enough prose for the reader's extraction to treat this page as the article rather than as a teaser the feed already supplied.</p>` +
+		`</article></body></html>`
+
+	cases := []struct {
+		name    string
+		page    string
+		wantFT  bool
+		wantErr string
+	}{
+		{"successful extraction", longPage, true, ""},
+		{"degraded extraction", `<!doctype html><html><body><p>short</p></body></html>`, false, rssRefetchNoFullText},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			page := tc.page
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = w.Write([]byte(page))
+			}))
+			defer ts.Close()
+
+			a := newTestApp(t, t.TempDir())
+			defer a.Close()
+			a.rssHTTPClient = ts.Client()
+
+			ctx := context.Background()
+			seed := core.RSSArticle{
+				ID: "art-refetch", FeedID: "feed-refetch", Title: "The feed's headline",
+				Link: ts.URL + "/post", Author: "Feed byline", PublishedAt: "2026-12-01T10:00:00Z",
+				Snippet: snippet, ContentHTML: feedBody, FeedContentHTML: feedBody,
+				IsFullText: false, HeroImage: "", UpdatedAt: 100,
+			}
+			if err := a.Store.SaveRSSArticles(ctx, []core.RSSArticle{seed}); err != nil {
+				t.Fatalf("seed article: %v", err)
+			}
+
+			got, err := a.RefetchRSSArticleContent(ctx, "art-refetch")
+			if err != nil {
+				t.Fatalf("refetch: %v", err)
+			}
+			if got.IsFullText != tc.wantFT {
+				t.Fatalf("IsFullText = %v, want %v: %+v", got.IsFullText, tc.wantFT, got)
+			}
+			if got.ContentHTML != feedBody || got.FeedContentHTML != feedBody || got.Snippet != snippet {
+				t.Fatalf("the feed's body or summary moved: %+v", got)
+			}
+			if got.Read || got.Starred {
+				t.Fatalf("the refetch touched read/starred state: %+v", got)
+			}
+			if !tc.wantFT && strings.Contains(got.RenderedHTML, "most dangerous") {
+				t.Fatalf("a degraded extraction reached the rendered body: %q", got.RenderedHTML)
+			}
+
+			stored, err := a.Store.GetRSSArticle(ctx, "art-refetch")
+			if err != nil || stored == nil {
+				t.Fatalf("read the article back: %v %v", stored, err)
+			}
+			if stored.ContentHTML != feedBody || stored.FeedContentHTML != feedBody || stored.Snippet != snippet {
+				t.Fatalf("the stored feed body or summary moved: %+v", stored)
+			}
+			if stored.IsFullText != tc.wantFT {
+				t.Fatalf("stored IsFullText = %v, want %v", stored.IsFullText, tc.wantFT)
+			}
+			if tc.wantFT && !strings.Contains(stored.RenderedHTML, "most dangerous phrase in the language") {
+				t.Fatalf("the extracted body did not reach the rendered body: %q", stored.RenderedHTML)
+			}
+
+			meta, err := a.Store.GetRSSArticleExtraction(ctx, "art-refetch")
+			if err != nil || meta == nil {
+				t.Fatalf("read the extraction record: %v %v", meta, err)
+			}
+			if meta.ArticleID != "art-refetch" || meta.FetchedAt == 0 {
+				t.Fatalf("the extraction record is incomplete: %+v", meta)
+			}
+			if meta.ErrorKind != tc.wantErr {
+				t.Fatalf("ErrorKind = %q, want %q", meta.ErrorKind, tc.wantErr)
+			}
+			if tc.wantFT {
+				if !meta.Succeeded() || !strings.Contains(meta.SanitizedHTML, "most dangerous") {
+					t.Fatalf("the extraction record holds no usable body: %+v", meta)
+				}
+				// The record carries the page's metadata where the page gave any;
+				// a usable extraction always has a title, an engine stamp and words.
+				if meta.Title == "" || meta.ExtractorName == "" || meta.ExtractorVersion == "" || meta.WordCount == 0 || meta.ContentHash == "" {
+					t.Fatalf("the extraction record lost the page metadata: %+v", meta)
+				}
+				if !strings.Contains(stored.RenderedHTML, "most dangerous") {
+					t.Fatalf("the stored rendered body is not the page's text: %q", stored.RenderedHTML)
+				}
+			}
+		})
 	}
 }
