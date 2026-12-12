@@ -345,6 +345,140 @@ func (s *Store) SaveRSSArticles(ctx context.Context, articles []RSSArticle) erro
 	return err
 }
 
+// rssArticleExtractionDDL is created on demand by the first extraction write,
+// so a store written before extraction metadata was kept gains the table
+// without rewriting its articles.
+const rssArticleExtractionDDL = `CREATE TABLE IF NOT EXISTS rss_article_extractions (
+	article_id TEXT PRIMARY KEY,
+	sanitized_html TEXT,
+	title TEXT,
+	author TEXT,
+	date_published TEXT,
+	dek TEXT,
+	lead_image_url TEXT,
+	excerpt TEXT,
+	word_count INTEGER NOT NULL DEFAULT 0,
+	direction TEXT,
+	extractor_name TEXT,
+	extractor_version TEXT,
+	fetched_at INTEGER NOT NULL DEFAULT 0,
+	content_hash TEXT,
+	error_kind TEXT,
+	retry_after_at INTEGER NOT NULL DEFAULT 0,
+	base_url TEXT)`
+
+// SaveRSSArticleExtraction keeps one article's extraction result and, when the
+// extraction succeeded, the sanitized body the reader shows offline. The
+// article update names only extraction-owned columns: content_html,
+// feed_content_html and snippet are never written here, so the feed's own
+// words stay byte-identical however often extraction runs.
+func (s *Store) SaveRSSArticleExtraction(ctx context.Context, e RSSArticleExtraction) error {
+	if e.ArticleID == "" {
+		return fmt.Errorf("an extraction needs an article id")
+	}
+	if _, err := s.db.Execute(ctx, rssArticleExtractionDDL); err != nil {
+		return err
+	}
+	upsert := `INSERT INTO rss_article_extractions(
+		article_id, sanitized_html, title, author, date_published, dek, lead_image_url, excerpt,
+		word_count, direction, extractor_name, extractor_version, fetched_at, content_hash,
+		error_kind, retry_after_at, base_url
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	ON CONFLICT(article_id) DO UPDATE SET
+		sanitized_html=excluded.sanitized_html,
+		title=excluded.title,
+		author=excluded.author,
+		date_published=excluded.date_published,
+		dek=excluded.dek,
+		lead_image_url=excluded.lead_image_url,
+		excerpt=excluded.excerpt,
+		word_count=excluded.word_count,
+		direction=excluded.direction,
+		extractor_name=excluded.extractor_name,
+		extractor_version=excluded.extractor_version,
+		fetched_at=excluded.fetched_at,
+		content_hash=excluded.content_hash,
+		error_kind=excluded.error_kind,
+		retry_after_at=excluded.retry_after_at,
+		base_url=excluded.base_url`
+	stmts := []sqlite.Statement{{
+		SQL: upsert,
+		Args: []any{
+			e.ArticleID, e.SanitizedHTML, e.Title, e.Author, e.DatePublished, e.Dek, e.LeadImageURL, e.Excerpt,
+			e.WordCount, e.Direction, e.ExtractorName, e.ExtractorVersion, e.FetchedAt, e.ContentHash,
+			e.ErrorKind, e.RetryAfterAt, e.BaseURL,
+		},
+	}}
+	if e.Succeeded() {
+		// The extracted body is parsed once here so the reader can render it
+		// from blocks after a restart, without fetching the page again.
+		blocks := ParseHTMLBlocksWithBase(e.SanitizedHTML, e.BaseURL)
+		stmts = append(stmts, sqlite.Statement{
+			SQL: `UPDATE rss_articles SET
+				rendered_html=?, rendered_source=?, base_url=?, template_version=?, extractor_version=?,
+				blocks_json=?, is_full_text=1, updated_at=MAX(updated_at, ?)
+			WHERE id=?`,
+			Args: []any{
+				e.SanitizedHTML, string(ArticleContentStateExtracted), e.BaseURL, ArticleTemplateVersion,
+				e.ExtractorVersion, EncodeBlocksJSON(blocks), e.FetchedAt, e.ArticleID,
+			},
+		})
+	}
+	_, err := s.db.Transaction(ctx, stmts)
+	return err
+}
+
+// GetRSSArticleExtraction returns the extraction kept for articleID, or nil
+// when the article has none. A store from before extraction was persisted has
+// no table yet, which reads the same as no extraction.
+func (s *Store) GetRSSArticleExtraction(ctx context.Context, articleID string) (*RSSArticleExtraction, error) {
+	if articleID == "" {
+		return nil, nil
+	}
+	rows, err := s.db.Query(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name='rss_article_extractions'`)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows.Values) == 0 {
+		return nil, nil
+	}
+	rows, err = s.db.Query(ctx, `SELECT
+		article_id, sanitized_html, title, author, date_published, dek, lead_image_url, excerpt,
+		word_count, direction, extractor_name, extractor_version, fetched_at, content_hash,
+		error_kind, retry_after_at, base_url
+	FROM rss_article_extractions WHERE article_id = ?`, articleID)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows.Values) == 0 {
+		return nil, nil
+	}
+	e := rowToRSSArticleExtraction(rows.Values[0])
+	return &e, nil
+}
+
+func rowToRSSArticleExtraction(r []any) RSSArticleExtraction {
+	var e RSSArticleExtraction
+	e.ArticleID, _ = r[0].(string)
+	e.SanitizedHTML, _ = r[1].(string)
+	e.Title, _ = r[2].(string)
+	e.Author, _ = r[3].(string)
+	e.DatePublished, _ = r[4].(string)
+	e.Dek, _ = r[5].(string)
+	e.LeadImageURL, _ = r[6].(string)
+	e.Excerpt, _ = r[7].(string)
+	e.WordCount, _ = intFromAny(r[8])
+	e.Direction, _ = r[9].(string)
+	e.ExtractorName, _ = r[10].(string)
+	e.ExtractorVersion, _ = r[11].(string)
+	e.FetchedAt, _ = int64FromAny(r[12])
+	e.ContentHash, _ = r[13].(string)
+	e.ErrorKind, _ = r[14].(string)
+	e.RetryAfterAt, _ = int64FromAny(r[15])
+	e.BaseURL, _ = r[16].(string)
+	return e
+}
+
 // GetRSSArticle returns an article by its ID, its feed's own body included:
 // the reader's original/full-text toggle needs both bodies for the one article
 // it shows, and the list queries leave the feed's body in the store.

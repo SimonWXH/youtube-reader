@@ -131,23 +131,84 @@ type RSSArticle struct {
 	// article the feed never supplied a body for, and for rows written before
 	// this was kept: the reader falls back to the summary there. Local SQLite
 	// only, and never loaded by the list queries.
-	FeedContentHTML string         `json:"feedContentHtml,omitempty"`
+	FeedContentHTML string `json:"feedContentHtml,omitempty"`
 	// RenderedHTML is the sanitised article body prepared for the reader view,
 	// persisted so an article opens offline. RenderedSource says whether it
 	// came from the feed ("feed") or an extraction ("extracted").
-	RenderedHTML    string `json:"renderedHtml,omitempty"`
-	RenderedSource  string `json:"renderedSource,omitempty"`
-	BaseURL         string `json:"baseUrl,omitempty"`
-	TemplateVersion string `json:"templateVersion,omitempty"`
+	RenderedHTML     string         `json:"renderedHtml,omitempty"`
+	RenderedSource   string         `json:"renderedSource,omitempty"`
+	BaseURL          string         `json:"baseUrl,omitempty"`
+	TemplateVersion  string         `json:"templateVersion,omitempty"`
+	ExtractorVersion string         `json:"extractorVersion,omitempty"`
+	IsFullText       bool           `json:"isFullText"`          // True if full text was extracted; false if degraded to summary
+	HeroImage        string         `json:"heroImage,omitempty"` // Hero/lead image URL
+	Blocks           []ArticleBlock `json:"blocks,omitempty"`    // Structured blocks for native reading view
+	Read             bool           `json:"read"`                // Local read state
+	ReadAt           int64          `json:"readAt,omitempty"`    // Timestamp when marked read (msec)
+	Starred          bool           `json:"starred"`             // Local star / favorite state
+	StarredAt        int64          `json:"starredAt,omitempty"` // Timestamp when starred (msec)
+	UpdatedAt        int64          `json:"updatedAt"`           // Millisecond timestamp
+}
+
+// RSSArticleExtraction is one article's full-text extraction, kept locally
+// beside the article. It never replaces the feed's body, plain text or
+// summary: those stay exactly as the feed delivered them, so the reader can
+// always show the original, and an article still opens offline when the page
+// cannot be fetched again. This record is local SQLite data only, never part
+// of the sync payload.
+type RSSArticleExtraction struct {
+	ArticleID        string `json:"articleId"`
+	SanitizedHTML    string `json:"sanitizedHtml,omitempty"`
+	Title            string `json:"title,omitempty"`
+	Author           string `json:"author,omitempty"`
+	DatePublished    string `json:"datePublished,omitempty"`
+	Dek              string `json:"dek,omitempty"`
+	LeadImageURL     string `json:"leadImageUrl,omitempty"`
+	Excerpt          string `json:"excerpt,omitempty"`
+	WordCount        int    `json:"wordCount,omitempty"`
+	Direction        string `json:"direction,omitempty"`
+	ExtractorName    string `json:"extractorName,omitempty"`
 	ExtractorVersion string `json:"extractorVersion,omitempty"`
-	IsFullText      bool   `json:"isFullText"`          // True if full text was extracted; false if degraded to summary
-	HeroImage       string         `json:"heroImage,omitempty"` // Hero/lead image URL
-	Blocks          []ArticleBlock `json:"blocks,omitempty"`    // Structured blocks for native reading view
-	Read            bool           `json:"read"`                // Local read state
-	ReadAt          int64          `json:"readAt,omitempty"`    // Timestamp when marked read (msec)
-	Starred         bool           `json:"starred"`             // Local star / favorite state
-	StarredAt       int64          `json:"starredAt,omitempty"` // Timestamp when starred (msec)
-	UpdatedAt       int64          `json:"updatedAt"`           // Millisecond timestamp
+	FetchedAt        int64  `json:"fetchedAt,omitempty"`
+	ContentHash      string `json:"contentHash,omitempty"`
+	ErrorKind        string `json:"errorKind,omitempty"`
+	RetryAfterAt     int64  `json:"retryAfterAt,omitempty"`
+	BaseURL          string `json:"baseUrl,omitempty"`
+}
+
+// Succeeded reports whether the extraction holds a body the reader can show.
+// A failed attempt keeps its metadata (error kind and retry time) without
+// replacing the body already on screen.
+func (e RSSArticleExtraction) Succeeded() bool {
+	return e.ErrorKind == "" && strings.TrimSpace(e.SanitizedHTML) != ""
+}
+
+// NewRSSArticleExtraction copies the page reader's result into the record the
+// store keeps. The content hash fingerprints the sanitized body, so a later
+// fetch can tell whether the page changed without loading the old body.
+func NewRSSArticleExtraction(articleID string, page ExtractedArticle, sanitizedHTML string, fetchedAt int64, errorKind string, retryAfterAt int64) RSSArticleExtraction {
+	record := RSSArticleExtraction{
+		ArticleID:        articleID,
+		SanitizedHTML:    sanitizedHTML,
+		Title:            page.Title,
+		Author:           page.Author,
+		DatePublished:    page.DatePublished,
+		Dek:              page.Dek,
+		LeadImageURL:     page.LeadImageURL,
+		Excerpt:          page.Excerpt,
+		WordCount:        page.WordCount,
+		Direction:        page.Direction,
+		ExtractorName:    page.ExtractorName,
+		ExtractorVersion: page.ExtractorVersion,
+		FetchedAt:        fetchedAt,
+		ErrorKind:        errorKind,
+		RetryAfterAt:     retryAfterAt,
+		BaseURL:          page.URL,
+	}
+	if sanitizedHTML != "" {
+		record.ContentHash = fmt.Sprintf("%x", sha256.Sum256([]byte(sanitizedHTML)))
+	}
+	return record
 }
 
 // RSSReadRecord holds cross-device read status for an article.

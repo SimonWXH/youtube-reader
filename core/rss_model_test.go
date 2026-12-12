@@ -1,7 +1,9 @@
 package core
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -326,6 +328,61 @@ func TestRSSSubscriptionRecordCarriesOnlyWhatAPeerNeeds(t *testing.T) {
 	}
 	if len(fields) != len(want) {
 		t.Fatalf("the published record carries %v, want exactly %v", fields, want)
+	}
+}
+
+// TestNewRSSArticleExtractionCopiesEveryField pins the mapping from the page
+// reader's result to the record the store keeps: an omitted field here would
+// silently lose metadata after a restart.
+func TestNewRSSArticleExtractionCopiesEveryField(t *testing.T) {
+	page := ExtractedArticle{
+		Title:            "The headline",
+		Author:           "The writer",
+		DatePublished:    "2026-11-30T09:00:00Z",
+		Dek:              "The standfirst",
+		LeadImageURL:     "https://example.com/lead.png",
+		Excerpt:          "The short description",
+		WordCount:        1234,
+		Direction:        "rtl",
+		ExtractorName:    MercuryExtractorName,
+		ExtractorVersion: MercuryExtractorVersion,
+		URL:              "https://example.com/a-post",
+	}
+	sanitized := "<p>The sanitized whole article.</p>"
+	record := NewRSSArticleExtraction("art-1", page, sanitized, 1700, "timeout", 1800)
+
+	want := RSSArticleExtraction{
+		ArticleID:        "art-1",
+		SanitizedHTML:    sanitized,
+		Title:            page.Title,
+		Author:           page.Author,
+		DatePublished:    page.DatePublished,
+		Dek:              page.Dek,
+		LeadImageURL:     page.LeadImageURL,
+		Excerpt:          page.Excerpt,
+		WordCount:        page.WordCount,
+		Direction:        page.Direction,
+		ExtractorName:    page.ExtractorName,
+		ExtractorVersion: page.ExtractorVersion,
+		FetchedAt:        1700,
+		ContentHash:      fmt.Sprintf("%x", sha256.Sum256([]byte(sanitized))),
+		ErrorKind:        "timeout",
+		RetryAfterAt:     1800,
+		BaseURL:          page.URL,
+	}
+	if record != want {
+		t.Fatalf("extraction record = %+v, want %+v", record, want)
+	}
+	if record.Succeeded() {
+		t.Fatal("an extraction with an error kind must not claim a usable body")
+	}
+	record.ErrorKind = ""
+	if !record.Succeeded() {
+		t.Fatal("an extraction with a sanitized body must be usable")
+	}
+	record.SanitizedHTML = "   "
+	if record.Succeeded() {
+		t.Fatal("an extraction with an empty body must not be usable")
 	}
 }
 
