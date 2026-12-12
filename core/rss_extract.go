@@ -175,6 +175,31 @@ func ParseHTMLBlocks(htmlContent string) []ArticleBlock {
 		root = doc.Selection
 	}
 
+	// Feed bodies carry the same lazy loaders as article pages, so the same
+	// rule that picks a page's picture picks the feed's: the NetNewsWire
+	// attribute order, the srcset choice, and no tracking pixel. A feed body
+	// keeps its data attributes, so the chosen value is written back as src
+	// and srcset instead of relying on the browser to read a lazy attribute.
+	// A picture that is only a 1x1 tracking pixel is taken out of the body,
+	// so no image block is made for it.
+	root.Find("img").Each(func(_ int, img *goquery.Selection) {
+		attrs := map[string]string{}
+		for _, attribute := range img.Get(0).Attr {
+			attrs[strings.ToLower(attribute.Key)] = attribute.Val
+		}
+		source, srcset := pickLazyImageSource(attrs)
+		if source == "" && srcset == "" && trackingPixelAttrs(attrs) {
+			img.Remove()
+			return
+		}
+		if source != "" {
+			img.SetAttr("src", source)
+		}
+		if srcset != "" {
+			img.SetAttr("srcset", srcset)
+		}
+	})
+
 	// Traverse top-level elements of body or article wrapper
 	collectBlocks(root, &blocks)
 

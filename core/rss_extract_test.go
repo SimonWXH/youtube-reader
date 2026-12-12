@@ -109,10 +109,10 @@ func TestParseHTMLBlocksPlainTextFallback(t *testing.T) {
 }
 
 // sspai's pages ship each body picture with its address already absolute in
-// src, and repeat the untransformed original in data-original, the attribute a
-// lazy loader would read. The blocks keep the src the page resolved: the picture
-// is never described by the lazy twin alone, so nothing has to be swapped out
-// before it can be shown.
+// src, and repeat the untransformed original in data-original. The NetNewsWire
+// order reads data-original first, so the block URL is the original the page
+// holds, not the transformed src. The transformed twin is the same picture at
+// another size.
 func TestParseHTMLBlocksKeepsAnAlreadyResolvedPicture(t *testing.T) {
 	const src = "https://cdnfile.sspai.com/2026/11/25/article/059192f3eea37fdaf3a0519800f48d8d.jpeg?imageView2/2/w/1120/q/90/interlace/1/ignore-error/1"
 	const original = "https://cdnfile.sspai.com/2026/11/25/article/059192f3eea37fdaf3a0519800f48d8d.jpeg"
@@ -128,11 +128,147 @@ func TestParseHTMLBlocksKeepsAnAlreadyResolvedPicture(t *testing.T) {
 	if len(images) != 1 {
 		t.Fatalf("got %d image blocks, want 1: %+v", len(images), blocks)
 	}
-	if images[0].URL != src {
-		t.Fatalf("image URL = %q, want the page's own src %q", images[0].URL, src)
+	if images[0].URL != original {
+		t.Fatalf("image URL = %q, want data-original %q by NetNewsWire's order", images[0].URL, original)
 	}
 	if images[0].Caption == "" {
 		t.Fatalf("image lost its caption: %+v", images[0])
+	}
+}
+
+// blockImageURLs collects the picture blocks' addresses in body order.
+func blockImageURLs(blocks []ArticleBlock) []string {
+	var urls []string
+	for _, b := range blocks {
+		if b.Type == BlockImage {
+			urls = append(urls, b.URL)
+		}
+	}
+	return urls
+}
+
+// A feed body that carries its own HTML keeps the picture its lazy loader
+// points at, in NetNewsWire's order: data-lazy-srcset, data-srcset,
+// data-lazy-src, data-src, data-original, srcset, then src. Each case drops
+// the winning attribute, so the next in the order must win.
+func TestParseHTMLBlocksImageAttributeOrder(t *testing.T) {
+	lazySrcset := `data-lazy-srcset="https://cdn.example.com/lazy-400.jpg 400w, https://cdn.example.com/lazy-1600.jpg 1600w"`
+	dataSrcset := `data-srcset="https://cdn.example.com/ds-400.jpg 400w, https://cdn.example.com/ds-1600.jpg 1600w"`
+	lazySrc := `data-lazy-src="https://cdn.example.com/lazy-src.jpg"`
+	dataSrc := `data-src="https://cdn.example.com/data-src.jpg"`
+	original := `data-original="https://cdn.example.com/original.jpg"`
+	srcset := `srcset="https://cdn.example.com/ss-400.jpg 400w, https://cdn.example.com/ss-1600.jpg 1600w"`
+	src := `src="https://cdn.example.com/plain-src.jpg"`
+	join := func(attrs ...string) string { return "<img " + strings.Join(attrs, " ") + ` alt="order">` }
+
+	cases := []struct {
+		name   string
+		markup string
+		want   string
+	}{
+		{"every attribute present", join(lazySrcset, dataSrcset, lazySrc, dataSrc, original, srcset, src), "https://cdn.example.com/lazy-1600.jpg"},
+		{"no data-lazy-srcset", join(dataSrcset, lazySrc, dataSrc, original, srcset, src), "https://cdn.example.com/ds-1600.jpg"},
+		{"no lazy srcset", join(lazySrc, dataSrc, original, srcset, src), "https://cdn.example.com/lazy-src.jpg"},
+		{"no data-lazy-src", join(dataSrc, original, srcset, src), "https://cdn.example.com/data-src.jpg"},
+		{"no data-src", join(original, srcset, src), "https://cdn.example.com/original.jpg"},
+		{"no lazy source", join(srcset, src), "https://cdn.example.com/ss-1600.jpg"},
+		{"src alone", join(src), "https://cdn.example.com/plain-src.jpg"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			urls := blockImageURLs(ParseHTMLBlocks(tc.markup))
+			if len(urls) != 1 || urls[0] != tc.want {
+				t.Fatalf("image URLs = %v, want [%q]", urls, tc.want)
+			}
+		})
+	}
+}
+
+// The srcset choice is shared with the extractor: the narrowest candidate at
+// least 1200w wide, else the widest.
+func TestParseHTMLBlocksImageSrcsetPick(t *testing.T) {
+	cases := []struct {
+		name   string
+		markup string
+		want   string
+	}{
+		{
+			"narrowest at least 1200w",
+			`<img src="https://cdn.example.com/fallback.jpg" srcset="https://cdn.example.com/a-400.jpg 400w, https://cdn.example.com/a-1200.jpg 1200w, https://cdn.example.com/a-2000.jpg 2000w" alt="wide">`,
+			"https://cdn.example.com/a-1200.jpg",
+		},
+		{
+			"none reaches 1200w takes the widest",
+			`<img src="https://cdn.example.com/fallback.jpg" srcset="https://cdn.example.com/a-400.jpg 400w, https://cdn.example.com/a-800.jpg 800w" alt="wide">`,
+			"https://cdn.example.com/a-800.jpg",
+		},
+		{
+			"relative lazy source resolves against the article base",
+			`<img src="/placeholder.gif" data-src="/media/photo.jpg" alt="relative">`,
+			"https://example.com/media/photo.jpg",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			blocks := ParseHTMLBlocksWithBase(tc.markup, "https://example.com/post/1")
+			urls := blockImageURLs(blocks)
+			if len(urls) != 1 || urls[0] != tc.want {
+				t.Fatalf("image URLs = %v, want [%q]", urls, tc.want)
+			}
+		})
+	}
+}
+
+// A 1x1 tracking pixel makes no image block, whatever carries it; a real
+// lazy source under a pixel src still shows, and a photo under a tracking-
+// looking path is a photo.
+func TestParseHTMLBlocksTrackingPixelsRemoved(t *testing.T) {
+	cases := []struct {
+		name   string
+		markup string
+		want   []string
+	}{
+		{"1x1 gif by name", `<img src="https://example.com/1x1.gif" alt="track">`, nil},
+		{"1x1 png by name", `<img src="https://example.com/1x1.png" width="1" height="1" alt="track">`, nil},
+		{"relative pixel", `<img src="/pixel.gif" alt="track">`, nil},
+		{"declared 1x1", `<img src="https://example.com/beacon" width="1" height="1" alt="track">`, nil},
+		{"pixel inside a paragraph", `<p><img src="https://example.com/1x1.gif" alt="track"></p>`, nil},
+		{"real lazy source under a pixel src", `<img src="https://example.com/1x1.gif" data-src="https://example.com/real.jpg" alt="real">`, []string{"https://example.com/real.jpg"}},
+		{"photo under a track path", `<img src="https://example.com/track/cover.jpg" alt="cover">`, []string{"https://example.com/track/cover.jpg"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			urls := blockImageURLs(ParseHTMLBlocks(tc.markup))
+			if len(urls) != len(tc.want) {
+				t.Fatalf("image URLs = %v, want %v", urls, tc.want)
+			}
+			for i := range tc.want {
+				if urls[i] != tc.want[i] {
+					t.Fatalf("image URLs = %v, want %v", urls, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// The feed body and the extracted page read the same picture from the same
+// markup, through the one shared rule.
+func TestFeedAndExtractedImagesPickTheSameSource(t *testing.T) {
+	markup := `<img src="/placeholder.gif" data-src="https://cdn.example.com/real.jpg" alt="real">`
+	if urls := blockImageURLs(ParseHTMLBlocks(markup)); len(urls) != 1 || urls[0] != "https://cdn.example.com/real.jpg" {
+		t.Fatalf("feed image URLs = %v, want the lazy source", urls)
+	}
+	root := parseMercuryFragment(t, markup)
+	convertLazyLoadedImages(root)
+	images := mercuryElementDescendants(root, "img")
+	if len(images) != 1 || attrOf(images[0], "src") != "https://cdn.example.com/real.jpg" {
+		t.Fatalf("extracted image src = %q, want the same lazy source", attrOf(firstMercuryNode(t, root, "img"), "src"))
+	}
+
+	pixelRoot := parseMercuryFragment(t, `<img src="https://example.com/1x1.gif" alt="track">`)
+	convertLazyLoadedImages(pixelRoot)
+	if images := mercuryElementDescendants(pixelRoot, "img"); len(images) != 0 {
+		t.Fatalf("extracted page kept %d tracking-pixel images, want none", len(images))
 	}
 }
 
