@@ -2,157 +2,150 @@ package ui
 
 import "testing"
 
-// TestArticleTypeLadder pins the reading view's three steps and each step's
-// heading ladder: the body sizes the control offers, a line height that keeps
-// long-form prose comfortable, the body's four heading levels that always step
-// down in size and never invert, and a vertical rhythm that grows with the
-// letter. The middle step is the published Article tokens so the reader's
-// default page and the type scale cannot drift apart.
+// TestArticleTypeLadder pins the reading view's five steps and each step's
+// whole page: the body sizes the control offers (14, 16, 18, 20 and 22 pt, the
+// article stylesheet's five), a headline at 1.85 em, six in-body heading levels
+// at 2, 1.5, 1.17, 1, 0.83 and 0.67 em that never invert, body and quote at the
+// step's own size on the stylesheet's 1.6 leading, a code block a notch under
+// the body in the mono face, and the vertical rhythm the step sets: a
+// paragraph's 1 em gap and half that again as a heading's extra lead-in. The
+// default step is the stylesheet's medium, 16 pt.
 func TestArticleTypeLadder(t *testing.T) {
 	for _, tc := range []struct {
-		name           string
-		body           TextStyle
-		title          TextStyle
-		h1, h2, h3, h4 TextStyle
+		name string
+		body float32
+		want struct {
+			title, h1, h2, h3, h4, h5, h6, code, gap, lead float32
+		}
 	}{
-		{
-			name:  "small",
-			body:  TextStyle{Size: 13, LineHeight: 21, Weight: Regular},
-			title: TextStyle{Size: 21, LineHeight: 27, Weight: Semibold, Tracking: -0.2},
-			h1:    TextStyle{Size: 20, LineHeight: 28, Weight: Semibold, Tracking: -0.1},
-			h2:    TextStyle{Size: 18, LineHeight: 25, Weight: Semibold, Tracking: -0.1},
-			h3:    TextStyle{Size: 16, LineHeight: 22, Weight: Semibold, Tracking: -0.1},
-			h4:    TextStyle{Size: 15, LineHeight: 21, Weight: Semibold, Tracking: -0.1},
-		},
-		{
-			name:  "default",
-			body:  TextStyle{Size: 15, LineHeight: 24, Weight: Regular},
-			title: TextStyle{Size: 21, LineHeight: 27, Weight: Semibold, Tracking: -0.2},
-			h1:    TextStyle{Size: 22, LineHeight: 31, Weight: Semibold, Tracking: -0.1},
-			h2:    TextStyle{Size: 20, LineHeight: 28, Weight: Semibold, Tracking: -0.1},
-			h3:    TextStyle{Size: 18, LineHeight: 25, Weight: Semibold, Tracking: -0.1},
-			h4:    TextStyle{Size: 16, LineHeight: 22, Weight: Semibold, Tracking: -0.1},
-		},
-		{
-			name:  "large",
-			body:  TextStyle{Size: 17, LineHeight: 27, Weight: Regular},
-			title: TextStyle{Size: 27, LineHeight: 34, Weight: Semibold, Tracking: -0.2},
-			h1:    TextStyle{Size: 24, LineHeight: 34, Weight: Semibold, Tracking: -0.1},
-			h2:    TextStyle{Size: 22, LineHeight: 31, Weight: Semibold, Tracking: -0.1},
-			h3:    TextStyle{Size: 20, LineHeight: 28, Weight: Semibold, Tracking: -0.1},
-			h4:    TextStyle{Size: 18, LineHeight: 25, Weight: Semibold, Tracking: -0.1},
-		},
+		{"small", 14, struct {
+			title, h1, h2, h3, h4, h5, h6, code, gap, lead float32
+		}{26, 28, 21, 16.5, 14, 11.5, 11, 13, 14, 7}},
+		{"medium", 16, struct {
+			title, h1, h2, h3, h4, h5, h6, code, gap, lead float32
+		}{29.5, 32, 24, 18.5, 16, 13.5, 11, 15, 16, 8}},
+		{"large", 18, struct {
+			title, h1, h2, h3, h4, h5, h6, code, gap, lead float32
+		}{33.5, 36, 27, 21, 18, 15, 12, 17, 18, 9}},
+		{"x-large", 20, struct {
+			title, h1, h2, h3, h4, h5, h6, code, gap, lead float32
+		}{37, 40, 30, 23.5, 20, 16.5, 13.5, 19, 20, 10}},
+		{"xx-large", 22, struct {
+			title, h1, h2, h3, h4, h5, h6, code, gap, lead float32
+		}{40.5, 44, 33, 25.5, 22, 18.5, 14.5, 20.5, 22, 11}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var scale ArticleType
-			found := false
-			for _, rung := range articleTypes {
-				if rung.Body.Size == tc.body.Size {
-					scale, found = rung, true
-				}
+			scale := ArticleTypeForSize(tc.body)
+			if scale.Body.Size != tc.body {
+				t.Fatalf("ArticleTypeForSize(%v) draws a %v pt body", tc.body, scale.Body.Size)
 			}
-			if !found {
-				t.Fatalf("no rung draws a %v pt body", tc.body.Size)
+			if got := scale.Title.Size; got != tc.want.title {
+				t.Fatalf("headline = %v pt, want the stylesheet's 1.85 em at %v", got, tc.want.title)
 			}
-			// The body keeps the size it shipped with; the body's four heading
-			// levels are the roles this change splits. The headline is a per-rung
-			// role outside them: 21 pt on the small and default steps, 27 pt on
-			// the large one.
-			if scale.Body != tc.body {
-				t.Fatalf("body = %+v, want the unchanged %+v", scale.Body, tc.body)
-			}
-			if scale.Title != tc.title {
-				t.Fatalf("title = %+v, want the expected %+v", scale.Title, tc.title)
+			// The page's headline sits over the second heading level and under
+			// the body's first, at every step.
+			if !(scale.Heading1.Size > scale.Title.Size && scale.Title.Size > scale.Heading2.Size) {
+				t.Fatalf("%s: h1 %v, headline %v, h2 %v: the headline is not between the first levels",
+					tc.name, scale.Heading1.Size, scale.Title.Size, scale.Heading2.Size)
 			}
 			for _, want := range []struct {
-				name  string
-				style TextStyle
-				level int
+				name string
+				got  TextStyle
+				size float32
 			}{
-				{"h1", tc.h1, 1},
-				{"h2", tc.h2, 2},
-				{"h3", tc.h3, 3},
-				{"h4+", tc.h4, 4},
+				{"h1", scale.Heading1, tc.want.h1},
+				{"h2", scale.Heading2, tc.want.h2},
+				{"h3", scale.Heading3, tc.want.h3},
+				{"h4", scale.Heading4, tc.want.h4},
+				{"h5", scale.Heading5, tc.want.h5},
+				{"h6", scale.Heading6, tc.want.h6},
 			} {
-				got := scale.HeadingFor(want.level)
-				if got != want.style {
-					t.Fatalf("%s = %+v, want %+v", want.name, got, want.style)
+				if want.got.Size != want.size {
+					t.Fatalf("%s = %v pt, want %v", want.name, want.got.Size, want.size)
 				}
-				if got.Weight != Semibold || got.Family != "" || got.Tracking != -0.1 {
-					t.Fatalf("%s: %v/%q/%.2f, want the system face, Semibold, -0.1 tracking",
-						want.name, got.Weight, got.Family, got.Tracking)
+				if want.got.Weight != Semibold || want.got.Family != "" || want.got.Tracking != 0 {
+					t.Fatalf("%s: %v/%q/%.2f, want the system face, Semibold, no tracking",
+						want.name, want.got.Weight, want.got.Family, want.got.Tracking)
 				}
-				if got.LineHeight < got.Size*1.3 {
-					t.Fatalf("%s: the %v line height is under 1.3 times its %v size",
-						want.name, got.LineHeight, got.Size)
+				if want.got.LineHeight < want.got.Size {
+					t.Fatalf("%s: the %v line height is under its %v size",
+						want.name, want.got.LineHeight, want.got.Size)
 				}
 			}
-			// The body's four heading levels stay strictly ordered and above the
-			// body, and the page's headline still sits over the second level.
+			// Every level is smaller than the one above it, and no heading is
+			// under the type scale's 11 pt floor.
 			if !(scale.Heading1.Size > scale.Heading2.Size && scale.Heading2.Size > scale.Heading3.Size &&
-				scale.Heading3.Size > scale.Heading4.Size && scale.Heading4.Size > scale.Body.Size) {
-				t.Fatalf("%s: the body hierarchy inverts: h1 %v, h2 %v, h3 %v, h4 %v, body %v", tc.name,
+				scale.Heading3.Size > scale.Heading4.Size && scale.Heading4.Size > scale.Heading5.Size &&
+				scale.Heading5.Size > scale.Heading6.Size) {
+				t.Fatalf("%s: the heading ladder inverts: %v, %v, %v, %v, %v, %v", tc.name,
 					scale.Heading1.Size, scale.Heading2.Size, scale.Heading3.Size,
-					scale.Heading4.Size, scale.Body.Size)
+					scale.Heading4.Size, scale.Heading5.Size, scale.Heading6.Size)
 			}
-			if scale.Title.Size <= scale.Heading2.Size {
-				t.Fatalf("%s: the headline %v does not sit over the %v second level", tc.name,
-					scale.Title.Size, scale.Heading2.Size)
+			if scale.Heading6.Size < 11 {
+				t.Fatalf("%s: the sixth level draws at %v pt, under the 11 pt floor", tc.name, scale.Heading6.Size)
 			}
-			// Long-form prose reads best at 1.5 times its size or looser.
-			if scale.Body.LineHeight < scale.Body.Size*1.5 {
-				t.Fatalf("%s: %v line height under a comfortable %v", tc.name, scale.Body.LineHeight, scale.Body.Size*1.5)
+			// Body and quote take the step itself on its 1.6 leading.
+			wantBody := TextStyle{Size: tc.body, LineHeight: roundHalf(tc.body * 1.6), Weight: Regular}
+			if scale.Body != wantBody {
+				t.Fatalf("%s: body = %+v, want %+v", tc.name, scale.Body, wantBody)
 			}
 			if scale.Quote != scale.Body {
 				t.Fatalf("%s: quote %v, want the body's own %v", tc.name, scale.Quote, scale.Body)
 			}
-			if scale.Code.Size >= scale.Body.Size || scale.Code.Family != MonoFont {
-				t.Fatalf("%s: code %v (%q), want the mono face under the body", tc.name, scale.Code, scale.Code.Family)
+			if scale.Code.Size != tc.want.code || scale.Code.Family != MonoFont || scale.Code.Size >= scale.Body.Size {
+				t.Fatalf("%s: code %v (%q), want %v in the mono face under the %v body",
+					tc.name, scale.Code, scale.Code.Family, tc.want.code, scale.Body.Size)
+			}
+			// The rhythm is the paragraph's own margin: 1 em between blocks and
+			// half that again as a heading's extra lead-in.
+			if scale.BlockGap != tc.want.gap {
+				t.Fatalf("%s: block gap = %v, want the step's 1 em of %v", tc.name, scale.BlockGap, tc.want.gap)
+			}
+			if scale.HeadingGap != tc.want.lead {
+				t.Fatalf("%s: heading lead-in = %v, want %v", tc.name, scale.HeadingGap, tc.want.lead)
 			}
 		})
 	}
 
-	wantSizes := []float32{13, 15, 17}
-	if len(ArticleSizes) != len(wantSizes) {
-		t.Fatalf("ArticleSizes = %v, want the three steps %v", ArticleSizes, wantSizes)
+	wantSizes := []float32{14, 16, 18, 20, 22}
+	if len(ArticleSizes) != len(wantSizes) || len(articleTypes) != len(wantSizes) {
+		t.Fatalf("ArticleSizes = %v over %d rungs, want the five steps %v", ArticleSizes, len(articleTypes), wantSizes)
 	}
 	for i, want := range wantSizes {
 		if ArticleSizes[i] != want {
 			t.Fatalf("ArticleSizes[%d] = %v, want %v", i, ArticleSizes[i], want)
 		}
-	}
-	if DefaultArticleSize != 15 {
-		t.Fatalf("DefaultArticleSize = %v, want the 15 pt middle step", DefaultArticleSize)
-	}
-	if len(articleTypes) != len(wantSizes) {
-		t.Fatalf("the ladder has %d rungs for %d sizes", len(articleTypes), len(wantSizes))
-	}
-	for i, scale := range articleTypes {
-		if got := ArticleStep(scale.Body.Size); got != i {
-			t.Fatalf("rung %d maps to step %d", i, got)
+		if got := articleTypes[i].Body.Size; got != want {
+			t.Fatalf("rung %d: body %v, want %v", i, got, want)
 		}
-		if scale.Body.Size != wantSizes[i] {
-			t.Fatalf("rung %d: body %v, want %v", i, scale.Body.Size, wantSizes[i])
+		if got := ArticleStep(want); got != i {
+			t.Fatalf("rung %d maps to step %d", i, got)
 		}
 		if i > 0 {
 			prev := articleTypes[i-1]
-			if scale.BlockGap <= prev.BlockGap || scale.HeadingGap <= prev.HeadingGap {
+			if articleTypes[i].BlockGap <= prev.BlockGap || articleTypes[i].HeadingGap <= prev.HeadingGap {
 				t.Fatalf("rung %d: the gaps do not ladder: %v/%v after %v/%v",
-					i, scale.BlockGap, scale.HeadingGap, prev.BlockGap, prev.HeadingGap)
+					i, articleTypes[i].BlockGap, articleTypes[i].HeadingGap, prev.BlockGap, prev.HeadingGap)
 			}
 		}
+	}
+	// The default step is the stylesheet's medium step, not the middle of five:
+	// a reader who never chose starts at 16 pt.
+	if DefaultArticleSize != 16 {
+		t.Fatalf("DefaultArticleSize = %v, want the 16 pt medium step", DefaultArticleSize)
 	}
 	mid := articleTypes[1]
 	if mid.Title != ArticleTitle || mid.Heading1 != ArticleHeading1 || mid.Heading2 != ArticleHeading2 ||
 		mid.Heading3 != ArticleHeading3 || mid.Heading4 != ArticleHeading4 ||
+		mid.Heading5 != ArticleHeading5 || mid.Heading6 != ArticleHeading6 ||
 		mid.Body != ArticleBody || mid.Quote != ArticleQuote || mid.Code != ArticleCode {
-		t.Fatalf("the middle rung is not the published Article tokens: %+v", mid)
+		t.Fatalf("the default rung is not the published Article tokens: %+v", mid)
 	}
 }
 
-// TestArticleHeadingLevels pins which role each heading level draws with: the
-// body's own four heading levels at 1 through 4, and the smallest body level
-// for a deeper 5 or 6 so a body never loses a heading's styling.
+// TestArticleHeadingLevels pins which role each heading level draws with: one
+// role per level from 1 to 6, and the sixth for a deeper level a caller did not
+// clamp, so a body never loses a heading's styling.
 func TestArticleHeadingLevels(t *testing.T) {
 	scale := ArticleTypeForSize(DefaultArticleSize)
 	for _, tc := range []struct {
@@ -163,8 +156,9 @@ func TestArticleHeadingLevels(t *testing.T) {
 		{2, scale.Heading2},
 		{3, scale.Heading3},
 		{4, scale.Heading4},
-		{5, scale.Heading4},
-		{6, scale.Heading4},
+		{5, scale.Heading5},
+		{6, scale.Heading6},
+		{7, scale.Heading6},
 	} {
 		if got := scale.HeadingFor(tc.level); got != tc.want {
 			t.Errorf("level %d draws with %+v, want %+v", tc.level, got, tc.want)
@@ -173,9 +167,9 @@ func TestArticleHeadingLevels(t *testing.T) {
 	// A scale carries the whole page, so no role is left at zero.
 	for _, scale := range articleTypes {
 		if scale.Title.Size == 0 || scale.Heading1.Size == 0 || scale.Heading2.Size == 0 ||
-			scale.Heading3.Size == 0 || scale.Heading4.Size == 0 || scale.Body.Size == 0 ||
-			scale.Quote.Size == 0 || scale.Code.Size == 0 || scale.BlockGap == 0 ||
-			scale.HeadingGap == 0 {
+			scale.Heading3.Size == 0 || scale.Heading4.Size == 0 || scale.Heading5.Size == 0 ||
+			scale.Heading6.Size == 0 || scale.Body.Size == 0 || scale.Quote.Size == 0 ||
+			scale.Code.Size == 0 || scale.BlockGap == 0 || scale.HeadingGap == 0 {
 			t.Fatalf("a rung leaves a role unset: %+v", scale)
 		}
 	}
@@ -184,7 +178,7 @@ func TestArticleHeadingLevels(t *testing.T) {
 // TestArticleTypeForSize pins which step a stored size reads as: any offered
 // size keeps its own rung, a size between two takes the nearer one and a tie
 // the larger, and a size that names nothing, as a first launch stores, takes
-// the middle.
+// the default (medium) step - not the middle of the five.
 func TestArticleTypeForSize(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -192,16 +186,17 @@ func TestArticleTypeForSize(t *testing.T) {
 		index int
 		want  float32
 	}{
-		{"first launch", 0, 1, 15},
-		{"smallest", 13, 0, 13},
-		{"just under a step", 12, 0, 13},
-		{"tie rounds up", 14, 1, 15},
-		{"middle", 15, 1, 15},
-		{"tie above the middle", 16, 2, 17},
-		{"largest", 17, 2, 17},
-		{"past the top", 21, 2, 17},
-		{"below the floor", 4, 0, 13},
-		{"a negative size", -3, 1, 15},
+		{"first launch", 0, 1, 16},
+		{"smallest", 14, 0, 14},
+		{"just under a step", 13, 0, 14},
+		{"tie rounds up", 15, 1, 16},
+		{"medium", 16, 1, 16},
+		{"tie above the medium", 17, 2, 18},
+		{"x-large", 20, 3, 20},
+		{"xx-large", 22, 4, 22},
+		{"past the top", 30, 4, 22},
+		{"below the floor", 4, 0, 14},
+		{"a negative size", -3, 1, 16},
 	} {
 		scale := ArticleTypeForSize(tc.size)
 		if scale.Body.Size != tc.want || ArticleStep(scale.Body.Size) != tc.index {

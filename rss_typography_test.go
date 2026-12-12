@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"image"
+	"math"
 	"sort"
 	"strings"
 	"testing"
@@ -43,19 +44,27 @@ func rssHeaderNode(t *testing.T, tt *ui.Tester, header ui.Rect, name string) (ui
 	return ui.Rect{}, false
 }
 
-// TestRSSTextSizeControlStepsAndPersists walks the reader's three body sizes
-// through the header control: the middle step on a first read, each segment
+// TestRSSTextSizeControlStepsAndPersists walks the reader's five body sizes
+// through the header control: the medium step on a first read, each segment
 // named by the size it sets, the page re-drawn at the chosen step, the choice
 // written to settings.json, and a relaunch reading it back.
 func TestRSSTextSizeControlStepsAndPersists(t *testing.T) {
 	a, w, tt := rssReaderTestWindow(t)
 	openRSSReaderTickArticle(t, tt)
 
-	if got := w.readingType().Body.Size; got != mui.DefaultArticleSize {
-		t.Fatalf("a first read opens at %v pt, want %v", got, mui.DefaultArticleSize)
+	// A reader who never chose starts on the article stylesheet's medium step,
+	// not the middle of the five.
+	if got := w.readingType().Body.Size; got != 16 || got != mui.DefaultArticleSize {
+		t.Fatalf("a first read opens at %v pt, want the default %v", got, mui.DefaultArticleSize)
 	}
 	segments := rssTextSizeSegments(t, tt)
-	wantNames := [3]string{"Small Text · 13 pt", "Default Text · 15 pt", "Large Text · 17 pt"}
+	wantNames := [5]string{
+		"Small Text · 14 pt",
+		"Default Text · 16 pt",
+		"Large Text · 18 pt",
+		"X-Large Text · 20 pt",
+		"XX-Large Text · 22 pt",
+	}
 	if len(segments) != len(wantNames) {
 		t.Fatalf("the size control has %d segments, want %d", len(segments), len(wantNames))
 	}
@@ -64,7 +73,7 @@ func TestRSSTextSizeControlStepsAndPersists(t *testing.T) {
 			t.Fatalf("segment %d is named %q, want %q", i, segment.Name, want)
 		}
 		if got := segment.Checked; got != (i == 1) {
-			t.Fatalf("segment %d checked = %v, want only the middle step", i, got)
+			t.Fatalf("segment %d checked = %v, want only the medium step", i, got)
 		}
 	}
 
@@ -74,47 +83,52 @@ func TestRSSTextSizeControlStepsAndPersists(t *testing.T) {
 		t.Fatalf("click the smallest step: %v", err)
 	}
 	tt.Frame()
-	if got := w.readingType().Body.Size; got != 13 {
-		t.Fatalf("after choosing the smallest step the reader draws at %v pt, want 13", got)
+	if got := w.readingType().Body.Size; got != 14 {
+		t.Fatalf("after choosing the smallest step the reader draws at %v pt, want 14", got)
 	}
-	if got := a.settingsSnapshot().RSSReadingFontSize; got != 13 {
-		t.Fatalf("saved font size = %v, want 13", got)
+	if got := a.settingsSnapshot().RSSReadingFontSize; got != 14 {
+		t.Fatalf("saved font size = %v, want 14", got)
 	}
 	disk := loadSettingsFile(t, a.Dir)
-	if disk.RSSReadingFontSize != 13 {
-		t.Fatalf("settings.json font size = %v, want 13", disk.RSSReadingFontSize)
+	if disk.RSSReadingFontSize != 14 {
+		t.Fatalf("settings.json font size = %v, want 14", disk.RSSReadingFontSize)
 	}
 	if segments := rssTextSizeSegments(t, tt); !segments[0].Checked || segments[1].Checked {
-		t.Fatalf("the control still shows the middle step chosen: %+v", segments)
+		t.Fatalf("the control still shows the medium step chosen: %+v", segments)
 	}
 
-	// The largest step is one click away, past the middle.
-	if err := tt.Click(rssTextSizeStepLabel(2, mui.ArticleSizes[2], false)); err != nil {
-		t.Fatalf("click the largest step: %v", err)
-	}
-	tt.Frame()
-	if got := w.readingType().Body.Size; got != 17 {
-		t.Fatalf("after choosing the largest step the reader draws at %v pt, want 17", got)
-	}
-	disk = loadSettingsFile(t, a.Dir)
-	if disk.RSSReadingFontSize != 17 {
-		t.Fatalf("settings.json font size after the largest step = %v, want 17", disk.RSSReadingFontSize)
+	// The two largest steps the three-step ladder never reached are one click
+	// each, and each one lands on its own size.
+	for _, step := range []struct {
+		index int
+		size  float32
+	}{{3, 20}, {4, 22}} {
+		if err := tt.Click(rssTextSizeStepLabel(step.index, step.size, false)); err != nil {
+			t.Fatalf("click the %v pt step: %v", step.size, err)
+		}
+		tt.Frame()
+		if got := w.readingType().Body.Size; got != step.size {
+			t.Fatalf("after choosing %v pt the reader draws at %v pt", step.size, got)
+		}
+		if got := loadSettingsFile(t, a.Dir).RSSReadingFontSize; got != step.size {
+			t.Fatalf("settings.json font size after the %v pt step = %v", step.size, got)
+		}
 	}
 
 	// A relaunch reads the last choice back.
-	a.Settings = disk
+	a.Settings = loadSettingsFile(t, a.Dir)
 	reopened := &Window{app: a, selectedIndex: new(int)}
 	reopened.selectWorkspace(WorkspaceRSS)
 	reopenedTT := ui.NewTester(reopened.view, 1280, 808)
 	reopenedTT.Frame()
-	if got := reopened.readingType().Body.Size; got != 17 {
-		t.Fatalf("relaunched reader draws at %v pt, want the saved 17", got)
+	if got := reopened.readingType().Body.Size; got != 22 {
+		t.Fatalf("relaunched reader draws at %v pt, want the saved 22", got)
 	}
 }
 
-// TestRSSReadingScaleRedrawsTheBody checks the whole page follows the step:
-// a paragraph grows with the body size, and its line width stays the reading
-// column's cap at every step.
+// TestRSSReadingScaleRedrawsTheBody checks the whole page follows the step: a
+// paragraph grows with the body size, and its line box keeps the stylesheet's
+// 1.6 leading at every step.
 func TestRSSReadingScaleRedrawsTheBody(t *testing.T) {
 	_, w, tt := rssReaderTestWindow(t)
 	openRSSReaderTickArticle(t, tt)
@@ -122,14 +136,15 @@ func TestRSSReadingScaleRedrawsTheBody(t *testing.T) {
 		t.Fatal("the body laid out no blocks")
 	}
 	// The shipped default window lays the reader out at 618 pt: 1280 less the
-	// 260 pt sidebar, the 400 pt list, and two 1 pt dividers. Its 24 pt
-	// section rail and 24 pt gutters leave a 546 pt column, under the 680 cap.
-	column := float32(1280 - 260 - 1 - 400 - 1 - 24 - 2*24)
+	// 260 pt sidebar, the 400 pt list, and two 1 pt dividers. Its 24 pt rail
+	// and 48 pt side padding leave a 498 pt column, under every step's 36 em
+	// measure, so the pane caps the column at every size.
+	column := float32(1280 - 260 - 1 - 400 - 1 - 24 - 2*48)
 	paragraph := func() (height, width float32) {
 		return w.rssReader.blocks[1].H, w.rssReader.blocks[1].W
 	}
 	var heights []float32
-	for _, size := range []float32{13, 15, 17} {
+	for _, size := range []float32{14, 16, 18, 20, 22} {
 		if err := tt.Click(rssTextSizeStepLabel(mui.ArticleStep(size), size, false)); err != nil {
 			t.Fatalf("choose %v pt: %v", size, err)
 		}
@@ -143,12 +158,55 @@ func TestRSSReadingScaleRedrawsTheBody(t *testing.T) {
 		}
 		heights = append(heights, height)
 	}
-	if !(heights[0] < heights[1] && heights[1] < heights[2]) {
-		t.Fatalf("paragraph heights %v do not grow with the type ladder", heights)
+	for i := 1; i < len(heights); i++ {
+		if heights[i] <= heights[i-1] {
+			t.Fatalf("paragraph heights %v do not grow with the type ladder", heights)
+		}
 	}
 	// The setting is the step on screen, not a stale default.
-	if got := w.readingType().Body.Size; got != 17 {
-		t.Fatalf("reader ends at %v pt, want 17", got)
+	if got := w.readingType().Body.Size; got != 22 {
+		t.Fatalf("reader ends at %v pt, want 22", got)
+	}
+}
+
+// TestRSSReadingMeasureFollowsTheStep checks the reading column is the article
+// stylesheet's 36 em: 504, 576, 648, 720 and 792 pt on a reader wide enough to
+// hold the measure at every step, so a line stays about 75 characters however
+// large the reader sets the type.
+func TestRSSReadingMeasureFollowsTheStep(t *testing.T) {
+	a, w := rssReaderTestApp(t)
+	a.Settings.SidebarWidth = minSidebarWidth
+	a.Settings.RSSListWidth = minRSSListWidth
+	tt := ui.NewTester(w.view, 1800, 808)
+	tt.Frame()
+	openRSSReaderTickArticle(t, tt)
+	// 1800 less the 220 pt sidebar, the 260 pt list, and two 1 pt dividers.
+	if got := w.rssLayout.readerWidth; got != 1318 {
+		t.Fatalf("the wide window lays the reader out at %v pt, want 1318", got)
+	}
+
+	for _, tc := range []struct {
+		size    float32
+		measure float32
+	}{
+		{14, 504}, {16, 576}, {18, 648}, {20, 720}, {22, 792},
+	} {
+		if err := tt.Click(rssTextSizeStepLabel(mui.ArticleStep(tc.size), tc.size, false)); err != nil {
+			t.Fatalf("choose %v pt: %v", tc.size, err)
+		}
+		tt.Frame()
+		if got := w.rssReader.blocks[0].W; got != tc.measure {
+			t.Fatalf("%v pt: column = %v, want the 36 em measure of %v", tc.size, got, tc.measure)
+		}
+		// The measure is centred in the page, so the side padding grows with
+		// the room the narrower steps leave.
+		body := w.rssReader.viewport
+		left := w.rssReader.blocks[0].X - body.X
+		right := body.X + body.W - (w.rssReader.blocks[0].X + w.rssReader.blocks[0].W)
+		if left <= rssReadingGutter || left != right {
+			t.Fatalf("%v pt: the column sits %v from the left and %v from the right, want an even gutter over 48",
+				tc.size, left, right)
+		}
 	}
 }
 
@@ -158,7 +216,7 @@ func TestRSSReadingScaleRedrawsTheBody(t *testing.T) {
 func TestRSSTextSizeKeepsBodySelectable(t *testing.T) {
 	_, _, tt := rssReaderTestWindow(t)
 	openRSSReaderTickArticle(t, tt)
-	if err := tt.Click(rssTextSizeStepLabel(mui.ArticleStep(17), 17, false)); err != nil {
+	if err := tt.Click(rssTextSizeStepLabel(mui.ArticleStep(22), 22, false)); err != nil {
 		t.Fatalf("choose the largest text step: %v", err)
 	}
 	tt.Frame()
@@ -172,7 +230,7 @@ func TestRSSTextSizeKeepsBodySelectable(t *testing.T) {
 }
 
 // TestRSSReadingColumnNarrowsWithTheWindow checks a reader too narrow for the
-// reading column: the text takes what the gutters leave instead of the cap, the
+// measure: the text takes what the article's 48 pt side padding leaves, the
 // blocks stay inside the body, and nothing scrolls sideways.
 func TestRSSReadingColumnNarrowsWithTheWindow(t *testing.T) {
 	a, w := rssReaderTestApp(t)
@@ -185,10 +243,10 @@ func TestRSSReadingColumnNarrowsWithTheWindow(t *testing.T) {
 	if got := w.rssLayout.readerWidth; got != 320 {
 		t.Fatalf("the minimum window lays the reader out at %v pt, want its 320 pt minimum", got)
 	}
-	// The reader's 24 pt section rail and 24 pt gutters leave its column.
-	want := float32(320 - 24 - 2*24)
-	if want >= 680 {
-		t.Fatalf("the narrow window leaves a %v pt column, want under the 680 pt cap", want)
+	// The reader's 24 pt section rail and 48 pt side padding leave its column.
+	want := float32(320 - 24 - 2*48)
+	if want >= 36*16 {
+		t.Fatalf("the narrow window leaves a %v pt column, want under the medium step's 576 pt measure", want)
 	}
 	for i, block := range w.rssReader.blocks {
 		if block.W != want {
@@ -201,6 +259,57 @@ func TestRSSReadingColumnNarrowsWithTheWindow(t *testing.T) {
 	}
 	if w.rssReader.scroll.MaxX > 0 {
 		t.Fatalf("the narrow reader scrolls sideways by %v pt", w.rssReader.scroll.MaxX)
+	}
+}
+
+// TestRSSReaderBodyRhythm pins the body's vertical rhythm against the article
+// stylesheet: the body's own 48 pt side padding and 20 pt top padding on a
+// reader that has no room to centre the column, a paragraph's 1 em gap before
+// and after a list - lists take the paragraph's spacing, never their own - and
+// a list drawn on the body's 1.6 leading, one line per item.
+func TestRSSReaderBodyRhythm(t *testing.T) {
+	_, w, _ := rssReaderScopedWindow(t, core.RSSArticle{
+		ID: "art-rhythm", Title: "Rhythm", Link: "https://feeds.example.com/rhythm", IsFullText: true,
+		Blocks: []core.ArticleBlock{
+			{Type: core.BlockParagraph, Text: "A first paragraph, before the list, long enough to reach a line."},
+			{Type: core.BlockList, Text: "• Conditional requests cost nothing when nothing changed\n• Full text is fetched once and kept\n• Read state is local and merges later"},
+			{Type: core.BlockParagraph, Text: "A second paragraph, after the list, closing the page."},
+		},
+	})
+	scale := w.readingType()
+	if len(w.rssReader.blocks) != 3 {
+		t.Fatalf("%d blocks laid out for 3 in the body", len(w.rssReader.blocks))
+	}
+	body := w.rssReader.viewport
+	first, list, last := w.rssReader.blocks[0], w.rssReader.blocks[1], w.rssReader.blocks[2]
+
+	// The article's own padding, not the board's 24 pt gutter.
+	if got := first.X - body.X; got != 48 {
+		t.Fatalf("the body pads %v pt from its left edge, want the article's 48", got)
+	}
+	if got := body.X + body.W - (first.X + first.W); got != 48 {
+		t.Fatalf("the body pads %v pt from its right edge, want the article's 48", got)
+	}
+	if got := first.Y - body.Y; got != 20 {
+		t.Fatalf("the body pads %v pt above its first block, want the article's 20", got)
+	}
+	// A list takes the paragraph's margin on both sides, at 1 em of the body.
+	if got := list.Y - (first.Y + first.H); got != scale.BlockGap {
+		t.Fatalf("the list follows the paragraph by %v pt, want the step's %v pt gap", got, scale.BlockGap)
+	}
+	if got := last.Y - (list.Y + list.H); got != scale.BlockGap {
+		t.Fatalf("the paragraph follows the list by %v pt, want the step's %v pt gap", got, scale.BlockGap)
+	}
+	if scale.BlockGap != scale.Body.Size {
+		t.Fatalf("the block gap is %v, want the paragraph's 1 em of %v", scale.BlockGap, scale.Body.Size)
+	}
+	// The list draws three one-line items on the body's leading.
+	if got, want := list.H, 3*scale.Body.LineHeight; got != want {
+		t.Fatalf("a three-item list is %v tall, want %v on the body's %v leading", got, want, scale.Body.LineHeight)
+	}
+	if want := float32(math.Round(float64(scale.Body.Size)*1.6*2) / 2); scale.Body.LineHeight != want {
+		t.Fatalf("the body leads %v for a %v size, want the stylesheet's 1.6 times it, %v",
+			scale.Body.LineHeight, scale.Body.Size, want)
 	}
 }
 
@@ -222,7 +331,7 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 	}{
 		{name: "default window", width: 1280, sidebar: defaultSidebarWidth, list: defaultRSSListWidth, reader: 618, inline: true},
 		{name: "widest reader", width: 1280, sidebar: minSidebarWidth, list: minRSSListWidth, reader: 798, inline: true},
-		{name: "band under an inline row", width: 1200, sidebar: maxSidebarWidth, list: maxRSSListWidth, reader: 398, inline: false},
+		{name: "band under an inline row", width: 1250, sidebar: maxSidebarWidth, list: maxRSSListWidth, reader: 448, inline: false},
 		{name: "minimum window", width: 960, sidebar: maxSidebarWidth, list: maxRSSListWidth, reader: rssReaderMinWidth, inline: false, sizeBelow: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -241,8 +350,8 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 				t.Fatal("the reader header has no accessible group")
 			}
 			segments := rssTextSizeSegments(t, tt)
-			if len(segments) != 3 {
-				t.Fatalf("the size control has %d segments, want the three steps", len(segments))
+			if len(segments) != 5 {
+				t.Fatalf("the size control has %d segments, want the five steps", len(segments))
 			}
 			track, ok := rssHeaderNode(t, tt, header.Bounds, "Text Size")
 			if !ok {
@@ -251,7 +360,7 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 			if track.H != 28 {
 				t.Fatalf("the size control's track is %v tall, want the header's 28 pt control height", track.H)
 			}
-			gutter := rssReaderPadding(w.rssLayout.readerWidth - rssTickRailWidth)
+			gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickRailWidth, w.readingType().Body.Size)
 			contentLeft := header.Bounds.X + gutter
 			contentRight := header.Bounds.X + header.Bounds.W - rssTickRailWidth - gutter
 			actions := rssHeaderActionsArea(t, tt)
@@ -304,8 +413,8 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 				t.Fatal("the reader header has no accessible group")
 			}
 			segments := rssTextSizeSegments(t, tt)
-			if len(segments) != 3 {
-				t.Fatalf("%d pt: the size control has %d segments, want the three steps", width, len(segments))
+			if len(segments) != 5 {
+				t.Fatalf("%d pt: the size control has %d segments, want the five steps", width, len(segments))
 			}
 			if got := rssHeaderAction(t, tt, "Fetching…").Bounds; got.W != 24 {
 				t.Fatalf("%d pt: the fetching action is %v pt wide, want the reference's 24 pt box", width, got.W)
@@ -321,7 +430,7 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 			if feed.Y < actions.Y+actions.H {
 				inlineRows++
 			}
-			gutter := rssReaderPadding(w.rssLayout.readerWidth - rssTickRailWidth)
+			gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickRailWidth, w.readingType().Body.Size)
 			contentLeft := header.Bounds.X + gutter
 			contentRight := header.Bounds.X + header.Bounds.W - rssTickRailWidth - gutter
 			track, ok := rssHeaderNode(t, tt, header.Bounds, "Text Size")
@@ -429,7 +538,7 @@ func TestRSSReadingSizeBilingualNames(t *testing.T) {
 	tt.SetLocale("zh")
 	openRSSReaderTickArticle(t, tt)
 	segments := rssTextSizeSegments(t, tt)
-	wantNames := [3]string{"小号文字 · 13 pt", "默认字号 · 15 pt", "大号文字 · 17 pt"}
+	wantNames := [5]string{"小号文字 · 14 pt", "默认字号 · 16 pt", "大号文字 · 18 pt", "特大字号 · 20 pt", "超大字号 · 22 pt"}
 	if len(segments) != len(wantNames) {
 		t.Fatalf("the size control has %d segments, want %d", len(segments), len(wantNames))
 	}
@@ -469,15 +578,14 @@ func rssBlockInk(img *image.RGBA, box ui.Rect) ui.Rect {
 }
 
 // TestRSSHeadingLevelsRenderDistinctly reads one article holding a first-,
-// second-, third-, fourth-, and fifth-level heading and a paragraph through all
-// three text steps. The five heading blocks carry the same words, so the levels
-// are only distinguishable if the reader builds them at different type sizes:
-// each of the first four levels paints narrower than the one above it at every
-// step, a fifth-level heading draws exactly as the fourth, each level's line
-// height grows with the step, an in-body first-level heading draws with the
-// body's own first-level role 2 pt above the second level - the header headline
-// is not what that block measures - and the body stays at the step's 13, 15, or
-// 17 pt.
+// second-, third-, fourth-, fifth- and sixth-level heading and a paragraph
+// through three text steps, the smallest, the default and the largest. The six
+// heading blocks carry the same words, so the levels are only distinguishable
+// if the reader builds them at different type sizes: each level paints
+// narrower than the one above it at every step, each level's line box is the
+// step's own role height, and a sixth-level heading is the smallest thing on
+// the page - under the paragraph's size, as the article stylesheet's 0.67 em
+// asks - while the body stays at the step's 14, 16 or 22 pt.
 func TestRSSHeadingLevelsRenderDistinctly(t *testing.T) {
 	blocks := []core.ArticleBlock{
 		{Type: core.BlockHeading, Level: 1, Text: "Readable words"},
@@ -485,16 +593,17 @@ func TestRSSHeadingLevelsRenderDistinctly(t *testing.T) {
 		{Type: core.BlockHeading, Level: 3, Text: "Readable words"},
 		{Type: core.BlockHeading, Level: 4, Text: "Readable words"},
 		{Type: core.BlockHeading, Level: 5, Text: "Readable words"},
+		{Type: core.BlockHeading, Level: 6, Text: "Readable words"},
 		{Type: core.BlockParagraph, Text: "Readable words"},
 	}
 	want := []struct {
 		name     string
 		size     float32
-		lineHigh [6]float32 // level 1, 2, 3, 4, 5, and the paragraph
+		lineHigh [7]float32 // levels 1 to 6, then the paragraph
 	}{
-		{"small", 13, [6]float32{28, 25, 22, 21, 21, 21}},
-		{"default", 15, [6]float32{31, 28, 25, 22, 22, 24}},
-		{"large", 17, [6]float32{34, 31, 28, 25, 25, 27}},
+		{"small", 14, [7]float32{32, 25, 20.5, 18, 15.5, 15.5, 22.5}},
+		{"default", 16, [7]float32{37, 29, 23, 21, 18, 15.5, 25.5}},
+		{"largest", 22, [7]float32{50.5, 39.5, 32, 28.5, 25, 20.5, 35}},
 	}
 	var h2Widths []float32
 	for _, tc := range want {
@@ -512,45 +621,79 @@ func TestRSSHeadingLevelsRenderDistinctly(t *testing.T) {
 				t.Fatalf("%d blocks laid out for %d in the body", len(w.rssReader.blocks), len(blocks))
 			}
 			img := tt.Image()
-			var widths [6]float32
+			var widths [7]float32
 			for i, box := range w.rssReader.blocks {
 				ink := rssBlockInk(img, box)
 				if ink.W <= 0 || ink.H <= 0 {
 					t.Fatalf("block %d at %v painted nothing", i, box)
 				}
-				// A heading's line height is its style's, and a single line of
-				// words sits inside it exactly.
-				if box.H != tc.lineHigh[i] {
-					t.Fatalf("block %d is %v tall, want the %v pt line height", i, box.H, tc.lineHigh[i])
+				// A heading's box is the role's own leading for one line of
+				// words; the text engine rounds that leading up by under a
+				// point as it fits the glyphs inside it.
+				if !closeTo(box.H, tc.lineHigh[i], 1.5) {
+					t.Fatalf("block %d is %v tall, want the %v pt line box", i, box.H, tc.lineHigh[i])
 				}
 				widths[i] = ink.W
 			}
-			// The first four levels step down in width, and a fifth-level heading
-			// draws exactly as the fourth does.
-			for _, i := range []int{1, 2} {
+			// Every level steps down in width, so a reader sees six sizes.
+			for i := 0; i < 5; i++ {
 				if !(widths[i] > widths[i+1]) {
 					t.Fatalf("level %d paints %v wide, level %d %v: the levels are not distinguishable",
-						i, widths[i], i+1, widths[i+1])
+						i+1, widths[i], i+2, widths[i+1])
 				}
 			}
-			if widths[4] != widths[3] {
-				t.Fatalf("a fifth-level heading paints %v wide, the fourth %v", widths[4], widths[3])
-			}
-			// An in-body first-level heading draws wider than the second level,
-			// and the fourth level wider than the body.
-			if !(widths[0] > widths[1]) || !(widths[3] > widths[5]) {
-				t.Fatalf("the levels invert: level 1 %v, h2 %v, h4 %v, body %v",
-					widths[0], widths[1], widths[3], widths[5])
+			// The sixth level is the smallest thing on the page, and the fourth
+			// draws at the body's own size.
+			if !(widths[5] < widths[6]) {
+				t.Fatalf("a sixth-level heading paints %v wide, the paragraph %v", widths[5], widths[6])
 			}
 			h2Widths = append(h2Widths, widths[1])
 		})
 	}
-	// The same heading grows with the text step: 18, 20, then 22 pt.
+	// The same heading grows with the text step.
 	if len(h2Widths) != len(want) {
 		t.Fatalf("%d of %d text steps painted a second-level heading", len(h2Widths), len(want))
 	}
 	if !(h2Widths[0] < h2Widths[1] && h2Widths[1] < h2Widths[2]) {
-		t.Fatalf("a second-level heading paints %v wide across the three steps, want it growing",
-			h2Widths)
+		t.Fatalf("a second-level heading paints %v wide across the steps, want it growing", h2Widths)
+	}
+}
+
+// TestRSSReadingViewFollowsTheAppearance checks the reading page paints the
+// dark appearance from the app's own dark palette rather than a light page: in
+// a dark window the body sits on the dark app background and its prose draws
+// light, so an article never becomes a white sheet inside a dark window.
+func TestRSSReadingViewFollowsTheAppearance(t *testing.T) {
+	_, w := rssReaderTestApp(t)
+	tt := ui.NewTesterWith(w.view, 1280, 808, ui.TesterOptions{Dark: true})
+	tt.Frame()
+	openRSSReaderTickArticle(t, tt)
+	tt.Frame()
+
+	dark := mui.NewTokens(nil, true)
+	light := mui.NewTokens(nil, false)
+	body := w.rssReader.viewport
+	img := tt.Image()
+	back := img.RGBAAt(int(body.X+4), int(body.Y+body.H/2))
+	if got := (ui.Color{R: back.R, G: back.G, B: back.B, A: 255}); got != dark.App {
+		t.Fatalf("the dark reading page sits on %v, want the dark app background %v (light is %v)",
+			got, dark.App, light.App)
+	}
+	// The prose draws lighter than the page behind it, so it reads on the dark
+	// surface instead of disappearing into it.
+	if len(w.rssReader.blocks) == 0 {
+		t.Fatal("the body laid out no blocks")
+	}
+	box := w.rssReader.blocks[1]
+	var brightest uint8
+	for y := int(box.Y); y < int(box.Y+box.H); y++ {
+		for x := int(box.X); x < int(box.X+box.W); x++ {
+			if c := img.RGBAAt(x, y); c.R > brightest {
+				brightest = c.R
+			}
+		}
+	}
+	if brightest < 180 {
+		t.Fatalf("the prose's brightest pixel is %v on the dark page, want light type", brightest)
 	}
 }

@@ -1,6 +1,10 @@
 package ui
 
-import "github.com/egoist/mygo/ui"
+import (
+	"math"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // SFFont is the app's default family: the system font, which is SF Pro on
 // macOS with the matching CJK face for Han text. No custom font is loaded.
@@ -88,67 +92,75 @@ var (
 	EmptyTitle = TextStyle{Size: 15, LineHeight: 20, Weight: Semibold}
 	// EmptyBody is an empty state's explanation.
 	EmptyBody = TextStyle{Size: 13, LineHeight: 18, Weight: Regular}
-	// ArticleTitle is the reading view's article headline at the middle body
-	// step; ArticleTypeForSize gives the headline of either other step. It is
-	// the page header's role, never an in-body heading: the headline is its own
-	// per-rung role outside the body's heading table, the small and default
-	// steps share 21 pt and the large step carries 27 pt.
-	ArticleTitle = TextStyle{Size: 21, LineHeight: 27, Weight: Semibold, Tracking: -0.2}
-	// ArticleHeading1 is a first-level heading inside a reading view's body, at
-	// the middle body step: the second level's size plus 2 pt at the same
-	// leading ratio, rounded to the point, and the largest of the body's four
-	// heading roles.
-	ArticleHeading1 = TextStyle{Size: 22, LineHeight: 31, Weight: Semibold, Tracking: -0.1}
-	// ArticleHeading2 is a second-level heading inside a reading view's body,
-	// at the middle body step.
-	ArticleHeading2 = TextStyle{Size: 20, LineHeight: 28, Weight: Semibold, Tracking: -0.1}
-	// ArticleHeading3 is a third-level heading inside a reading view's body,
-	// at the middle body step: the level the published scale drew before the
-	// section levels split apart.
-	ArticleHeading3 = TextStyle{Size: 18, LineHeight: 25, Weight: Semibold, Tracking: -0.1}
-	// ArticleHeading4 is a fourth-level heading and every level under it, at
-	// the middle body step: one step above the body, never at it.
-	ArticleHeading4 = TextStyle{Size: 16, LineHeight: 22, Weight: Semibold, Tracking: -0.1}
-	// ArticleBody is long-form reading copy, a step larger and looser than
-	// Body so the reading column stays comfortable over a long article.
-	ArticleBody = TextStyle{Size: 15, LineHeight: 24, Weight: Regular}
-	// ArticleQuote is a pull quote in a reading view's body.
-	ArticleQuote = TextStyle{Size: 15, LineHeight: 24, Weight: Regular}
-	// ArticleCode is a code block in a reading view's body.
-	ArticleCode = TextStyle{Family: MonoFont, Size: 13, LineHeight: 20, Weight: Regular}
+	// The reading view's roles follow the article stylesheet the reader is
+	// aligned to: the headline at 1.85 em of the body, the six in-body heading
+	// levels at 2, 1.5, 1.17, 1, 0.83 and 0.67 em, body and quote at 1 em, and
+	// code at 0.9375 em in the mono face. The tokens below pin the default
+	// (medium) step, 16 pt; ArticleTypeForSize builds the whole page for any of
+	// the five offered steps, and every size is rounded to the half point.
+	//
+	// ArticleTitle is the page header's headline, never an in-body heading. It
+	// sits between the body's first and second levels at every step, so a feed
+	// that repeats its title as an in-body h1 draws above it and an h2 below.
+	ArticleTitle = TextStyle{Size: 29.5, LineHeight: 34, Weight: Semibold, Tracking: -0.2}
+	// ArticleHeading1 is a first-level heading inside a reading view's body.
+	ArticleHeading1 = TextStyle{Size: 32, LineHeight: 37, Weight: Semibold}
+	// ArticleHeading2 is a second-level heading inside a reading view's body.
+	ArticleHeading2 = TextStyle{Size: 24, LineHeight: 29, Weight: Semibold}
+	// ArticleHeading3 is a third-level heading inside a reading view's body.
+	ArticleHeading3 = TextStyle{Size: 18.5, LineHeight: 23, Weight: Semibold}
+	// ArticleHeading4 is a fourth-level heading inside a reading view's body:
+	// at the stylesheet's 1 em it draws at the body's own size.
+	ArticleHeading4 = TextStyle{Size: 16, LineHeight: 21, Weight: Semibold}
+	// ArticleHeading5 is a fifth-level heading inside a reading view's body,
+	// under the body's size as the stylesheet's 0.83 em asks.
+	ArticleHeading5 = TextStyle{Size: 13.5, LineHeight: 18, Weight: Semibold}
+	// ArticleHeading6 is a sixth-level heading inside a reading view's body:
+	// the smallest level, held at the type scale's 11 pt floor.
+	ArticleHeading6 = TextStyle{Size: 11, LineHeight: 15.5, Weight: Semibold}
+	// ArticleBody is long-form reading copy: the body's own 1 em size on the
+	// stylesheet's 1.6 leading, so a long article reads loosely.
+	ArticleBody = TextStyle{Size: 16, LineHeight: 25.5, Weight: Regular}
+	// ArticleQuote is a pull quote in a reading view's body, at the body's size.
+	ArticleQuote = TextStyle{Size: 16, LineHeight: 25.5, Weight: Regular}
+	// ArticleCode is a code block in a reading view's body, a notch under the
+	// body in the mono face.
+	ArticleCode = TextStyle{Family: MonoFont, Size: 15, LineHeight: 21.5, Weight: Regular}
 	// MonospacePath is a file path in the settings window.
 	MonospacePath = TextStyle{Family: MonoFont, Size: 11.5, LineHeight: 16, Weight: Regular}
 )
 
 // ArticleType is the reading view's whole type scale for one body size: the
-// headline, the four body heading levels, body, quote, and code roles, and the
+// headline, the six body heading levels, body, quote, and code roles, and the
 // vertical rhythm the step sets. The body's size is the step, and one value
 // carries the whole page, so a size change never leaves a role or a gap at the
 // old step.
 type ArticleType struct {
 	Title TextStyle
-	// Heading1 through Heading4 are the headings inside the body: first level,
-	// second level, third level, and fourth level and below. Heading1 is never
-	// the article's headline, which is Title; the headline a feed supplies as
-	// content draws with Heading1, and the ArticleHeading tokens pin the sizes.
+	// Heading1 through Heading6 are the headings inside the body, one role per
+	// level. Heading1 is never the article's headline, which is Title; the
+	// headline a feed supplies as content draws with Heading1, and the
+	// ArticleHeading tokens pin the sizes at the default step.
 	Heading1 TextStyle
 	Heading2 TextStyle
 	Heading3 TextStyle
 	Heading4 TextStyle
+	Heading5 TextStyle
+	Heading6 TextStyle
 	Body     TextStyle
 	Quote    TextStyle
 	Code     TextStyle
-	// BlockGap is the space between the body's blocks, and HeadingGap the
-	// extra lead-in a section heading keeps above it.
+	// BlockGap is the space between the body's blocks - a paragraph's own
+	// margin at 1 em of the body, which lists and pictures keep too - and
+	// HeadingGap the extra lead-in a section heading keeps above it.
 	BlockGap   float32
 	HeadingGap float32
 }
 
-// HeadingFor returns the heading role a body block at level draws with: the
-// body's own first level at 1, its second and third at 2 and 3, and the
-// smallest body level for 4 and every deeper one, so no level is left without
-// a role. A level outside 1 to 6 is the caller's to clamp; rssBlock folds it
-// to level 2 before asking.
+// HeadingFor returns the heading role a body block at level draws with, one
+// role per level from 1 to 6, so no level is left without a size of its own. A
+// level outside 1 to 6 is the caller's to clamp; rssBlock folds it to level 2
+// before asking.
 func (a ArticleType) HeadingFor(level int) TextStyle {
 	switch level {
 	case 1:
@@ -157,72 +169,98 @@ func (a ArticleType) HeadingFor(level int) TextStyle {
 		return a.Heading2
 	case 3:
 		return a.Heading3
-	default:
+	case 4:
 		return a.Heading4
+	case 5:
+		return a.Heading5
+	default:
+		return a.Heading6
 	}
 }
 
-// articleTypes is the type ladder, one rung per offered body size. The body
-// grows 2 pt a step with 1.6 times its size for a line (21, 24, 27), and the
-// code block a step under the body so code never shouts beside prose. The
-// middle rung is the published Article tokens.
-//
-// The four body heading levels are a hand-set table rather than ratios of the
-// body: the chosen sizes are exact (22/31, 20/28, 18/25, 16/22 at the default
-// step), the first level is the second level's size plus 2 pt, and each of the
-// default and large steps keeps every level 2 pt under the one above, while the
-// small one runs 20, 18, 16, 15, so its bottom gap is 1 pt. Each level's line
-// height is the default step's own ratio of its size, rounded, so a wrapped
-// heading keeps its leading as the reader enlarges the text. The headline is
-// its own per-rung role outside that table: the small and default steps share
-// 21 pt and the large step carries 27 pt, so the article's title is never one
-// of the body's heading levels.
+// articleTypes is the type ladder, one rung per offered body size: the
+// stylesheet's five steps, 14, 16, 18, 20 and 22 pt, the default (medium) one
+// in the middle of a reader's choice though not of the list. Every rung is
+// built from one body size by articleRung, so a step is defined once and no
+// role can be left at another step's size.
 var articleTypes = [...]ArticleType{
-	{
-		Title:      TextStyle{Size: 21, LineHeight: 27, Weight: Semibold, Tracking: -0.2},
-		Heading1:   TextStyle{Size: 20, LineHeight: 28, Weight: Semibold, Tracking: -0.1},
-		Heading2:   TextStyle{Size: 18, LineHeight: 25, Weight: Semibold, Tracking: -0.1},
-		Heading3:   TextStyle{Size: 16, LineHeight: 22, Weight: Semibold, Tracking: -0.1},
-		Heading4:   TextStyle{Size: 15, LineHeight: 21, Weight: Semibold, Tracking: -0.1},
-		Body:       TextStyle{Size: 13, LineHeight: 21, Weight: Regular},
-		Quote:      TextStyle{Size: 13, LineHeight: 21, Weight: Regular},
-		Code:       TextStyle{Family: MonoFont, Size: 11.5, LineHeight: 17, Weight: Regular},
-		BlockGap:   Space(3),
-		HeadingGap: Space(1.5),
-	},
-	{
-		Title:      ArticleTitle,
-		Heading1:   ArticleHeading1,
-		Heading2:   ArticleHeading2,
-		Heading3:   ArticleHeading3,
-		Heading4:   ArticleHeading4,
-		Body:       ArticleBody,
-		Quote:      ArticleQuote,
-		Code:       ArticleCode,
-		BlockGap:   Space(4),
-		HeadingGap: Space(2),
-	},
-	{
-		Title:      TextStyle{Size: 27, LineHeight: 34, Weight: Semibold, Tracking: -0.2},
-		Heading1:   TextStyle{Size: 24, LineHeight: 34, Weight: Semibold, Tracking: -0.1},
-		Heading2:   TextStyle{Size: 22, LineHeight: 31, Weight: Semibold, Tracking: -0.1},
-		Heading3:   TextStyle{Size: 20, LineHeight: 28, Weight: Semibold, Tracking: -0.1},
-		Heading4:   TextStyle{Size: 18, LineHeight: 25, Weight: Semibold, Tracking: -0.1},
-		Body:       TextStyle{Size: 17, LineHeight: 27, Weight: Regular},
-		Quote:      TextStyle{Size: 17, LineHeight: 27, Weight: Regular},
-		Code:       TextStyle{Family: MonoFont, Size: 15, LineHeight: 23, Weight: Regular},
-		BlockGap:   Space(5),
-		HeadingGap: Space(2.5),
-	},
+	articleRung(14),
+	articleRung(16),
+	articleRung(18),
+	articleRung(20),
+	articleRung(22),
+}
+
+// The reading view's ratios, in em of the body, as the article stylesheet the
+// reader follows sets them: the headline at 1.85, the six in-body heading
+// levels at 2, 1.5, 1.17, 1, 0.83 and 0.67, the code block at 0.9375, a
+// paragraph's margin at 1, and the extra lead above a section heading at half
+// of that.
+const (
+	articleTitleEm  float32 = 1.85
+	articleH1Em     float32 = 2
+	articleH2Em     float32 = 1.5
+	articleH3Em     float32 = 1.17
+	articleH4Em     float32 = 1
+	articleH5Em     float32 = 0.83
+	articleH6Em     float32 = 0.67
+	articleCodeEm   float32 = 0.9375
+	articleBodyLead float32 = 1.6
+	articleGapEm    float32 = 1
+	articleLeadEm   float32 = 0.5
+)
+
+// articleRung builds one step's whole page from its body size: each role is
+// its em ratio of the body with its own leading ratio, both rounded to the
+// half point the reader lays out with, and no heading under the type scale's
+// 11 pt floor, so the smallest levels stay legible at the smallest step.
+func articleRung(body float32) ArticleType {
+	heading := func(em, lead float32) TextStyle {
+		size := articleEm(body, em)
+		return TextStyle{Size: size, LineHeight: roundHalf(size * lead), Weight: Semibold}
+	}
+	titleSize := articleEm(body, articleTitleEm)
+	bodySize := roundHalf(body)
+	codeSize := articleEm(body, articleCodeEm)
+	return ArticleType{
+		Title:      TextStyle{Size: titleSize, LineHeight: roundHalf(titleSize * 1.15), Weight: Semibold, Tracking: -0.2},
+		Heading1:   heading(articleH1Em, 1.15),
+		Heading2:   heading(articleH2Em, 1.2),
+		Heading3:   heading(articleH3Em, 1.25),
+		Heading4:   heading(articleH4Em, 1.3),
+		Heading5:   heading(articleH5Em, 1.35),
+		Heading6:   heading(articleH6Em, 1.4),
+		Body:       TextStyle{Size: bodySize, LineHeight: roundHalf(bodySize * articleBodyLead), Weight: Regular},
+		Quote:      TextStyle{Size: bodySize, LineHeight: roundHalf(bodySize * articleBodyLead), Weight: Regular},
+		Code:       TextStyle{Family: MonoFont, Size: codeSize, LineHeight: roundHalf(codeSize * 1.4286), Weight: Regular},
+		BlockGap:   roundHalf(bodySize * articleGapEm),
+		HeadingGap: roundHalf(bodySize * articleLeadEm),
+	}
+}
+
+// articleEm is one role's size in em of the body, rounded to the half point
+// and never under the type scale's 11 pt floor.
+func articleEm(body, em float32) float32 {
+	return max(roundHalf(body*em), 11)
+}
+
+// roundHalf rounds v to the nearest half point, the reader's layout step.
+func roundHalf(v float32) float32 {
+	return float32(math.Round(float64(v)*2) / 2)
 }
 
 // ArticleSizes are the body sizes the reading view offers, smallest first,
 // read from the ladder so a step is defined once, and DefaultArticleSize is
-// the middle one, where a reader starts.
+// the medium step a reader starts on: the stylesheet's default, not the middle
+// rung of the five.
 var (
 	ArticleSizes       = articleSizes()
-	DefaultArticleSize = ArticleSizes[len(ArticleSizes)/2]
+	DefaultArticleSize = articleTypes[defaultArticleRung].Body.Size
 )
+
+// defaultArticleRung is the ladder's medium step: 16 pt, the size the article
+// stylesheet gives a reader before they choose.
+const defaultArticleRung = 1
 
 // articleSizes lists the ladder's body sizes, smallest first.
 func articleSizes() []float32 {
@@ -234,7 +272,7 @@ func articleSizes() []float32 {
 }
 
 // ArticleTypeForSize returns the scale of the offered body size nearest size.
-// A size that names no rung, as a first launch's zero does, takes the middle
+// A size that names no rung, as a first launch's zero does, takes the default
 // one, so the reading view always has a whole scale to draw with.
 func ArticleTypeForSize(size float32) ArticleType {
 	return articleTypes[articleStep(size)]
@@ -253,10 +291,10 @@ func ArticleStep(size float32) int {
 }
 
 // articleStep is the rung nearest size. A tie goes to the larger rung, and a
-// size that names nothing, zero or below, takes the middle rung.
+// size that names nothing, zero or below, takes the default rung.
 func articleStep(size float32) int {
 	if size <= 0 {
-		return len(articleTypes) / 2
+		return defaultArticleRung
 	}
 	step, best := 0, absFloat32(articleTypes[0].Body.Size-size)
 	for i := 1; i < len(articleTypes); i++ {
