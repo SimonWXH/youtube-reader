@@ -35,6 +35,11 @@ class RssRepository internal constructor(
         return store.saveExtraction(article.feedId, article.id, extracted)
     }
 
+    suspend fun fullTextEnabled(feedId: String): Boolean = store.fullTextEnabled(feedId)
+
+    suspend fun setFullTextEnabled(feedId: String, enabled: Boolean): Boolean =
+        store.setFullTextEnabled(feedId, enabled)
+
     suspend fun refresh(feeds: List<SyncedFeed>): RssCacheSnapshot {
         if (feeds.isEmpty()) return store.loadSnapshot(feeds)
         val semaphore = Semaphore(MAX_CONCURRENT_FEEDS)

@@ -51,6 +51,7 @@ import com.simon.youtubereader.data.SyncLoadResult
 import com.simon.youtubereader.data.SyncFileUnreadableException
 import com.simon.youtubereader.data.SyncRepository
 import com.simon.youtubereader.data.SyncSnapshot
+import com.simon.youtubereader.data.FullTextFetchPhase
 import com.simon.youtubereader.data.VideoItem
 import com.simon.youtubereader.ui.rss.ArticleDetailScreen
 import com.simon.youtubereader.ui.rss.RssScreen
@@ -96,6 +97,8 @@ fun AppRoot(
     var destination by rememberSaveable { mutableStateOf(Destination.Videos) }
     var detailVideoId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailArticleId by rememberSaveable { mutableStateOf<String?>(null) }
+    var fullTextPhase by remember { mutableStateOf(FullTextFetchPhase.SETTLED) }
+    var feedFullTextState by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var status by remember { mutableStateOf(Status.Loading) }
     var snapshot by remember { mutableStateOf<SyncSnapshot?>(null) }
     var reason by remember { mutableStateOf<String?>(null) }
@@ -114,6 +117,7 @@ fun AppRoot(
     val saveErrorLabel = stringResource(R.string.error_save_read)
     val syncUnreadableLabel = stringResource(R.string.error_sync_unreadable)
     val rssCacheErrorLabel = stringResource(R.string.error_rss_cache)
+    val fullTextFetchedLabel = stringResource(R.string.full_text_fetched)
     val detailOpen = detailVideoId != null || detailArticleId != null
 
     suspend fun rssCacheOrNull(block: suspend () -> RssCacheSnapshot): RssCacheSnapshot? =
@@ -141,6 +145,11 @@ fun AppRoot(
         when (val result = repository.load()) {
             is SyncLoadResult.Success -> {
                 val snap = result.file.snapshot()
+                scope.launch {
+                    val m = mutableMapOf<String, Boolean>()
+                    for (f in snap.feeds) m[f.id] = rssRepository.fullTextEnabled(f.id)
+                    feedFullTextState = m
+                }
                 snapshot = snap
                 status = Status.Ready
                 reason = null
@@ -296,8 +305,14 @@ fun AppRoot(
                 )
                 Destination.Rss -> RssScreen(
                     state = state,
+                    onToggleFeedFullText = { feedId, enabled ->
+                        feedFullTextState = feedFullTextState + (feedId to enabled)
+                        scope.launch { rssRepository.setFullTextEnabled(feedId, enabled) }
+                    },
+                    feedFullTextEnabled = { feedId -> feedFullTextState.getOrElse(feedId) { true } },
                     onOpenArticle = { id ->
                         detailArticleId = id
+                        fullTextPhase = FullTextFetchPhase.SETTLED
                         if (snapshot?.readArticleIds?.contains(id) != true) {
                             markArticleRead(id, confirm = false)
                         }
@@ -352,6 +367,7 @@ fun AppRoot(
                     if (detailVideoId != null && openVideo == null) detailVideoId = null
                     if (detailArticleId != null && openArticle == null) detailArticleId = null
                 }
+                LaunchedEffect(detailArticleId) { fullTextPhase = FullTextFetchPhase.SETTLED }
 
                 if (openVideo != null) {
                     VideoDetailScreen(
@@ -368,6 +384,20 @@ fun AppRoot(
                         snackbarHostState = snackbarHostState,
                         onBack = { detailArticleId = null },
                         onMarkRead = { markArticleRead(openArticle.id) },
+                        fullTextPhase = fullTextPhase,
+                        onFetchFullText = { art ->
+                            fullTextPhase = FullTextFetchPhase.FETCHING
+                            scope.launch {
+                                val updated = rssRepository.extractAndPersist(art)
+                                if (updated == null) {
+                                    fullTextPhase = FullTextFetchPhase.FAILED
+                                } else {
+                                    fullTextPhase = FullTextFetchPhase.SETTLED
+                                    snackbarHostState.showSnackbar(fullTextFetchedLabel)
+                                    cachedRss = cachedRss.copy(articles = cachedRss.articles.map { if (it.id == updated.id) updated else it })
+                                }
+                            }
+                        },
                     )
                 }
             }

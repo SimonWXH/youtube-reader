@@ -98,4 +98,12 @@
     <string name="settings_device_id">设备 ID</string>
     <string name="sync_folder_selected">同步文件夹已选择</string>
     <string name="sync_folder_not_selected">尚未选择同步文件夹</string>
+
+    <!-- RSS full-text extraction -->
+    <string name="action_fetch_full_text">抓取全文</string>
+    <string name="full_text_fetching">正在抓取…</string>
+    <string name="full_text_failed">全文抓取失败，点击重试</string>
+    <string name="full_text_fetched">已抓取全文</string>
+    <string name="rss_feed_full_text_default">默认抓取全文</string>
+
 </resources>

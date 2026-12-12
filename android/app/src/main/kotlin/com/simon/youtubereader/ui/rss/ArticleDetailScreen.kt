@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.MoreVert
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -56,8 +58,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import android.webkit.WebView
 import com.simon.youtubereader.data.ArticleContentState
+import com.simon.youtubereader.data.FullTextFetchPhase
 import com.simon.youtubereader.ui.rss.ArticleTemplate
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -78,6 +83,8 @@ fun ArticleDetailScreen(
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onMarkRead: () -> Unit,
+    onFetchFullText: (ArticleItem) -> Unit = {},
+    fullTextPhase: FullTextFetchPhase = FullTextFetchPhase.SETTLED,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -97,6 +104,7 @@ fun ArticleDetailScreen(
     val idCopiedLabel = stringResource(R.string.id_copied)
     val linkCopiedLabel = stringResource(R.string.link_copied)
     val linkUnavailableLabel = stringResource(R.string.error_open_link)
+    val fetchingLabel = stringResource(R.string.full_text_fetching)
 
     fun openOriginal() {
         val view = Intent(Intent.ACTION_VIEW, Uri.parse(article.link))
@@ -151,6 +159,28 @@ fun ArticleDetailScreen(
                 enabled = article.link.isNotBlank(),
             ) {
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.action_show_original))
+            }
+            IconButton(
+                onClick = { onFetchFullText(article) },
+                enabled = fullTextPhase != FullTextFetchPhase.FETCHING,
+            ) {
+                when (fullTextPhase) {
+                    FullTextFetchPhase.FETCHING -> CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .semantics { contentDescription = fetchingLabel },
+                        strokeWidth = 2.dp,
+                    )
+                    FullTextFetchPhase.FAILED -> Icon(
+                        Icons.Filled.CloudDownload,
+                        contentDescription = stringResource(R.string.full_text_failed),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                    FullTextFetchPhase.SETTLED -> Icon(
+                        Icons.Filled.CloudDownload,
+                        contentDescription = stringResource(R.string.action_fetch_full_text),
+                    )
+                }
             }
             IconButton(onClick = { showTextSize = true }) {
                 Icon(Icons.Filled.FormatSize, stringResource(R.string.text_size))

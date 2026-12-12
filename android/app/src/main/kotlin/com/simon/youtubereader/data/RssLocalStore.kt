@@ -35,10 +35,12 @@ class RssLocalStore(
 ) {
     private val mutex = Mutex()
     private var loaded: MutableMap<String, FeedCacheEntry>? = null
+    private var feedPrefs: MutableMap<String, Boolean>? = null
 
     suspend fun loadSnapshot(feeds: List<SyncedFeed>): RssCacheSnapshot = withContext(Dispatchers.IO) {
         mutex.withLock {
             val entries = ensureLoaded()
+            ensureLoadedPrefs()
             if (feeds.isNotEmpty() && entries.keys.retainAll(feeds.mapTo(HashSet()) { it.id })) {
                 persistLocked(entries)
             }
@@ -130,8 +132,9 @@ class RssLocalStore(
             val entry = entries[feed.id] ?: continue
             if (entry.lastFetchedAt > lastRefreshedAt) lastRefreshedAt = entry.lastFetchedAt
             val resolvedSource = feedTitleById[feed.id]?.ifBlank { entry.title } ?: entry.title
+            val fullTextOn = fullTextPreference(feed.id)
             for (art in entry.articles) {
-                articles += toArticleItem(entry, art, resolvedSource, feed.readerViewAlwaysEnabled)
+                articles += toArticleItem(entry, art, resolvedSource, fullTextOn)
             }
             val err = entry.lastError
             if (!err.isNullOrBlank()) {
@@ -246,8 +249,34 @@ class RssLocalStore(
             val updated = entry.copy(extracted = entry.extracted + (articleId to stored))
             entries[feedId] = updated
             persistLocked(entries)
-            toArticleItem(updated, article, entry.title, feedReaderViewAlwaysEnabled = false)
+            toArticleItem(updated, article, entry.title, feedReaderViewAlwaysEnabled = fullTextPreference(feedId))
         }
+    }
+
+    suspend fun fullTextEnabled(feedId: String): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            ensureLoadedPrefs()
+            fullTextPreference(feedId)
+        }
+    }
+
+    suspend fun setFullTextEnabled(feedId: String, enabled: Boolean): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val entries = ensureLoaded()
+            ensureLoadedPrefs()[feedId] = enabled
+            persistLocked(entries)
+            true
+        }
+    }
+
+    private fun fullTextPreference(feedId: String): Boolean =
+        feedPrefs?.get(feedId) ?: DEFAULT_FULL_TEXT_ENABLED
+
+    /** The switch lives in the same file as the cache, so reading it loads the file too. */
+    private fun ensureLoadedPrefs(): MutableMap<String, Boolean> {
+        ensureLoaded()
+        if (feedPrefs == null) feedPrefs = LinkedHashMap()
+        return feedPrefs!!
     }
 
     private fun ensureLoaded(): MutableMap<String, FeedCacheEntry> {
@@ -316,11 +345,20 @@ class RssLocalStore(
                         )
                     }
                 }
+                val prefsObj = root.optJSONObject("feedPrefs")
+                if (prefsObj != null) {
+                    val prefs = LinkedHashMap<String, Boolean>()
+                    for (feedId in prefsObj.keys()) {
+                        prefs[feedId] = prefsObj.optBoolean(feedId, DEFAULT_FULL_TEXT_ENABLED)
+                    }
+                    feedPrefs = prefs
+                }
             } catch (_: Exception) {
                 // Corrupt cache is treated as empty; next refresh repopulates it.
             }
         }
         loaded = map
+        if (feedPrefs == null) feedPrefs = LinkedHashMap()
         return map
     }
 
@@ -381,6 +419,13 @@ class RssLocalStore(
         val root = JSONObject()
             .put("schemaVersion", 1)
             .put("feeds", feedsObj)
+        if (feedPrefs?.isNotEmpty() == true) {
+            val prefsObj = JSONObject()
+            for ((feedId, enabled) in feedPrefs!!) {
+                prefsObj.put(feedId, enabled)
+            }
+            root.put("feedPrefs", prefsObj)
+        }
         cacheFile.parentFile?.mkdirs()
         val temp = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
         temp.writeText(root.toString(), Charsets.UTF_8)
@@ -423,5 +468,6 @@ class RssLocalStore(
     companion object {
         const val DEFAULT_MAX_ARTICLES_PER_FEED = 200
         const val CACHE_FILE_NAME = "rss_cache.json"
+        const val DEFAULT_FULL_TEXT_ENABLED = true
     }
 }

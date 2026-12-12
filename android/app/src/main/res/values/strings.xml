@@ -98,4 +98,12 @@
     <string name="settings_device_id">Device ID</string>
     <string name="sync_folder_selected">Sync folder selected</string>
     <string name="sync_folder_not_selected">No sync folder selected</string>
+
+    <!-- RSS full-text extraction -->
+    <string name="action_fetch_full_text">Fetch full text</string>
+    <string name="full_text_fetching">Fetching…</string>
+    <string name="full_text_failed">Full text failed; tap to retry</string>
+    <string name="full_text_fetched">Full text fetched</string>
+    <string name="rss_feed_full_text_default">Fetch full text by default</string>
+
 </resources>

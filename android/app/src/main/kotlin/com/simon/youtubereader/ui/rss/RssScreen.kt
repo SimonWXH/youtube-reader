@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,8 +26,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -34,6 +37,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -62,6 +69,8 @@ fun RssScreen(
     onQueryChange: (String) -> Unit,
     onUnreadOnlyChange: (Boolean) -> Unit,
     onClearFilters: () -> Unit,
+    onToggleFeedFullText: (String, Boolean) -> Unit = { _, _ -> },
+    feedFullTextEnabled: (String) -> Boolean = { true },
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -70,6 +79,7 @@ fun RssScreen(
     val readIds = snapshot?.readArticleIds.orEmpty()
     val articles = state.articles
     val unsupportedFormatLabel = stringResource(R.string.rss_unsupported_format)
+    var showFeeds by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -77,6 +87,12 @@ fun RssScreen(
             actions = {
                 IconButton(onClick = onRefresh, enabled = !state.rssRefreshing) {
                     Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
+                }
+                IconButton(onClick = { showFeeds = true }) {
+                    Icon(
+                        Icons.Filled.Tune,
+                        stringResource(R.string.rss_feed_full_text_default),
+                    )
                 }
             },
             scrollBehavior = scrollBehavior,
@@ -230,6 +246,38 @@ fun RssScreen(
                         item { Spacer(Modifier.height(16.dp)) }
                     }
                 }
+            }
+        }
+    }
+
+    if (showFeeds) {
+        ModalBottomSheet(onDismissRequest = { showFeeds = false }) {
+            Column(Modifier.fillMaxWidth().padding(24.dp)) {
+                Text(stringResource(R.string.rss_feed_full_text_default), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(12.dp))
+                val feeds = state.snapshot?.feeds.orEmpty()
+                if (feeds.isEmpty()) {
+                    Text(
+                        stringResource(R.string.empty_rss_feeds_title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                feeds.forEach { feed ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(feed.title, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = feedFullTextEnabled(feed.id),
+                            onCheckedChange = { onToggleFeedFullText(feed.id, it) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
             }
         }
     }
