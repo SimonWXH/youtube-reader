@@ -1270,10 +1270,21 @@ func mercuryPickSrcsetCandidate(srcset string) string {
 // Images: lazy attributes (report section 4.1)
 // ---------------------------------------------------------------------------
 
-// convertLazyLoadedImages copies a lazy loader's attribute into src or srcset
-// when its value is an HTTP(S) image address. A value carrying a width or
-// density descriptor is only ever used as srcset, which keeps a placeholder
-// src from being replaced by a candidate list.
+// mercuryLazySrcsetAttributes and mercuryLazySourceAttributes are the lazy
+// loader attributes NetNewsWire reads, in the order it trusts them. The order
+// is the rule: a data-srcset beats a data-lazy-src, whichever comes first in
+// the markup.
+var (
+	mercuryLazySrcsetAttributes = []string{"data-lazy-srcset", "data-srcset"}
+	mercuryLazySourceAttributes = []string{"data-lazy-src", "data-src", "data-original"}
+)
+
+// convertLazyLoadedImages rewrites each image's lazy attributes in place the
+// way NetNewsWire's image parser does, through the same pickLazyImageSource
+// rule the feed body parser uses: a lazy srcset is copied into srcset to keep
+// with its chosen candidate in src, a lazy source replaces a placeholder src,
+// and a picture that is only a 1x1 tracking pixel is dropped. JSON values are
+// unwrapped first.
 //
 // Images inside <picture> are left alone: the browser picks from <source>, so a
 // rewritten src would disagree with the picture it belongs to.
@@ -1282,30 +1293,173 @@ func convertLazyLoadedImages(root *xhtml.Node) {
 		if insidePicture(image) {
 			continue
 		}
-		lazySource, lazySrcset := "", ""
+		attrs := map[string]string{}
 		for _, attribute := range image.Attr {
-			value := strings.TrimSpace(unwrapLazyJSON(attribute.Val))
-			if !mercuryHTTPURL.MatchString(value) {
-				continue
-			}
-			switch {
-			case mercurySrcsetValue.MatchString(value):
-				if lazySrcset == "" {
-					lazySrcset = value
-				}
-			case mercuryImageValue.MatchString(value):
-				if lazySource == "" {
-					lazySource = value
-				}
-			}
+			attrs[strings.ToLower(attribute.Key)] = attribute.Val
 		}
-		if lazySource != "" {
-			setAttrOf(image, "src", lazySource)
+		source, srcset := pickLazyImageSource(attrs)
+		if source == "" && srcset == "" && isMercuryTrackingPixel(image) {
+			detachNode(image)
+			continue
 		}
-		if lazySrcset != "" {
-			setAttrOf(image, "srcset", lazySrcset)
+		if srcset != "" {
+			setAttrOf(image, "srcset", srcset)
+		}
+		if source != "" {
+			setAttrOf(image, "src", source)
 		}
 	}
+}
+
+// pickLazyImageSource is the one image rule both the page extractor and the
+// feed body parser use. It returns the address to show and the srcset to
+// keep, trying data-lazy-srcset, data-srcset, data-lazy-src, data-src,
+// data-original, srcset and src in that order; a srcset is reduced to
+// mercuryPickSrcsetCandidate's choice and a 1x1 tracking pixel never counts.
+// A relative address is kept as the last resort, in the same order, so a
+// feed body that only carries one still shows its picture once the base is
+// known; a data: address is never a source.
+func pickLazyImageSource(attrs map[string]string) (source, srcset string) {
+	// An image declared at most 1 px on both axes is a tracking pixel
+	// whatever address it carries; NetNewsWire rejects it before any URL.
+	width, height := parseLeadingInt(attrs["width"]), parseLeadingInt(attrs["height"])
+	if width > 0 && height > 0 && width <= 1 && height <= 1 {
+		return "", ""
+	}
+	// Lazy srcsets first: each is reduced to the one candidate to show.
+	for _, name := range mercuryLazySrcsetAttributes {
+		value := strings.TrimSpace(unwrapLazyJSON(attrs[name]))
+		if !mercuryHTTPURL.MatchString(value) {
+			continue
+		}
+		if candidate := mercuryPickSrcsetCandidate(value); candidate != "" && !isTrackingPixelURL(candidate) {
+			return candidate, value
+		}
+	}
+	// Lazy sources next: the real address under a placeholder src.
+	for _, name := range mercuryLazySourceAttributes {
+		value := strings.TrimSpace(unwrapLazyJSON(attrs[name]))
+		if !mercuryHTTPURL.MatchString(value) || !mercuryImageValue.MatchString(value) {
+			continue
+		}
+		if isTrackingPixelURL(value) {
+			continue
+		}
+		return value, ""
+	}
+	// The image's own srcset, then its src.
+	if value := strings.TrimSpace(unwrapLazyJSON(attrs["srcset"])); mercuryHTTPURL.MatchString(value) {
+		if candidate := mercuryPickSrcsetCandidate(value); candidate != "" && !isTrackingPixelURL(candidate) {
+			return candidate, value
+		}
+	}
+	if value := strings.TrimSpace(unwrapLazyJSON(attrs["src"])); mercuryHTTPURL.MatchString(value) && mercuryImageValue.MatchString(value) && !isTrackingPixelURL(value) {
+		return value, ""
+	}
+	// Nothing absolute: keep the best relative address there is, unless it is
+	// a tracking pixel, so the caller can resolve it against the article base.
+	order := append(append(append([]string{}, mercuryLazySrcsetAttributes...), mercuryLazySourceAttributes...), "srcset", "src")
+	for _, name := range order {
+		value := strings.TrimSpace(unwrapLazyJSON(attrs[name]))
+		if value == "" || strings.HasPrefix(strings.ToLower(value), "data:") {
+			continue
+		}
+		if strings.Contains(name, "srcset") {
+			candidate := mercuryPickSrcsetCandidate(value)
+			if candidate == "" || isTrackingPixelURL(candidate) {
+				continue
+			}
+			keep := ""
+			if candidate != value {
+				keep = value
+			}
+			return candidate, keep
+		}
+		if isTrackingPixelURL(value) {
+			continue
+		}
+		return value, ""
+	}
+	return "", ""
+}
+
+// isMercuryTrackingPixel reports whether an image has no usable source but
+// is itself a 1x1 tracking pixel or placeholder, so the cleaner drops it.
+// A genuine picture under a tracking-looking path still has a source above
+// and is kept.
+func isMercuryTrackingPixel(image *xhtml.Node) bool {
+	attrs := map[string]string{}
+	for _, attribute := range image.Attr {
+		attrs[strings.ToLower(attribute.Key)] = attribute.Val
+	}
+	return trackingPixelAttrs(attrs)
+}
+
+// trackingPixelAttrs reports whether the addresses an image carries are a
+// 1x1 tracking pixel or placeholder: a tracking address, or a declared size
+// of at most 1 px on both axes. Callers only ask once pickLazyImageSource
+// found nothing worth showing.
+func trackingPixelAttrs(attrs map[string]string) bool {
+	if isTrackingPixelURL(attrs["src"]) || isTrackingPixelURL(attrs["srcset"]) {
+		return true
+	}
+	width := parseLeadingInt(attrs["width"])
+	height := parseLeadingInt(attrs["height"])
+	return width > 0 && height > 0 && width <= 1 && height <= 1
+}
+
+// isTrackingPixelURL reports whether an address is a 1x1 tracking pixel or
+// placeholder: a blocked host, a file name like 1x1.png or blank.gif on any
+// host, or a tracking path component on something that is not a photo file.
+// Relative addresses are judged by file name and path alone, so a feed body
+// pixel is caught before its base is known. A data: address is inline
+// content, not a pixel by address, and is left to the declared-size check.
+func isTrackingPixelURL(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		return false
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme == "data" {
+		return false
+	}
+	if scheme != "" && scheme != "http" && scheme != "https" {
+		return true
+	}
+	host := strings.ToLower(parsed.Hostname())
+	path := strings.ToLower(parsed.Path)
+	if host != "" {
+		for _, blocked := range mercuryBlockedImageHosts {
+			if host == blocked || strings.HasSuffix(host, "."+blocked) {
+				return true
+			}
+		}
+	}
+	base := path[strings.LastIndex(path, "/")+1:]
+	extension := ""
+	if dot := strings.LastIndex(base, "."); dot >= 0 {
+		extension = base[dot+1:]
+		base = base[:dot]
+	}
+	for _, name := range mercuryTrackingPixelFileNames {
+		if base == name {
+			return true
+		}
+	}
+	if !mercuryPhotoFileExtensions[extension] {
+		for _, segment := range strings.Split(path, "/") {
+			for _, blocked := range mercuryTrackingPathComponents {
+				if segment == blocked {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func insidePicture(image *xhtml.Node) bool {
@@ -1807,7 +1961,6 @@ var (
 	mercuryAuthorPrefix          = regexp.MustCompile(`(?i)^\s*(posted\s+|written\s+)?by\s*:?\s*`)
 	mercuryHTTPURL               = regexp.MustCompile(`(?i)https?://`)
 	mercuryImageValue            = regexp.MustCompile(`(?i)\.(png|gif|jpe?g)`)
-	mercurySrcsetValue           = regexp.MustCompile(`(?i)\.(png|gif|jpe?g)(\?\S*)?\s*[\d.]+[wx]`)
 	mercurySpacerImageURL        = regexp.MustCompile(`(?i)transparent|spacer|blank`)
 	mercuryPositiveImageURLHints = regexp.MustCompile(`(?i)upload|wp-content|large|photo|wp-image`)
 	mercuryNegativeImageURLHints = regexp.MustCompile(`(?i)spacer|sprite|blank|throbber|gradient|tile|bg|background|icon|social|header|hdr|advert|spinner|loader|loading|default|rating|share|facebook|twitter|theme|promo|ads|wp-includes`)
@@ -1820,6 +1973,14 @@ var (
 		"gravatar.com", "feedburner.com", "doubleclick.net", "google-analytics.com",
 		"scorecardresearch.com", "addthis.com", "sharethis.com",
 	}
+	// mercuryTrackingPixelFileNames are file names, without extension, that
+	// are a tracking pixel or placeholder on any host (NetNewsWire's list).
+	mercuryTrackingPixelFileNames = []string{"1x1", "blank", "pixel", "spacer", "transparent"}
+	// mercuryTrackingPathComponents are path segments of open- and
+	// click-tracking addresses, checked only when the address is not a photo
+	// file: a JPEG under /track/ is a photo, a GIF is a beacon.
+	mercuryTrackingPathComponents = []string{"open", "track"}
+	mercuryPhotoFileExtensions    = map[string]bool{"avif": true, "heic": true, "jpeg": true, "jpg": true, "png": true, "webp": true}
 )
 
 // mercuryParseDate converts a page's date string to RFC 3339 UTC. Mercury keeps

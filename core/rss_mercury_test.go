@@ -381,9 +381,10 @@ func TestMercuryLinksAreAbsolute(t *testing.T) {
 }
 
 func TestMercuryLazyImageConversion(t *testing.T) {
-	// Report 4.1: a lazy attribute whose value is an HTTP(S) image address is
-	// copied into src, a value with a width or density descriptor only ever into
-	// srcset, JSON values are unwrapped, and <picture> children are left alone.
+	// Report 4.1, NetNewsWire's order: a lazy srcset is reduced to its one
+	// candidate in src and kept in full in srcset, a lazy source replaces a
+	// placeholder src, JSON values are unwrapped, and <picture> children are
+	// left alone.
 	root := parseMercuryFragment(t, `<div>
 <img data-src="https://cdn.example.com/lazy.jpg?w=900" alt="lazy">
 <img src="/placeholder.gif" data-srcset="https://cdn.example.com/lazy-560.jpg 560w, https://cdn.example.com/lazy-1120.jpg 1120w" alt="srcset">
@@ -396,8 +397,8 @@ func TestMercuryLazyImageConversion(t *testing.T) {
 	if got := attrOf(images[0], "src"); got != "https://cdn.example.com/lazy.jpg?w=900" {
 		t.Fatalf("data-src image = %q", got)
 	}
-	if got := attrOf(images[1], "src"); got != "/placeholder.gif" {
-		t.Fatalf("srcset-only lazy value replaced src: %q", got)
+	if got := attrOf(images[1], "src"); got != "https://cdn.example.com/lazy-1120.jpg" {
+		t.Fatalf("data-srcset image src = %q, want its picked candidate", got)
 	}
 	wantSrcset := "https://cdn.example.com/lazy-560.jpg 560w, https://cdn.example.com/lazy-1120.jpg 1120w"
 	if got := attrOf(images[1], "srcset"); got != wantSrcset {
@@ -628,8 +629,14 @@ func TestExtractArticleChineseHentreyPage(t *testing.T) {
 	if !strings.Contains(article.Content, "本地提取的难点不在抓取") {
 		t.Fatalf("content lost the article:\n%s", article.Content)
 	}
-	if !strings.Contains(article.Content, `src="https://sspai.example.com/p/post-a1b2/images/2026/12/flow.png"`) {
-		t.Fatalf("relative image was not resolved against the base href:\n%s", article.Content)
+	// The srcset candidate wins src by NetNewsWire's order (the 2x CDN
+	// address); the relative 1x candidate is still resolved against the
+	// base href inside the kept srcset.
+	if !strings.Contains(article.Content, `src="https://cdn.sspai.example.com/2026/12/flow@2x.png"`) {
+		t.Fatalf("srcset candidate was not picked into src:\n%s", article.Content)
+	}
+	if !strings.Contains(article.Content, `https://sspai.example.com/p/post-a1b2/images/2026/12/flow.png 1x`) {
+		t.Fatalf("relative srcset candidate was not resolved against the base href:\n%s", article.Content)
 	}
 	if strings.Contains(article.Content, "信息流") || strings.Contains(article.Content, "阅读器的排版") {
 		t.Fatalf("content kept navigation or related links:\n%s", article.Content)
