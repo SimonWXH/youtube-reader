@@ -39,10 +39,50 @@ class ArticleTemplateTest {
         assertTrue(doc.contains("max-width: 36em"))
         assertTrue(doc.contains("line-height: 1.6"))
         assertTrue(doc.contains("padding-inline-start: 15px"))
-        assertTrue(doc.contains("border-inline-start: 3px"))
+        assertTrue(doc.contains("border-inline-start: 3px solid var(--accent)"))
         assertTrue(doc.contains("font-size: 0.9375em"))
         assertTrue(doc.contains("padding: 8px 11px"))
         assertTrue(doc.contains("prefers-color-scheme: dark"))
+    }
+
+    @Test
+    fun headingScaleMatchesTheSharedArticleRatios() {
+        val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
+        assertTrue(doc.contains("h1 { font-size: 2em; line-height: 1.15"))
+        assertTrue(doc.contains("h2 { font-size: 1.5em; line-height: 1.2"))
+        assertTrue(doc.contains("h3 { font-size: 1.17em; line-height: 1.25"))
+        assertTrue(doc.contains("h4 { font-size: 1em; line-height: 1.3"))
+        assertTrue(doc.contains("h5 { font-size: max(0.83em, 11px)"))
+        assertTrue(doc.contains("h6 { font-size: max(0.67em, 11px)"))
+    }
+
+    @Test
+    fun bothColourSchemesCarryTheProjectTokens() {
+        val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
+        assertTrue(doc.contains("--bg: #f7f7f5"))
+        assertTrue(doc.contains("--text: #1f2023"))
+        assertTrue(doc.contains("--accent: #2f6699"))
+        assertTrue(doc.contains("--bg: #191a1c"))
+        assertTrue(doc.contains("--text: #f2f2f3"))
+        assertTrue(doc.contains("--accent: #7fb1e8"))
+        assertTrue(doc.contains("--accent-soft: #26384c"))
+        assertTrue(doc.contains("--surface-alt: #2c2e33"))
+        assertTrue(doc.contains("--border: #3a3d43"))
+        // No scheme-specific colour may bypass the token layer.
+        for (literal in listOf("#eee", "#333", "lightgray", "dimgray", "#dcdcdc", "#1c1c1e")) {
+            assertTrue("$literal must not bypass the tokens", !doc.contains(literal))
+        }
+    }
+
+    @Test
+    fun structuredElementsUseTheTokens() {
+        val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
+        assertTrue(doc.contains("a { color: var(--accent)"))
+        assertTrue(doc.contains("th { background: var(--surface-alt)"))
+        assertTrue(doc.contains("figcaption {"))
+        assertTrue(doc.contains("color: var(--muted); text-align: center"))
+        assertTrue(doc.contains(".footnote { background: var(--accent-soft)"))
+        assertTrue(doc.contains("border-top: 1px solid var(--border)"))
     }
 
     @Test
@@ -50,8 +90,22 @@ class ArticleTemplateTest {
         val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
         assertTrue(doc.contains("max-width: 100%"))
         assertTrue(doc.contains("height: auto"))
-        assertTrue(doc.contains("max-height: 192px"))
+        assertTrue(doc.contains("max-height: 560px"))
         assertTrue(doc.contains("object-fit: contain"))
         assertTrue(doc.contains("display: block"))
+    }
+
+    @Test
+    fun imagesWithoutDeclaredDimensionsReserveAPlaceholderBox() {
+        val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
+        assertTrue(doc.contains("img:not([width]):not([height]) { aspect-ratio: auto 16 / 9; }"))
+        assertTrue(doc.contains("background: var(--surface-alt)"))
+    }
+
+    @Test
+    fun embedsKeepTheSixteenByNineWrapper() {
+        val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
+        assertTrue(doc.contains(".embed-wrap {"))
+        assertTrue(doc.contains("aspect-ratio: 16 / 9 !important"))
     }
 }
