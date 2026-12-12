@@ -41,6 +41,16 @@ internal class HtmlNode(
         parent = null
     }
 
+    fun replaceWith(replacement: HtmlNode) {
+        val host = parent ?: return
+        val at = host.children.indexOf(this)
+        if (at < 0) return
+        replacement.detach()
+        replacement.parent = host
+        host.children[at] = replacement
+        parent = null
+    }
+
     /** All descendant elements in document order, excluding this node. */
     fun descendants(): List<HtmlNode> {
         val out = ArrayList<HtmlNode>()

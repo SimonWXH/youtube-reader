@@ -256,6 +256,7 @@ object MercuryExtractor {
 
         // 3. Make links absolute; <base href> already won via [base].
         makeLinksAbsolute(candidate, base)
+        convertYouTubeLinksToEmbeds(candidate)
 
         // 4. Mark keep-list embeds (youtube/vimeo/reddit/same-host iframes).
         markToKeep(candidate, url)
@@ -288,6 +289,29 @@ object MercuryExtractor {
         // 10. Attribute whitelist.
         cleanAttributes(candidate)
         return candidate
+    }
+
+    /** Replacement iframe built from a YouTube watch or short link, or null. */
+    private fun embedFor(href: String): HtmlNode? {
+        val src = ArticleHtmlSanitizer.privacyEnhancedEmbedUrl(href) ?: return null
+        return HtmlNode("iframe").apply {
+            attrs["src"] = src
+            attrs["width"] = "560"
+            attrs["height"] = "315"
+            attrs["title"] = "YouTube video"
+            attrs["loading"] = "lazy"
+            attrs["allowfullscreen"] = ""
+        }
+    }
+
+    /** Turns standalone YouTube links into privacy-enhanced embeds before junk cleaning. */
+    internal fun convertYouTubeLinksToEmbeds(candidate: HtmlNode) {
+        for (node in selfAndDescendants(candidate).filter { it.tag == "a" }) {
+            val href = node.attrs["href"]?.trim().orEmpty()
+            val embed = embedFor(href) ?: continue
+            embed.attrs["class"] = KEEP_CLASS
+            node.replaceWith(embed)
+        }
     }
 
     internal fun makeLinksAbsolute(candidate: HtmlNode, base: String) {
@@ -816,12 +840,15 @@ object MercuryExtractor {
 
     private val WHITELIST_ATTRS = setOf(
         "src", "srcset", "sizes", "type", "href", "class", "id", "alt", "xlink:href", "width", "height",
+        "title", "loading", "allowfullscreen",
     )
 
     private val KEEP_IFRAME_PREFIXES = listOf(
         "https://www.youtube.com",
         "https://www.youtube-nocookie.com",
         "http://www.youtube.com",
+        "https://m.youtube.com",
+        "https://youtu.be",
         "https://player.vimeo",
         "http://player.vimeo",
         "https://www.redditmedia.com",

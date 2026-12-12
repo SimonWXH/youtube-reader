@@ -9,9 +9,11 @@ import java.net.URI
  *
  * Policy is allowlist-first: only [ALLOWED_TAGS] survive, each with its own
  * attribute allowlist, and only http/https (plus mailto/tel/fragment for
- * links) URLs survive resolution against the base URL. Everything else is
- * either unwrapped (unknown tags keep their text) or dropped with its subtree
- * (script, style, form, iframe off the keep list, svg, and friends).
+ * links) URLs survive resolution against the base URL. YouTube watch/short
+ * iframes are rewritten to privacy-enhanced embeds, and only playable
+ * YouTube or Vimeo iframes survive. Everything else is either unwrapped
+ * (unknown tags keep their text) or dropped with its subtree
+ * (script, style, form, unsupported iframe, svg, and friends).
  * Author styling attributes - `style`, `class`, event handlers, `align` -
  * never survive, so no article-authored colour, font, or width can reach the
  * template. The one exception is the `aspect-ratio` style this sanitiser
@@ -54,10 +56,47 @@ object ArticleHtmlSanitizer {
 
     /** Iframe hosts allowed to stay; every other iframe is dropped with its subtree. */
     private val IFRAME_KEEP_HOSTS = setOf(
-        "www.youtube.com", "youtube.com",
+        "www.youtube.com", "youtube.com", "m.youtube.com",
         "www.youtube-nocookie.com", "youtube-nocookie.com",
         "player.vimeo.com",
     )
+
+    private val VIDEO_ID = Regex("""^[A-Za-z0-9_-]{11}$""")
+    private val YOUTUBE_EMBED_PATH = Regex("""^/embed/([A-Za-z0-9_-]{11})(?:/.*)?$""", RegexOption.IGNORE_CASE)
+    private val YOUTUBE_WATCH_PATHS = setOf("watch", "embed", "live", "shorts")
+    private val YOUTUBE_WATCH_HOSTS = setOf("www.youtube.com", "youtube.com", "m.youtube.com")
+    private val YOUTUBE_SHORT_HOSTS = setOf("youtu.be")
+
+    /** Returns a privacy-enhanced embed URL for a YouTube watch or short link, or null. */
+    internal fun privacyEnhancedEmbedUrl(raw: String): String? {
+        val uri = try {
+            URI(raw.trim())
+        } catch (_: Exception) {
+            return null
+        }
+        if (uri.scheme?.lowercase() != "https") return null
+        val host = uri.host?.lowercase() ?: return null
+        val id = when (host) {
+            in YOUTUBE_WATCH_HOSTS -> {
+                val path = uri.path.ifEmpty { "/" }
+                YOUTUBE_EMBED_PATH.matchEntire(path)?.groupValues?.get(1)
+                    ?: if (path.trim('/').lowercase() in YOUTUBE_WATCH_PATHS) {
+                        uri.rawQuery.orEmpty().split('&')
+                            .mapNotNull { part ->
+                                val eq = part.indexOf('=')
+                                if (eq >= 0 && part.substring(0, eq).equals("v", ignoreCase = true)) {
+                                    part.substring(eq + 1)
+                                } else null
+                            }
+                            .firstOrNull()
+                            ?: path.trim('/').substringAfterLast('/')
+                    } else null
+            }
+            in YOUTUBE_SHORT_HOSTS -> uri.path.trim('/').substringBefore('/')
+            else -> return null
+        } ?: return null
+        return if (VIDEO_ID.matches(id)) "https://www.youtube-nocookie.com/embed/$id" else null
+    }
 
     private val SRCSET_DESCRIPTOR = Regex("""^(\d+w|\d+(?:\.\d+)?x)$""")
     private val SCHEME = Regex("""^([a-zA-Z][a-zA-Z0-9+.\-]*):""")
@@ -315,9 +354,13 @@ object ArticleHtmlSanitizer {
             return null
         }
         val host = uri.host?.lowercase() ?: return null
-        if (host !in IFRAME_KEEP_HOSTS || uri.scheme != "https") return null
+        if (uri.scheme != "https") return null
+        val embedSrc = when (host) {
+            "player.vimeo.com" -> src.takeIf { it.startsWith("https://player.vimeo.com/video/", ignoreCase = true) }
+            else -> privacyEnhancedEmbedUrl(src)
+        } ?: return null
 
-        val kept = StringBuilder("<iframe src=\"").append(escapeAttr(src)).append('"')
+        val kept = StringBuilder("<iframe src=\"").append(escapeAttr(embedSrc)).append('"')
         val width = positiveInt(attrs["width"])
         val height = positiveInt(attrs["height"])
         if (width != null) kept.append(" width=\"").append(width).append('"')

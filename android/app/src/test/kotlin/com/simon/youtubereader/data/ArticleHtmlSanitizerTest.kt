@@ -19,10 +19,25 @@ class ArticleHtmlSanitizerTest {
 
     @Test
     fun iframeAllowlist() {
-        val input = "<iframe src=\"https://www.youtube.com/embed/x\"></iframe><iframe src=\"https://evil.example/x\"></iframe>"
+        val input = "<iframe src=\"https://www.youtube.com/embed/abcdefghijk\"></iframe><iframe src=\"https://evil.example/x\"></iframe>"
         val out = ArticleHtmlSanitizer.sanitize(input, "https://example.com/a")
-        assertTrue(out.contains("youtube.com"))
+        assertTrue(out.contains("youtube-nocookie.com/embed/abcdefghijk"))
         assertFalse(out.contains("evil.example"))
+
+        val watch = ArticleHtmlSanitizer.sanitize(
+            "<iframe src=\"https://www.youtube.com/watch?v=abcdefghijk\"></iframe>",
+            "https://example.com/a",
+        )
+        assertTrue(watch.contains("youtube-nocookie.com/embed/abcdefghijk"))
+    }
+
+    @Test
+    fun youtubeLinkWithoutVideoIdIsNotRewritten() {
+        val out = ArticleHtmlSanitizer.sanitize(
+            "<a href=\"https://www.youtube.com/@channel\">Channel</a>",
+            "https://example.com/a",
+        )
+        assertTrue(out.contains("href=\"https://www.youtube.com/@channel\""))
     }
 
     @Test

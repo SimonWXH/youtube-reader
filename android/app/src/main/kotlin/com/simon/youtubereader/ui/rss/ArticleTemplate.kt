@@ -1,19 +1,28 @@
 package com.simon.youtubereader.ui.rss
 
+import com.simon.youtubereader.data.ArticleHtmlSanitizer
+
 /**
  * Builds the full HTML document the article WebView renders. Numbers follow
  * report section 5: 36 em reading column, 18 sp default body, 1.6 line height,
  * explicit H1-H6 scale, 3 sp blockquote border / 15 sp indent, monospace
  * code at 1 em and 0.9375 em with 3 sp radius, tables with 1 sp cell borders
  * and 8x11 padding (horizontally scrollable), figures and 0.85 em captions,
- * horizontal rules, footnote pills, image aspect-ratio reservation, and a
- * 192px (one WebView dp per CSS px) height cap so an outsized image cannot
- * push the article into an endless scroll.
+ * horizontal rules, footnote pills, image aspect-ratio reservation,
+ * full-width privacy-enhanced YouTube embeds, and a 192px (one WebView dp
+ * per CSS px) height cap so an outsized image cannot push the article into
+ * an endless scroll. The base element keeps the article's own address so an
+ * embed's Referer stays with the article.
  */
 object ArticleTemplate {
 
     /** Five user-selectable body sizes in sp, default index 2 = 18 sp. */
     val TEXT_SIZES_SP = intArrayOf(14, 16, 18, 20, 22)
+
+    private val YOUTUBE_LINK = Regex(
+        """<a\b[^>]*href="([^"]+)"[^>]*>.*?</a>""",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
 
     fun document(htmlBody: String, baseUrl: String, textSizeIndex: Int): String {
         val size = TEXT_SIZES_SP[textSizeIndex.coerceIn(0, TEXT_SIZES_SP.lastIndex)]
@@ -30,7 +39,7 @@ object ArticleTemplate {
             </head>
             <body class="articleBody">
             <article>
-            $htmlBody
+            ${embedYouTubeLinks(htmlBody)}
             </article>
             </body>
             </html>
@@ -74,6 +83,8 @@ object ArticleTemplate {
         figcaption { margin-top: 0.5em; font-size: 0.85em; line-height: 1.3em; color: rgba(0,0,0,0.5); }
         hr { border: none; border-top: 1px solid lightgray; }
         img { max-width: 100%; height: auto; max-height: 192px; object-fit: contain; }
+        .embed-wrap { position: relative; width: 100%; max-width: 560px; aspect-ratio: 16 / 9; margin: 1em auto; }
+        .embed-wrap iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
         sup, sub { position: relative; top: -0.2rem; }
         .footnote { padding: 0.05em 0.75em; border-radius: 1em; font-size: 0.8em; line-height: 1em; }
         /* colour tokens */
@@ -95,6 +106,14 @@ object ArticleTemplate {
             a { color: rgba(94,158,244,1); }
         }
     """.trimIndent()
+
+    /** Turns sanitized YouTube watch/short links into privacy-enhanced embeds. */
+    internal fun embedYouTubeLinks(htmlBody: String): String =
+        YOUTUBE_LINK.replace(htmlBody) { match ->
+            val href = ArticleHtmlSanitizer.decodeEntities(match.groupValues[1])
+            val embed = ArticleHtmlSanitizer.privacyEnhancedEmbedUrl(href) ?: return@replace match.value
+            """<div class="embed-wrap"><iframe src="${escape(embed)}" loading="lazy" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>"""
+        }
 
     private fun escape(value: String): String =
         value.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;")
