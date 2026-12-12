@@ -11,7 +11,8 @@ import com.simon.youtubereader.data.ArticleHtmlSanitizer
  * horizontal rules, footnote pills, image aspect-ratio reservation,
  * full-width privacy-enhanced YouTube embeds, and a 192px (one WebView dp
  * per CSS px) height cap so an outsized image cannot push the article into
- * an endless scroll. The base element keeps the article's own address so an
+ * an endless scroll. Images are block-level so the reserved box holds even
+ * when loading fails. The base element keeps the article's own address so an
  * embed's Referer stays with the article.
  */
 object ArticleTemplate {
@@ -82,7 +83,7 @@ object ArticleTemplate {
         figure { margin: 1em 0; }
         figcaption { margin-top: 0.5em; font-size: 0.85em; line-height: 1.3em; color: rgba(0,0,0,0.5); }
         hr { border: none; border-top: 1px solid lightgray; }
-        img { max-width: 100%; height: auto; max-height: 192px; object-fit: contain; }
+        img { max-width: 100%; height: auto; max-height: 192px; object-fit: contain; display: block; }
         .embed-wrap { position: relative; width: 100%; max-width: 560px; aspect-ratio: 16 / 9; margin: 1em auto; }
         .embed-wrap iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
         sup, sub { position: relative; top: -0.2rem; }

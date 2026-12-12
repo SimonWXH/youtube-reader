@@ -52,5 +52,6 @@ class ArticleTemplateTest {
         assertTrue(doc.contains("height: auto"))
         assertTrue(doc.contains("max-height: 192px"))
         assertTrue(doc.contains("object-fit: contain"))
+        assertTrue(doc.contains("display: block"))
     }
 }
