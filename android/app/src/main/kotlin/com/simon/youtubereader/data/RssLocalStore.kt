@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 
 data class FeedError(
     val feedId: String,
@@ -166,7 +167,9 @@ class RssLocalStore(
             art.contentHtml.ifBlank { art.summary },
             art.link.ifBlank { "" },
         )
-        val extracted = entry.extracted[art.id]
+        // A failure-only record has no body; the feed rendering stays in charge
+        // so a failed attempt never hides the article text already on screen.
+        val extracted = entry.extracted[art.id]?.takeIf { it.html.isNotBlank() }
         if (extracted == null) {
             return ArticleItem(
                 id = art.id,
@@ -242,14 +245,59 @@ class RssLocalStore(
                 siteName = extracted.siteName,
                 excerpt = extracted.excerpt,
                 dek = extracted.dek,
+                wordCount = extracted.wordCount,
+                direction = extracted.direction,
                 extractorName = extracted.extractorName,
                 extractorVersion = extracted.extractorVersion,
                 fetchedAt = nowMillis,
+                contentHash = sha256Hex(sanitized),
             )
             val updated = entry.copy(extracted = entry.extracted + (articleId to stored))
             entries[feedId] = updated
             persistLocked(entries)
             toArticleItem(updated, article, entry.title, feedReaderViewAlwaysEnabled = fullTextPreference(feedId))
+        }
+    }
+
+    /**
+     * Persists one failed extraction attempt beside - never inside - the feed
+     * record: its error kind and earliest retry time. A body already stored
+     * for the article keeps its HTML and metadata, so the reader still opens
+     * it offline; only the retry state changes. Returns false when the feed or
+     * article is unknown, or [errorKind] is blank.
+     */
+    suspend fun recordExtractionFailure(
+        feedId: String,
+        articleId: String,
+        errorKind: String,
+        retryAfterAt: Long = 0L,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            if (errorKind.isBlank()) return@withLock false
+            val entries = ensureLoaded()
+            val entry = entries[feedId] ?: return@withLock false
+            if (entry.articles.none { it.id == articleId }) return@withLock false
+            val existing = entry.extracted[articleId] ?: StoredExtraction()
+            val updated = existing.copy(
+                errorKind = errorKind,
+                retryAfterAt = retryAfterAt,
+                fetchedAt = nowMillis,
+            )
+            entries[feedId] = entry.copy(extracted = entry.extracted + (articleId to updated))
+            persistLocked(entries)
+            true
+        }
+    }
+
+    private fun sha256Hex(text: String): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+        return buildString(digest.size * 2) {
+            for (b in digest) {
+                val value = b.toInt() and 0xff
+                append(HEX_CHARS[value ushr 4])
+                append(HEX_CHARS[value and 0x0f])
+            }
         }
     }
 
@@ -325,9 +373,14 @@ class RssLocalStore(
                                     siteName = e.optString("siteName", ""),
                                     excerpt = e.optString("excerpt", ""),
                                     dek = e.optString("dek", ""),
+                                    wordCount = e.optInt("wordCount", 0),
+                                    direction = e.optString("direction", ""),
                                     extractorName = e.optString("extractorName", ""),
                                     extractorVersion = e.optString("extractorVersion", ""),
                                     fetchedAt = e.optLong("fetchedAt", 0L),
+                                    contentHash = e.optString("contentHash", ""),
+                                    errorKind = e.optString("errorKind", ""),
+                                    retryAfterAt = e.optLong("retryAfterAt", 0L),
                                 )
                             }
                         }
@@ -407,9 +460,14 @@ class RssLocalStore(
                             .put("siteName", ex.siteName)
                             .put("excerpt", ex.excerpt)
                             .put("dek", ex.dek)
+                            .put("wordCount", ex.wordCount)
+                            .put("direction", ex.direction)
                             .put("extractorName", ex.extractorName)
                             .put("extractorVersion", ex.extractorVersion)
-                            .put("fetchedAt", ex.fetchedAt),
+                            .put("fetchedAt", ex.fetchedAt)
+                            .put("contentHash", ex.contentHash)
+                            .put("errorKind", ex.errorKind)
+                            .put("retryAfterAt", ex.retryAfterAt),
                     )
                 }
                 obj.put("extracted", extractedObj)
@@ -449,25 +507,36 @@ class RssLocalStore(
         val extracted: Map<String, StoredExtraction> = emptyMap(),
     )
 
+    /**
+     * One article's extraction, kept beside the feed record. A failed attempt
+     * keeps its [errorKind] and [retryAfterAt] without discarding a body an
+     * earlier attempt stored, so the reader still opens the article offline.
+     */
     private data class StoredExtraction(
-        val html: String,
-        val baseUrl: String,
-        val title: String,
-        val author: String,
-        val publishedAt: String,
-        val publishedAtMillis: Long,
-        val leadImageUrl: String,
-        val siteName: String,
-        val excerpt: String,
-        val dek: String,
-        val extractorName: String,
-        val extractorVersion: String,
-        val fetchedAt: Long,
+        val html: String = "",
+        val baseUrl: String = "",
+        val title: String = "",
+        val author: String = "",
+        val publishedAt: String = "",
+        val publishedAtMillis: Long = 0L,
+        val leadImageUrl: String = "",
+        val siteName: String = "",
+        val excerpt: String = "",
+        val dek: String = "",
+        val wordCount: Int = 0,
+        val direction: String = "",
+        val extractorName: String = "",
+        val extractorVersion: String = "",
+        val fetchedAt: Long = 0L,
+        val contentHash: String = "",
+        val errorKind: String = "",
+        val retryAfterAt: Long = 0L,
     )
 
     companion object {
         const val DEFAULT_MAX_ARTICLES_PER_FEED = 200
         const val CACHE_FILE_NAME = "rss_cache.json"
         const val DEFAULT_FULL_TEXT_ENABLED = true
+        private const val HEX_CHARS = "0123456789abcdef"
     }
 }
