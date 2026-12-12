@@ -335,3 +335,72 @@ class SyncFile internal constructor(private val root: JSONObject) {
         }
     }
 }
+
+/**
+ * Reads made on this device that have not been confirmed in the sync file.
+ * The journal lives in app preferences, never in `youtube-reader-sync.json`,
+ * so the shared file's schema is unchanged. Each entry keeps its original
+ * stamp, which makes replay monotonic: it cannot take a read back or lose to
+ * a newer record written by another device.
+ */
+internal data class PendingReads(
+    val videos: Map<String, Long> = emptyMap(),
+    val articles: Map<String, Long> = emptyMap(),
+) {
+    fun isEmpty(): Boolean = videos.isEmpty() && articles.isEmpty()
+
+    fun recordVideo(videoId: String, at: Long): PendingReads =
+        copy(videos = videos + (videoId to maxOf(videos[videoId] ?: 0L, at)))
+
+    fun recordArticle(articleId: String, at: Long): PendingReads =
+        copy(articles = articles + (articleId to maxOf(articles[articleId] ?: 0L, at)))
+
+    /** Replay every pending read into a file freshly read from the sync directory. */
+    fun applyTo(file: SyncFile, deviceId: String) {
+        videos.forEach { (id, at) -> file.markVideoRead(id, deviceId, at) }
+        articles.forEach { (id, at) -> file.markArticleRead(id, deviceId, at) }
+    }
+
+    fun toJson(): String {
+        val videoStamps = JSONObject()
+        videos.forEach { (id, at) -> videoStamps.put(id, at) }
+        val articleStamps = JSONObject()
+        articles.forEach { (id, at) -> articleStamps.put(id, at) }
+        return JSONObject()
+            .put(KEY_VIDEOS, videoStamps)
+            .put(KEY_ARTICLES, articleStamps)
+            .toString()
+    }
+
+    companion object {
+        private const val KEY_VIDEOS = "videos"
+        private const val KEY_ARTICLES = "articles"
+
+        fun fromJson(text: String?): PendingReads {
+            if (text.isNullOrEmpty()) return PendingReads()
+            return try {
+                val root = JSONObject(text)
+                PendingReads(
+                    stampsOf(root.optJSONObject(KEY_VIDEOS)),
+                    stampsOf(root.optJSONObject(KEY_ARTICLES)),
+                )
+            } catch (_: Exception) {
+                PendingReads()
+            }
+        }
+
+        private fun stampsOf(objectOrNull: JSONObject?): Map<String, Long> {
+            if (objectOrNull == null) return emptyMap()
+            val stamps = mutableMapOf<String, Long>()
+            for (id in objectOrNull.keys()) {
+                val at = try {
+                    objectOrNull.optLong(id, 0L)
+                } catch (_: RuntimeException) {
+                    objectOrNull.optString(id, "0").toLongOrNull() ?: 0L
+                }
+                if (at > 0L) stamps[id] = at
+            }
+            return stamps
+        }
+    }
+}
