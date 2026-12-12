@@ -654,34 +654,46 @@ func TestRSSTickInteraction(t *testing.T) {
 	})
 }
 
-// TestRSSReaderContentPadding pins the reading column's centring: the board's
-// gutter on a narrow reader and a wider gutter that holds a 680 pt column on a
-// wide one.
+// TestRSSReaderContentPadding pins the reading column's centring: the
+// article's own 48 pt side padding on a reader too narrow for its measure, and
+// the wider gutter that holds a 36 em column once there is room for it.
 func TestRSSReaderContentPadding(t *testing.T) {
-	if got := rssReaderPadding(400); got != 24 {
-		t.Fatalf("narrow reader gutter = %v, want the 24 pt gutter", got)
+	// The medium step's 36 em measure is 576 pt.
+	if got := rssReaderPadding(400, 16); got != 48 {
+		t.Fatalf("narrow reader gutter = %v, want the article's 48 pt padding", got)
 	}
-	if got := rssReaderPadding(680 + 2*24); got != 24 {
-		t.Fatalf("exact column gutter = %v, want the 24 pt gutter", got)
+	if got := rssReaderPadding(576+2*48, 16); got != 48 {
+		t.Fatalf("exact column gutter = %v, want the 48 pt padding", got)
 	}
 	available := float32(1000)
-	gutter := rssReaderPadding(available)
-	if got := available - 2*gutter; got != 680 {
-		t.Fatalf("wide reader column = %v, want the 680 pt cap", got)
+	gutter := rssReaderPadding(available, 16)
+	if got := available - 2*gutter; got != 576 {
+		t.Fatalf("wide reader column = %v, want the 36 em measure of 576 pt", got)
+	}
+	// The measure follows the step: at 22 pt it is 792 pt wide.
+	gutter = rssReaderPadding(available, 22)
+	if got := available - 2*gutter; got != 792 {
+		t.Fatalf("wide reader column at the largest step = %v, want 792 pt", got)
 	}
 }
 
-// TestRSSReaderColumnAndImageSizing pins the reading column's cap and the
-// picture fit: a picture never upscales past its own pixels and never grows
-// taller than the reader's maximum.
+// TestRSSReaderColumnAndImageSizing pins the reading column's em measure and
+// the picture fit: a picture never upscales past its own pixels and never
+// grows taller than the reader's maximum.
 func TestRSSReaderColumnAndImageSizing(t *testing.T) {
-	if got := rssReadingWidth(618); got != 546 {
-		t.Fatalf("narrow column = %v, want 546 pt inside two 24 pt gutters", got)
+	if got := rssReadingColumnFor(16); got != 576 {
+		t.Fatalf("medium column cap = %v, want 36 em of 576 pt", got)
 	}
-	if got := rssReadingWidth(1000); got != 680 {
-		t.Fatalf("wide column = %v, want the 680 pt cap", got)
+	if got := rssReadingWidth(618, 16); got != 498 {
+		t.Fatalf("narrow column = %v, want 498 pt inside two 48 pt paddings", got)
 	}
-	if got := rssReadingWidth(24); got != 0 {
+	if got := rssReadingWidth(1000, 16); got != 576 {
+		t.Fatalf("wide column = %v, want the 576 pt measure", got)
+	}
+	if got := rssReadingWidth(1000, 22); got != 792 {
+		t.Fatalf("wide column at the largest step = %v, want 792 pt", got)
+	}
+	if got := rssReadingWidth(24, 16); got != 0 {
 		t.Fatalf("column with no room = %v, want 0", got)
 	}
 
@@ -1158,8 +1170,11 @@ func rssDragCopyText(t *testing.T, tt *ui.Tester, from, to string) string {
 		t.Fatalf("text %q not found: %v", to, tt.Texts())
 	}
 	tt.SetClipboard("")
-	tx, ty := start.X+2, start.Y+start.H/2
-	ex, ey := end.X+end.W-2, end.Y+end.H/2
+	// The press lands on the block's first line and the release on its last,
+	// whatever the step's leading is: a block's middle is no line at all once
+	// the type grows and the paragraph wraps to several.
+	tx, ty := start.X+2, start.Y+8
+	ex, ey := end.X+end.W-2, end.Y+end.H-8
 	tt.Press(tx, ty)
 	tt.Move(ex, ey)
 	tt.Release(ex, ey)
@@ -1813,7 +1828,7 @@ func TestRSSReaderSectionRailAbsent(t *testing.T) {
 		}
 		// It still holds its width, so the reading column is the width it would
 		// have beside a rail.
-		if want := rssReadingWidth(w.rssLayout.readerWidth); w.rssReader.blocks[1].W != want {
+		if want := rssReadingWidth(w.rssLayout.readerWidth, w.readingType().Body.Size); w.rssReader.blocks[1].W != want {
 			t.Fatalf("the reading column is %v wide, want the %v the lane leaves", w.rssReader.blocks[1].W, want)
 		}
 		// Its place is inert: pointing at it and clicking it answers nothing.
@@ -1950,9 +1965,9 @@ func TestRSSReaderSectionRailAbsent(t *testing.T) {
 			blocks = append(blocks, core.ArticleBlock{Type: core.BlockParagraph, Text: prose})
 		}
 		blocks = append(blocks, core.ArticleBlock{Type: core.BlockHeading, Level: 2, Text: "The Second Section"})
-		for range 2 {
-			blocks = append(blocks, core.ArticleBlock{Type: core.BlockParagraph, Text: prose})
-		}
+		// One paragraph in the second section: the whole piece fits the
+		// default 16 pt step with room to spare and scrolls one step up.
+		blocks = append(blocks, core.ArticleBlock{Type: core.BlockParagraph, Text: prose})
 		_, w, tt := rssReaderScopedWindow(t, core.RSSArticle{
 			ID: "art-grows", Title: "A Piece on Screens", Link: "https://feeds.example.com/grows", IsFullText: true, Blocks: blocks,
 		})
@@ -1965,16 +1980,17 @@ func TestRSSReaderSectionRailAbsent(t *testing.T) {
 		if !closeTo(accent.Y+accent.H/2, marks[0].Y+marks[0].H/2, 0.5) {
 			t.Fatalf("the fitting article accents %v, want mark 0 at %v", accent.Y+accent.H/2, marks[0].Y+marks[0].H/2)
 		}
-		// One step up and the page scrolls, so the whole-article case ends and
-		// the lead above the first heading takes no accent, in the frame the
-		// click settles without asking for another.
-		if err := tt.Click(rssTextSizeStepLabel(2, mui.ArticleSizes[2], false)); err != nil {
-			t.Fatalf("choose the large step: %v", err)
+		// The largest step and the page scrolls, so the whole-article case ends
+		// and the lead above the first heading takes no accent, in the frame
+		// the click settles without asking for another.
+		largest := mui.ArticleSizes[len(mui.ArticleSizes)-1]
+		if err := tt.Click(rssTextSizeStepLabel(mui.ArticleStep(largest), largest, false)); err != nil {
+			t.Fatalf("choose the largest step: %v", err)
 		}
 		tt.Frame()
 		rail = rssReaderTickRail(t, tt)
 		if w.rssReader.scroll.MaxY == 0 {
-			t.Fatalf("the article still fits after the large step; this case needs it to scroll")
+			t.Fatalf("the article still fits after the largest step; this case needs it to scroll")
 		}
 		if mark, ok := rssPaintedAccentMark(tt, rail); ok {
 			t.Fatalf("the grown body accents %v while the reading line is in the lead, want none", mark)
@@ -2489,9 +2505,8 @@ func TestRSSThreeColumnLayoutAtMinimumWidth(t *testing.T) {
 	saveRSSReaderScreenshot(t, tt, "05-reader-minimum-width.png")
 }
 
-// TestRSSReadingColumnStaysNarrowOnAWideWindow checks the reading column's
-// 680 pt cap and centring: a wide window grows the gutters, not the line
-// length.
+// TestRSSReadingColumnStaysNarrowOnAWideWindow checks the reading column's 36
+// em cap and centring: a wide window grows the gutters, not the line length.
 func TestRSSReadingColumnStaysNarrowOnAWideWindow(t *testing.T) {
 	_, w := rssReaderTestApp(t)
 	tt := ui.NewTester(w.view, 1680, 900)
@@ -2508,11 +2523,12 @@ func TestRSSReadingColumnStaysNarrowOnAWideWindow(t *testing.T) {
 		t.Fatal("rail has no blocks to measure")
 	}
 	column := w.rssReader.blocks[0].W
-	if column != 680 {
-		t.Fatalf("reading column = %v, want the 680 pt cap", column)
+	// The default step's 36 em measure at 16 pt.
+	if column != 576 {
+		t.Fatalf("reading column = %v, want the 576 pt measure", column)
 	}
 	body := w.rssReader.viewport
-	if body.W < column+2*24 {
+	if body.W < column+2*rssReadingGutter {
 		t.Fatalf("body is %v wide for a %v column; the gutters did not grow", body.W, column)
 	}
 	saveRSSReaderScreenshot(t, tt, "06-reader-wide-window.png")

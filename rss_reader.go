@@ -54,7 +54,8 @@ const (
 	rssPreviewMargin  float32 = 6
 	rssPreviewRunes   int     = 56
 	rssPreviewLines   int     = 2
-	rssReadingColumn  float32 = 680 // the reading text column's widest
+	rssReadingColumn  float32 = 36  // the reading column's widest, in em of the body
+	rssReadingGutter  float32 = 48  // the article's own left and right padding
 	rssReaderImageMax float32 = 560 // the tallest an inline picture may show
 	// rssHeaderFeedMin is the least room the header's metadata row leaves the
 	// feed name before giving up the inline layout, so the name and its
@@ -285,21 +286,28 @@ func (w *Window) persistRSSListWidth(width float32) {
 	})
 }
 
-// rssReaderPadding centres the reading column: the board's 24 pt gutter, or
-// the wider gutter a large reader needs to keep the text column at 680 pt.
-func rssReaderPadding(available float32) float32 {
-	gutter := mui.Space(6)
-	if available > rssReadingColumn+2*mui.Space(6) {
-		gutter = (available - rssReadingColumn) / 2
-	}
-	return gutter
+// rssReadingColumnFor is the reading column's widest at one body size: the
+// article stylesheet's 36 em line length, so the measure stays about 75
+// characters whatever step the reader chose.
+func rssReadingColumnFor(size float32) float32 {
+	return rssReadingColumn * size
 }
 
-// rssReadingWidth is the text column's width inside a reader: what the
-// gutters leave, capped at 680 pt by the centring.
-func rssReadingWidth(readerWidth float32) float32 {
+// rssReaderPadding centres the reading column: the article's 48 pt side
+// padding while the reader is too narrow for its 36 em measure, and the wider
+// gutter that holds that measure once there is room for it.
+func rssReaderPadding(available, size float32) float32 {
+	if column := rssReadingColumnFor(size); available > column+2*rssReadingGutter {
+		return (available - column) / 2
+	}
+	return rssReadingGutter
+}
+
+// rssReadingWidth is the text column's width inside a reader: what the side
+// padding leaves, capped at the step's 36 em measure by the centring.
+func rssReadingWidth(readerWidth, size float32) float32 {
 	available := readerWidth - rssTickRailWidth
-	return max(available-2*rssReaderPadding(available), 0)
+	return max(available-2*rssReaderPadding(available, size), 0)
 }
 
 // rssImageSize fits a picture into the reading column: never upscaled past
@@ -700,7 +708,7 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 		}
 	}
 
-	gutter := rssReaderPadding(w.rssLayout.readerWidth - rssTickRailWidth)
+	gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickRailWidth, w.readingType().Body.Size)
 	content := w.rssLayout.readerWidth - rssTickRailWidth - 2*gutter
 	now := time.Now()
 	if w.app != nil {
@@ -776,12 +784,15 @@ func rssTextSizeTitle(zh bool) string {
 	return "Text Size"
 }
 
-// rssTextSizeNames name the three body sizes, smallest first, as the size
-// control offers them to the pointer.
+// rssTextSizeNames name the five body sizes, smallest first, as the size
+// control offers them to the pointer: the article stylesheet's five steps,
+// named as the reader it follows names them.
 var rssTextSizeNames = [...]struct{ en, zh string }{
 	{"Small Text", "小号文字"},
 	{"Default Text", "默认字号"},
 	{"Large Text", "大号文字"},
+	{"X-Large Text", "特大字号"},
+	{"XX-Large Text", "超大字号"},
 }
 
 // rssTextSizeStepLabel names one step of the size control: its place on the
@@ -1287,7 +1298,7 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 	// kept falls back to its summary and says so.
 	missingFeedBody := feedView && strings.TrimSpace(art.FeedContentHTML) == ""
 	degraded := !art.IsFullText || missingFeedBody || len(blocks) == 0
-	gutter := rssReaderPadding(w.rssLayout.readerWidth - rssTickRailWidth)
+	gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickRailWidth, scale.Body.Size)
 
 	body := ui.Scroll(c.Key("rss-reader-body:"+art.ID)).Grow(1).MinHeight(0).Clip().
 		TrackScroll(&st.scroll).
@@ -1312,7 +1323,7 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 				}
 			}
 			if art.HeroImage != "" && !feedView && !rssBlocksHoldImage(blocks, art.HeroImage) {
-				w.rssImageBlock(c, t, art.ID+":hero", core.ArticleBlock{Type: core.BlockImage, URL: art.HeroImage}, w.rssLayout.readerWidth, true)
+				w.rssImageBlock(c, t, art.ID+":hero", core.ArticleBlock{Type: core.BlockImage, URL: art.HeroImage}, w.rssLayout.readerWidth, scale.Body.Size, true)
 			}
 			for i, block := range blocks {
 				el := w.rssBlock(c, t, art, block, i, scale)
@@ -1764,7 +1775,7 @@ func (w *Window) rssBlock(c *ui.Context, t mui.Tokens, art core.RSSArticle, bloc
 		return code
 
 	case core.BlockImage:
-		return w.rssImageBlock(c, t, key, block, w.rssLayout.readerWidth, false)
+		return w.rssImageBlock(c, t, key, block, w.rssLayout.readerWidth, scale.Body.Size, false)
 
 	case core.BlockList:
 		return scale.Body.Apply(ui.Text(c, block.Text)).TextColor(t.Text).
@@ -1784,17 +1795,17 @@ func (w *Window) rssBlock(c *ui.Context, t mui.Tokens, art core.RSSArticle, bloc
 // frame while it comes and captioned when the feed supplies a caption. A
 // picture that never comes - an anti-hotlink 403, a 404, a timeout - leaves a
 // bordered placeholder naming it by its alt text rather than a blank frame.
-func (w *Window) rssImageBlock(c *ui.Context, t mui.Tokens, key string, block core.ArticleBlock, readerWidth float32, hero bool) ui.Element {
+func (w *Window) rssImageBlock(c *ui.Context, t mui.Tokens, key string, block core.ArticleBlock, readerWidth, size float32, hero bool) ui.Element {
 	url := strings.TrimSpace(block.URL)
 	if url == "" {
 		return ui.Box(c).Key(key).Height(0)
 	}
 	label := rssBlockImageLabel(block.Alt, hero)
-	column := rssReadingWidth(readerWidth)
+	column := rssReadingWidth(readerWidth, size)
 	frame := ui.Row(c.Key(key)).FillWidth().
 		Radius(mui.RadiusCard).Clip().Background(t.SurfaceAlt).Center().
 		Role(ui.RoleImage).Label(label)
-	opts := netimage.Options{MaxSide: int(rssReadingColumn * 2)}
+	opts := netimage.Options{MaxSide: int(rssReadingColumnFor(size) * 2)}
 	src, err := netimage.Load(c, url, opts)
 	switch {
 	case src != nil:
