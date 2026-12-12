@@ -59,6 +59,10 @@ import com.simon.youtubereader.ui.settings.SettingsScreen
 import com.simon.youtubereader.ui.videos.VideoDetailScreen
 import com.simon.youtubereader.ui.videos.VideosScreen
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 enum class Destination { Videos, Rss, Settings }
@@ -85,6 +89,43 @@ private fun matchesQuery(query: String, id: String, vararg fields: String): Bool
         id.contains(query, ignoreCase = true) ||
         fields.any { it.contains(query, ignoreCase = true) }
 
+/** The one full-text attempt that may be running for the open article. */
+internal class FullTextAttempt(private val scope: CoroutineScope) {
+    private var job: Job? = null
+    private var articleId: String? = null
+    var phase by mutableStateOf(FullTextFetchPhase.SETTLED)
+        private set
+
+    /**
+     * A result belongs to the article that started it. Cancellation and the
+     * id check both keep a late failure from landing on the article that
+     * replaced it after the reader left.
+     */
+    fun start(id: String, extract: suspend () -> ArticleItem?, onFetched: (ArticleItem) -> Unit) {
+        cancel()
+        articleId = id
+        phase = FullTextFetchPhase.FETCHING
+        job = scope.launch {
+            val updated = extract()
+            currentCoroutineContext().ensureActive()
+            if (this@FullTextAttempt.articleId != id) return@launch
+            if (updated == null) {
+                phase = FullTextFetchPhase.FAILED
+            } else {
+                phase = FullTextFetchPhase.SETTLED
+                onFetched(updated)
+            }
+        }
+    }
+
+    fun cancel() {
+        job?.cancel()
+        job = null
+        articleId = null
+        phase = FullTextFetchPhase.SETTLED
+    }
+}
+
 /** Root shell: three fixed destinations, detail overlays and predictive back. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -97,7 +138,6 @@ fun AppRoot(
     var destination by rememberSaveable { mutableStateOf(Destination.Videos) }
     var detailVideoId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailArticleId by rememberSaveable { mutableStateOf<String?>(null) }
-    var fullTextPhase by remember { mutableStateOf(FullTextFetchPhase.SETTLED) }
     var feedFullTextState by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var status by remember { mutableStateOf(Status.Loading) }
     var snapshot by remember { mutableStateOf<SyncSnapshot?>(null) }
@@ -113,6 +153,7 @@ fun AppRoot(
     var rssRefreshing by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val fullTextAttempt = remember(scope) { FullTextAttempt(scope) }
     val readDoneLabel = stringResource(R.string.action_read_done)
     val saveErrorLabel = stringResource(R.string.error_save_read)
     val syncUnreadableLabel = stringResource(R.string.error_sync_unreadable)
@@ -245,6 +286,12 @@ fun AppRoot(
         scope.launch { reportRead(repository.markArticleRead(id), confirm) }
     }
 
+    fun closeArticle() {
+        fullTextAttempt.cancel()
+        detailVideoId = null
+        detailArticleId = null
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets.systemBars
@@ -296,7 +343,10 @@ fun AppRoot(
             when (destination) {
                 Destination.Videos -> VideosScreen(
                     state = state,
-                    onOpenVideo = { detailVideoId = it },
+                    onOpenVideo = {
+                        fullTextAttempt.cancel()
+                        detailVideoId = it
+                    },
                     onChooseFolder = onPickFolder,
                     onRefresh = { scope.launch { reload() } },
                     onQueryChange = { videoQuery = it },
@@ -311,8 +361,8 @@ fun AppRoot(
                     },
                     feedFullTextEnabled = { feedId -> feedFullTextState.getOrElse(feedId) { true } },
                     onOpenArticle = { id ->
+                        fullTextAttempt.cancel()
                         detailArticleId = id
-                        fullTextPhase = FullTextFetchPhase.SETTLED
                         if (snapshot?.readArticleIds?.contains(id) != true) {
                             markArticleRead(id, confirm = false)
                         }
@@ -338,8 +388,7 @@ fun AppRoot(
         PredictiveBackHandler(enabled = true) { progress ->
             try {
                 progress.collect { event -> backProgress = event.progress }
-                detailVideoId = null
-                detailArticleId = null
+                closeArticle()
             } catch (_: CancellationException) {
                 backProgress = 0f
             }
@@ -364,10 +413,9 @@ fun AppRoot(
                     ?: currentSnapshot.articles.firstOrNull { it.id == detailArticleId }
 
                 LaunchedEffect(currentSnapshot, detailVideoId, detailArticleId) {
-                    if (detailVideoId != null && openVideo == null) detailVideoId = null
-                    if (detailArticleId != null && openArticle == null) detailArticleId = null
+                    if (detailVideoId != null && openVideo == null) closeArticle()
+                    if (detailArticleId != null && openArticle == null) closeArticle()
                 }
-                LaunchedEffect(detailArticleId) { fullTextPhase = FullTextFetchPhase.SETTLED }
 
                 if (openVideo != null) {
                     VideoDetailScreen(
@@ -382,21 +430,20 @@ fun AppRoot(
                         article = openArticle,
                         isRead = currentSnapshot.readArticleIds.contains(openArticle.id),
                         snackbarHostState = snackbarHostState,
-                        onBack = { detailArticleId = null },
+                        onBack = { closeArticle() },
                         onMarkRead = { markArticleRead(openArticle.id) },
-                        fullTextPhase = fullTextPhase,
+                        fullTextPhase = fullTextAttempt.phase,
                         onFetchFullText = { art ->
-                            fullTextPhase = FullTextFetchPhase.FETCHING
-                            scope.launch {
-                                val updated = rssRepository.extractAndPersist(art)
-                                if (updated == null) {
-                                    fullTextPhase = FullTextFetchPhase.FAILED
-                                } else {
-                                    fullTextPhase = FullTextFetchPhase.SETTLED
-                                    snackbarHostState.showSnackbar(fullTextFetchedLabel)
-                                    cachedRss = cachedRss.copy(articles = cachedRss.articles.map { if (it.id == updated.id) updated else it })
-                                }
-                            }
+                            fullTextAttempt.start(
+                                id = art.id,
+                                extract = { rssRepository.extractAndPersist(art) },
+                                onFetched = { updated ->
+                                    cachedRss = cachedRss.copy(
+                                        articles = cachedRss.articles.map { if (it.id == updated.id) updated else it },
+                                    )
+                                    scope.launch { snackbarHostState.showSnackbar(fullTextFetchedLabel) }
+                                },
+                            )
                         },
                     )
                 }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -68,8 +69,11 @@ import com.simon.youtubereader.data.ArticleContentState
 import com.simon.youtubereader.data.FullTextFetchPhase
 import com.simon.youtubereader.ui.rss.ArticleTemplate
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -82,6 +86,119 @@ import kotlinx.coroutines.launch
 
 /** Space the bottom floating toolbar occupies, shared by the scroll padding and the snackbar. */
 private val FloatingToolbarSpace = 96.dp
+
+/** Which rendering fills the article body right now. */
+internal enum class ArticleBodySource { FEED, EXTRACTED, UNAVAILABLE }
+
+/** The status line shown above the article body. */
+internal enum class ArticleReaderStatus { NONE, FETCHING, FAILED, FETCHED }
+
+internal data class ArticleReaderView(
+    val status: ArticleReaderStatus,
+    val bodySource: ArticleBodySource,
+    val showOriginalLink: Boolean,
+)
+
+internal object ArticleDetailUi {
+    /**
+     * An extraction error is a retry hint, not a reason to blank the body:
+     * feed text is the fallback, and a stored extraction keeps its place.
+     */
+    fun view(article: ArticleItem, phase: FullTextFetchPhase): ArticleReaderView {
+        val bodySource = when {
+            article.renderedSource == "extracted" && article.renderedHtml.isNotBlank() -> ArticleBodySource.EXTRACTED
+            article.renderedHtml.isNotBlank() ||
+                article.feedRenderedHtml.isNotBlank() ||
+                article.summary.isNotBlank() -> ArticleBodySource.FEED
+            else -> ArticleBodySource.UNAVAILABLE
+        }
+        val status = when (phase) {
+            FullTextFetchPhase.FETCHING -> ArticleReaderStatus.FETCHING
+            FullTextFetchPhase.FAILED -> ArticleReaderStatus.FAILED
+            FullTextFetchPhase.SETTLED -> if (bodySource == ArticleBodySource.EXTRACTED) {
+                ArticleReaderStatus.FETCHED
+            } else {
+                ArticleReaderStatus.NONE
+            }
+        }
+        return ArticleReaderView(status, bodySource, article.link.isNotBlank())
+    }
+}
+
+@Composable
+private fun ArticleReaderStatusLine(
+    status: ArticleReaderStatus,
+    bodyStyle: TextStyle,
+    onRetry: () -> Unit,
+) {
+    if (status == ArticleReaderStatus.NONE) return
+    Spacer(Modifier.height(8.dp))
+    when (status) {
+        ArticleReaderStatus.FETCHING -> Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text(
+                stringResource(R.string.full_text_fetching),
+                style = bodyStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        ArticleReaderStatus.FAILED -> Surface(
+            shape = MaterialTheme.shapes.small,
+            color = MaterialTheme.colorScheme.errorContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    Icons.Filled.CloudDownload,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                )
+                Text(
+                    stringResource(R.string.full_text_failed),
+                    style = bodyStyle,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedButton(
+                    onClick = onRetry,
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Text(stringResource(R.string.action_retry))
+                }
+            }
+        }
+        ArticleReaderStatus.FETCHED -> Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                Icons.Filled.CheckCircle,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                stringResource(R.string.full_text_fetched),
+                style = bodyStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        ArticleReaderStatus.NONE -> Unit
+    }
+    Spacer(Modifier.height(8.dp))
+}
 
 /** Bridge name shared with the failure listener injected into the article document. */
 private const val IMAGE_ERROR_BRIDGE = "ArticleImageError"
@@ -152,6 +269,7 @@ fun ArticleDetailScreen(
         2 -> MaterialTheme.typography.bodyLarge
         else -> MaterialTheme.typography.bodyMedium
     }
+    val view = ArticleDetailUi.view(article, fullTextPhase)
     val smallLabel = stringResource(R.string.text_size_small)
     val mediumLabel = stringResource(R.string.text_size_medium)
     val largeLabel = stringResource(R.string.text_size_large)
@@ -214,7 +332,7 @@ fun ArticleDetailScreen(
             }
             IconButton(
                 onClick = { openOriginal() },
-                enabled = article.link.isNotBlank(),
+                enabled = view.showOriginalLink,
             ) {
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.action_show_original))
             }
@@ -222,19 +340,19 @@ fun ArticleDetailScreen(
                 onClick = { onFetchFullText(article) },
                 enabled = fullTextPhase != FullTextFetchPhase.FETCHING,
             ) {
-                when (fullTextPhase) {
-                    FullTextFetchPhase.FETCHING -> CircularProgressIndicator(
+                when (view.status) {
+                    ArticleReaderStatus.FETCHING -> CircularProgressIndicator(
                         modifier = Modifier
                             .size(20.dp)
                             .semantics { contentDescription = fetchingLabel },
                         strokeWidth = 2.dp,
                     )
-                    FullTextFetchPhase.FAILED -> Icon(
+                    ArticleReaderStatus.FAILED -> Icon(
                         Icons.Filled.CloudDownload,
                         contentDescription = stringResource(R.string.full_text_failed),
                         tint = MaterialTheme.colorScheme.error,
                     )
-                    FullTextFetchPhase.SETTLED -> Icon(
+                    ArticleReaderStatus.FETCHED, ArticleReaderStatus.NONE -> Icon(
                         Icons.Filled.CloudDownload,
                         contentDescription = stringResource(R.string.action_fetch_full_text),
                     )
@@ -308,13 +426,24 @@ fun ArticleDetailScreen(
             }
             Spacer(Modifier.height(16.dp))
             val templateIndex = when (textSize) { 0 -> 0; 2 -> 4; else -> 2 }
-            val renderedHtml = article.renderedHtml.ifBlank { article.summary }
-            val baseUrl = article.baseUrl.ifBlank { article.link }
-            val contentState = when {
-                article.errorKind.isNotBlank() -> ArticleContentState.ERROR
-                article.renderedSource == "extracted" -> ArticleContentState.EXTRACTED
-                else -> ArticleContentState.FEED_CONTENT
+            val renderedHtml = when (view.bodySource) {
+                ArticleBodySource.EXTRACTED -> article.renderedHtml
+                ArticleBodySource.FEED -> article.feedRenderedHtml.ifBlank {
+                    article.renderedHtml.ifBlank { article.summary }
+                }
+                ArticleBodySource.UNAVAILABLE -> ""
             }
+            val baseUrl = when (view.bodySource) {
+                ArticleBodySource.EXTRACTED -> article.baseUrl.ifBlank { article.link }
+                ArticleBodySource.FEED -> article.feedBaseUrl.ifBlank { article.link }
+                ArticleBodySource.UNAVAILABLE -> ""
+            }
+            val contentState = when (view.bodySource) {
+                ArticleBodySource.EXTRACTED -> ArticleContentState.EXTRACTED
+                ArticleBodySource.FEED -> ArticleContentState.FEED_CONTENT
+                ArticleBodySource.UNAVAILABLE -> ArticleContentState.ERROR
+            }
+            ArticleReaderStatusLine(view.status, bodyStyle) { onFetchFullText(article) }
             if (contentState == ArticleContentState.ERROR) {
                 Text(stringResource(R.string.original_unavailable), style = bodyStyle)
             } else {
@@ -387,7 +516,7 @@ fun ArticleDetailScreen(
                     }
                 }
             }
-            if (article.link.isNotBlank()) {
+            if (view.showOriginalLink) {
                 Spacer(Modifier.height(16.dp))
                 OutlinedButton(
                     onClick = { openOriginal() },
