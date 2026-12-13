@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -47,6 +48,7 @@ import com.simon.youtubereader.data.ArticleItem
 import com.simon.youtubereader.data.FeedError
 import com.simon.youtubereader.data.RssCacheSnapshot
 import com.simon.youtubereader.data.RssRepository
+import com.simon.youtubereader.data.FullTextQueue
 import com.simon.youtubereader.data.SyncLoadResult
 import com.simon.youtubereader.data.SyncFileUnreadableException
 import com.simon.youtubereader.data.SyncRepository
@@ -89,43 +91,6 @@ private fun matchesQuery(query: String, id: String, vararg fields: String): Bool
         id.contains(query, ignoreCase = true) ||
         fields.any { it.contains(query, ignoreCase = true) }
 
-/** The one full-text attempt that may be running for the open article. */
-internal class FullTextAttempt(private val scope: CoroutineScope) {
-    private var job: Job? = null
-    private var articleId: String? = null
-    var phase by mutableStateOf(FullTextFetchPhase.SETTLED)
-        private set
-
-    /**
-     * A result belongs to the article that started it. Cancellation and the
-     * id check both keep a late failure from landing on the article that
-     * replaced it after the reader left.
-     */
-    fun start(id: String, extract: suspend () -> ArticleItem?, onFetched: (ArticleItem) -> Unit) {
-        cancel()
-        articleId = id
-        phase = FullTextFetchPhase.FETCHING
-        job = scope.launch {
-            val updated = extract()
-            currentCoroutineContext().ensureActive()
-            if (this@FullTextAttempt.articleId != id) return@launch
-            if (updated == null) {
-                phase = FullTextFetchPhase.FAILED
-            } else {
-                phase = FullTextFetchPhase.SETTLED
-                onFetched(updated)
-            }
-        }
-    }
-
-    fun cancel() {
-        job?.cancel()
-        job = null
-        articleId = null
-        phase = FullTextFetchPhase.SETTLED
-    }
-}
-
 /** Root shell: three fixed destinations, detail overlays and predictive back. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -153,12 +118,33 @@ fun AppRoot(
     var rssRefreshing by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val fullTextAttempt = remember(scope) { FullTextAttempt(scope) }
     val readDoneLabel = stringResource(R.string.action_read_done)
     val saveErrorLabel = stringResource(R.string.error_save_read)
     val syncUnreadableLabel = stringResource(R.string.error_sync_unreadable)
     val rssCacheErrorLabel = stringResource(R.string.error_rss_cache)
     val fullTextFetchedLabel = stringResource(R.string.full_text_fetched)
+    val articleById = remember { mutableMapOf<String, ArticleItem?>() }
+    var fullTextQueueTick by remember { mutableIntStateOf(0) }
+    val fullTextQueue: FullTextQueue = remember(scope, rssRepository) {
+        FullTextQueue(
+            fetch = suspend { id: String ->
+                val art = articleById[id]
+                if (art == null) null else rssRepository.extractAndPersist(art)
+            },
+            onResult = { _: String, item: ArticleItem?, _: Throwable?, manual: Boolean ->
+                if (item != null) {
+                    cachedRss = cachedRss.copy(
+                        articles = cachedRss.articles.map { if (it.id == item.id) item else it },
+                    )
+                    if (manual) scope.launch { snackbarHostState.showSnackbar(fullTextFetchedLabel) }
+                }
+                fullTextQueueTick++
+            },
+            concurrency = FullTextQueue.MAX_CONCURRENT,
+            timeoutMillis = FullTextQueue.TIMEOUT_MS,
+            scope = scope,
+        )
+    }
     val detailOpen = detailVideoId != null || detailArticleId != null
 
     suspend fun rssCacheOrNull(block: suspend () -> RssCacheSnapshot): RssCacheSnapshot? =
@@ -287,7 +273,11 @@ fun AppRoot(
     }
 
     fun closeArticle() {
-        fullTextAttempt.cancel()
+        val id = detailArticleId
+        if (id != null) {
+            fullTextQueue.cancel(id)
+            fullTextQueueTick++
+        }
         detailVideoId = null
         detailArticleId = null
     }
@@ -344,7 +334,11 @@ fun AppRoot(
                 Destination.Videos -> VideosScreen(
                     state = state,
                     onOpenVideo = {
-                        fullTextAttempt.cancel()
+                        detailArticleId?.let { id ->
+                            fullTextQueue.cancel(id)
+                            fullTextQueueTick++
+                        }
+                        detailArticleId = null
                         detailVideoId = it
                     },
                     onChooseFolder = onPickFolder,
@@ -361,8 +355,13 @@ fun AppRoot(
                     },
                     feedFullTextEnabled = { feedId -> feedFullTextState.getOrElse(feedId) { true } },
                     onOpenArticle = { id ->
-                        fullTextAttempt.cancel()
+                        detailArticleId?.takeIf { it != id }?.let { previousId ->
+                            fullTextQueue.cancel(previousId)
+                            fullTextQueueTick++
+                        }
                         detailArticleId = id
+                        articleById[id] = cachedRss.articles.firstOrNull { it.id == id }
+                            ?: snapshot?.articles?.firstOrNull { it.id == id }
                         if (snapshot?.readArticleIds?.contains(id) != true) {
                             markArticleRead(id, confirm = false)
                         }
@@ -432,18 +431,15 @@ fun AppRoot(
                         snackbarHostState = snackbarHostState,
                         onBack = { closeArticle() },
                         onMarkRead = { markArticleRead(openArticle.id) },
-                        fullTextPhase = fullTextAttempt.phase,
+                        fullTextPhase = run {
+                            @Suppress("UNUSED_EXPRESSION")
+                            fullTextQueueTick
+                            fullTextQueue.phase(openArticle.id)
+                        },
                         onFetchFullText = { art ->
-                            fullTextAttempt.start(
-                                id = art.id,
-                                extract = { rssRepository.extractAndPersist(art) },
-                                onFetched = { updated ->
-                                    cachedRss = cachedRss.copy(
-                                        articles = cachedRss.articles.map { if (it.id == updated.id) updated else it },
-                                    )
-                                    scope.launch { snackbarHostState.showSnackbar(fullTextFetchedLabel) }
-                                },
-                            )
+                            articleById[art.id] = art
+                            fullTextQueue.request(art.id, manual = true)
+                            fullTextQueueTick++
                         },
                     )
                 }
