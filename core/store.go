@@ -60,6 +60,8 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 		`CREATE TABLE IF NOT EXISTS weread_notes (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, kind TEXT NOT NULL, content TEXT, abstract TEXT, chapter_uid TEXT, chapter_idx INTEGER NOT NULL DEFAULT 0, chapter_name TEXT, range_text TEXT, color_style TEXT, star INTEGER NOT NULL DEFAULT -1, is_finish INTEGER NOT NULL DEFAULT 0, create_time INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE INDEX IF NOT EXISTS idx_weread_notes_book ON weread_notes(book_id)`,
 		`CREATE INDEX IF NOT EXISTS idx_weread_notes_kind ON weread_notes(kind)`,
+		`CREATE TABLE IF NOT EXISTS read_later_extractions (item_id TEXT PRIMARY KEY, url TEXT, title TEXT, sanitized_html TEXT, blocks_json TEXT, base_url TEXT, author TEXT, date_published TEXT, dek TEXT, lead_image_url TEXT, excerpt TEXT, word_count INTEGER NOT NULL DEFAULT 0, direction TEXT, extractor_name TEXT, extractor_version TEXT, fetched_at INTEGER NOT NULL DEFAULT 0, content_hash TEXT, error_kind TEXT, retry_after_at INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE INDEX IF NOT EXISTS idx_read_later_extractions_url ON read_later_extractions(url)`,
 
 	} {
 		if _, err := db.Execute(ctx, ddl); err != nil {
