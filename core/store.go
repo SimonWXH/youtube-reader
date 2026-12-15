@@ -55,6 +55,12 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 		`CREATE TABLE IF NOT EXISTS rss_read_states (article_id TEXT NOT NULL, device_id TEXT NOT NULL, read INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(article_id, device_id))`,
 		`CREATE TABLE IF NOT EXISTS read_later_items (id TEXT PRIMARY KEY, url TEXT NOT NULL, title TEXT, source TEXT NOT NULL, source_ref TEXT, starred INTEGER NOT NULL DEFAULT 0, starred_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE INDEX IF NOT EXISTS idx_read_later_items_deleted ON read_later_items(deleted, updated_at DESC)`,
+		`CREATE TABLE IF NOT EXISTS weread_books (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, title TEXT NOT NULL, author TEXT, cover_url TEXT, reading_progress INTEGER NOT NULL DEFAULT 0, marked_status INTEGER NOT NULL DEFAULT 0, note_count INTEGER NOT NULL DEFAULT 0, review_count INTEGER NOT NULL DEFAULT 0, bookmark_count INTEGER NOT NULL DEFAULT 0, sort_value INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`,
+		`CREATE INDEX IF NOT EXISTS idx_weread_books_sort ON weread_books(sort_value DESC)`,
+		`CREATE TABLE IF NOT EXISTS weread_notes (id TEXT PRIMARY KEY, book_id TEXT NOT NULL, kind TEXT NOT NULL, content TEXT, abstract TEXT, chapter_uid TEXT, chapter_idx INTEGER NOT NULL DEFAULT 0, chapter_name TEXT, range_text TEXT, color_style TEXT, star INTEGER NOT NULL DEFAULT -1, is_finish INTEGER NOT NULL DEFAULT 0, create_time INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE INDEX IF NOT EXISTS idx_weread_notes_book ON weread_notes(book_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_weread_notes_kind ON weread_notes(kind)`,
+
 	} {
 		if _, err := db.Execute(ctx, ddl); err != nil {
 			db.Close()
