@@ -155,6 +155,11 @@ type SyncState struct {
 	// (readStates: articleID -> deviceID -> record). Older files simply omit
 	// this field, or the section they predate, and load with it empty.
 	RSS *RSSSyncState `json:"rss,omitempty"`
+	// ReadLater carries only each saved page's metadata: canonical URL, title,
+	// source, star and deletion tombstone. Page bodies stay in each device's
+	// local SQLite store and are fetched on demand. Older sync files omit this
+	// field and load with it empty.
+	ReadLater *ReadLaterSyncState `json:"readLater,omitempty"`
 }
 
 func newSyncState(deviceID string) SyncState {
@@ -189,6 +194,12 @@ func normalizeSync(s *SyncState) {
 	if s.RSS.DeviceID == "" {
 		s.RSS.DeviceID = s.DeviceID
 	}
+	if s.ReadLater == nil {
+		rl := NewReadLaterSyncState()
+		rl.UpdatedAt = s.UpdatedAt
+		s.ReadLater = &rl
+	}
+	s.ReadLater.Normalize()
 }
 
 func after(a, b int64) bool { return a >= b }
@@ -198,9 +209,11 @@ func MergeSync(states ...SyncState) SyncState {
 	var merged SyncState
 	has := false
 	rssStates := make([]RSSSyncState, 0, len(states))
+	readLaterStates := make([]ReadLaterSyncState, 0, len(states))
 	for _, s := range states {
 		normalizeSync(&s)
 		rssStates = append(rssStates, *s.RSS)
+		readLaterStates = append(readLaterStates, *s.ReadLater)
 		if !has {
 			merged = newSyncState(s.DeviceID)
 			device = s.DeviceID
@@ -244,6 +257,10 @@ func MergeSync(states ...SyncState) SyncState {
 		mergedRSS := MergeRSSSync(rssStates...)
 		mergedRSS.DeviceID = device
 		merged.RSS = &mergedRSS
+	}
+	if len(readLaterStates) > 0 {
+		mergedReadLater := MergeReadLaterSync(readLaterStates...)
+		merged.ReadLater = &mergedReadLater
 	}
 	return merged
 }
