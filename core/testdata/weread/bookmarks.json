@@ -1,0 +1,38 @@
+{
+  "updated": [
+    {
+      "bookmarkId": "BM-1001",
+      "bookId": "BK-FICTION-001",
+      "chapterUid": "23",
+      "markText": "这是第一段脱敏划线原文。",
+      "createTime": 1778312000,
+      "type": 1,
+      "range": "2959-3007",
+      "colorStyle": 1
+    },
+    {
+      "bookmarkId": "BM-1002",
+      "bookId": "",
+      "chapterUid": 24,
+      "markText": "这是第二段脱敏划线原文。",
+      "createTime": 1778312700,
+      "type": 1,
+      "range": "3100-3120",
+      "colorStyle": "yellow"
+    },
+    {
+      "bookmarkId": "BM-0000",
+      "bookId": "BK-FICTION-001",
+      "chapterUid": "25",
+      "markText": "这是一条书签，不应被当作划线保存。",
+      "createTime": 1778312800,
+      "type": 0,
+      "range": "",
+      "colorStyle": 0
+    }
+  ],
+  "chapters": [
+    { "chapterUid": "23", "chapterIdx": 3, "title": "第三章" },
+    { "chapterUid": "24", "chapterIdx": 4, "title": "第四章" }
+  ]
+}
