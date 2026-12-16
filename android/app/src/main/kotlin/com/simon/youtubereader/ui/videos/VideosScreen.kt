@@ -1,6 +1,9 @@
 package com.simon.youtubereader.ui.videos
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,21 +19,32 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.VerticalDragHandle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,7 +53,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
+import com.simon.youtubereader.data.ChannelGroupInfo
+import com.simon.youtubereader.data.ChannelInfo
 import com.simon.youtubereader.data.VideoItem
+import com.simon.youtubereader.ui.ChannelAvatar
 import com.simon.youtubereader.ui.NetworkThumbnail
 import com.simon.youtubereader.ui.ReadDot
 import com.simon.youtubereader.ui.StatePane
@@ -51,6 +69,9 @@ import com.simon.youtubereader.ui.relativeTime
 @Composable
 fun VideosScreen(
     state: WorkspaceUiState,
+    videoDestination: String,
+    onSelectDestination: (String) -> Unit,
+    onOpenChannel: (String) -> Unit,
     onOpenVideo: (String) -> Unit,
     onChooseFolder: () -> Unit,
     onRefresh: () -> Unit,
@@ -61,14 +82,27 @@ fun VideosScreen(
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
     val snapshot = state.snapshot
     val readIds = snapshot?.readVideoIds.orEmpty()
+    val channels = snapshot?.channels.orEmpty()
+    val groups = snapshot?.groups.orEmpty()
     val videos = state.videos
+    val destinationLabel = destinationLabel(videoDestination, groups, channels)
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.title_videos)) },
             actions = {
+                IconButton(onClick = { onSelectDestination(VIDEO_DEST_FAVORITES) }) {
+                    Icon(
+                        if (videoDestination == VIDEO_DEST_FAVORITES) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        stringResource(R.string.filter_favorites),
+                    )
+                }
+                IconButton(onClick = { sheetOpen = true }) {
+                    Icon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.sheet_channels_groups))
+                }
                 IconButton(onClick = onRefresh) {
                     Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
                 }
@@ -78,10 +112,16 @@ fun VideosScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            FilterChip(
+                selected = videoDestination != VIDEO_DEST_ALL,
+                onClick = { sheetOpen = true },
+                label = { Text(destinationLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                modifier = Modifier.height(48.dp),
+            )
             FilterChip(
                 selected = state.unreadOnly,
                 onClick = { onUnreadOnlyChange(!state.unreadOnly) },
@@ -94,16 +134,17 @@ fun VideosScreen(
                 label = { Text(stringResource(R.string.filter_all)) },
                 modifier = Modifier.height(48.dp),
             )
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = onQueryChange,
-                placeholder = { Text(stringResource(R.string.search_hint)) },
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(56.dp),
-            )
         }
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = onQueryChange,
+            placeholder = { Text(stringResource(R.string.search_hint)) },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        )
 
         when (state.status) {
             Status.Loading -> StatePane(
@@ -137,11 +178,27 @@ fun VideosScreen(
             )
             Status.Ready -> {
                 if (videos.isEmpty()) {
-                    StatePane(
-                        icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
-                        title = stringResource(R.string.empty_videos_title),
-                        body = stringResource(R.string.empty_videos_body),
-                    )
+                    when {
+                        state.videoDestinationEmpty && videoDestination == VIDEO_DEST_FAVORITES -> StatePane(
+                            icon = { Icon(Icons.Filled.FavoriteBorder, null, Modifier.size(32.dp)) },
+                            title = stringResource(R.string.empty_favorites_title),
+                            body = stringResource(R.string.empty_favorites_body),
+                            primaryLabel = stringResource(R.string.sheet_channels_groups),
+                            onPrimary = { sheetOpen = true },
+                        )
+                        state.videoDestinationEmpty -> StatePane(
+                            icon = { Icon(Icons.AutoMirrored.Filled.FormatListBulleted, null, Modifier.size(32.dp)) },
+                            title = stringResource(R.string.empty_channel_videos_title),
+                            body = stringResource(R.string.empty_channel_videos_body),
+                            primaryLabel = stringResource(R.string.filter_all_channels),
+                            onPrimary = { onSelectDestination(VIDEO_DEST_ALL) },
+                        )
+                        else -> StatePane(
+                            icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
+                            title = stringResource(R.string.empty_videos_title),
+                            body = stringResource(R.string.empty_videos_body),
+                        )
+                    }
                 } else {
                     LazyColumn(
                         state = listState,
@@ -153,8 +210,10 @@ fun VideosScreen(
                         items(items = videos, key = { it.id }) { video ->
                             VideoCard(
                                 video = video,
+                                avatarUrl = channels.firstOrNull { it.id == video.channelId }?.avatarUrl.orEmpty(),
                                 read = readIds.contains(video.id),
                                 onClick = { onOpenVideo(video.id) },
+                                onOpenChannel = { onOpenChannel(video.channelId) },
                             )
                         }
                         item { Spacer(Modifier.height(16.dp)) }
@@ -170,10 +229,145 @@ fun VideosScreen(
             )
         }
     }
+
+    if (sheetOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { sheetOpen = false },
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                item {
+                    VerticalDragHandle()
+                    Text(
+                        stringResource(R.string.sheet_channels_groups),
+                        style = MaterialTheme.typography.titleLarge,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+                item {
+                    SheetDestinationRow(
+                        label = stringResource(R.string.sheet_all_unwatched),
+                        selected = videoDestination == VIDEO_DEST_ALL && state.unreadOnly,
+                        onClick = {
+                            onSelectDestination(VIDEO_DEST_ALL)
+                            onUnreadOnlyChange(true)
+                            sheetOpen = false
+                        },
+                    )
+                }
+                item {
+                    SheetDestinationRow(
+                        label = stringResource(R.string.filter_favorites),
+                        selected = videoDestination == VIDEO_DEST_FAVORITES,
+                        onClick = {
+                            onSelectDestination(VIDEO_DEST_FAVORITES)
+                            sheetOpen = false
+                        },
+                    )
+                }
+                if (groups.isNotEmpty()) {
+                    item { SheetSection(stringResource(R.string.sheet_groups)) }
+                    items(items = groups, key = { "group:${it.id}" }) { group ->
+                        SheetDestinationRow(
+                            label = group.name,
+                            selected = videoDestination == VideoNavigation.groupDestination(group.id),
+                            onClick = {
+                                onSelectDestination(VideoNavigation.groupDestination(group.id))
+                                sheetOpen = false
+                            },
+                        )
+                    }
+                }
+                if (channels.isNotEmpty()) {
+                    item { SheetSection(stringResource(R.string.sheet_channels)) }
+                    items(items = channels, key = { "channel:${it.id}" }) { channel ->
+                        ChannelSheetRow(
+                            channel = channel,
+                            selected = videoDestination == VideoNavigation.channelDestination(channel.id),
+                            onClick = {
+                                onSelectDestination(VideoNavigation.channelDestination(channel.id))
+                                sheetOpen = false
+                            },
+                        )
+                    }
+                }
+                item { Spacer(Modifier.height(16.dp)) }
+            }
+        }
+    }
 }
 
 @Composable
-private fun VideoCard(video: VideoItem, read: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun destinationLabel(
+    destination: String,
+    groups: List<ChannelGroupInfo>,
+    channels: List<ChannelInfo>,
+): String {
+    val groupId = VideoNavigation.groupIdOf(destination)
+    val channelId = VideoNavigation.channelIdOf(destination)
+    return when {
+        destination == VIDEO_DEST_FAVORITES -> stringResource(R.string.filter_favorites)
+        groupId != null -> groups.firstOrNull { it.id == groupId }?.name
+            ?: stringResource(R.string.sheet_channels_groups)
+        channelId != null -> channels.firstOrNull { it.id == channelId }?.title
+            ?: stringResource(R.string.filter_all_channels)
+        else -> stringResource(R.string.filter_all_channels)
+    }
+}
+
+@Composable
+private fun SheetSection(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SheetDestinationRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    ListItem(
+        selected = selected,
+        onClick = onClick,
+        leadingContent = {
+            Icon(if (selected) Icons.Filled.Check else Icons.Filled.PlayArrow, null)
+        },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+    ) {
+        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChannelSheetRow(channel: ChannelInfo, selected: Boolean, onClick: () -> Unit) {
+    ListItem(
+        selected = selected,
+        onClick = onClick,
+        leadingContent = { ChannelAvatar(channel.avatarUrl, channel.title) },
+        trailingContent = {
+            if (selected) Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
+        },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+    ) {
+        Text(channel.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun VideoCard(
+    video: VideoItem,
+    avatarUrl: String,
+    read: Boolean,
+    onClick: () -> Unit,
+    onOpenChannel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     OutlinedCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
         Box {
             NetworkThumbnail(video.thumbnailUrl)
@@ -202,7 +396,18 @@ private fun VideoCard(video: VideoItem, read: Boolean, onClick: () -> Unit, modi
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ChannelAvatar(
+                    url = avatarUrl,
+                    name = video.channelTitle,
+                    modifier = Modifier.clickable(onClick = onOpenChannel),
+                )
+                Spacer(Modifier.width(8.dp))
                 ReadDot(read = read)
                 Spacer(Modifier.width(8.dp))
                 Text(
@@ -211,7 +416,9 @@ private fun VideoCard(video: VideoItem, read: Boolean, onClick: () -> Unit, modi
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable(onClick = onOpenChannel),
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(

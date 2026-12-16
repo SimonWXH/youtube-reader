@@ -15,6 +15,8 @@
     <string name="filter_unwatched">Unwatched</string>
     <string name="filter_unread">Unread</string>
     <string name="filter_all">All</string>
+    <string name="filter_favorites">Favorites</string>
+    <string name="filter_all_channels">All Channels</string>
     <string name="clear_filters">Clear filters</string>
     <string name="clear_search">Clear search</string>
 
@@ -27,6 +29,10 @@
     <string name="empty_videos_body">Videos favorited on your Mac appear here after the sync folder is set.</string>
     <string name="empty_filtered_videos_title">No videos match your filters</string>
     <string name="empty_filtered_videos_body">Clear the search or the Unwatched filter to see every video.</string>
+    <string name="empty_favorites_title">No favorites yet</string>
+    <string name="empty_favorites_body">Choose Favorite on a video to keep it here.</string>
+    <string name="empty_channel_videos_title">No videos in this view</string>
+    <string name="empty_channel_videos_body">Choose another group or channel, or clear the filters.</string>
     <string name="empty_rss_feeds_title">No RSS feeds yet</string>
     <string name="empty_rss_feeds_body">Subscribe to RSS feeds on your Mac to read them here.</string>
     <string name="empty_rss_title">No articles yet</string>
@@ -62,6 +68,17 @@
     <string name="action_mark_read">Mark as read</string>
     <string name="action_read_done">Read on this device</string>
     <string name="video_detail_title">Video details</string>
+    <string name="action_open_youtube">Open in YouTube</string>
+    <string name="action_favorite">Favorite</string>
+    <string name="action_unfavorite">Remove favorite</string>
+    <string name="favorite_saved">Favorite saved</string>
+    <string name="favorite_removed">Favorite removed</string>
+
+    <!-- Channel and group sheet -->
+    <string name="sheet_channels_groups">Channels &amp; Groups</string>
+    <string name="sheet_all_unwatched">All Unwatched</string>
+    <string name="sheet_groups">Groups</string>
+    <string name="sheet_channels">Channels</string>
 
     <!-- RSS list and reader -->
     <string name="article_detail_title">Article</string>

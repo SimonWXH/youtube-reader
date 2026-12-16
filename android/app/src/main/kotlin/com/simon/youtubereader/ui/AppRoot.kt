@@ -1,5 +1,11 @@
 package com.simon.youtubereader.ui
 
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -58,7 +64,10 @@ import com.simon.youtubereader.data.VideoItem
 import com.simon.youtubereader.ui.rss.ArticleDetailScreen
 import com.simon.youtubereader.ui.rss.RssScreen
 import com.simon.youtubereader.ui.settings.SettingsScreen
+import com.simon.youtubereader.ui.videos.VIDEO_DEST_ALL
 import com.simon.youtubereader.ui.videos.VideoDetailScreen
+import com.simon.youtubereader.ui.videos.VideoDetailUi
+import com.simon.youtubereader.ui.videos.VideoNavigation
 import com.simon.youtubereader.ui.videos.VideosScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -83,13 +92,8 @@ data class WorkspaceUiState(
     val rssFeedsCount: Int = 0,
     val rssRefreshing: Boolean = false,
     val rssFeedErrors: List<FeedError> = emptyList(),
+    val videoDestinationEmpty: Boolean = false,
 )
-
-/** The one search predicate every destination shares. */
-private fun matchesQuery(query: String, id: String, vararg fields: String): Boolean =
-    query.isBlank() ||
-        id.contains(query, ignoreCase = true) ||
-        fields.any { it.contains(query, ignoreCase = true) }
 
 /** Root shell: three fixed destinations, detail overlays and predictive back. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
@@ -110,6 +114,7 @@ fun AppRoot(
     var sessionOnlyFolder by remember { mutableStateOf(false) }
     var videoQuery by rememberSaveable { mutableStateOf("") }
     var videoUnreadOnly by rememberSaveable { mutableStateOf(false) }
+    var videoDestination by rememberSaveable { mutableStateOf(VIDEO_DEST_ALL) }
     var articleQuery by rememberSaveable { mutableStateOf("") }
     var articleUnreadOnly by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -123,6 +128,10 @@ fun AppRoot(
     val syncUnreadableLabel = stringResource(R.string.error_sync_unreadable)
     val rssCacheErrorLabel = stringResource(R.string.error_rss_cache)
     val fullTextFetchedLabel = stringResource(R.string.full_text_fetched)
+    val errorOpenLinkLabel = stringResource(R.string.error_open_link)
+    val linkCopiedLabel = stringResource(R.string.link_copied)
+    val favoriteSavedLabel = stringResource(R.string.favorite_saved)
+    val favoriteRemovedLabel = stringResource(R.string.favorite_removed)
     val articleById = remember { mutableMapOf<String, ArticleItem?>() }
     var fullTextQueueTick by remember { mutableIntStateOf(0) }
     val fullTextQueue: FullTextQueue = remember(scope, rssRepository) {
@@ -231,19 +240,31 @@ fun AppRoot(
             rssFeedErrors = cachedRss.feedErrors,
         )
         if (status != Status.Ready || current == null) return base
-        val videos = current.videos.filter { video ->
-            (!videoUnreadOnly || !current.readVideoIds.contains(video.id)) &&
-                matchesQuery(videoQuery, video.id, video.title, video.channelTitle)
-        }
+        val scope = VideoNavigation.scopeVideos(
+            videos = current.videos,
+            destination = videoDestination,
+            favoriteIds = current.favoriteVideoIds,
+            groups = current.groups,
+        )
+        val videos = VideoNavigation.filterVideos(
+            videos = scope.videos,
+            query = videoQuery,
+            unreadOnly = videoUnreadOnly,
+            readIds = current.readVideoIds,
+        )
         val articles = RssRepository.filterAndSort(
             articles = cachedRss.articles,
             readIds = current.readArticleIds,
             unreadOnly = articleUnreadOnly,
             query = articleQuery,
         )
-        val state = base.copy(videos = videos, articles = articles)
+        val state = base.copy(
+            videos = videos,
+            articles = articles,
+            videoDestinationEmpty = scope.emptyScope,
+        )
         val (total, matching) = if (destination == Destination.Videos) {
-            current.videos.size to videos.size
+            scope.videos.size to videos.size
         } else {
             cachedRss.articles.size to articles.size
         }
@@ -266,6 +287,43 @@ fun AppRoot(
 
     fun markVideoRead(id: String) {
         scope.launch { reportRead(repository.markVideoRead(id), confirm = true) }
+    }
+
+    fun openInYouTube(video: VideoItem) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(VideoDetailUi.watchUrl(video.id)))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+            markVideoRead(video.id)
+        } catch (_: ActivityNotFoundException) {
+            scope.launch { snackbarHostState.showSnackbar(errorOpenLinkLabel) }
+        }
+    }
+
+    fun copyLink(video: VideoItem) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        if (clipboard == null) {
+            scope.launch { snackbarHostState.showSnackbar(errorOpenLinkLabel) }
+            return
+        }
+        clipboard.setPrimaryClip(
+            ClipData.newPlainText("YouTube video link", VideoDetailUi.watchUrl(video.id)),
+        )
+        scope.launch { snackbarHostState.showSnackbar(linkCopiedLabel) }
+    }
+
+    suspend fun reportFavorite(result: Result<Unit>, favorite: Boolean) {
+        if (result.isSuccess) {
+            reload()
+            snackbarHostState.showSnackbar(if (favorite) favoriteSavedLabel else favoriteRemovedLabel)
+        } else {
+            snackbarHostState.showSnackbar(saveErrorLabel)
+        }
+    }
+
+    fun toggleVideoFavorite(video: VideoItem) {
+        val favorite = snapshot?.favoriteVideoIds?.contains(video.id) != true
+        scope.launch { reportFavorite(repository.setVideoFavorite(video, favorite), favorite) }
     }
 
     fun markArticleRead(id: String, confirm: Boolean = true) {
@@ -333,6 +391,12 @@ fun AppRoot(
             when (destination) {
                 Destination.Videos -> VideosScreen(
                     state = state,
+                    videoDestination = videoDestination,
+                    onSelectDestination = { videoDestination = it },
+                    onOpenChannel = {
+                        videoDestination = VideoNavigation.channelDestination(it)
+                        videoQuery = ""
+                    },
                     onOpenVideo = {
                         detailArticleId?.let { id ->
                             fullTextQueue.cancel(id)
@@ -420,9 +484,13 @@ fun AppRoot(
                     VideoDetailScreen(
                         video = openVideo,
                         isRead = currentSnapshot.readVideoIds.contains(openVideo.id),
+                        isFavorite = currentSnapshot.favoriteVideoIds.contains(openVideo.id),
                         snackbarHostState = snackbarHostState,
                         onBack = { detailVideoId = null },
                         onMarkRead = { markVideoRead(openVideo.id) },
+                        onOpenInYouTube = { openInYouTube(openVideo) },
+                        onCopyLink = { copyLink(openVideo) },
+                        onToggleFavorite = { toggleVideoFavorite(openVideo) },
                     )
                 } else if (openArticle != null) {
                     ArticleDetailScreen(

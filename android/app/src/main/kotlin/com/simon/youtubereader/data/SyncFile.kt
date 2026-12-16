@@ -14,6 +14,21 @@ data class VideoItem(
     val description: String,
 )
 
+/** A subscribed channel as published by the Mac, used to filter and label videos. */
+data class ChannelInfo(
+    val id: String,
+    val title: String,
+    val avatarUrl: String = "",
+    val groupIds: Set<String> = emptySet(),
+)
+
+/** A channel group as published by the Mac; group membership is by channel id. */
+data class ChannelGroupInfo(
+    val id: String,
+    val name: String,
+    val channelIds: List<String> = emptyList(),
+)
+
 /** A subscribed RSS feed read from `rss.feeds` in the sync file. */
 data class SyncedFeed(
     val id: String,
@@ -98,6 +113,9 @@ data class SyncSnapshot(
     val starredArticleIds: Set<String> = emptySet(),
     /** Every published subscription record, including unsubscribes. */
     val feedRecords: List<SyncedFeedRecord> = emptyList(),
+    val channels: List<ChannelInfo> = emptyList(),
+    val groups: List<ChannelGroupInfo> = emptyList(),
+    val favoriteVideoIds: Set<String> = emptySet(),
 )
 
 /**
@@ -116,7 +134,8 @@ class SyncFile internal constructor(private val root: JSONObject) {
     fun updatedAt(): Long = optLong(root, KEY_UPDATED_AT)
 
     fun snapshot(): SyncSnapshot {
-        val channels = root.optJSONObject(KEY_CHANNELS)
+        val channelsObject = root.optJSONObject(KEY_CHANNELS)
+        val groupsObject = root.optJSONObject(KEY_GROUPS)
         val favorites = root.optJSONObject(KEY_FAVORITES)
         val videos = mutableListOf<VideoItem>()
         if (favorites != null) {
@@ -127,7 +146,7 @@ class SyncFile internal constructor(private val root: JSONObject) {
                 if (video.optBoolean("isShort", false)) continue
                 val id = video.optString("id", videoId).ifEmpty { videoId }
                 val channelId = video.optString("channelID", "")
-                val resolvedChannel = channels?.optJSONObject(channelId)
+                val resolvedChannel = channelsObject?.optJSONObject(channelId)
                 val channelTitle = video.optString("channelTitle", "")
                     .ifEmpty { resolvedChannel?.optString("title", "") ?: "" }
                 videos += VideoItem(
@@ -198,6 +217,9 @@ class SyncFile internal constructor(private val root: JSONObject) {
             feeds = syncedFeeds.sortedBy { it.title.lowercase() },
             starredArticleIds = starredArticleIds(),
             feedRecords = feedRecords.sortedBy { it.id },
+            channels = parseChannels(channelsObject),
+            groups = parseGroups(groupsObject),
+            favoriteVideoIds = favorites?.keys()?.asSequence()?.toSet().orEmpty(),
         )
     }
 
@@ -313,6 +335,43 @@ class SyncFile internal constructor(private val root: JSONObject) {
         return true
     }
 
+    /**
+     * Record a video favorite in the shape macOS `SetFavorite` writes. An
+     * existing favorite keeps its original `favoritedAt` so re-favoriting does
+     * not move it; unfavorite removes the key, which is how the Mac does it.
+     */
+    fun setVideoFavorite(video: VideoItem, favorite: Boolean, now: Long) {
+        val favorites = ensureObject(root, KEY_FAVORITES)
+        if (!favorite) {
+            favorites.remove(video.id)
+        } else {
+            val previous = favorites.optJSONObject(video.id)
+            val favoritedAt = if (previous != null) {
+                val stored = optLong(previous, "favoritedAt")
+                if (stored > 0L) stored else now
+            } else now
+            val embedded = JSONObject()
+                .put("id", video.id)
+                .put("channelID", video.channelId)
+                .put("channelTitle", video.channelTitle)
+                .put("title", video.title)
+                .put("description", video.description)
+                .put("thumbnailURL", video.thumbnailUrl)
+                .put("publishedAt", video.publishedAt)
+                .put("duration", video.duration)
+                .put("isShort", false)
+            favorites.put(
+                video.id,
+                JSONObject()
+                    .put("videoID", video.id)
+                    .put("favoritedAt", favoritedAt)
+                    .put("video", embedded)
+                    .put("updatedAt", now),
+            )
+        }
+        if (optLong(root, KEY_UPDATED_AT) < now) root.put(KEY_UPDATED_AT, now)
+    }
+
     /** Stamp writer identity and timestamps, exactly as the macOS save path does. */
     fun prepareForWrite(deviceId: String, now: Long) {
         root.put(KEY_DEVICE_ID, deviceId)
@@ -339,6 +398,52 @@ class SyncFile internal constructor(private val root: JSONObject) {
         private val RSS_RECORD_MAPS = listOf(KEY_RSS_FEEDS, "groups", KEY_RSS_FAVORITES, "notes")
 
         fun parse(text: String): SyncFile = SyncFile(JSONObject(text))
+
+        private fun parseChannels(objectOrNull: JSONObject?): List<ChannelInfo> {
+            if (objectOrNull == null) return emptyList()
+            val channels = mutableListOf<ChannelInfo>()
+            for (key in objectOrNull.keys()) {
+                val record = objectOrNull.optJSONObject(key) ?: continue
+                val groupIds = mutableSetOf<String>()
+                val array = record.optJSONArray("groupIDs")
+                if (array != null) {
+                    for (i in 0 until array.length()) {
+                        val groupId = array.optString(i)
+                        if (groupId.isNotEmpty()) groupIds += groupId
+                    }
+                }
+                channels += ChannelInfo(
+                    id = record.optString("id", key).ifEmpty { key },
+                    title = record.optString("title", ""),
+                    avatarUrl = record.optString("avatarURL", ""),
+                    groupIds = groupIds,
+                )
+            }
+            return channels.sortedBy { it.title.lowercase() }
+        }
+
+        private fun parseGroups(objectOrNull: JSONObject?): List<ChannelGroupInfo> {
+            if (objectOrNull == null) return emptyList()
+            val groups = mutableListOf<ChannelGroupInfo>()
+            for (key in objectOrNull.keys()) {
+                val record = objectOrNull.optJSONObject(key) ?: continue
+                if (optLong(record, "deletedAt") > 0L) continue
+                val channelIds = mutableListOf<String>()
+                val array = record.optJSONArray("channelIDs")
+                if (array != null) {
+                    for (i in 0 until array.length()) {
+                        val channelId = array.optString(i)
+                        if (channelId.isNotEmpty()) channelIds += channelId
+                    }
+                }
+                groups += ChannelGroupInfo(
+                    id = record.optString("id", key).ifEmpty { key },
+                    name = record.optString("name", "").ifEmpty { key },
+                    channelIds = channelIds,
+                )
+            }
+            return groups.sortedBy { it.name.lowercase() }
+        }
 
         fun empty(deviceId: String): SyncFile = SyncFile(
             JSONObject()
@@ -485,6 +590,13 @@ class SyncFile internal constructor(private val root: JSONObject) {
 /** One article star waiting for a confirmed sync-file write. */
 internal data class PendingStar(val starred: Boolean, val at: Long)
 
+/** One favorite change waiting for a confirmed sync-file write. */
+internal data class PendingFavorite(
+    val video: VideoItem,
+    val at: Long,
+    val favorite: Boolean,
+)
+
 /**
  * Local sync changes that have not been confirmed in `youtube-reader-sync.json`.
  * The journal lives in app preferences, never in the shared file, so every
@@ -496,9 +608,10 @@ internal data class PendingReads(
     val articles: Map<String, Long> = emptyMap(),
     val stars: Map<String, PendingStar> = emptyMap(),
     val feeds: Map<String, SyncedFeedRecord> = emptyMap(),
+    val favorites: Map<String, PendingFavorite> = emptyMap(),
 ) {
     fun isEmpty(): Boolean =
-        videos.isEmpty() && articles.isEmpty() && stars.isEmpty() && feeds.isEmpty()
+        videos.isEmpty() && articles.isEmpty() && stars.isEmpty() && feeds.isEmpty() && favorites.isEmpty()
 
     fun recordVideo(videoId: String, at: Long): PendingReads =
         copy(videos = videos + (videoId to maxOf(videos[videoId] ?: 0L, at)))
@@ -512,12 +625,24 @@ internal data class PendingReads(
     fun recordFeed(record: SyncedFeedRecord): PendingReads =
         copy(feeds = feeds + (record.id to record))
 
+    fun recordFavorite(video: VideoItem, favorite: Boolean, at: Long): PendingReads =
+        copy(
+            favorites = favorites + (
+                video.id to PendingFavorite(
+                    video,
+                    maxOf(favorites[video.id]?.at ?: 0L, at),
+                    favorite,
+                )
+            ),
+        )
+
     /** Replay every pending change into a file freshly read from the sync directory. */
     fun applyTo(file: SyncFile, deviceId: String) {
         videos.forEach { (id, at) -> file.markVideoRead(id, deviceId, at) }
         articles.forEach { (id, at) -> file.markArticleRead(id, deviceId, at) }
         stars.forEach { (id, star) -> file.markArticleStarred(id, star.starred, star.at) }
         feeds.values.forEach { file.publishFeedRecord(it) }
+        favorites.values.forEach { file.setVideoFavorite(it.video, it.favorite, it.at) }
     }
 
     fun toJson(): String {
@@ -542,11 +667,22 @@ internal data class PendingReads(
                     .put("deletedAt", record.deletedAt),
             )
         }
+        val favoriteStamps = JSONObject()
+        favorites.forEach { (id, op) ->
+            favoriteStamps.put(
+                id,
+                JSONObject()
+                    .put("at", op.at)
+                    .put("favorite", op.favorite)
+                    .put("video", videoJson(op.video)),
+            )
+        }
         return JSONObject()
             .put(KEY_VIDEOS, videoStamps)
             .put(KEY_ARTICLES, articleStamps)
             .put(KEY_STARS, starRecords)
             .put(KEY_FEEDS, feedRecords)
+            .put(KEY_FAVORITES, favoriteStamps)
             .toString()
     }
 
@@ -555,20 +691,64 @@ internal data class PendingReads(
         private const val KEY_ARTICLES = "articles"
         private const val KEY_STARS = "stars"
         private const val KEY_FEEDS = "feeds"
+        private const val KEY_FAVORITES = "favorites"
 
         fun fromJson(text: String?): PendingReads {
             if (text.isNullOrEmpty()) return PendingReads()
             return try {
                 val root = JSONObject(text)
                 PendingReads(
-                    stampsOf(root.optJSONObject(KEY_VIDEOS)),
-                    stampsOf(root.optJSONObject(KEY_ARTICLES)),
-                    starsOf(root.optJSONObject(KEY_STARS)),
-                    feedsOf(root.optJSONObject(KEY_FEEDS)),
+                    videos = stampsOf(root.optJSONObject(KEY_VIDEOS)),
+                    articles = stampsOf(root.optJSONObject(KEY_ARTICLES)),
+                    stars = starsOf(root.optJSONObject(KEY_STARS)),
+                    feeds = feedsOf(root.optJSONObject(KEY_FEEDS)),
+                    favorites = favoritesOf(root.optJSONObject(KEY_FAVORITES)),
                 )
             } catch (_: Exception) {
                 PendingReads()
             }
+        }
+
+        private fun videoJson(video: VideoItem): JSONObject = JSONObject()
+            .put("id", video.id)
+            .put("channelID", video.channelId)
+            .put("channelTitle", video.channelTitle)
+            .put("title", video.title)
+            .put("description", video.description)
+            .put("thumbnailURL", video.thumbnailUrl)
+            .put("publishedAt", video.publishedAt)
+            .put("duration", video.duration)
+
+        private fun videoOf(objectOrNull: JSONObject?): VideoItem? {
+            if (objectOrNull == null) return null
+            val id = objectOrNull.optString("id", "")
+            if (id.isEmpty()) return null
+            return VideoItem(
+                id = id,
+                title = objectOrNull.optString("title", ""),
+                channelId = objectOrNull.optString("channelID", ""),
+                channelTitle = objectOrNull.optString("channelTitle", ""),
+                thumbnailUrl = objectOrNull.optString("thumbnailURL", ""),
+                publishedAt = objectOrNull.optString("publishedAt", ""),
+                duration = objectOrNull.optString("duration", ""),
+                description = objectOrNull.optString("description", ""),
+            )
+        }
+
+        private fun favoritesOf(objectOrNull: JSONObject?): Map<String, PendingFavorite> {
+            if (objectOrNull == null) return emptyMap()
+            val result = mutableMapOf<String, PendingFavorite>()
+            for (id in objectOrNull.keys()) {
+                val record = objectOrNull.optJSONObject(id) ?: continue
+                val video = videoOf(record.optJSONObject("video")) ?: continue
+                val at = try {
+                    record.optLong("at", 0L)
+                } catch (_: RuntimeException) {
+                    0L
+                }
+                if (at > 0L) result[id] = PendingFavorite(video, at, record.optBoolean("favorite", true))
+            }
+            return result
         }
 
         private fun stampsOf(objectOrNull: JSONObject?): Map<String, Long> {

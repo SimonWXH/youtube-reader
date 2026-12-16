@@ -90,6 +90,13 @@ internal class PendingWriteCoordinator(
         return write()
     }
 
+    /** Record a favorite change first, then run the same serialized write cycle. */
+    fun setFavorite(video: VideoItem, favorite: Boolean): Result<Unit> {
+        val journal = store.load().recordFavorite(video, favorite, now())
+        store.save(journal)
+        return write()
+    }
+
     /**
      * Re-read every sync document, merge the journal and write the result. The
      * journal is read again here so a retry always uses the newest local reads.
@@ -302,6 +309,10 @@ class SyncRepository(private val context: Context) {
             )
             mutex.withLock { coordinator().publishFeed(record) }.map { record }
         }
+
+    suspend fun setVideoFavorite(video: VideoItem, favorite: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
+        mutex.withLock { coordinator().setFavorite(video, favorite) }
+    }
 
     private fun coordinator(): PendingWriteCoordinator {
         val tree = treeUri

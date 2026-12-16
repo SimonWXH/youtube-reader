@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -26,6 +27,7 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.State
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -193,14 +195,10 @@ private object ThumbnailCache {
     }
 }
 
-/** Decode a remote image without adding an image-loading dependency. */
+/** Decode a remote image once per URL, shared by thumbnails and channel avatars. */
 @Composable
-fun NetworkThumbnail(
-    url: String,
-    modifier: Modifier = Modifier,
-    placeholderIcon: ImageVector? = Icons.Filled.PlayArrow,
-) {
-    val loadedBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, url) {
+internal fun rememberNetworkBitmap(url: String): State<android.graphics.Bitmap?> =
+    produceState<android.graphics.Bitmap?>(initialValue = null, url) {
         val cached = ThumbnailCache.get(url)
         if (cached != null) {
             value = cached
@@ -227,6 +225,41 @@ fun NetworkThumbnail(
             }
         }?.also { ThumbnailCache.put(url, it) }
     }
+
+/** A circular channel avatar with an initial fallback when the URL is absent or fails. */
+@Composable
+fun ChannelAvatar(url: String, name: String, modifier: Modifier = Modifier) {
+    val bitmap by rememberNetworkBitmap(url)
+    Surface(
+        modifier = modifier.size(40.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = contentColorFor(MaterialTheme.colorScheme.secondaryContainer),
+    ) {
+        val image = bitmap
+        if (image != null) {
+            Image(
+                bitmap = image.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(name.trim().take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
+/** Decode a remote image without adding an image-loading dependency. */
+@Composable
+fun NetworkThumbnail(
+    url: String,
+    modifier: Modifier = Modifier,
+    placeholderIcon: ImageVector? = Icons.Filled.PlayArrow,
+) {
+    val loadedBitmap by rememberNetworkBitmap(url)
     val bitmap = loadedBitmap
     Surface(
         modifier = modifier.fillMaxWidth().aspectRatio(16f / 9f),
