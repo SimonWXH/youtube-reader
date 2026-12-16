@@ -465,23 +465,55 @@ func (w *Window) readLaterSidebar(c *ui.Context, t mui.Tokens) {
 	})
 }
 
-// wechatNotesSidebar renders the placeholder sidebar for WeChat Notes.
+// wechatNotesSidebar renders the WeChat Notes sidebar: book list with counts.
 func (w *Window) wechatNotesSidebar(c *ui.Context, t mui.Tokens) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 	title := "WeChat Notes"
-	desc := "Synced notes will appear here."
 	if zh {
 		title = "微信读书笔记"
-		desc = "同步的读书笔记将显示在此处。"
 	}
-
 	ui.Scroll(c.Key("wechat-notes-sidebar-scroll")).Grow(1).MinHeight(0).Clip().
 		TrackScroll(w.workspaceSidebarScroll(WorkspaceWeChatNotes)).
 		Padding(mui.Space(4), mui.Space(2)).Children(func() {
 		sectionHeader(c, t, title)
-		ui.Column(c).FillWidth().Padding(mui.Space(4), mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, desc).FontSize(12).TextColor(t.Muted).SingleLine()
-		})
+		if w.app == nil || len(w.app.WereadBooks) == 0 {
+			desc := "Sync reading notes from WeChat Read. No notes yet."
+			if zh {
+				desc = "从微信读书同步划线与笔记。暂无笔记。"
+			}
+			ui.Column(c).FillWidth().Padding(mui.Space(4), mui.Space(2)).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, desc).FontSize(12).TextColor(t.Muted).Wrap()
+			})
+			return
+		}
+		for _, b := range w.app.WereadBooks {
+			sel := b.BookID == w.app.WereadSelectedBookID
+			label := b.Title
+			if label == "" {
+				label = b.BookID
+			}
+			sub := fmt.Sprintf("%d notes", b.TotalNoteCount())
+			if zh {
+				sub = fmt.Sprintf("%d 条笔记", b.TotalNoteCount())
+			}
+			row := ui.ButtonBase(c).Key("weread-book:"+b.BookID).FillWidth().Height(44).
+				Padding(mui.Space(2), mui.Space(3)).Radius(mui.RadiusControl).Cursor(ui.CursorPointer)
+			if sel {
+				row.Background(t.Accent.Alpha(0.12))
+			}
+			row.Children(func() {
+				ui.Column(c).Gap(2).Children(func() {
+					mui.CardTitle.Apply(ui.Text(c, label)).TextColor(t.Text).SingleLine()
+					mui.Metadata.Apply(ui.Text(c, sub)).TextColor(t.Muted).SingleLine()
+				})
+			})
+			row.OnClick(func() {
+				if w.app != nil {
+					w.app.WereadSelectedBookID = b.BookID
+					w.invalidateMainWindow()
+				}
+			})
+		}
 	})
 }
 
@@ -1102,24 +1134,225 @@ func (w *Window) readLaterMainArea(c *ui.Context, t mui.Tokens, rowWidth float32
 	})
 }
 
-// wechatNotesMainArea renders the bilingual empty state for WeChat Notes.
+// wechatNotesMainArea renders the two-column WeChat Notes view.
 func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
-	title := "WeChat Notes"
-	sentence := "Sync reading notes and annotations from WeChat Read. This feature will be available in an upcoming update."
-	if zh {
-		title = "微信读书笔记"
-		sentence = "同步微信读书的划线与阅读笔记。该功能将在后续版本中推出。"
+	tab := "shelf"
+	if w.app != nil && w.app.WereadTab != "" {
+		tab = w.app.WereadTab
 	}
-
-	ui.Column(c.Key("wechat-notes-main")).Grow(1).MinWidth(0).Background(t.App).Children(func() {
-		mui.EmptyPane(c, t, mui.EmptySpec{
-			Key: "wechat-notes-empty",
-			Copy: mui.EmptyStateCopy{
-				Symbol:   "book.closed.fill",
-				Title:    title,
-				Sentence: sentence,
-			},
+	leftWidth := float32(220)
+	rightWidth := rowWidth - leftWidth
+	if rightWidth < 200 {
+		rightWidth = 200
+	}
+	ui.Row(c.Key("wechat-notes-main")).Fill().AlignItems(ui.Stretch).Children(func() {
+		// Left column: tabs + book list (reuse sidebar content area? Actually sidebar already has book list)
+		ui.Column(c).Width(leftWidth).Shrink(0).Background(t.Sidebar).Children(func() {
+			// Tabs
+			tabs := []struct{ key, en, zh string }{
+				{"shelf", "Shelf", "书架"},
+				{"favorites", "Favorites", "收藏"},
+				{"stats", "Stats", "统计"},
+			}
+			ui.Row(c).Padding(mui.Space(2)).Gap(mui.Space(2)).Children(func() {
+				for _, tb := range tabs {
+					label := tb.en
+					if zh {
+						label = tb.zh
+					}
+					btn := ui.ButtonBase(c).Key("weread-tab:"+tb.key).Height(28).PaddingX(mui.Space(3)).
+						Radius(mui.RadiusControl).Cursor(ui.CursorPointer).Label(label)
+					if tab == tb.key {
+						btn.Background(t.Accent).TextColor(t.AccentText)
+					} else {
+						btn.Background(t.SurfaceAlt).TextColor(t.Text)
+					}
+					mui.Control.Apply(btn)
+					btn.Children(func() { mui.Control.Apply(ui.Text(c, label)).SingleLine() })
+					btn.OnClick(func() {
+						if w.app != nil {
+							w.app.WereadTab = tb.key
+							w.invalidateMainWindow()
+						}
+					})
+				}
+			})
+			// sync button
+			syncLabel := "Sync"
+			if zh {
+				syncLabel = "同步"
+			}
+			syncBtn := ui.ButtonBase(c).Key("weread-sync").Height(28).PaddingX(mui.Space(3)).
+				Radius(mui.RadiusControl).Background(t.Accent).TextColor(t.AccentText).Cursor(ui.CursorPointer).Label(syncLabel)
+			mui.Control.Apply(syncBtn)
+			syncBtn.Children(func() { mui.Control.Apply(ui.Text(c, syncLabel)).TextColor(t.AccentText).SingleLine() })
+			syncBtn.OnClick(func() {
+				if w.app != nil {
+					w.app.WereadSyncing = true
+					w.app.WereadSyncErr = "需要 Secrets 批准 weread/api-key 才能抓取真实数据；未获批时无法同步。"
+					w.app.WereadSyncing = false
+					w.invalidateMainWindow()
+				}
+			})
+			if w.app != nil && w.app.WereadSyncErr != "" {
+				ui.Text(c, w.app.WereadSyncErr).FontSize(11).TextColor(t.Danger).Wrap().Padding(mui.Space(2))
+			}
+			// last synced
+			if w.app != nil && w.app.WereadLastSyncedAt > 0 {
+				ts := time.UnixMilli(w.app.WereadLastSyncedAt).Format("2006-01-02 15:04")
+				ui.Text(c, "Last sync: "+ts).FontSize(10).TextColor(t.Faint).Padding(mui.Space(2))
+				if zh {
+					ui.Text(c, "上次同步："+ts).FontSize(10).TextColor(t.Faint).Padding(mui.Space(2))
+				}
+			}
+		})
+		// Right column
+		ui.Column(c).Grow(1).MinWidth(0).Background(t.App).Children(func() {
+			w.renderWereadRight(c, t, zh, tab)
 		})
 	})
+}
+
+func (w *Window) renderWereadRight(c *ui.Context, t mui.Tokens, zh bool, tab string) {
+	if w.app == nil {
+		return
+	}
+	books := w.app.WereadBooks
+	// filter by tab
+	filtered := books
+	if tab == "favorites" {
+		var out []core.WereadBook
+		for _, b := range books {
+			if b.MarkedStatus == 1 {
+				out = append(out, b)
+			}
+		}
+		filtered = out
+	}
+	if len(filtered) == 0 && tab != "stats" {
+		title := "No books yet"
+		sentence := "Sync reading notes from WeChat Read to see them here."
+		if zh {
+			title = "暂无书籍"
+			sentence = "同步微信读书笔记后将显示在这里。"
+		}
+		mui.EmptyPane(c, t, mui.EmptySpec{Key: "weread-empty", Copy: mui.EmptyStateCopy{Symbol: "book.closed.fill", Title: title, Sentence: sentence}})
+		return
+	}
+	if tab == "stats" {
+		// stats: local counts
+		totalBooks := len(books)
+		totalNotes := 0
+		for _, b := range books {
+			totalNotes += b.TotalNoteCount()
+		}
+		hl, th, rv := 0, 0, 0
+		for _, b := range books {
+			for _, n := range w.app.WereadNotesFor(b.BookID, "") {
+				switch n.Kind {
+				case core.WereadHighlight:
+					hl++
+				case core.WereadThought:
+					th++
+				case core.WereadReview:
+					rv++
+				}
+			}
+		}
+		ui.Column(c).Padding(mui.Space(4)).Gap(mui.Space(3)).Children(func() {
+			heading := "Statistics"
+			if zh {
+				heading = "统计"
+			}
+			mui.SectionHeader.Apply(ui.Text(c, heading)).TextColor(t.Text).SingleLine()
+			line := func(label string, val int) {
+				ui.Row(c).Gap(mui.Space(2)).Children(func() {
+					ui.Text(c, label).FontSize(13).TextColor(t.Muted)
+					ui.Text(c, fmt.Sprintf("%d", val)).FontSize(13).TextColor(t.Text)
+				})
+			}
+			if zh {
+				line("书籍", totalBooks)
+				line("笔记总数", totalNotes)
+				line("划线", hl)
+				line("想法", th)
+				line("书评", rv)
+			} else {
+				line("Books", totalBooks)
+				line("Total notes", totalNotes)
+				line("Highlights", hl)
+				line("Thoughts", th)
+				line("Reviews", rv)
+			}
+		})
+		return
+	}
+	// show selected book notes
+	selectedID := w.app.WereadSelectedBookID
+	if selectedID == "" && len(filtered) > 0 {
+		selectedID = filtered[0].BookID
+	}
+	var selectedBook *core.WereadBook
+	for i := range filtered {
+		if filtered[i].BookID == selectedID {
+			selectedBook = &filtered[i]
+			break
+		}
+	}
+	if selectedBook == nil && len(filtered) > 0 {
+		selectedBook = &filtered[0]
+		selectedID = filtered[0].BookID
+	}
+	if selectedBook != nil {
+		title := selectedBook.Title
+		if title == "" {
+			title = selectedBook.BookID
+		}
+		author := selectedBook.Author
+		progress := fmt.Sprintf("%d%%", selectedBook.ReadingProgress)
+		ui.Column(c).Padding(mui.Space(4)).Gap(mui.Space(3)).Children(func() {
+			mui.DetailTitle.Apply(ui.Text(c, title)).TextColor(t.Text)
+			if author != "" {
+				mui.Metadata.Apply(ui.Text(c, author+" · "+progress)).TextColor(t.Muted)
+			}
+			// notes
+			highlights := w.app.WereadNotesFor(selectedBook.BookID, core.WereadHighlight)
+			thoughts := w.app.WereadNotesFor(selectedBook.BookID, core.WereadThought)
+			reviews := w.app.WereadNotesFor(selectedBook.BookID, core.WereadReview)
+			renderNoteSection := func(kindLabel string, notes []core.WereadNote) {
+				if len(notes) == 0 {
+					return
+				}
+				mui.SectionHeader.Apply(ui.Text(c, kindLabel).TextColor(t.Accent).SingleLine().Padding(mui.Space(2), 0))
+				for _, n := range notes {
+					ui.Column(c).Padding(mui.Space(2), mui.Space(3)).Background(t.SurfaceAlt).Radius(mui.RadiusControl).Gap(mui.Space(1)).Children(func() {
+						if n.Content != "" {
+							ui.Text(c, n.Content).FontSize(12).TextColor(t.Text).Wrap()
+						}
+						if n.Abstract != "" {
+							ui.Text(c, "“"+n.Abstract+"”").FontSize(11).TextColor(t.Muted).Wrap()
+						}
+						if n.ChapterName != "" {
+							ui.Text(c, n.ChapterName).FontSize(10).TextColor(t.Faint).SingleLine()
+						}
+					})
+				}
+			}
+			hlLabel, thLabel, rvLabel := "Highlights", "Thoughts", "Reviews"
+			if zh {
+				hlLabel, thLabel, rvLabel = "划线", "想法", "书评"
+			}
+			renderNoteSection(hlLabel, highlights)
+			renderNoteSection(thLabel, thoughts)
+			renderNoteSection(rvLabel, reviews)
+			if len(highlights)+len(thoughts)+len(reviews) == 0 {
+				empty := "No notes for this book."
+				if zh {
+					empty = "本书暂无笔记。"
+				}
+				ui.Text(c, empty).FontSize(12).TextColor(t.Muted)
+			}
+		})
+	}
 }

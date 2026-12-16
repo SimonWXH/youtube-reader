@@ -405,8 +405,8 @@ func TestWorkspacePlaceholdersBilingualEmptyStates(t *testing.T) {
 	if !tt.HasText("微信读书笔记") {
 		t.Fatal("WeChat Notes zh empty state missing title")
 	}
-	if !tt.HasText("同步微信读书的划线与阅读笔记。该功能将在后续版本中推出。") {
-		t.Fatal("WeChat Notes zh empty state missing description")
+	if !tt.HasText("同步") {
+		t.Fatal("WeChat Notes zh missing sync button")
 	}
 
 	// WeChat Notes in English:
@@ -415,8 +415,8 @@ func TestWorkspacePlaceholdersBilingualEmptyStates(t *testing.T) {
 	if !tt.HasText("WeChat Notes") {
 		t.Fatal("WeChat Notes en empty state missing title")
 	}
-	if !tt.HasText("Sync reading notes and annotations from WeChat Read. This feature will be available in an upcoming update.") {
-		t.Fatal("WeChat Notes en empty state missing description")
+	if !tt.HasText("No books yet") {
+		t.Fatal("WeChat Notes en empty state missing title")
 	}
 }
 

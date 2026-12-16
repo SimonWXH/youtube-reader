@@ -39,6 +39,15 @@ type App struct {
 	RSSTotalUnread  int
 	RSSStarredTotal int
 
+	// WeRead notes workspace state: books loaded from the local store, the
+	// currently selected book, and its notes. ReloadWeread refreshes them.
+	WereadBooks          []core.WereadBook
+	WereadSelectedBookID string
+	WereadTab            string // "shelf" | "favorites" | "stats"
+	WereadSyncErr        string
+	WereadSyncing        bool
+	WereadLastSyncedAt   int64
+
 	// RSSArticles holds article summaries in memory; full article bodies are paged on demand via SelectedRSSArticle.
 	RSSArticles          []core.RSSArticle
 	SelectedRSSArticleID string
@@ -431,6 +440,7 @@ func (a *App) reload() error {
 		fmt.Sscan(rev, &a.Revision)
 	}
 	_ = a.ReloadRSS()
+	_ = a.ReloadWeread()
 	return nil
 }
 
