@@ -1161,7 +1161,7 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 					if zh {
 						label = tb.zh
 					}
-					btn := ui.ButtonBase(c).Key("weread-tab:"+tb.key).Height(28).PaddingX(mui.Space(3)).
+					btn := ui.ButtonBase(c).Key("weread-tab:" + tb.key).Height(28).PaddingX(mui.Space(3)).
 						Radius(mui.RadiusControl).Cursor(ui.CursorPointer).Label(label)
 					if tab == tb.key {
 						btn.Background(t.Accent).TextColor(t.AccentText)
@@ -1189,22 +1189,25 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 			syncBtn.Children(func() { mui.Control.Apply(ui.Text(c, syncLabel)).TextColor(t.AccentText).SingleLine() })
 			syncBtn.OnClick(func() {
 				if w.app != nil {
-					w.app.WereadSyncing = true
-					w.app.WereadSyncErr = "需要 Secrets 批准 weread/api-key 才能抓取真实数据；未获批时无法同步。"
-					w.app.WereadSyncing = false
+					w.app.WereadSyncBlocked = true
 					w.invalidateMainWindow()
 				}
 			})
-			if w.app != nil && w.app.WereadSyncErr != "" {
-				ui.Text(c, w.app.WereadSyncErr).FontSize(11).TextColor(t.Danger).Wrap().Padding(mui.Space(2))
+			if w.app != nil && w.app.WereadSyncBlocked {
+				blocked := "Syncing needs an approved WeRead key in Secrets (weread/api-key). Nothing was fetched."
+				if zh {
+					blocked = "同步需要先在 Secrets 中批准微信读书密钥（weread/api-key），本次没有抓取。"
+				}
+				ui.Text(c, blocked).FontSize(11).TextColor(t.Danger).Wrap().Padding(mui.Space(2))
 			}
 			// last synced
 			if w.app != nil && w.app.WereadLastSyncedAt > 0 {
 				ts := time.UnixMilli(w.app.WereadLastSyncedAt).Format("2006-01-02 15:04")
-				ui.Text(c, "Last sync: "+ts).FontSize(10).TextColor(t.Faint).Padding(mui.Space(2))
+				stamp := "Last sync: " + ts
 				if zh {
-					ui.Text(c, "上次同步："+ts).FontSize(10).TextColor(t.Faint).Padding(mui.Space(2))
+					stamp = "上次同步：" + ts
 				}
+				ui.Text(c, stamp).FontSize(10).TextColor(t.Faint).Padding(mui.Space(2))
 			}
 		})
 		// Right column

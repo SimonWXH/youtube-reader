@@ -44,8 +44,7 @@ type App struct {
 	WereadBooks          []core.WereadBook
 	WereadSelectedBookID string
 	WereadTab            string // "shelf" | "favorites" | "stats"
-	WereadSyncErr        string
-	WereadSyncing        bool
+	WereadSyncBlocked    bool   // the sync button was pressed without an approved key
 	WereadLastSyncedAt   int64
 
 	// RSSArticles holds article summaries in memory; full article bodies are paged on demand via SelectedRSSArticle.
