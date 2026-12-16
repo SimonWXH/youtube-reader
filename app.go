@@ -318,6 +318,11 @@ func LoadApp() (*App, error) {
 	if err := app.PublishRSSReadHistory(); err != nil {
 		log.Printf("publish RSS read history: %v", err)
 	}
+	// Stars that predate the shared favorites map reach a peer on the same
+	// launch, without waiting for the reader to touch the article again.
+	if err := app.PublishRSSFavorites(); err != nil {
+		log.Printf("publish RSS favorites: %v", err)
+	}
 	// The subscription list is what a peer needs to fetch the feeds itself, and
 	// an install whose feeds predate the list never published them. A file that
 	// already carries the list is left alone.
@@ -1118,6 +1123,7 @@ func (a *App) SaveSync() error {
 	if current, err := core.LoadSyncWithConflicts(syncPath, a.DeviceID); err == nil {
 		a.Sync.MergeRSSReads(current.RSS)
 		a.Sync.MergeRSSFeeds(current.RSS)
+		a.Sync.MergeRSSFavorites(current.RSS)
 		if current.UpdatedAt > a.Sync.UpdatedAt {
 			a.Sync = core.MergeSync(current, a.Sync)
 		}
@@ -2181,6 +2187,7 @@ func (a *App) SetRSSArticleStarred(id string, starred bool) error {
 		a.selectedRSSCache.UpdatedAt = now
 	}
 	a.reloadRSSCounts()
+	a.publishRSSFavorite(id, starred, now)
 	return nil
 }
 

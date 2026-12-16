@@ -232,10 +232,58 @@ class PendingWriteCoordinatorTest {
     }
 
     @Test
+    fun starAndSubscriptionChangesSurviveAFailedWrite() {
+        val feed = SyncedFeedRecord(
+            id = "feed:aaaaaaaaaaaaaaaa",
+            title = "Phone Feed",
+            feedUrl = "https://feeds.example.com/phone.xml",
+            updatedAt = now,
+        )
+        val access = FakeAccess().apply {
+            documents = listOf(mainDocument())
+            texts[main] = oneFavorite
+            writeSucceeds = false
+        }
+        val store = FakeStore()
+        val subject = coordinator(access, store)
+
+        assertTrue(subject.star(article, true).isFailure)
+        assertTrue(subject.publishFeed(feed).isFailure)
+        assertTrue(store.pending.stars.containsKey(article))
+        assertEquals(feed, store.pending.feeds[feed.id])
+        assertNull(access.written)
+
+        // Another device publishes a different feed while our write is failing.
+        access.texts[main] = oneFavorite.replace(
+            "\"feeds\":{}",
+            "\"feeds\":{\"feed:bbbbbbbbbbbbbbbb\":{\"id\":\"feed:bbbbbbbbbbbbbbbb\",\"title\":\"Peer\",\"feedUrl\":\"https://feeds.example.com/peer.xml\",\"updatedAt\":4000}}",
+        )
+        access.writeSucceeds = true
+
+        assertTrue(subject.write().isSuccess)
+        assertTrue(store.pending.isEmpty())
+        val snapshot = SyncFile.parse(access.written!!).snapshot()
+        assertEquals(setOf(article), snapshot.starredArticleIds)
+        assertEquals(
+            setOf(feed.id, "feed:bbbbbbbbbbbbbbbb"),
+            snapshot.feedRecords.map { it.id }.toSet(),
+        )
+        assertTrue(access.written!!.contains("\"unknownTopSection\""))
+    }
+
+    @Test
     fun journalSurvivesPreferenceSerializationAndOverlaysALoadedFile() {
+        val feed = SyncedFeedRecord(
+            id = "feed:aaaaaaaaaaaaaaaa",
+            title = "Phone Feed",
+            feedUrl = "https://feeds.example.com/phone.xml",
+            updatedAt = now,
+        )
         val pending = PendingReads()
             .recordVideo("vid-1", now)
             .recordArticle(article, now)
+            .recordStar(article, true, now)
+            .recordFeed(feed)
 
         assertEquals(pending, PendingReads.fromJson(pending.toJson()))
         assertTrue(PendingReads.fromJson("not json").isEmpty())
@@ -246,6 +294,8 @@ class PendingWriteCoordinatorTest {
         val snapshot = overlaid.snapshot()
         assertEquals(setOf("vid-1"), snapshot.readVideoIds)
         assertEquals(setOf(article), snapshot.readArticleIds)
+        assertEquals(setOf(article), snapshot.starredArticleIds)
+        assertEquals(listOf(feed), snapshot.feedRecords)
         assertTrue(overlaid.toJson().contains("\"unknownTopSection\""))
     }
 }

@@ -439,7 +439,8 @@ func (s *RSSSyncState) markRead(articleID string, now int64) {
 	}
 }
 
-// SetFavorite marks or unmarks an article as favorite.
+// SetFavorite marks or unmarks an article as favorite. An unstar writes a
+// tombstone with its own stamp, so a peer's older copy cannot revive it.
 func (s *RSSSyncState) SetFavorite(articleID string, favorite bool, now int64) {
 	s.Normalize()
 	if !favorite {
@@ -450,6 +451,9 @@ func (s *RSSSyncState) SetFavorite(articleID string, favorite bool, now int64) {
 			DeletedAt: now,
 		}
 	} else {
+		if old, exists := s.Favorites[articleID]; exists && old.Deleted && old.UpdatedAt >= now {
+			return
+		}
 		favAt := now
 		if old, exists := s.Favorites[articleID]; exists && old.FavoritedAt != 0 {
 			favAt = old.FavoritedAt
@@ -501,7 +505,7 @@ func MergeRSSSync(states ...RSSSyncState) RSSSyncState {
 		// Merge Favorites (LWW with tombstone awareness)
 		for artID, fav := range s.Favorites {
 			old, exists := merged.Favorites[artID]
-			if !exists || fav.UpdatedAt >= old.UpdatedAt {
+			if !exists || favoriteRecordWins(fav, old) {
 				merged.Favorites[artID] = fav
 			}
 		}
@@ -520,6 +524,16 @@ func MergeRSSSync(states ...RSSSyncState) RSSSyncState {
 	}
 	merged.DeviceID = primaryDevice
 	return merged
+}
+
+// favoriteRecordWins resolves two copies of one article's star. The newer
+// stamp wins, and a tombstone wins a tie so an unstar is never undone by a
+// simultaneously written live copy.
+func favoriteRecordWins(incoming, existing RSSFavoriteRecord) bool {
+	if incoming.UpdatedAt != existing.UpdatedAt {
+		return incoming.UpdatedAt > existing.UpdatedAt
+	}
+	return incoming.Deleted && !existing.Deleted
 }
 
 // feedRecordWins reports whether incoming should replace existing in the

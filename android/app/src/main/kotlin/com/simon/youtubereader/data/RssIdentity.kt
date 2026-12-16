@@ -114,6 +114,10 @@ object RssIdentity {
         return "empty"
     }
 
+    /** Produces `"feed:<16 hex chars>"`, matching Go `core.FeedID`. */
+    fun feedId(canonicalFeedUrl: String): String =
+        "feed:${sha256PrefixHex(canonicalFeedUrl)}"
+
     /** Produces `"art:<feedId>:<16 hex chars>"`, matching Go `core.ArticleID`. */
     fun articleId(feedId: String, dedupKey: String): String =
         "art:$feedId:${sha256PrefixHex(dedupKey)}"

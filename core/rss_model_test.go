@@ -180,6 +180,60 @@ func TestRSSSyncStateTombstoneLWW(t *testing.T) {
 	}
 }
 
+func TestRSSSyncStateFavoritesUseTombstonesAndTieResolution(t *testing.T) {
+	a := NewRSSSyncState("device-a")
+	a.SetFavorite("art-1", true, 1000)
+	if rec := a.Favorites["art-1"]; rec.Deleted || rec.FavoritedAt != 1000 || rec.UpdatedAt != 1000 {
+		t.Fatalf("star record = %+v", rec)
+	}
+	a.SetFavorite("art-1", false, 2000)
+	rec := a.Favorites["art-1"]
+	if !rec.Deleted || rec.DeletedAt != 2000 || rec.UpdatedAt != 2000 {
+		t.Fatalf("unstar record = %+v", rec)
+	}
+	a.SetFavorite("art-1", true, 2000)
+	if rec := a.Favorites["art-1"]; !rec.Deleted || rec.UpdatedAt != 2000 {
+		t.Fatalf("a same-time live copy undid the tombstone: %+v", rec)
+	}
+
+	stale := NewRSSSyncState("device-b")
+	stale.SetFavorite("art-1", true, 1500)
+	b := NewRSSSyncState("device-b")
+	b.SetFavorite("art-1", false, 2000)
+	merged := MergeRSSSync(stale, b)
+	if rec := merged.Favorites["art-1"]; !rec.Deleted || rec.UpdatedAt != 2000 {
+		t.Fatalf("stale live star revived the article: %+v", rec)
+	}
+
+	// A file that predates the favorites section still loads and gains one
+	// only when a star is written.
+	legacy := SyncState{
+		SchemaVersion: 1,
+		DeviceID:      "device-a",
+		Groups:        map[string]ChannelGroup{},
+		Channels:      map[string]Channel{},
+		ReadStates:    map[string]map[string]ReadRecord{},
+		Favorites:     map[string]FavoriteRecord{},
+	}
+	normalizeSync(&legacy)
+	if len(legacy.RSS.Favorites) != 0 {
+		t.Fatalf("a legacy file gained stars: %+v", legacy.RSS.Favorites)
+	}
+	legacy.SetRSSFavorite("art-new", true, 3000)
+	raw, err := json.Marshal(legacy)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var restored SyncState
+	if err := json.Unmarshal(raw, &restored); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	normalizeSync(&restored)
+	if rec := restored.RSS.Favorites["art-new"]; rec.Deleted || rec.FavoritedAt != 3000 {
+		t.Fatalf("legacy file did not gain an explicit star record: %+v", rec)
+	}
+}
+
 func TestRSSSyncStateExcludesArticleContent(t *testing.T) {
 	// Verify that RSSSyncState only contains lightweight metadata and cannot serialize article bodies
 	syncState := NewRSSSyncState("device-mac")

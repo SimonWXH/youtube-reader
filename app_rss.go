@@ -1119,6 +1119,54 @@ func (a *App) PublishRSSSubscriptions() error {
 	return a.SaveSync()
 }
 
+// PublishRSSFavorites fills in stars a device held before the shared favorites
+// map existed. It publishes each live local star at the time the store already
+// keeps, without reviving a star another device has since unstarred, and it
+// completes itself: once the file carries a live record nothing is left to
+// publish.
+func (a *App) PublishRSSFavorites() error {
+	if a.Store == nil {
+		return nil
+	}
+	favorites, err := a.Store.RSSFavorites(context.Background())
+	if err != nil {
+		return err
+	}
+	if a.Sync.RSS == nil {
+		rss := core.NewRSSSyncState(a.DeviceID)
+		a.Sync.RSS = &rss
+	}
+	a.Sync.RSS.DeviceID = a.DeviceID
+	a.Sync.RSS.Normalize()
+	changed := false
+	for articleID, starredAt := range favorites {
+		old, exists := a.Sync.RSS.Favorites[articleID]
+		if exists && (!old.Deleted || old.UpdatedAt >= starredAt) {
+			continue
+		}
+		a.Sync.RSS.SetFavorite(articleID, true, starredAt)
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return a.SaveSync()
+}
+
+// publishRSSFavorite records one article's star in rss.favorites and saves the
+// shared file at once, so a peer reads the same star without waiting for the
+// next save. With no sync file configured the local star has still landed, and
+// a later save publishes it through the same operation.
+func (a *App) publishRSSFavorite(articleID string, starred bool, now int64) {
+	if a.settingsSnapshot().SyncPath == "" || articleID == "" {
+		return
+	}
+	a.Sync.SetRSSFavorite(articleID, starred, now)
+	if err := a.SaveSync(); err != nil {
+		log.Printf("publish RSS favorite: %v", err)
+	}
+}
+
 // publishSubscriptionChange makes a subscription change visible in the shared
 // sync file at once, because a peer keeps fetching a feed the file still lists.
 // It is best effort: the local change has landed, and the next save - or the
