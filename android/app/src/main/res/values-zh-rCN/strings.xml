@@ -105,6 +105,7 @@
     <string name="rss_new_group_hint">新分组名称</string>
     <string name="rss_delete_group">删除分组</string>
     <string name="rss_rename_feed">重命名</string>
+    <string name="rss_no_group">未分组</string>
     <string name="action_show_full_text">显示全文</string>
     <string name="action_show_feed_text">显示原始订阅内容</string>
     <string name="action_copy_title">复制标题</string>

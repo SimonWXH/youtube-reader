@@ -21,12 +21,15 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -85,6 +88,7 @@ fun RssScreen(
     onCreateGroup: (String) -> Unit = {},
     onDeleteGroup: (com.simon.youtubereader.data.SyncedRssGroup) -> Unit = {},
     onRenameFeed: (com.simon.youtubereader.data.SyncedFeed, String) -> Unit = { _, _ -> },
+    onMoveFeedToGroup: (String, String?, String?) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -433,6 +437,34 @@ fun RssScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(feed.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        val currentGroup = groups.firstOrNull { it.feedIds.contains(feed.id) }
+                        var groupMenu by remember(feed.id) { mutableStateOf(false) }
+                        Box {
+                            IconButton(onClick = { groupMenu = true }) {
+                                Icon(
+                                    Icons.Filled.Folder,
+                                    currentGroup?.name ?: stringResource(R.string.rss_no_group),
+                                )
+                            }
+                            DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.rss_no_group)) },
+                                    onClick = {
+                                        groupMenu = false
+                                        onMoveFeedToGroup(feed.id, currentGroup?.id, null)
+                                    },
+                                )
+                                groups.forEach { group ->
+                                    DropdownMenuItem(
+                                        text = { Text(group.name) },
+                                        onClick = {
+                                            groupMenu = false
+                                            onMoveFeedToGroup(feed.id, currentGroup?.id, group.id)
+                                        },
+                                    )
+                                }
+                            }
+                        }
                         IconButton(
                             onClick = { onMarkArticlesRead(feedUnread) },
                             enabled = feedUnread.isNotEmpty(),

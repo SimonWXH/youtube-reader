@@ -479,6 +479,21 @@ fun AppRoot(
                             if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
                         }
                     },
+                    onMoveFeedToGroup = { feedId, fromGroupId, toGroupId ->
+                        scope.launch {
+                            val groups = snapshot?.rssGroups.orEmpty()
+                            val from = groups.firstOrNull { it.id == fromGroupId }
+                            val to = groups.firstOrNull { it.id == toGroupId }
+                            var ok = true
+                            if (from != null) {
+                                ok = repository.updateGroup(from, feedIds = from.feedIds - feedId).isSuccess && ok
+                            }
+                            if (to != null) {
+                                ok = repository.updateGroup(to, feedIds = (to.feedIds + feedId).distinct()).isSuccess && ok
+                            }
+                            if (ok) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                        }
+                    },
                 )
                 Destination.Settings -> SettingsScreen(
                     repository = repository,
