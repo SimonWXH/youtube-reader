@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonGroup
@@ -53,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -212,9 +214,11 @@ private class ArticleWebView(context: Context) : WebView(context) {
 fun ArticleDetailScreen(
     article: ArticleItem,
     isRead: Boolean,
+    isStarred: Boolean = false,
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onMarkRead: () -> Unit,
+    onStar: (Boolean) -> Unit = {},
     onFetchFullText: (ArticleItem) -> Unit = {},
     fullTextPhase: FullTextFetchPhase = FullTextFetchPhase.SETTLED,
     modifier: Modifier = Modifier,
@@ -223,7 +227,7 @@ fun ArticleDetailScreen(
     val scope = rememberCoroutineScope()
     var showTextSize by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
-    var textSize by remember { mutableIntStateOf(1) }
+    var textSize by rememberSaveable { mutableIntStateOf(1) }
     val bodyStyle = when (textSize) {
         0 -> MaterialTheme.typography.bodySmall
         2 -> MaterialTheme.typography.bodyLarge
@@ -287,8 +291,11 @@ fun ArticleDetailScreen(
             IconButton(onClick = onMarkRead, enabled = !isRead) {
                 Icon(Icons.Filled.CheckCircle, stringResource(R.string.action_mark_read))
             }
-            IconButton(onClick = {}, enabled = false) {
-                Icon(Icons.Filled.StarBorder, stringResource(R.string.action_star))
+            IconButton(onClick = { onStar(!isStarred) }) {
+                Icon(
+                    if (isStarred) Icons.Filled.Star else Icons.Filled.StarBorder,
+                    stringResource(R.string.action_star),
+                )
             }
             IconButton(
                 onClick = { openOriginal() },
@@ -503,6 +510,26 @@ fun ArticleDetailScreen(
                         onClick = {
                             val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
                             if (clipboard != null) {
+                                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("article-title", article.title))
+                                showMore = false
+                                scope.launch { snackbarHostState.showSnackbar(linkCopiedLabel) }
+                            }
+                        },
+                        leadingContent = {
+                            Icon(Icons.Filled.ContentCopy, null, Modifier.size(24.dp))
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                    ) {
+                        Text(stringResource(R.string.action_copy_title))
+                    }
+                }
+                if (article.link.isNotBlank()) {
+                    androidx.compose.material3.ListItem(
+                        onClick = {
+                            val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+                            if (clipboard != null) {
                                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("article-link", article.link))
                                 showMore = false
                                 scope.launch { snackbarHostState.showSnackbar(linkCopiedLabel) }
@@ -515,7 +542,7 @@ fun ArticleDetailScreen(
                             .fillMaxWidth()
                             .height(56.dp),
                     ) {
-                        Text(stringResource(R.string.action_copy_link))
+                        Text(stringResource(R.string.action_copy_title))
                     }
                 }
                 androidx.compose.material3.ListItem(

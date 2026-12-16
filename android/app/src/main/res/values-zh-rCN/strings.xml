@@ -96,6 +96,7 @@
     <string name="action_open_original_image">在浏览器中打开原图</string>
     <string name="action_share">分享</string>
     <string name="action_more">更多</string>
+    <string name="action_copy_title">复制标题</string>
     <string name="action_copy_link">复制链接</string>
     <string name="link_copied">链接已复制</string>
     <string name="action_copy_id">复制文章 ID</string>
@@ -124,5 +125,8 @@
     <string name="full_text_failed">全文抓取失败，点击重试</string>
     <string name="full_text_fetched">已抓取全文</string>
     <string name="rss_feed_full_text_default">默认抓取全文</string>
+    <string name="smart_feed_today">今天</string>
+    <string name="smart_feed_all_unread">全部未读</string>
+    <string name="smart_feed_starred">标星</string>
 
 </resources>

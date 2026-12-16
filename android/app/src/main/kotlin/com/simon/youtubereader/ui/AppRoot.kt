@@ -430,6 +430,13 @@ fun AppRoot(
                         if (snapshot?.readArticleIds?.contains(id) != true) {
                             markArticleRead(id, confirm = false)
                         }
+                        val article = articleById[id]
+                        if (article != null && feedFullTextState.getOrElse(article.feedId) { true }) {
+                            if (article.renderedSource != "extracted") {
+                                fullTextQueue.request(article.id, manual = false)
+                                fullTextQueueTick++
+                            }
+                        }
                     },
                     onChooseFolder = onPickFolder,
                     onRefresh = { scope.launch { reload(fetchRss = true) } },
@@ -497,9 +504,16 @@ fun AppRoot(
                     ArticleDetailScreen(
                         article = openArticle,
                         isRead = currentSnapshot.readArticleIds.contains(openArticle.id),
+                        isStarred = currentSnapshot.starredArticleIds.contains(openArticle.id),
                         snackbarHostState = snackbarHostState,
                         onBack = { closeArticle() },
                         onMarkRead = { markArticleRead(openArticle.id) },
+                        onStar = { starred ->
+                            scope.launch {
+                                repository.setArticleStarred(openArticle.id, starred)
+                                reload()
+                            }
+                        },
                         fullTextPhase = run {
                             @Suppress("UNUSED_EXPRESSION")
                             fullTextQueueTick

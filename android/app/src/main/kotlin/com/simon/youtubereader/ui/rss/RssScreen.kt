@@ -19,6 +19,8 @@ import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -77,8 +79,14 @@ fun RssScreen(
     val listState = rememberLazyListState()
     val snapshot = state.snapshot
     val readIds = snapshot?.readArticleIds.orEmpty()
-    val articles = state.articles
     val unsupportedFormatLabel = stringResource(R.string.rss_unsupported_format)
+    val articles = state.articles
+    val starredIds = snapshot?.starredArticleIds.orEmpty()
+    val now = System.currentTimeMillis()
+    val todayCutoff = now - 24L * 60 * 60 * 1000
+    val todayCount = articles.count { !readIds.contains(it.id) && it.publishedAtMillis in 1..Long.MAX_VALUE && it.publishedAtMillis >= todayCutoff }
+    val allUnreadCount = articles.count { !readIds.contains(it.id) }
+    val starredCount = articles.count { starredIds.contains(it.id) }
     var showFeeds by remember { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -97,6 +105,52 @@ fun RssScreen(
             },
             scrollBehavior = scrollBehavior,
         )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Card(
+                modifier = Modifier.weight(1f).height(64.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(text = todayCount.toString(), style = MaterialTheme.typography.titleLarge)
+                    Text(text = stringResource(R.string.smart_feed_today), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Card(
+                modifier = Modifier.weight(1f).height(64.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(text = allUnreadCount.toString(), style = MaterialTheme.typography.titleLarge)
+                    Text(text = stringResource(R.string.smart_feed_all_unread), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Card(
+                modifier = Modifier.weight(1f).height(64.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(8.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(text = starredCount.toString(), style = MaterialTheme.typography.titleLarge)
+                    Text(text = stringResource(R.string.smart_feed_starred), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()

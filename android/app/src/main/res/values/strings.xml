@@ -96,6 +96,7 @@
     <string name="action_open_original_image">Open original image</string>
     <string name="action_share">Share</string>
     <string name="action_more">More</string>
+    <string name="action_copy_title">Copy title</string>
     <string name="action_copy_link">Copy link</string>
     <string name="link_copied">Link copied</string>
     <string name="action_copy_id">Copy article ID</string>
@@ -124,5 +125,8 @@
     <string name="full_text_failed">Full text failed; tap to retry</string>
     <string name="full_text_fetched">Full text fetched</string>
     <string name="rss_feed_full_text_default">Fetch full text by default</string>
+    <string name="smart_feed_today">Today</string>
+    <string name="smart_feed_all_unread">All Unread</string>
+    <string name="smart_feed_starred">Starred</string>
 
 </resources>
