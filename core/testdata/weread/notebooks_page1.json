@@ -1,0 +1,35 @@
+{
+  "totalBookCount": 3,
+  "totalNoteCount": 12,
+  "hasMore": 1,
+  "books": [
+    {
+      "bookId": "BK-FICTION-001",
+      "book": {
+        "title": "测试小说",
+        "author": "测试作者",
+        "cover": "https://example.invalid/cover-fiction.jpg"
+      },
+      "reviewCount": 2,
+      "noteCount": 2,
+      "bookmarkCount": 1,
+      "readingProgress": 78,
+      "markedStatus": 0,
+      "sort": 1778312777
+    },
+    {
+      "bookId": "BK-HISTORY-002",
+      "book": {
+        "title": "测试历史",
+        "author": "测试作者二",
+        "cover": "https://example.invalid/cover-history.jpg"
+      },
+      "reviewCount": 1,
+      "noteCount": 2,
+      "bookmarkCount": 1,
+      "readingProgress": 100,
+      "markedStatus": 1,
+      "sort": 1778200000
+    }
+  ]
+}
