@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Warning
@@ -81,6 +82,9 @@ fun RssScreen(
     onMarkArticlesRead: (List<String>) -> Unit = {},
     onSubscribeFeed: (String) -> Unit = {},
     onUnsubscribeFeed: (com.simon.youtubereader.data.SyncedFeed) -> Unit = {},
+    onCreateGroup: (String) -> Unit = {},
+    onDeleteGroup: (com.simon.youtubereader.data.SyncedRssGroup) -> Unit = {},
+    onRenameFeed: (com.simon.youtubereader.data.SyncedFeed, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -91,14 +95,20 @@ fun RssScreen(
     val articles = state.articles
     val starredIds = snapshot?.starredArticleIds.orEmpty()
     val now = System.currentTimeMillis()
-    val smartIds = SmartFeeds.ids(articles, readIds, starredIds, now)
+    var showFeeds by remember { mutableStateOf(false) }
+    var newFeedUrl by remember { mutableStateOf("") }
+    var newGroupName by remember { mutableStateOf("") }
+    var editingFeed by remember { mutableStateOf<com.simon.youtubereader.data.SyncedFeed?>(null) }
+    val groups = snapshot?.rssGroups.orEmpty()
+    var groupFilter by rememberSaveable { mutableStateOf("") }
+    val groupFeedIds = groups.firstOrNull { it.id == groupFilter }?.feedIds?.toSet().orEmpty()
+    val groupedArticles = if (groupFilter.isEmpty()) articles else articles.filter { groupFeedIds.contains(it.feedId) }
+    val smartIds = SmartFeeds.ids(groupedArticles, readIds, starredIds, now)
     val todayCount = smartIds.today.size
     val allUnreadCount = smartIds.unread.size
     val starredCount = smartIds.starred.size
-    var showFeeds by remember { mutableStateOf(false) }
-    var newFeedUrl by remember { mutableStateOf("") }
     var smartFilter by rememberSaveable { mutableStateOf(SmartFeeds.NONE) }
-    val visibleArticles = SmartFeeds.filter(articles, smartFilter, smartIds)
+    val visibleArticles = SmartFeeds.filter(groupedArticles, smartFilter, smartIds)
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -188,6 +198,29 @@ fun RssScreen(
                     .weight(1f)
                     .height(56.dp),
             )
+        }
+
+        if (groups.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                androidx.compose.foundation.lazy.LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(items = listOf(null) + groups, key = { it?.id ?: "all" }) { group ->
+                        val id = group?.id.orEmpty()
+                        FilterChip(
+                            selected = groupFilter == id,
+                            onClick = { groupFilter = id },
+                            label = { Text(group?.name ?: stringResource(R.string.filter_all)) },
+                            modifier = Modifier.height(48.dp),
+                        )
+                    }
+                }
+            }
         }
 
         when (state.status) {
@@ -344,6 +377,43 @@ fun RssScreen(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = newGroupName,
+                        onValueChange = { newGroupName = it },
+                        placeholder = { Text(stringResource(R.string.rss_new_group_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            val name = newGroupName.trim()
+                            if (name.isNotEmpty()) {
+                                onCreateGroup(name)
+                                newGroupName = ""
+                            }
+                        },
+                        enabled = newGroupName.isNotBlank(),
+                    ) {
+                        Text(stringResource(R.string.rss_add_feed))
+                    }
+                }
+                groups.forEach { group ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(group.name, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { onDeleteGroup(group) }) {
+                            Icon(Icons.Filled.Delete, stringResource(R.string.rss_delete_group))
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.rss_feed_full_text_default), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(12.dp))
                 val feeds = state.snapshot?.feeds.orEmpty()
@@ -370,6 +440,11 @@ fun RssScreen(
                             Icon(Icons.Filled.CheckCircle, stringResource(R.string.action_mark_all_read))
                         }
                         IconButton(
+                            onClick = { editingFeed = feed },
+                        ) {
+                            Icon(Icons.Filled.Edit, stringResource(R.string.rss_rename_feed))
+                        }
+                        IconButton(
                             onClick = { onUnsubscribeFeed(feed) },
                         ) {
                             Icon(Icons.Filled.Delete, stringResource(R.string.rss_unsubscribe))
@@ -383,6 +458,33 @@ fun RssScreen(
                 Spacer(Modifier.height(24.dp))
             }
         }
+    }
+    editingFeed?.let { feed ->
+        var title by remember(feed.id) { mutableStateOf(feed.title) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editingFeed = null },
+            title = { Text(stringResource(R.string.rss_rename_feed)) },
+            text = {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (title.isNotBlank()) onRenameFeed(feed, title.trim())
+                        editingFeed = null
+                    },
+                ) { Text(stringResource(android.R.string.ok)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingFeed = null }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
     }
 }
 

@@ -20,6 +20,35 @@ class RssSyncContractTest {
     """.trimIndent()
 
     @Test
+    fun groupRecordsFollowTheSharedLastWriteWinsContract() {
+        val file = SyncFile.parse(oldFile())
+        val group = SyncedRssGroup(id = "rss-group-a", name = "Tech", feedIds = listOf("feed:1"), updatedAt = 2_000L)
+        assertTrue(file.publishGroupRecord(group))
+        assertFalse(file.publishGroupRecord(group.copy(name = "Older", updatedAt = 1_500L)))
+        assertTrue(
+            file.publishGroupRecord(
+                group.copy(name = "Newer", feedIds = listOf("feed:1", "feed:2"), updatedAt = 2_500L),
+            ),
+        )
+        val live = file.snapshot().rssGroups.single()
+        assertEquals("Newer", live.name)
+        assertEquals(listOf("feed:1", "feed:2"), live.feedIds)
+
+        assertTrue(file.publishGroupRecord(group.copy(name = "Newer", updatedAt = 2_500L, deleted = true, deletedAt = 2_500L)))
+        assertTrue(file.snapshot().rssGroups.isEmpty())
+    }
+
+    @Test
+    fun pendingGroupWritesSurviveTheJournal() {
+        val group = SyncedRssGroup(id = "rss-group-b", name = "Science", feedIds = listOf("feed:9"), updatedAt = 4_000L)
+        val restored = PendingReads.fromJson(PendingReads().recordGroup(group).toJson())
+        assertFalse(restored.isEmpty())
+        val file = SyncFile.parse(oldFile())
+        restored.applyTo(file, deviceId = "phone")
+        assertEquals(listOf("Science"), file.snapshot().rssGroups.map { it.name })
+    }
+
+    @Test
     fun legacyFileReadsWithoutFavoritesAndWritesAnExplicitStar() {
         val file = SyncFile.parse(oldFile())
         assertTrue(file.snapshot().starredArticleIds.isEmpty())

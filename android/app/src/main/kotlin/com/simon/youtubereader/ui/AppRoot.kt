@@ -461,6 +461,24 @@ fun AppRoot(
                             if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
                         }
                     },
+                    onCreateGroup = { name ->
+                        scope.launch {
+                            val result = repository.createGroup(name)
+                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                        }
+                    },
+                    onDeleteGroup = { group ->
+                        scope.launch {
+                            val result = repository.deleteGroup(group)
+                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                        }
+                    },
+                    onRenameFeed = { feed, title ->
+                        scope.launch {
+                            val result = repository.subscribeFeed(feed.feedUrl, title)
+                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                        }
+                    },
                 )
                 Destination.Settings -> SettingsScreen(
                     repository = repository,

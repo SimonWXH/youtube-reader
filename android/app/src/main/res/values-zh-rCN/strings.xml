@@ -102,6 +102,9 @@
     <string name="rss_add_feed">添加</string>
     <string name="rss_add_feed_hint">订阅源地址</string>
     <string name="rss_unsubscribe">取消订阅</string>
+    <string name="rss_new_group_hint">新分组名称</string>
+    <string name="rss_delete_group">删除分组</string>
+    <string name="rss_rename_feed">重命名</string>
     <string name="action_show_full_text">显示全文</string>
     <string name="action_show_feed_text">显示原始订阅内容</string>
     <string name="action_copy_title">复制标题</string>

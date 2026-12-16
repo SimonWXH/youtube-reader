@@ -102,6 +102,9 @@
     <string name="rss_add_feed">Add</string>
     <string name="rss_add_feed_hint">Feed URL</string>
     <string name="rss_unsubscribe">Unsubscribe</string>
+    <string name="rss_new_group_hint">New group name</string>
+    <string name="rss_delete_group">Delete group</string>
+    <string name="rss_rename_feed">Rename</string>
     <string name="action_show_full_text">Show full text</string>
     <string name="action_show_feed_text">Show original feed text</string>
     <string name="action_copy_title">Copy title</string>
