@@ -1,6 +1,5 @@
 package com.simon.youtubereader.ui
 
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -295,7 +294,8 @@ fun AppRoot(
         try {
             context.startActivity(intent)
             markVideoRead(video.id)
-        } catch (_: ActivityNotFoundException) {
+        } catch (_: Exception) {
+            // No app handles the link, or the launcher refused it: report it instead of crashing.
             scope.launch { snackbarHostState.showSnackbar(errorOpenLinkLabel) }
         }
     }
