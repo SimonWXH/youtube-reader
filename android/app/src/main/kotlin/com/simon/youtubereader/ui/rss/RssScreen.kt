@@ -17,6 +17,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Card
@@ -42,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,6 +78,9 @@ fun RssScreen(
     onClearFilters: () -> Unit,
     onToggleFeedFullText: (String, Boolean) -> Unit = { _, _ -> },
     feedFullTextEnabled: (String) -> Boolean = { true },
+    onMarkArticlesRead: (List<String>) -> Unit = {},
+    onSubscribeFeed: (String) -> Unit = {},
+    onUnsubscribeFeed: (com.simon.youtubereader.data.SyncedFeed) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -83,11 +91,14 @@ fun RssScreen(
     val articles = state.articles
     val starredIds = snapshot?.starredArticleIds.orEmpty()
     val now = System.currentTimeMillis()
-    val todayCutoff = now - 24L * 60 * 60 * 1000
-    val todayCount = articles.count { !readIds.contains(it.id) && it.publishedAtMillis in 1..Long.MAX_VALUE && it.publishedAtMillis >= todayCutoff }
-    val allUnreadCount = articles.count { !readIds.contains(it.id) }
-    val starredCount = articles.count { starredIds.contains(it.id) }
+    val smartIds = SmartFeeds.ids(articles, readIds, starredIds, now)
+    val todayCount = smartIds.today.size
+    val allUnreadCount = smartIds.unread.size
+    val starredCount = smartIds.starred.size
     var showFeeds by remember { mutableStateOf(false) }
+    var newFeedUrl by remember { mutableStateOf("") }
+    var smartFilter by rememberSaveable { mutableStateOf(SmartFeeds.NONE) }
+    val visibleArticles = SmartFeeds.filter(articles, smartFilter, smartIds)
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -111,44 +122,42 @@ fun RssScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Card(
-                modifier = Modifier.weight(1f).height(64.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            SmartFeedCard(
+                count = todayCount,
+                label = stringResource(R.string.smart_feed_today),
+                selected = smartFilter == 1,
+                onClick = { smartFilter = if (smartFilter == 1) 0 else 1 },
+                modifier = Modifier.weight(1f),
+            )
+            SmartFeedCard(
+                count = allUnreadCount,
+                label = stringResource(R.string.smart_feed_all_unread),
+                selected = smartFilter == 2,
+                onClick = { smartFilter = if (smartFilter == 2) 0 else 2 },
+                modifier = Modifier.weight(1f),
+            )
+            SmartFeedCard(
+                count = starredCount,
+                label = stringResource(R.string.smart_feed_starred),
+                selected = smartFilter == 3,
+                onClick = { smartFilter = if (smartFilter == 3) 0 else 3 },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val bulkIds = smartIds.forFilter(smartFilter)
+            TextButton(
+                onClick = { onMarkArticlesRead(bulkIds) },
+                enabled = bulkIds.isNotEmpty(),
+                modifier = Modifier.height(48.dp),
             ) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(8.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(text = todayCount.toString(), style = MaterialTheme.typography.titleLarge)
-                    Text(text = stringResource(R.string.smart_feed_today), style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            Card(
-                modifier = Modifier.weight(1f).height(64.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(8.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(text = allUnreadCount.toString(), style = MaterialTheme.typography.titleLarge)
-                    Text(text = stringResource(R.string.smart_feed_all_unread), style = MaterialTheme.typography.labelSmall)
-                }
-            }
-            Card(
-                modifier = Modifier.weight(1f).height(64.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(8.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(text = starredCount.toString(), style = MaterialTheme.typography.titleLarge)
-                    Text(text = stringResource(R.string.smart_feed_starred), style = MaterialTheme.typography.labelSmall)
-                }
+                Text(stringResource(R.string.action_mark_all_read))
             }
         }
         Row(
@@ -290,7 +299,7 @@ fun RssScreen(
                                 )
                             }
                         }
-                        items(items = articles, key = { it.id }) { article ->
+                        items(items = visibleArticles, key = { it.id }) { article ->
                             ArticleRow(
                                 article = article,
                                 read = readIds.contains(article.id),
@@ -307,6 +316,34 @@ fun RssScreen(
     if (showFeeds) {
         ModalBottomSheet(onDismissRequest = { showFeeds = false }) {
             Column(Modifier.fillMaxWidth().padding(24.dp)) {
+                Text(stringResource(R.string.rss_subscriptions), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = newFeedUrl,
+                        onValueChange = { newFeedUrl = it },
+                        placeholder = { Text(stringResource(R.string.rss_add_feed_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            val url = newFeedUrl.trim()
+                            if (url.isNotEmpty()) {
+                                onSubscribeFeed(url)
+                                newFeedUrl = ""
+                            }
+                        },
+                        enabled = newFeedUrl.isNotBlank(),
+                    ) {
+                        Text(stringResource(R.string.rss_add_feed))
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.rss_feed_full_text_default), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(12.dp))
                 val feeds = state.snapshot?.feeds.orEmpty()
@@ -318,13 +355,25 @@ fun RssScreen(
                     )
                 }
                 feeds.forEach { feed ->
+                    val feedUnread = articles.filter { it.feedId == feed.id && !readIds.contains(it.id) }.map { it.id }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(feed.title, modifier = Modifier.weight(1f))
+                        Text(feed.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        IconButton(
+                            onClick = { onMarkArticlesRead(feedUnread) },
+                            enabled = feedUnread.isNotEmpty(),
+                        ) {
+                            Icon(Icons.Filled.CheckCircle, stringResource(R.string.action_mark_all_read))
+                        }
+                        IconButton(
+                            onClick = { onUnsubscribeFeed(feed) },
+                        ) {
+                            Icon(Icons.Filled.Delete, stringResource(R.string.rss_unsubscribe))
+                        }
                         Switch(
                             checked = feedFullTextEnabled(feed.id),
                             onCheckedChange = { onToggleFeedFullText(feed.id, it) },
@@ -333,6 +382,36 @@ fun RssScreen(
                 }
                 Spacer(Modifier.height(24.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun SmartFeedCard(
+    count: Int,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.height(64.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+        ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(8.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(text = count.toString(), style = MaterialTheme.typography.titleLarge)
+            Text(text = label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -331,6 +331,11 @@ fun AppRoot(
         scope.launch { reportRead(repository.markArticleRead(id), confirm) }
     }
 
+    fun markArticlesRead(ids: List<String>) {
+        if (ids.isEmpty()) return
+        scope.launch { reportRead(repository.markArticlesRead(ids), confirm = true) }
+    }
+
     fun closeArticle() {
         val id = detailArticleId
         if (id != null) {
@@ -443,6 +448,19 @@ fun AppRoot(
                     onQueryChange = { articleQuery = it },
                     onUnreadOnlyChange = { articleUnreadOnly = it },
                     onClearFilters = { articleQuery = ""; articleUnreadOnly = false },
+                    onMarkArticlesRead = { ids -> markArticlesRead(ids) },
+                    onSubscribeFeed = { url ->
+                        scope.launch {
+                            val result = repository.subscribeFeed(url, title = url)
+                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                        }
+                    },
+                    onUnsubscribeFeed = { feed ->
+                        scope.launch {
+                            val result = repository.unsubscribeFeed(feed)
+                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                        }
+                    },
                 )
                 Destination.Settings -> SettingsScreen(
                     repository = repository,

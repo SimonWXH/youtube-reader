@@ -20,12 +20,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
@@ -47,6 +49,9 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -227,6 +232,8 @@ fun ArticleDetailScreen(
     val scope = rememberCoroutineScope()
     var showTextSize by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
+    var showChapters by remember { mutableStateOf(false) }
+    var preferFeedText by rememberSaveable { mutableStateOf(false) }
     var textSize by rememberSaveable { mutableIntStateOf(1) }
     val bodyStyle = when (textSize) {
         0 -> MaterialTheme.typography.bodySmall
@@ -242,6 +249,27 @@ fun ArticleDetailScreen(
     val linkCopiedLabel = stringResource(R.string.link_copied)
     val linkUnavailableLabel = stringResource(R.string.error_open_link)
     val fetchingLabel = stringResource(R.string.full_text_fetching)
+    val feedTextAvailable = article.feedRenderedHtml.isNotBlank() ||
+        (article.renderedSource != "extracted" && article.renderedHtml.isNotBlank())
+    val extractedTextAvailable = article.renderedSource == "extracted" && article.renderedHtml.isNotBlank()
+    val effectiveSource = if (preferFeedText && feedTextAvailable) ArticleBodySource.FEED else view.bodySource
+    val renderedHtml = when (effectiveSource) {
+        ArticleBodySource.EXTRACTED -> article.renderedHtml
+        ArticleBodySource.FEED -> article.feedRenderedHtml.ifBlank {
+            article.renderedHtml.ifBlank { article.summary }
+        }
+        ArticleBodySource.UNAVAILABLE -> ""
+    }
+    val baseUrl = when (effectiveSource) {
+        ArticleBodySource.EXTRACTED -> article.baseUrl.ifBlank { article.link }
+        ArticleBodySource.FEED -> article.feedBaseUrl.ifBlank { article.link }
+        ArticleBodySource.UNAVAILABLE -> ""
+    }
+    val contentState = when (effectiveSource) {
+        ArticleBodySource.EXTRACTED -> ArticleContentState.EXTRACTED
+        ArticleBodySource.FEED -> ArticleContentState.FEED_CONTENT
+        ArticleBodySource.UNAVAILABLE -> ArticleContentState.ERROR
+    }
 
     fun openUrl(url: String) {
         if (url.isBlank()) return
@@ -345,6 +373,9 @@ fun ArticleDetailScreen(
             IconButton(onClick = { showMore = true }) {
                 Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more))
             }
+            IconButton(onClick = { showChapters = true }) {
+                Icon(Icons.Filled.List, stringResource(R.string.action_chapters))
+            }
         }
 
         Column(
@@ -393,23 +424,6 @@ fun ArticleDetailScreen(
             }
             Spacer(Modifier.height(16.dp))
             val templateIndex = when (textSize) { 0 -> 0; 2 -> 4; else -> 2 }
-            val renderedHtml = when (view.bodySource) {
-                ArticleBodySource.EXTRACTED -> article.renderedHtml
-                ArticleBodySource.FEED -> article.feedRenderedHtml.ifBlank {
-                    article.renderedHtml.ifBlank { article.summary }
-                }
-                ArticleBodySource.UNAVAILABLE -> ""
-            }
-            val baseUrl = when (view.bodySource) {
-                ArticleBodySource.EXTRACTED -> article.baseUrl.ifBlank { article.link }
-                ArticleBodySource.FEED -> article.feedBaseUrl.ifBlank { article.link }
-                ArticleBodySource.UNAVAILABLE -> ""
-            }
-            val contentState = when (view.bodySource) {
-                ArticleBodySource.EXTRACTED -> ArticleContentState.EXTRACTED
-                ArticleBodySource.FEED -> ArticleContentState.FEED_CONTENT
-                ArticleBodySource.UNAVAILABLE -> ArticleContentState.ERROR
-            }
             ArticleReaderStatusLine(view.status, bodyStyle) { onFetchFullText(article) }
             if (contentState == ArticleContentState.ERROR) {
                 Text(stringResource(R.string.original_unavailable), style = bodyStyle)
@@ -497,6 +511,32 @@ fun ArticleDetailScreen(
         }
     }
 
+    if (showChapters) {
+        ModalBottomSheet(onDismissRequest = { showChapters = false }) {
+            Column(Modifier.fillMaxWidth().padding(24.dp)) {
+                BottomSheetDefaults.DragHandle()
+                Spacer(Modifier.height(12.dp))
+                Text(stringResource(R.string.action_chapters), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(12.dp))
+                val headings = Regex("<h[1-3][^>]*>(.*?)</h[1-3]>", RegexOption.IGNORE_CASE)
+                    .findAll(renderedHtml)
+                    .map { it.groupValues[1].replace(Regex("<[^>]+>"), "").trim() }
+                    .filter { it.isNotBlank() }
+                    .toList()
+                if (headings.isEmpty()) {
+                    Text(stringResource(R.string.original_unavailable))
+                } else {
+                    headings.forEach { h ->
+                        TextButton(onClick = { showChapters = false }, modifier = Modifier.fillMaxWidth()) {
+                            Text(h, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+
     if (showMore) {
         ModalBottomSheet(
             onDismissRequest = { showMore = false },
@@ -505,6 +545,27 @@ fun ArticleDetailScreen(
             Column(Modifier.fillMaxWidth().padding(24.dp)) {
                 BottomSheetDefaults.DragHandle()
                 Spacer(Modifier.height(12.dp))
+                if (feedTextAvailable && extractedTextAvailable) {
+                    androidx.compose.material3.ListItem(
+                        onClick = { preferFeedText = !preferFeedText },
+                        leadingContent = {
+                            Icon(
+                                if (preferFeedText) Icons.AutoMirrored.Filled.Article else Icons.Filled.CloudDownload,
+                                null,
+                                Modifier.size(24.dp),
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (preferFeedText) R.string.action_show_full_text else R.string.action_show_feed_text,
+                            ),
+                        )
+                    }
+                }
                 if (article.link.isNotBlank()) {
                     androidx.compose.material3.ListItem(
                         onClick = {
@@ -542,7 +603,7 @@ fun ArticleDetailScreen(
                             .fillMaxWidth()
                             .height(56.dp),
                     ) {
-                        Text(stringResource(R.string.action_copy_title))
+                        Text(stringResource(R.string.action_copy_link))
                     }
                 }
                 androidx.compose.material3.ListItem(

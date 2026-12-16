@@ -96,6 +96,14 @@
     <string name="action_open_original_image">Open original image</string>
     <string name="action_share">Share</string>
     <string name="action_more">More</string>
+    <string name="action_chapters">Chapters</string>
+    <string name="action_mark_all_read">Mark all as read</string>
+    <string name="rss_subscriptions">Subscriptions</string>
+    <string name="rss_add_feed">Add</string>
+    <string name="rss_add_feed_hint">Feed URL</string>
+    <string name="rss_unsubscribe">Unsubscribe</string>
+    <string name="action_show_full_text">Show full text</string>
+    <string name="action_show_feed_text">Show original feed text</string>
     <string name="action_copy_title">Copy title</string>
     <string name="action_copy_link">Copy link</string>
     <string name="link_copied">Link copied</string>
