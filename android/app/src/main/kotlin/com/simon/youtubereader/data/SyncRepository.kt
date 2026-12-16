@@ -264,6 +264,20 @@ class SyncRepository(private val context: Context) {
         mutex.withLock { coordinator().mark(videoId = null, articleId = articleId) }
     }
 
+    /** Mark a batch of articles as read in one write cycle. */
+    suspend fun markArticlesRead(articleIds: List<String>): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val coordinator = coordinator()
+                var result: Result<Unit> = Result.success(Unit)
+                for (id in articleIds) {
+                    val r = coordinator.mark(videoId = null, articleId = id)
+                    if (r.isFailure) result = r
+                }
+                result
+            }
+        }
+
     /** Star or unstar one article in the shared `rss.favorites` map. */
     suspend fun setArticleStarred(articleId: String, starred: Boolean): Result<Unit> =
         withContext(Dispatchers.IO) {
