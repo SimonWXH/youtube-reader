@@ -82,9 +82,26 @@ func TestWereadPageShowsStoredBooksAndNotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Books", "Total notes", "Highlights", "Thoughts"} {
-		if !tt.HasText(want) {
-			t.Fatalf("stats view is missing %q", want)
+	wantCounts := []struct {
+		label string
+		value string
+	}{
+		{"Books", "2"},
+		{"Total notes", "3"}, // b1 has 1 highlight + 1 thought, b2 has 1 highlight
+		{"Highlights", "1"},
+		{"Thoughts", "1"},
+	}
+	texts := tt.Texts()
+	for _, want := range wantCounts {
+		found := false
+		for i := 0; i+1 < len(texts); i++ {
+			if texts[i] == want.label && texts[i+1] == want.value {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("stats view should show %s = %s, texts: %v", want.label, want.value, texts)
 		}
 	}
 }
