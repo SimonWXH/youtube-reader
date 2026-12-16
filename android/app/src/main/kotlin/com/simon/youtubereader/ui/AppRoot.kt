@@ -294,8 +294,9 @@ fun AppRoot(
         try {
             context.startActivity(intent)
             markVideoRead(video.id)
-        } catch (_: Exception) {
-            // No app handles the link, or the launcher refused it: report it instead of crashing.
+        } catch (_: Throwable) {
+            // No app handles the link, or the launcher refused it with an OEM-specific
+            // throwable: report it instead of crashing the app.
             scope.launch { snackbarHostState.showSnackbar(errorOpenLinkLabel) }
         }
     }
