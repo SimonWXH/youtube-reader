@@ -55,6 +55,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +88,7 @@ import kotlinx.coroutines.launch
 
 /** Space the bottom floating toolbar occupies, shared by the scroll padding and the snackbar. */
 private val FloatingToolbarSpace = 96.dp
+private const val KEY_TEXT_SIZE = "text_size"
 
 /** Which rendering fills the article body right now. */
 internal enum class ArticleBodySource { FEED, EXTRACTED, UNAVAILABLE }
@@ -230,11 +232,14 @@ fun ArticleDetailScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val readerPrefs = remember {
+        context.getSharedPreferences("reader", android.content.Context.MODE_PRIVATE)
+    }
     var showTextSize by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }
     var preferFeedText by rememberSaveable { mutableStateOf(false) }
-    var textSize by rememberSaveable { mutableIntStateOf(1) }
+    var textSize by rememberSaveable { mutableIntStateOf(readerPrefs.getInt(KEY_TEXT_SIZE, 1)) }
     val bodyStyle = when (textSize) {
         0 -> MaterialTheme.typography.bodySmall
         2 -> MaterialTheme.typography.bodyLarge
@@ -249,6 +254,9 @@ fun ArticleDetailScreen(
     val linkCopiedLabel = stringResource(R.string.link_copied)
     val linkUnavailableLabel = stringResource(R.string.error_open_link)
     val fetchingLabel = stringResource(R.string.full_text_fetching)
+    LaunchedEffect(textSize) {
+        readerPrefs.edit().putInt(KEY_TEXT_SIZE, textSize).apply()
+    }
     val feedTextAvailable = article.feedRenderedHtml.isNotBlank() ||
         (article.renderedSource != "extracted" && article.renderedHtml.isNotBlank())
     val extractedTextAvailable = article.renderedSource == "extracted" && article.renderedHtml.isNotBlank()
