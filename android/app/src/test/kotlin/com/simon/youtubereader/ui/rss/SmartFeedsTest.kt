@@ -31,6 +31,15 @@ class SmartFeedsTest {
     }
 
     @Test
+    fun todayDropsFutureStamps() {
+        val articles = listOf(article("fresh", 1), article("future", -2))
+        val ids = SmartFeeds.ids(articles, readIds = emptySet(), starredIds = emptySet(), now = now)
+
+        assertEquals(listOf("fresh"), ids.today)
+        assertEquals(listOf("fresh", "future"), ids.unread)
+    }
+
+    @Test
     fun readArticlesLeaveTodayAndUnreadButKeepTheirStar() {
         val articles = listOf(article("a", 1), article("b", 1))
         val ids = SmartFeeds.ids(articles, readIds = setOf("a"), starredIds = setOf("a"), now = now)

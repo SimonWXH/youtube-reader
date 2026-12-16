@@ -37,7 +37,7 @@ object SmartFeeds {
         for (article in articles) {
             if (!readIds.contains(article.id)) {
                 unread += article.id
-                if (article.publishedAtMillis in 1..Long.MAX_VALUE && article.publishedAtMillis >= cutoff) {
+                if (article.publishedAtMillis in 1..now && article.publishedAtMillis >= cutoff) {
                     today += article.id
                 }
             }

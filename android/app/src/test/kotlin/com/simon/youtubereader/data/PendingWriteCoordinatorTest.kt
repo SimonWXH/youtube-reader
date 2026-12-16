@@ -42,6 +42,7 @@ class PendingWriteCoordinatorTest {
         val quarantined = mutableListOf<Pair<String, String>>()
         val deleted = mutableListOf<String>()
         var written: String? = null
+        var writeCount = 0
 
         override fun documents(): List<SyncTreeDocument>? =
             if (enumerateFails) null else documents
@@ -50,6 +51,7 @@ class PendingWriteCoordinatorTest {
 
         override fun writeMain(main: SyncTreeDocument?, text: String): Boolean {
             if (!writeSucceeds) return false
+            writeCount++
             written = text
             // A staged rename replaces the main document, so later cycles see it.
             if (documents?.any { it.name == SyncFile.SYNC_FILE_NAME } != true) {
@@ -269,6 +271,44 @@ class PendingWriteCoordinatorTest {
             snapshot.feedRecords.map { it.id }.toSet(),
         )
         assertTrue(access.written!!.contains("\"unknownTopSection\""))
+    }
+
+    @Test
+    fun batchArticleReadsWriteTheFileOnce() {
+        val access = FakeAccess().apply {
+            documents = listOf(mainDocument())
+            texts[main] = oneFavorite
+        }
+        val store = FakeStore()
+        val ids = listOf(article, "art:feed:other")
+
+        assertTrue(coordinator(access, store).markArticles(ids).isSuccess)
+
+        assertEquals(1, access.writeCount)
+        assertTrue(store.pending.isEmpty())
+        assertEquals(ids.toSet(), SyncFile.parse(access.written!!).snapshot().readArticleIds)
+    }
+
+    @Test
+    fun groupMoveWritesBothGroupRecordsOnce() {
+        val access = FakeAccess().apply {
+            documents = listOf(mainDocument())
+            texts[main] = oneFavorite
+        }
+        val store = FakeStore()
+        val from = SyncedRssGroup(id = "rss-group-a", name = "A", feedIds = listOf("feed:1", "feed:2"), updatedAt = 100L)
+        val to = SyncedRssGroup(id = "rss-group-b", name = "B", updatedAt = 100L)
+
+        assertTrue(
+            coordinator(access, store).publishGroups(
+                listOf(from.copy(feedIds = listOf("feed:2")), to.copy(feedIds = listOf("feed:1"))),
+            ).isSuccess,
+        )
+
+        assertEquals(1, access.writeCount)
+        val groups = SyncFile.parse(access.written!!).snapshot().rssGroups.associateBy { it.id }
+        assertEquals(listOf("feed:2"), groups.getValue("rss-group-a").feedIds)
+        assertEquals(listOf("feed:1"), groups.getValue("rss-group-b").feedIds)
     }
 
     @Test

@@ -105,8 +105,9 @@ fun RssScreen(
     var editingFeed by remember { mutableStateOf<com.simon.youtubereader.data.SyncedFeed?>(null) }
     val groups = snapshot?.rssGroups.orEmpty()
     var groupFilter by rememberSaveable { mutableStateOf("") }
-    val groupFeedIds = groups.firstOrNull { it.id == groupFilter }?.feedIds?.toSet().orEmpty()
-    val groupedArticles = if (groupFilter.isEmpty()) articles else articles.filter { groupFeedIds.contains(it.feedId) }
+    val activeGroupFilter = groupFilter.takeIf { id -> groups.any { it.id == id } }.orEmpty()
+    val groupFeedIds = groups.firstOrNull { it.id == activeGroupFilter }?.feedIds?.toSet().orEmpty()
+    val groupedArticles = if (activeGroupFilter.isEmpty()) articles else articles.filter { groupFeedIds.contains(it.feedId) }
     val smartIds = SmartFeeds.ids(groupedArticles, readIds, starredIds, now)
     val todayCount = smartIds.today.size
     val allUnreadCount = smartIds.unread.size
@@ -217,7 +218,7 @@ fun RssScreen(
                     items(items = listOf(null) + groups, key = { it?.id ?: "all" }) { group ->
                         val id = group?.id.orEmpty()
                         FilterChip(
-                            selected = groupFilter == id,
+                            selected = activeGroupFilter == id,
                             onClick = { groupFilter = id },
                             label = { Text(group?.name ?: stringResource(R.string.filter_all)) },
                             modifier = Modifier.height(48.dp),

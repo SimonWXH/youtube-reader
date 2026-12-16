@@ -77,6 +77,16 @@ internal class PendingWriteCoordinator(
         return write()
     }
 
+    /** Record a batch of article reads in the journal, then write once. */
+    fun markArticles(articleIds: List<String>): Result<Unit> {
+        if (articleIds.isEmpty()) return Result.success(Unit)
+        val at = now()
+        var journal = store.load()
+        for (id in articleIds) journal = journal.recordArticle(id, at)
+        store.save(journal)
+        return write()
+    }
+
     /** Record one article star and publish it through the same serialized cycle. */
     fun star(articleId: String, starred: Boolean): Result<Unit> {
         if (articleId.isEmpty()) return Result.failure(IllegalArgumentException("No article to star"))
@@ -100,6 +110,15 @@ internal class PendingWriteCoordinator(
     /** Record one published RSS group record, live or tombstoned. */
     fun publishGroup(record: SyncedRssGroup): Result<Unit> {
         store.save(store.load().recordGroup(record))
+        return write()
+    }
+
+    /** Record several published RSS group records, then write once. */
+    fun publishGroups(records: List<SyncedRssGroup>): Result<Unit> {
+        if (records.isEmpty()) return Result.success(Unit)
+        var journal = store.load()
+        for (record in records) journal = journal.recordGroup(record)
+        store.save(journal)
         return write()
     }
 
@@ -273,15 +292,7 @@ class SyncRepository(private val context: Context) {
     /** Mark a batch of articles as read in one write cycle. */
     suspend fun markArticlesRead(articleIds: List<String>): Result<Unit> =
         withContext(Dispatchers.IO) {
-            mutex.withLock {
-                val coordinator = coordinator()
-                var result: Result<Unit> = Result.success(Unit)
-                for (id in articleIds) {
-                    val r = coordinator.mark(videoId = null, articleId = id)
-                    if (r.isFailure) result = r
-                }
-                result
-            }
+            mutex.withLock { coordinator().markArticles(articleIds) }
         }
 
     /** Star or unstar one article in the shared `rss.favorites` map. */
@@ -381,6 +392,26 @@ class SyncRepository(private val context: Context) {
             )
             mutex.withLock { coordinator().publishGroup(record) }.map { record }
         }
+
+    /** Move one feed between groups with a single write cycle. */
+    suspend fun moveFeedToGroup(
+        feedId: String,
+        from: SyncedRssGroup?,
+        to: SyncedRssGroup?,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (from != null && from.id == to?.id) return@withContext Result.success(Unit)
+        val at = System.currentTimeMillis()
+        val records = buildList {
+            if (from != null && from.feedIds.contains(feedId)) {
+                add(from.copy(feedIds = from.feedIds - feedId, updatedAt = maxOf(at, from.updatedAt + 1L)))
+            }
+            if (to != null && !to.feedIds.contains(feedId)) {
+                add(to.copy(feedIds = to.feedIds + feedId, updatedAt = maxOf(at, to.updatedAt + 1L)))
+            }
+        }
+        mutex.withLock { coordinator().publishGroups(records) }
+    }
+
     private fun coordinator(): PendingWriteCoordinator {
         val tree = treeUri
         return PendingWriteCoordinator(
