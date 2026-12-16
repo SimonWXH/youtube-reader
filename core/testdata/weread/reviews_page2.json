@@ -1,0 +1,30 @@
+{
+  "reviews": [
+    {
+      "review": {
+        "reviewId": "RV-3001",
+        "content": "重复页里的同一条想法，去重后不应保留这份内容。",
+        "abstract": "这是第一段脱敏划线原文。",
+        "range": "2959-3007",
+        "chapterUid": "23",
+        "chapterIdx": 3,
+        "chapterName": "第三章",
+        "createTime": 1778312100,
+        "star": -1,
+        "isFinish": false
+      }
+    },
+    {
+      "review": {
+        "reviewId": "RV-3002",
+        "content": "这是第二页的脱敏书评。",
+        "createTime": 1778312900,
+        "star": 4,
+        "isFinish": true
+      }
+    }
+  ],
+  "totalCount": 2,
+  "hasMore": 0,
+  "synckey": 0
+}

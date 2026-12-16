@@ -1,0 +1,35 @@
+{
+  "totalBookCount": 3,
+  "totalNoteCount": 12,
+  "hasMore": 0,
+  "books": [
+    {
+      "bookId": "BK-FICTION-001",
+      "book": {
+        "title": "重复项不应覆盖首页书名",
+        "author": "重复作者",
+        "cover": "https://example.invalid/cover-duplicate.jpg"
+      },
+      "reviewCount": 99,
+      "noteCount": 99,
+      "bookmarkCount": 99,
+      "readingProgress": 99,
+      "markedStatus": 1,
+      "sort": 1778312777
+    },
+    {
+      "bookId": "BK-NEW-003",
+      "book": {
+        "title": "测试新书",
+        "author": "测试作者三",
+        "cover": "https://example.invalid/cover-new.jpg"
+      },
+      "reviewCount": 0,
+      "noteCount": 1,
+      "bookmarkCount": 0,
+      "readingProgress": 12,
+      "markedStatus": 0,
+      "sort": 1778100000
+    }
+  ]
+}

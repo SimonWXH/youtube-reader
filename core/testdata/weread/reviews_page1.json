@@ -1,0 +1,21 @@
+{
+  "reviews": [
+    {
+      "review": {
+        "reviewId": "RV-3001",
+        "content": "这是第一页的脱敏想法。",
+        "abstract": "这是第一段脱敏划线原文。",
+        "range": "2959-3007",
+        "chapterUid": "23",
+        "chapterIdx": 3,
+        "chapterName": "第三章",
+        "createTime": 1778312100,
+        "star": -1,
+        "isFinish": false
+      }
+    }
+  ],
+  "totalCount": 2,
+  "hasMore": 1,
+  "synckey": 777
+}
