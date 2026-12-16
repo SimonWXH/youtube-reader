@@ -81,6 +81,9 @@ func (g *wereadGateway) fetchAndStore(ctx context.Context, store *Store, key str
 		return zero, fmt.Errorf("weread fetch notebooks: %w", err)
 	}
 	if len(books) == 0 {
+		if err := store.TouchWereadSync(ctx); err != nil {
+			return zero, fmt.Errorf("weread store sync stamp: %w", err)
+		}
 		g.logf("weread fetch: empty notebook overview, store untouched")
 		return zero, nil
 	}
@@ -115,6 +118,11 @@ func (g *wereadGateway) fetchAndStore(ctx context.Context, store *Store, key str
 	}
 	if err := store.SaveWereadNotes(ctx, notes); err != nil {
 		return zero, fmt.Errorf("weread store notes: %w", err)
+	}
+	// Record the completed pass only after the data is safely stored. The
+	// stamp is bookkeeping, separate from note rows, as the store intends.
+	if err := store.TouchWereadSync(ctx); err != nil {
+		return zero, fmt.Errorf("weread store sync stamp: %w", err)
 	}
 
 	result := WereadFetchResult{Books: len(books)}

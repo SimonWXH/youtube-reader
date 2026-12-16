@@ -7,9 +7,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // A distinctive stand-in. It is never a real credential and never leaves the
@@ -443,5 +445,77 @@ func TestWereadFetchCursorStopsOnRepeatedSort(t *testing.T) {
 	}
 	if calls >= wereadMaxPages {
 		t.Errorf("pagination ran %d calls before stopping", calls)
+	}
+}
+
+// Source: review finding weread-fetch-missing-sync-timestamp — a completed
+// pass must record weread_last_synced_at, including an empty overview.
+func TestWereadFetchRecordsSyncStamp(t *testing.T) {
+	ctx := context.Background()
+	const stampKey = "weread_last_synced_at"
+
+	t.Run("successful pass", func(t *testing.T) {
+		notebooks := string(wereadFixture(t, "notebooks.json"))
+		bookmarks := string(wereadFixture(t, "bookmarks.json"))
+		reviews := string(wereadFixture(t, "reviews.json"))
+		gw, _ := newWereadFetchTestGateway(t, func(body map[string]any) (int, string) {
+			switch body["api_name"] {
+			case "/user/notebooks":
+				return http.StatusOK, notebooks
+			case "/book/bookmarklist":
+				return http.StatusOK, bookmarks
+			case "/review/list/mine":
+				return http.StatusOK, reviews
+			default:
+				return http.StatusOK, `{}`
+			}
+		})
+		store := openTestStore(t)
+		if _, err := gw.fetchAndStore(ctx, store, testWereadKey, 1); err != nil {
+			t.Fatalf("successful pass: %v", err)
+		}
+		assertRecentWereadStamp(t, store, stampKey)
+	})
+
+	t.Run("empty overview", func(t *testing.T) {
+		empty := string(wereadFixture(t, "empty_notebooks.json"))
+		gw, _ := newWereadFetchTestGateway(t, func(map[string]any) (int, string) {
+			return http.StatusOK, empty
+		})
+		store := openTestStore(t)
+		if _, err := gw.fetchAndStore(ctx, store, testWereadKey, 5); err != nil {
+			t.Fatalf("empty overview: %v", err)
+		}
+		assertRecentWereadStamp(t, store, stampKey)
+	})
+
+	t.Run("failed pass leaves no stamp", func(t *testing.T) {
+		errorReply := string(wereadFixture(t, "error.json"))
+		gw, _ := newWereadFetchTestGateway(t, func(map[string]any) (int, string) {
+			return http.StatusOK, errorReply
+		})
+		store := openTestStore(t)
+		if _, err := gw.fetchAndStore(ctx, store, testWereadKey, 1); err == nil {
+			t.Fatal("failed pass unexpectedly succeeded")
+		}
+		if got := store.Meta(ctx, stampKey); got != "" {
+			t.Errorf("sync stamp written on a failed pass: %q", got)
+		}
+	})
+}
+
+func assertRecentWereadStamp(t *testing.T, store *Store, key string) {
+	t.Helper()
+	raw := store.Meta(context.Background(), key)
+	if raw == "" {
+		t.Fatalf("%s was not recorded", key)
+	}
+	stamp, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		t.Fatalf("%s = %q, want epoch milliseconds: %v", key, raw, err)
+	}
+	now := time.Now().UnixMilli()
+	if stamp <= 0 || stamp > now {
+		t.Errorf("%s = %d, want a past positive millisecond stamp (now %d)", key, stamp, now)
 	}
 }
