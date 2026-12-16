@@ -33,7 +33,7 @@ class FullTextQueueTest {
         // A second request for an article already in flight joins it instead of
         // queueing a duplicate fetch.
         assertEquals(FullTextFetchPhase.FETCHING, queue.request(ids.first()))
-        assertEquals(0, calls[ids.first()]!! - 1) // still one in-flight attempt
+        assertEquals(1, calls[ids.first()]!!) // still one in-flight attempt
 
         val firstWave = (1..3).map { started.receive() }.toSet()
         assertEquals(3, firstWave.size)
