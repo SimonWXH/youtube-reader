@@ -935,6 +935,27 @@ func (s *Store) RSSTotalUnreadCount(ctx context.Context) (int, error) {
 	return cnt, nil
 }
 
+// RSSFavorites returns the articles starred on this device and their star
+// times, for devices whose stars predate the shared favorites map. Tombstones
+// are not expressible here: an article that was starred and then unstarred has
+// no live row, and only an explicit unstar writes a deletion record.
+func (s *Store) RSSFavorites(ctx context.Context) (map[string]int64, error) {
+	rows, err := s.db.Query(ctx, `SELECT id, starred_at FROM rss_articles
+	WHERE starred = 1 AND starred_at > 0 AND feed_id NOT IN (SELECT id FROM rss_feeds WHERE deleted = 1)`)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]int64, len(rows.Values))
+	for _, r := range rows.Values {
+		id, _ := r[0].(string)
+		at, _ := int64FromAny(r[1])
+		if id != "" && at > 0 {
+			out[id] = at
+		}
+	}
+	return out, nil
+}
+
 // RSSStarredCount returns the total number of starred articles in active feeds.
 func (s *Store) RSSStarredCount(ctx context.Context) (int, error) {
 	rows, err := s.db.Query(ctx, `SELECT COUNT(*) FROM rss_articles

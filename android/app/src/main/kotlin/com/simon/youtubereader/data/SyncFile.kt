@@ -22,6 +22,43 @@ data class SyncedFeed(
     val siteUrl: String = "",
     /** Per-feed reader-view opt-in (report 2.1); absent in files that predate it. */
     val readerViewAlwaysEnabled: Boolean = false,
+    /** The feed's own last published change, not the time of a save. */
+    val updatedAt: Long = 0L,
+)
+
+/**
+ * One exact record in the shared `rss.feeds` map. Unlike [SyncedFeed], this
+ * includes tombstones, so a subscriber can see an unsubscribe the peer wrote.
+ */
+data class SyncedFeedRecord(
+    val id: String,
+    val title: String,
+    val feedUrl: String,
+    val updatedAt: Long,
+    val deleted: Boolean = false,
+    val deletedAt: Long = 0L,
+) {
+    companion object {
+        fun fromJson(id: String, obj: JSONObject): SyncedFeedRecord = SyncedFeedRecord(
+            id = obj.optString("id", id).ifEmpty { id },
+            title = obj.optString("customTitle", "")
+                .ifEmpty { obj.optString("title", "") }
+                .ifEmpty { obj.optString("feedUrl", "") },
+            feedUrl = obj.optString("feedUrl", "").trim(),
+            updatedAt = SyncFile.optLong(obj, "updatedAt"),
+            deleted = obj.optBoolean("deleted", false),
+            deletedAt = SyncFile.optLong(obj, "deletedAt"),
+        )
+    }
+}
+
+/** One article star in the shared `rss.favorites` map. */
+data class RSSFavoriteRecord(
+    val articleId: String,
+    val favoritedAt: Long,
+    val updatedAt: Long,
+    val deleted: Boolean = false,
+    val deletedAt: Long = 0L,
 )
 
 /** A display-ready RSS article, either from the local RSS cache or the sync read vector. */
@@ -57,6 +94,10 @@ data class SyncSnapshot(
     val readVideoIds: Set<String>,
     val readArticleIds: Set<String>,
     val feeds: List<SyncedFeed> = emptyList(),
+    /** Article ids whose latest shared favorite record is a live star. */
+    val starredArticleIds: Set<String> = emptySet(),
+    /** Every published subscription record, including unsubscribes. */
+    val feedRecords: List<SyncedFeedRecord> = emptyList(),
 )
 
 /**
@@ -108,23 +149,22 @@ class SyncFile internal constructor(private val root: JSONObject) {
         val readVideoIds = readIds(videoReads)
         val readArticleIds = readIds(articleReads)
         val feeds = rss?.optJSONObject("feeds")
+        val feedRecords = mutableListOf<SyncedFeedRecord>()
         val syncedFeeds = mutableListOf<SyncedFeed>()
         if (feeds != null) {
             for (feedKey in feeds.keys()) {
                 val obj = feeds.optJSONObject(feedKey) ?: continue
-                if (optLong(obj, "deletedAt") > 0L) continue
-                val feedUrl = obj.optString("feedUrl", "").trim()
-                if (feedUrl.isEmpty()) continue
-                val id = obj.optString("id", feedKey).ifEmpty { feedKey }
-                val title = obj.optString("customTitle", "")
-                    .ifEmpty { obj.optString("title", "") }
-                    .ifEmpty { feedUrl }
+                val record = SyncedFeedRecord.fromJson(feedKey, obj)
+                feedRecords += record
+                if (record.deleted || record.feedUrl.isEmpty()) continue
+                val siteUrl = obj.optString("siteUrl", "").trim()
                 syncedFeeds += SyncedFeed(
-                    id = id,
-                    title = title,
-                    feedUrl = feedUrl,
-                    siteUrl = obj.optString("siteUrl", "").trim(),
+                    id = record.id,
+                    title = record.title,
+                    feedUrl = record.feedUrl,
+                    siteUrl = siteUrl,
                     readerViewAlwaysEnabled = obj.optBoolean("readerViewAlwaysEnabled", false),
+                    updatedAt = record.updatedAt,
                 )
             }
         }
@@ -156,6 +196,8 @@ class SyncFile internal constructor(private val root: JSONObject) {
             readVideoIds = readVideoIds,
             readArticleIds = readArticleIds,
             feeds = syncedFeeds.sortedBy { it.title.lowercase() },
+            starredArticleIds = starredArticleIds(),
+            feedRecords = feedRecords.sortedBy { it.id },
         )
     }
 
@@ -193,6 +235,84 @@ class SyncFile internal constructor(private val root: JSONObject) {
         markRead(rss, KEY_READ_STATES, articleId, deviceId, now, fullRecords = false)
     }
 
+    /** Article ids whose latest favorite record is a live star. */
+    fun starredArticleIds(): Set<String> {
+        val favorites = root.optJSONObject(KEY_RSS)?.optJSONObject(KEY_RSS_FAVORITES) ?: return emptySet()
+        return favorites.keys().asSequence().filter { id ->
+            val record = favoriteRecord(id)
+            record != null && !record.deleted && record.articleId == id
+        }.toSet()
+    }
+
+    /** The exact shared favorite record for one article, tombstone included. */
+    fun favoriteRecord(articleId: String): RSSFavoriteRecord? {
+        val obj = root.optJSONObject(KEY_RSS)?.optJSONObject(KEY_RSS_FAVORITES)?.optJSONObject(articleId)
+            ?: return null
+        return RSSFavoriteRecord(
+            articleId = obj.optString("articleId", articleId),
+            favoritedAt = SyncFile.optLong(obj, "favoritedAt"),
+            updatedAt = SyncFile.optLong(obj, "updatedAt"),
+            deleted = obj.optBoolean("deleted", false),
+            deletedAt = SyncFile.optLong(obj, "deletedAt"),
+        )
+    }
+
+    /**
+     * Write one article's star as an explicit `rss.favorites` record. An unstar
+     * is a tombstone with its own stamp, so a peer's older live copy cannot
+     * bring the star back during the next merge.
+     */
+    fun markArticleStarred(articleId: String, starred: Boolean, now: Long): Boolean {
+        if (articleId.isEmpty()) return false
+        val favorites = ensureObject(ensureObject(root, KEY_RSS), KEY_RSS_FAVORITES)
+        val existing = favoriteRecord(articleId)
+        if (starred && existing != null && existing.deleted && existing.updatedAt >= now) return false
+        val record = JSONObject()
+            .put("articleId", articleId)
+            .put("favoritedAt", if (starred) (existing?.favoritedAt?.takeIf { it > 0L } ?: now) else 0L)
+            .put("updatedAt", now)
+        if (!starred) record.put("deleted", true).put("deletedAt", now)
+        favorites.put(articleId, record)
+        return true
+    }
+
+    /** Every published feed record, including tombstones. */
+    fun feedRecords(): List<SyncedFeedRecord> =
+        root.optJSONObject(KEY_RSS)?.optJSONObject(KEY_RSS_FEEDS)?.let { feeds ->
+            feeds.keys().asSequence().mapNotNull { key ->
+                feeds.optJSONObject(key)?.let { SyncedFeedRecord.fromJson(key, it) }
+            }.toList()
+        }.orEmpty()
+
+    /**
+     * Publish one subscription record into `rss.feeds`. Publishing is a union:
+     * a peer's record that is newer, or a same-stamp tombstone, is never
+     * replaced. This is the write half of the macOS publish/merge contract.
+     */
+    fun publishFeedRecord(record: SyncedFeedRecord): Boolean {
+        if (record.id.isEmpty() || record.feedUrl.isEmpty()) return false
+        val feeds = ensureObject(ensureObject(root, KEY_RSS), KEY_RSS_FEEDS)
+        val current = feeds.optJSONObject(record.id)?.let { SyncedFeedRecord.fromJson(record.id, it) }
+        if (current != null) {
+            val wins = when {
+                record.updatedAt != current.updatedAt -> record.updatedAt > current.updatedAt
+                else -> record.deleted && !current.deleted
+            }
+            if (!wins) return false
+        }
+        feeds.put(
+            record.id,
+            JSONObject()
+                .put("id", record.id)
+                .put("title", record.title)
+                .put("feedUrl", record.feedUrl)
+                .put("updatedAt", record.updatedAt)
+                .put("deleted", record.deleted)
+                .put("deletedAt", record.deletedAt),
+        )
+        return true
+    }
+
     /** Stamp writer identity and timestamps, exactly as the macOS save path does. */
     fun prepareForWrite(deviceId: String, now: Long) {
         root.put(KEY_DEVICE_ID, deviceId)
@@ -214,7 +334,9 @@ class SyncFile internal constructor(private val root: JSONObject) {
         private const val KEY_GROUPS = "groups"
         private const val KEY_CHANNELS = "channels"
         private const val KEY_FAVORITES = "favorites"
-        private val RSS_RECORD_MAPS = listOf("feeds", "groups", "favorites", "notes")
+        private const val KEY_RSS_FEEDS = "feeds"
+        private const val KEY_RSS_FAVORITES = "favorites"
+        private val RSS_RECORD_MAPS = listOf(KEY_RSS_FEEDS, "groups", KEY_RSS_FAVORITES, "notes")
 
         fun parse(text: String): SyncFile = SyncFile(JSONObject(text))
 
@@ -229,7 +351,7 @@ class SyncFile internal constructor(private val root: JSONObject) {
                 .put("favorites", JSONObject())
         )
 
-        private fun optLong(obj: JSONObject, key: String): Long =
+        fun optLong(obj: JSONObject, key: String): Long =
             try {
                 obj.optLong(key, 0L)
             } catch (_: RuntimeException) {
@@ -277,9 +399,33 @@ class SyncFile internal constructor(private val root: JSONObject) {
             for (id in incoming.keys()) {
                 val record = incoming.optJSONObject(id) ?: continue
                 val current = target.optJSONObject(id)
-                if (current == null || optLong(record, KEY_UPDATED_AT) >= optLong(current, KEY_UPDATED_AT)) {
-                    target.put(id, record)
+                val wins = when {
+                    current == null -> true
+                    key == KEY_RSS_FEEDS -> feedRecordWins(record, current)
+                    key == KEY_RSS_FAVORITES -> favoriteRecordWins(record, current)
+                    else -> optLong(record, KEY_UPDATED_AT) >= optLong(current, KEY_UPDATED_AT)
                 }
+                if (wins) target.put(id, record)
+            }
+        }
+
+        /** A feed unsubscribe outranks a live copy carrying the same stamp. */
+        private fun feedRecordWins(incoming: JSONObject, current: JSONObject): Boolean {
+            val incomingAt = optLong(incoming, KEY_UPDATED_AT)
+            val currentAt = optLong(current, KEY_UPDATED_AT)
+            return when {
+                incomingAt != currentAt -> incomingAt > currentAt
+                else -> incoming.optBoolean("deleted", false) && !current.optBoolean("deleted", false)
+            }
+        }
+
+        /** An unstar outranks a live copy carrying the same stamp. */
+        private fun favoriteRecordWins(incoming: JSONObject, current: JSONObject): Boolean {
+            val incomingAt = optLong(incoming, KEY_UPDATED_AT)
+            val currentAt = optLong(current, KEY_UPDATED_AT)
+            return when {
+                incomingAt != currentAt -> incomingAt > currentAt
+                else -> incoming.optBoolean("deleted", false) && !current.optBoolean("deleted", false)
             }
         }
 
@@ -336,18 +482,23 @@ class SyncFile internal constructor(private val root: JSONObject) {
     }
 }
 
+/** One article star waiting for a confirmed sync-file write. */
+internal data class PendingStar(val starred: Boolean, val at: Long)
+
 /**
- * Reads made on this device that have not been confirmed in the sync file.
- * The journal lives in app preferences, never in `youtube-reader-sync.json`,
- * so the shared file's schema is unchanged. Each entry keeps its original
- * stamp, which makes replay monotonic: it cannot take a read back or lose to
- * a newer record written by another device.
+ * Local sync changes that have not been confirmed in `youtube-reader-sync.json`.
+ * The journal lives in app preferences, never in the shared file, so every
+ * entry keeps its original stamp: replay is monotonic and a failed write
+ * leaves the change ready for the next read-modify-write cycle.
  */
 internal data class PendingReads(
     val videos: Map<String, Long> = emptyMap(),
     val articles: Map<String, Long> = emptyMap(),
+    val stars: Map<String, PendingStar> = emptyMap(),
+    val feeds: Map<String, SyncedFeedRecord> = emptyMap(),
 ) {
-    fun isEmpty(): Boolean = videos.isEmpty() && articles.isEmpty()
+    fun isEmpty(): Boolean =
+        videos.isEmpty() && articles.isEmpty() && stars.isEmpty() && feeds.isEmpty()
 
     fun recordVideo(videoId: String, at: Long): PendingReads =
         copy(videos = videos + (videoId to maxOf(videos[videoId] ?: 0L, at)))
@@ -355,10 +506,18 @@ internal data class PendingReads(
     fun recordArticle(articleId: String, at: Long): PendingReads =
         copy(articles = articles + (articleId to maxOf(articles[articleId] ?: 0L, at)))
 
-    /** Replay every pending read into a file freshly read from the sync directory. */
+    fun recordStar(articleId: String, starred: Boolean, at: Long): PendingReads =
+        copy(stars = stars + (articleId to PendingStar(starred, maxOf(stars[articleId]?.at ?: 0L, at))))
+
+    fun recordFeed(record: SyncedFeedRecord): PendingReads =
+        copy(feeds = feeds + (record.id to record))
+
+    /** Replay every pending change into a file freshly read from the sync directory. */
     fun applyTo(file: SyncFile, deviceId: String) {
         videos.forEach { (id, at) -> file.markVideoRead(id, deviceId, at) }
         articles.forEach { (id, at) -> file.markArticleRead(id, deviceId, at) }
+        stars.forEach { (id, star) -> file.markArticleStarred(id, star.starred, star.at) }
+        feeds.values.forEach { file.publishFeedRecord(it) }
     }
 
     fun toJson(): String {
@@ -366,15 +525,36 @@ internal data class PendingReads(
         videos.forEach { (id, at) -> videoStamps.put(id, at) }
         val articleStamps = JSONObject()
         articles.forEach { (id, at) -> articleStamps.put(id, at) }
+        val starRecords = JSONObject()
+        stars.forEach { (id, star) ->
+            starRecords.put(id, JSONObject().put("starred", star.starred).put("at", star.at))
+        }
+        val feedRecords = JSONObject()
+        feeds.forEach { (id, record) ->
+            feedRecords.put(
+                id,
+                JSONObject()
+                    .put("id", record.id)
+                    .put("title", record.title)
+                    .put("feedUrl", record.feedUrl)
+                    .put("updatedAt", record.updatedAt)
+                    .put("deleted", record.deleted)
+                    .put("deletedAt", record.deletedAt),
+            )
+        }
         return JSONObject()
             .put(KEY_VIDEOS, videoStamps)
             .put(KEY_ARTICLES, articleStamps)
+            .put(KEY_STARS, starRecords)
+            .put(KEY_FEEDS, feedRecords)
             .toString()
     }
 
     companion object {
         private const val KEY_VIDEOS = "videos"
         private const val KEY_ARTICLES = "articles"
+        private const val KEY_STARS = "stars"
+        private const val KEY_FEEDS = "feeds"
 
         fun fromJson(text: String?): PendingReads {
             if (text.isNullOrEmpty()) return PendingReads()
@@ -383,6 +563,8 @@ internal data class PendingReads(
                 PendingReads(
                     stampsOf(root.optJSONObject(KEY_VIDEOS)),
                     stampsOf(root.optJSONObject(KEY_ARTICLES)),
+                    starsOf(root.optJSONObject(KEY_STARS)),
+                    feedsOf(root.optJSONObject(KEY_FEEDS)),
                 )
             } catch (_: Exception) {
                 PendingReads()
@@ -393,14 +575,48 @@ internal data class PendingReads(
             if (objectOrNull == null) return emptyMap()
             val stamps = mutableMapOf<String, Long>()
             for (id in objectOrNull.keys()) {
-                val at = try {
-                    objectOrNull.optLong(id, 0L)
-                } catch (_: RuntimeException) {
-                    objectOrNull.optString(id, "0").toLongOrNull() ?: 0L
-                }
+                val at = longOf(objectOrNull, id)
                 if (at > 0L) stamps[id] = at
             }
             return stamps
         }
+
+        private fun starsOf(objectOrNull: JSONObject?): Map<String, PendingStar> {
+            if (objectOrNull == null) return emptyMap()
+            val stars = mutableMapOf<String, PendingStar>()
+            for (id in objectOrNull.keys()) {
+                val record = objectOrNull.optJSONObject(id) ?: continue
+                val at = longOf(record, "at")
+                if (at > 0L) stars[id] = PendingStar(record.optBoolean("starred", false), at)
+            }
+            return stars
+        }
+
+        private fun feedsOf(objectOrNull: JSONObject?): Map<String, SyncedFeedRecord> {
+            if (objectOrNull == null) return emptyMap()
+            val feeds = mutableMapOf<String, SyncedFeedRecord>()
+            for (id in objectOrNull.keys()) {
+                val record = objectOrNull.optJSONObject(id) ?: continue
+                val feedUrl = record.optString("feedUrl", "").trim()
+                val updatedAt = longOf(record, "updatedAt")
+                if (feedUrl.isEmpty() || updatedAt <= 0L) continue
+                feeds[id] = SyncedFeedRecord(
+                    id = record.optString("id", id).ifEmpty { id },
+                    title = record.optString("title", ""),
+                    feedUrl = feedUrl,
+                    updatedAt = updatedAt,
+                    deleted = record.optBoolean("deleted", false),
+                    deletedAt = longOf(record, "deletedAt"),
+                )
+            }
+            return feeds
+        }
+
+        private fun longOf(obj: JSONObject, key: String): Long =
+            try {
+                obj.optLong(key, 0L)
+            } catch (_: RuntimeException) {
+                obj.optString(key, "0").toLongOrNull() ?: 0L
+            }
     }
 }

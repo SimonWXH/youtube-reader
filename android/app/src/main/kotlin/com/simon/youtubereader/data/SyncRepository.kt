@@ -55,7 +55,8 @@ internal interface PendingStore {
  * One serialized read-modify-write cycle. Every failed step leaves the journal
  * intact; only a confirmed write clears it. That makes the next write - and the
  * next load, including startup - re-read the directory, merge the journal with
- * whatever another device wrote, and try again without dropping a local read.
+ * whatever another device wrote, and retry without dropping a local read,
+ * star or subscription change.
  */
 internal class PendingWriteCoordinator(
     private val access: SyncFileAccess,
@@ -73,6 +74,19 @@ internal class PendingWriteCoordinator(
             else -> return Result.failure(IllegalArgumentException("No read to record"))
         }
         store.save(journal)
+        return write()
+    }
+
+    /** Record one article star and publish it through the same serialized cycle. */
+    fun star(articleId: String, starred: Boolean): Result<Unit> {
+        if (articleId.isEmpty()) return Result.failure(IllegalArgumentException("No article to star"))
+        store.save(store.load().recordStar(articleId, starred, now()))
+        return write()
+    }
+
+    /** Record one published subscription record, live or tombstoned. */
+    fun publishFeed(record: SyncedFeedRecord): Result<Unit> {
+        store.save(store.load().recordFeed(record))
         return write()
     }
 
@@ -119,7 +133,7 @@ internal class PendingWriteCoordinator(
         return Result.success(Unit)
     }
 
-    /** Show reads that are still pending even while the file cannot be written. */
+    /** Show local changes that are still pending while the file cannot be written. */
     fun overlay(file: SyncFile): SyncFile {
         val journal = store.load()
         if (journal.isEmpty()) return file
@@ -242,6 +256,52 @@ class SyncRepository(private val context: Context) {
     suspend fun markArticleRead(articleId: String): Result<Unit> = withContext(Dispatchers.IO) {
         mutex.withLock { coordinator().mark(videoId = null, articleId = articleId) }
     }
+
+    /** Star or unstar one article in the shared `rss.favorites` map. */
+    suspend fun setArticleStarred(articleId: String, starred: Boolean): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock { coordinator().star(articleId, starred) }
+        }
+
+    /**
+     * Add one subscription from its feed URL. The id is the same stable hash
+     * the macOS client uses, so the record reaches it under the same key.
+     */
+    suspend fun subscribeFeed(feedUrl: String, title: String): Result<SyncedFeedRecord> =
+        withContext(Dispatchers.IO) {
+            val canonical = RssIdentity.canonicalUrl(feedUrl)
+            if (canonical.isEmpty()) return@withContext Result.failure(IllegalArgumentException("No feed URL"))
+            val at = System.currentTimeMillis()
+            val record = SyncedFeedRecord(
+                id = RssIdentity.feedId(canonical),
+                title = title.ifBlank { canonical },
+                feedUrl = canonical,
+                updatedAt = at,
+            )
+            mutex.withLock { coordinator().publishFeed(record) }.map { record }
+        }
+
+    /**
+     * Cancel one subscription. The record keeps its id, title and URL so a
+     * peer can recognise the feed; the newer stamp and tombstone make sure a
+     * stale live copy cannot bring it back.
+     */
+    suspend fun unsubscribeFeed(feed: SyncedFeed): Result<SyncedFeedRecord> =
+        withContext(Dispatchers.IO) {
+            if (feed.id.isEmpty() || feed.feedUrl.isEmpty()) {
+                return@withContext Result.failure(IllegalArgumentException("No feed to unsubscribe"))
+            }
+            val at = System.currentTimeMillis()
+            val record = SyncedFeedRecord(
+                id = feed.id,
+                title = feed.title,
+                feedUrl = feed.feedUrl,
+                updatedAt = maxOf(at, feed.updatedAt + 1L),
+                deleted = true,
+                deletedAt = maxOf(at, feed.updatedAt + 1L),
+            )
+            mutex.withLock { coordinator().publishFeed(record) }.map { record }
+        }
 
     private fun coordinator(): PendingWriteCoordinator {
         val tree = treeUri

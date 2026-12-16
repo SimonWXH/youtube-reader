@@ -293,6 +293,38 @@ func (s *SyncState) MergeRSSFeeds(other *RSSSyncState) {
 	}
 }
 
+// MergeRSSFavorites unions another state's article stars into s. Each record
+// resolves by its own stamp, with a tombstone winning an equal stamp, so an
+// unstar cannot be undone by a stale or simultaneously written live copy.
+func (s *SyncState) MergeRSSFavorites(other *RSSSyncState) {
+	if s == nil || other == nil {
+		return
+	}
+	normalizeSync(s)
+	for id, fav := range other.Favorites {
+		old, exists := s.RSS.Favorites[id]
+		if !exists || favoriteRecordWins(fav, old) {
+			s.RSS.Favorites[id] = fav
+		}
+	}
+	if other.UpdatedAt > s.RSS.UpdatedAt {
+		s.RSS.UpdatedAt = other.UpdatedAt
+	}
+}
+
+// SetRSSFavorite writes one article's star to the shared sync payload. An
+// unstar is a tombstone rather than a missing record, so every device sees it.
+func (s *SyncState) SetRSSFavorite(articleID string, starred bool, now int64) {
+	if s == nil {
+		return
+	}
+	normalizeSync(s)
+	s.RSS.SetFavorite(articleID, starred, now)
+	if now > s.UpdatedAt {
+		s.UpdatedAt = now
+	}
+}
+
 // MarkRSSReads records a batch of local reads in one map growth, so a bulk read
 // of a large feed does not rehash the read vector once per article. Unread is
 // deliberately not expressible here: once any device reads an article, no
