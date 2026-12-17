@@ -125,4 +125,8 @@
     <string name="full_text_fetched">已抓取全文</string>
     <string name="rss_feed_full_text_default">默认抓取全文</string>
 
+    <!-- Channel stream notifications -->
+    <string name="notification_channel_name">新视频</string>
+    <string name="notification_channel_description">订阅频道的新视频</string>
+    <string name="notification_new_videos">%1$d 条新视频 · %2$s</string>
 </resources>

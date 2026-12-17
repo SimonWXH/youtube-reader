@@ -12,6 +12,8 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.simon.youtubereader.data.SyncRepository
+import com.simon.youtubereader.data.YouTubeSettingsStore
+import com.simon.youtubereader.data.YouTubeWorkScheduler
 import com.simon.youtubereader.ui.AppRoot
 import com.simon.youtubereader.ui.YouTubeReaderTheme
 import java.util.Locale
@@ -32,6 +34,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
+        }
+        val streamSettings = YouTubeSettingsStore(this).load()
+        if (streamSettings.apiKey.isNotBlank()) {
+            YouTubeWorkScheduler.schedule(this, streamSettings.refreshMinutes.toLong())
         }
         setContent {
             val repository = remember { SyncRepository(this@MainActivity) }

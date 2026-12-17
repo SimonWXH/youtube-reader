@@ -103,4 +103,31 @@ class YouTubeRefreshTest {
         assertEquals(1, failures.size)
         assertTrue(failures[0].message.contains("hydrate"))
     }
+
+    @Test
+    fun quotaPauseBlocksRefreshUntilElapsed() {
+        val now = 1_700_000_000_000L
+        assertTrue(isQuotaPaused(now, now + 1000L))
+        assertTrue(!isQuotaPaused(now, now - 1000L))
+        assertTrue(!isQuotaPaused(now, 0L))
+    }
+
+    @Test
+    fun notificationPlanAnnouncesOnlyFreshEnabledVideos() {
+        val v1 = video("v1", "2023-11-14T10:00:00Z").copy(channelId = "UC-1", channelTitle = "One")
+        val v2 = video("v2", "2023-11-14T09:00:00Z").copy(channelId = "UC-1", channelTitle = "One")
+        val v3 = video("v3", "2023-11-14T08:00:00Z").copy(channelId = "UC-2", channelTitle = "Two")
+
+        val plans = planNotifications(
+            videos = listOf(v1, v2, v3),
+            existingIds = setOf("v3"),
+            notifiedIds = setOf("v2"),
+            readIds = emptySet(),
+            enabledChannelIds = setOf("UC-1"),
+        )
+        assertEquals(1, plans.size)
+        assertEquals("UC-1", plans[0].channelId)
+        assertEquals(1, plans[0].count)
+        assertEquals("v1", plans[0].newestTitle)
+    }
 }

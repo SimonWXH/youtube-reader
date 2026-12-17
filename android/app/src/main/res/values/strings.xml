@@ -125,4 +125,8 @@
     <string name="full_text_fetched">Full text fetched</string>
     <string name="rss_feed_full_text_default">Fetch full text by default</string>
 
+    <!-- Channel stream notifications -->
+    <string name="notification_channel_name">New videos</string>
+    <string name="notification_channel_description">New videos from subscribed channels</string>
+    <string name="notification_new_videos">%1$d new videos · %2$s</string>
 </resources>
