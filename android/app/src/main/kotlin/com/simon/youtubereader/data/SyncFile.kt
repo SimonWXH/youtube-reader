@@ -378,7 +378,6 @@ class SyncFile internal constructor(private val root: JSONObject) {
     }
 
     /**
-    /**
      * Record a video favorite in the shape macOS `SetFavorite` writes. An
      * existing favorite keeps its original `favoritedAt` so re-favoriting does
      * not move it; unfavorite removes the key, which is how the Mac does it.
