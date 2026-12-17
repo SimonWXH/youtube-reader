@@ -129,4 +129,15 @@
     <string name="notification_channel_name">New videos</string>
     <string name="notification_channel_description">New videos from subscribed channels</string>
     <string name="notification_new_videos">%1$d new videos · %2$s</string>
+    <!-- YouTube channel stream settings -->
+    <string name="settings_youtube">YouTube</string>
+    <string name="settings_api_key">YouTube API key</string>
+    <string name="settings_api_key_hint">Paste your API key</string>
+    <string name="settings_api_key_set">API key set</string>
+    <string name="settings_api_key_missing">No API key set</string>
+    <string name="settings_refresh_interval">Refresh interval</string>
+    <string name="refresh_interval_60">1 hour</string>
+    <string name="refresh_interval_180">3 hours</string>
+    <string name="refresh_interval_360">6 hours</string>
+    <string name="refresh_interval_720">12 hours</string>
 </resources>

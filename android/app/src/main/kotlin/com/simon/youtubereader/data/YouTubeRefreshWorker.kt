@@ -58,6 +58,22 @@ class YouTubeRefreshWorker(
             }
         }
 
+        // Persist fetched videos so the video page shows real channel content
+        // offline; the UI reads the cache rather than the network.
+        YouTubeVideoStore(applicationContext.filesDir.let { java.io.File(it, YouTubeVideoStore.CACHE_FILE_NAME) })
+            .replace(allVideos.map { v ->
+                VideoItem(
+                    id = v.id,
+                    title = v.title,
+                    channelId = v.channelId,
+                    channelTitle = v.channelTitle,
+                    thumbnailUrl = v.thumbnailUrl,
+                    publishedAt = v.publishedAt,
+                    duration = v.duration,
+                    description = v.description,
+                )
+            })
+
         val plans = planNotifications(
             allVideos, existingIds, settings.notifiedIds, readIds, settings.notificationChannelIds,
         )

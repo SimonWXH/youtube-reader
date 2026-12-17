@@ -129,4 +129,15 @@
     <string name="notification_channel_name">新视频</string>
     <string name="notification_channel_description">订阅频道的新视频</string>
     <string name="notification_new_videos">%1$d 条新视频 · %2$s</string>
+    <!-- YouTube channel stream settings -->
+    <string name="settings_youtube">YouTube</string>
+    <string name="settings_api_key">YouTube API 密钥</string>
+    <string name="settings_api_key_hint">粘贴密钥</string>
+    <string name="settings_api_key_missing">尚未设置密钥</string>
+    <string name="settings_api_key_set">密钥已设置</string>
+    <string name="settings_refresh_interval">刷新间隔</string>
+    <string name="refresh_interval_60">1 小时</string>
+    <string name="refresh_interval_180">3 小时</string>
+    <string name="refresh_interval_360">6 小时</string>
+    <string name="refresh_interval_720">12 小时</string>
 </resources>
