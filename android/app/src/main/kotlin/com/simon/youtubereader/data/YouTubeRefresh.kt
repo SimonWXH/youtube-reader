@@ -1,7 +1,8 @@
 package com.simon.youtubereader.data
 
-import java.util.Date
-import java.util.concurrent.TimeUnit
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 /** Result of one refresh attempt. */
 data class RefreshResult(
@@ -16,6 +17,18 @@ data class RefreshFailure(val at: String, val message: String)
 
 /** Retention policy mirroring core.DefaultRetention (30h, 400 videos). */
 data class RetentionPolicy(val hours: Int = 30, val maxVideos: Int = 400)
+
+/** Parse a YouTube RFC3339 timestamp, accepting optional fractional seconds. */
+private fun parsePublishedAt(value: String): Long? {
+    val normalized = value.replace(Regex("""(\.\d+)(Z|[+-]\d{2}:\d{2})$"""), "$2")
+    return try {
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("UTC") }
+            .parse(normalized)?.time
+    } catch (_: Exception) {
+        null
+    }
+}
 
 /** Dedupe by id, keeping newer publishedAt. */
 fun dedupeVideos(videos: List<YouTubeVideo>): List<YouTubeVideo> {
@@ -37,9 +50,8 @@ fun applyRetention(
     val cutoff = now - policy.hours * 3600_000L
     val kept = mutableListOf<YouTubeVideo>()
     for (v in videos) {
-        val t = try { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(v.publishedAt)?.time } catch (_: Exception) { null }
-        val inWindow = t == null || t >= cutoff
-        if (v.isBackfilled || protected(v) || inWindow) kept += v
+        val t = parsePublishedAt(v.publishedAt)
+        if (v.isBackfilled || protected(v) || (t != null && t >= cutoff)) kept += v
     }
     kept.sortByDescending { it.publishedAt }
     if (kept.size <= policy.maxVideos) return kept
@@ -86,7 +98,7 @@ suspend fun refreshChannel(
         var token = page.nextPageToken
         val cutoff = now - 30L * 24 * 3600_000L
         for (v in page.videos) {
-            val t = try { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(v.publishedAt)?.time } catch (_: Exception) { null }
+            val t = parsePublishedAt(v.publishedAt)
             if (t != null && t < cutoff) continue
             all += v.copy(channelId = channel.id, channelTitle = channel.title, avatarUrl = channel.avatarUrl)
         }
@@ -96,7 +108,7 @@ suspend fun refreshChannel(
             page = client.playlistItems(uploads, token, 50)
             token = page.nextPageToken
             for (v in page.videos) {
-                val t = try { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(v.publishedAt)?.time } catch (_: Exception) { null }
+                val t = parsePublishedAt(v.publishedAt)
                 if (t != null && t < cutoff) { token = ""; break }
                 all += v.copy(channelId = channel.id, channelTitle = channel.title, avatarUrl = channel.avatarUrl)
             }
@@ -108,7 +120,14 @@ suspend fun refreshChannel(
         failures += RefreshFailure(now.toString(), "${channel.title}: ${e.message}")
         return emptyList<YouTubeVideo>() to failures
     }
-    val hydrated = hydrateDurations(client, videos)
+    val all = dedupeVideos(videos)
+    val hydrated = try {
+        hydrateDurations(client, all)
+    } catch (e: YouTubeException) {
+        if (e.message?.contains("quota", ignoreCase = true) == true) throw e
+        failures += RefreshFailure(now.toString(), "hydrate: ${e.message}")
+        all
+    }
     val filtered = hydrated.filter { !YouTubeClient.isShort(it.duration, it.width, it.height) }
     return filtered to failures
 }
@@ -122,9 +141,10 @@ suspend fun backfillChannel(
     val uploads = channel.uploadsPlaylistId
     if (uploads.isEmpty()) throw YouTubeException("no uploads playlist")
     val page = client.playlistItems(uploads, pageToken, 50)
-    val hydrated = client.hydrate(page.videos)
-    val longVideos = hydrated
-        .map { it.copy(channelId = channel.id, channelTitle = channel.title, avatarUrl = channel.avatarUrl, isBackfilled = true) }
-        .filter { !YouTubeClient.isShort(it.duration, it.width, it.height) }
+    val marked = page.videos.map {
+        it.copy(channelId = channel.id, channelTitle = channel.title, avatarUrl = channel.avatarUrl, isBackfilled = true)
+    }
+    val hydrated = hydrateDurations(client, dedupeVideos(marked))
+    val longVideos = hydrated.filter { !YouTubeClient.isShort(it.duration, it.width, it.height) }
     return longVideos to page.nextPageToken
 }

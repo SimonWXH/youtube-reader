@@ -10,12 +10,12 @@ import java.net.URL
  * Minimal YouTube Data API v3 client mirroring core/youtube.go.
  * Only the endpoints needed for refresh/backfill are implemented.
  */
-class YouTubeClient(
+open class YouTubeClient(
     private val apiKey: String,
     private val baseUrl: String = "https://www.googleapis.com/youtube/v3",
     private val transport: YouTubeTransport = HttpYouTubeTransport(),
 ) {
-    suspend fun channelInfo(ids: List<String>): List<YouTubeChannel> = withContext(Dispatchers.IO) {
+    open suspend fun channelInfo(ids: List<String>): List<YouTubeChannel> = withContext(Dispatchers.IO) {
         if (ids.isEmpty()) return@withContext emptyList()
         val out = mutableListOf<YouTubeChannel>()
         ids.chunked(50).forEach { chunk ->
@@ -44,7 +44,7 @@ class YouTubeClient(
         out
     }
 
-    suspend fun playlistItems(uploads: String, pageToken: String = "", maxResults: Int = 50): PlaylistPage =
+    open suspend fun playlistItems(uploads: String, pageToken: String = "", maxResults: Int = 50): PlaylistPage =
         withContext(Dispatchers.IO) {
             val params = mutableMapOf("part" to "snippet,contentDetails", "playlistId" to uploads, "maxResults" to maxResults.toString(), "key" to apiKey)
             if (pageToken.isNotBlank()) params["pageToken"] = pageToken
@@ -73,7 +73,7 @@ class YouTubeClient(
             PlaylistPage(videos = videos, nextPageToken = json.optString("nextPageToken"))
         }
 
-    suspend fun hydrate(videos: List<YouTubeVideo>): List<YouTubeVideo> = withContext(Dispatchers.IO) {
+    open suspend fun hydrate(videos: List<YouTubeVideo>): List<YouTubeVideo> = withContext(Dispatchers.IO) {
         if (videos.isEmpty()) return@withContext emptyList()
         val out = mutableListOf<YouTubeVideo>()
         videos.chunked(50).forEach { chunk ->

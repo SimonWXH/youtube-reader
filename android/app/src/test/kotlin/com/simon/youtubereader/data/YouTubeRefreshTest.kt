@@ -1,0 +1,106 @@
+package com.simon.youtubereader.data
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Tests mirror the parity rules in core/refresh.go and core/core.go. */
+class YouTubeRefreshTest {
+
+    private fun video(id: String, publishedAt: String, duration: String = "PT10M") = YouTubeVideo(
+        id = id,
+        title = id,
+        publishedAt = publishedAt,
+        duration = duration,
+    )
+
+    @Test
+    fun quotaMatchesCoreFormula() {
+        assertEquals(0, YouTubeQuota.cost(0, 0, 0))
+        assertEquals(11, YouTubeQuota.cost(3, 2, 1)) // 1 + 3*3 + 1
+        assertEquals(0, YouTubeQuota.cost(-3, -2, -1))
+    }
+
+    @Test
+    fun shortDetectionUsesDurationAndPortrait() {
+        assertTrue(YouTubeClient.isShort("PT3M", 1920, 1080))
+        assertTrue(!YouTubeClient.isShort("PT3M1S", 1920, 1080))
+        assertTrue(YouTubeClient.isShort("PT10M", 1080, 1920))
+        assertEquals(180, YouTubeClient.durationSeconds("PT3M"))
+        assertEquals(null, YouTubeClient.durationSeconds("garbage"))
+    }
+
+    @Test
+    fun retentionDropsUnparseableTimestampsAndAcceptsFractionalSeconds() {
+        val now = 1_700_000_000_000L
+        val recent = video("recent", "2023-11-14T22:00:00.123Z") // within 30h
+        val old = video("old", "2023-11-01T10:00:00Z")
+        val broken = video("broken", "not-a-date")
+        val protectedVideo = video("protected", "2023-11-01T10:00:00Z")
+        val backfilled = video("backfilled", "2023-11-01T10:00:00Z").copy(isBackfilled = true)
+
+        val kept = applyRetention(
+            listOf(recent, old, broken, protectedVideo, backfilled),
+            protected = { it.id == "protected" },
+            now = now,
+        ).map { it.id }
+
+        assertTrue("recent video kept", "recent" in kept)
+        assertTrue("old unprotected dropped", "old" !in kept)
+        assertTrue("unparseable dropped", "broken" !in kept)
+        assertTrue("protected old kept", "protected" in kept)
+        assertTrue("backfilled old kept", "backfilled" in kept)
+    }
+
+    @Test
+    fun dedupeKeepsNewerPublishedAt() {
+        val older = video("v1", "2023-11-10T10:00:00Z").copy(title = "old")
+        val newer = video("v1", "2023-11-14T10:00:00Z").copy(title = "new")
+        val result = dedupeVideos(listOf(older, newer))
+        assertEquals(1, result.size)
+        assertEquals("new", result[0].title)
+    }
+
+    @Test
+    fun backfillKeepsRowsMissingFromHydration() = runBlocking {
+        val channel = YouTubeChannel("UC-1", "Test channel", uploadsPlaylistId = "UU-1")
+        val client = object : YouTubeClient("key", transport = object : YouTubeTransport {
+            override fun get(url: String): String {
+                return if ("/playlistItems?" in url || "playlistItems" in url) {
+                    """{"items":[{"snippet":{"title":"v1","publishedAt":"2023-11-14T10:00:00Z","resourceId":{"videoId":"v1"}},"contentDetails":{"videoId":"v1"}}],"nextPageToken":"next"}"""
+                } else {
+                    """{"items":[]}""" // videos absent from videos.list must be kept unhydrated
+                }
+            }
+        }) {}
+        val (videos, next) = backfillChannel(client, channel, "")
+        assertEquals("next", next)
+        assertEquals(1, videos.size)
+        assertEquals("v1", videos[0].id)
+        assertTrue(videos[0].isBackfilled)
+        assertTrue(!videos[0].isShort)
+    }
+
+    @Test
+    fun refreshRecordsHydrationFailureAndKeepsListing() = runBlocking {
+        val channel = YouTubeChannel("UC-1", "Test channel", uploadsPlaylistId = "UU-1")
+        val client = object : YouTubeClient("key", transport = object : YouTubeTransport {
+            override fun get(url: String): String {
+                return if ("/playlistItems?" in url || "playlistItems" in url) {
+                    """{"items":[{"snippet":{"title":"v1","publishedAt":"2023-11-14T10:00:00Z","resourceId":{"videoId":"v1"}},"contentDetails":{"videoId":"v1"}}]}"""
+                } else {
+                    """{"error":{"message":"videos.list unavailable"}}"""
+                }
+            }
+        }) {}
+        val (videos, failures) = refreshChannel(
+            client, channel, emptySet(), emptySet(), emptySet(), emptySet(),
+            now = 1_700_000_000_000L,
+        )
+        assertEquals(1, videos.size)
+        assertEquals("v1", videos[0].id)
+        assertEquals(1, failures.size)
+        assertTrue(failures[0].message.contains("hydrate"))
+    }
+}
