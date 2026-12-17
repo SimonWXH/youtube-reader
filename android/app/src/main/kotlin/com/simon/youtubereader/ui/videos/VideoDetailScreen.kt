@@ -1,21 +1,31 @@
 package com.simon.youtubereader.ui.videos
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -25,6 +35,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.VideoItem
@@ -32,16 +43,41 @@ import com.simon.youtubereader.ui.NetworkThumbnail
 import com.simon.youtubereader.ui.formatDuration
 import com.simon.youtubereader.ui.relativeTime
 
+internal enum class VideoFavoriteAction { ADD, REMOVE }
+
+internal data class VideoDetailView(
+    val watchUrl: String,
+    val canMarkRead: Boolean,
+    val favoriteAction: VideoFavoriteAction,
+)
+
+/** The detail actions are pure enough to assert without launching an Android Activity. */
+internal object VideoDetailUi {
+    /** The desktop client opens the same watch URL in the browser, not an in-app player. */
+    fun watchUrl(videoId: String): String = "https://www.youtube.com/watch?v=$videoId"
+
+    fun view(video: VideoItem, isRead: Boolean, isFavorite: Boolean): VideoDetailView = VideoDetailView(
+        watchUrl = watchUrl(video.id),
+        canMarkRead = !isRead,
+        favoriteAction = if (isFavorite) VideoFavoriteAction.REMOVE else VideoFavoriteAction.ADD,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VideoDetailScreen(
     video: VideoItem,
     isRead: Boolean,
+    isFavorite: Boolean,
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onMarkRead: () -> Unit,
+    onOpenInYouTube: () -> Unit,
+    onCopyLink: () -> Unit,
+    onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val view = VideoDetailUi.view(video, isRead, isFavorite)
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = {
@@ -82,12 +118,59 @@ fun VideoDetailScreen(
                 Text(video.description, style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(Modifier.height(24.dp))
-            Button(
-                onClick = onMarkRead,
-                enabled = !isRead,
+            FilledTonalButton(
+                onClick = onOpenInYouTube,
                 modifier = Modifier.fillMaxWidth().height(48.dp),
             ) {
-                Text(if (isRead) stringResource(R.string.action_read_done) else stringResource(R.string.action_mark_read))
+                Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.action_open_youtube))
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onCopyLink,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                    Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.action_copy_link),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onToggleFavorite,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                    Icon(
+                        if (view.favoriteAction == VideoFavoriteAction.REMOVE) Icons.Filled.Favorite
+                        else Icons.Filled.FavoriteBorder,
+                        null,
+                        Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(
+                            if (view.favoriteAction == VideoFavoriteAction.REMOVE) R.string.action_unfavorite
+                            else R.string.action_favorite,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = onMarkRead,
+                enabled = view.canMarkRead,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Text(
+                    if (view.canMarkRead) stringResource(R.string.action_mark_read)
+                    else stringResource(R.string.action_read_done),
+                )
             }
             Spacer(Modifier.height(32.dp))
         }

@@ -298,4 +298,60 @@ class PendingWriteCoordinatorTest {
         assertEquals(listOf(feed), snapshot.feedRecords)
         assertTrue(overlaid.toJson().contains("\"unknownTopSection\""))
     }
+
+    private fun newVideo() = VideoItem(
+        id = "vid-new",
+        title = "New video",
+        channelId = "UC-1",
+        channelTitle = "Channel",
+        thumbnailUrl = "https://example.com/n.jpg",
+        publishedAt = "2023-01-02T00:00:00Z",
+        duration = "PT8M",
+        description = "A new video",
+    )
+
+    @Test
+    fun failedFavoriteWriteIsRetriedWithoutDroppingPeerFavorites() {
+        val access = FakeAccess().apply {
+            documents = listOf(mainDocument())
+            texts[main] = oneFavorite
+            writeSucceeds = false
+        }
+        val store = FakeStore()
+        val subject = coordinator(access, store)
+
+        assertTrue(subject.setFavorite(newVideo(), true).isFailure)
+        assertEquals(1, store.pending.favorites.size)
+        assertNull(access.written)
+
+        access.writeSucceeds = true
+        access.texts[main] = oneFavorite.replace(
+            "\"favorites\":{",
+            "\"favorites\":{\"vid-peer\":{\"videoID\":\"vid-peer\",\"favoritedAt\":950," +
+                "\"video\":{\"id\":\"vid-peer\",\"channelID\":\"UC-1\",\"title\":\"Peer video\"},\"updatedAt\":950},",
+        )
+
+        assertTrue(subject.write().isSuccess)
+        assertTrue(store.pending.isEmpty())
+        val snapshot = SyncFile.parse(access.written!!).snapshot()
+        assertEquals(setOf("vid-1", "vid-new", "vid-peer"), snapshot.favoriteVideoIds)
+        assertTrue(access.written!!.contains("\"unknownTopSection\""))
+    }
+
+    @Test
+    fun favoriteJournalSurvivesSerializationAndOverlaysALoadedFile() {
+        val video = newVideo()
+        val pending = PendingReads().recordFavorite(video, favorite = true, at = now)
+
+        assertEquals(pending, PendingReads.fromJson(pending.toJson()))
+        assertFalse(pending.isEmpty())
+
+        val overlaid = coordinator(FakeAccess(), FakeStore().apply { this.pending = pending })
+            .overlay(SyncFile.parse(oneFavorite))
+        assertEquals(
+            setOf("vid-1", "vid-new"),
+            overlaid.snapshot().favoriteVideoIds,
+        )
+        assertTrue(overlaid.toJson().contains("\"unknownTopSection\""))
+    }
 }

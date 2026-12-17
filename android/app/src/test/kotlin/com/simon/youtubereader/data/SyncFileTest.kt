@@ -1,6 +1,7 @@
 package com.simon.youtubereader.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -294,5 +295,76 @@ class SyncFileTest {
             .getJSONObject("readStates").getJSONObject("vid-read").getJSONObject("macbook01")
         assertEquals(1699000000000L, record.getLong("updatedAt"))
         assertTrue(record.getBoolean("read"))
+    }
+
+    @Test
+    fun snapshotPublishesChannelsGroupsAndFavoritesForNavigation() {
+        val snapshot = SyncFile.parse(fixture).snapshot()
+
+        assertEquals(listOf("UC-1"), snapshot.channels.map { it.id })
+        assertEquals("Channel One", snapshot.channels.single().title)
+        assertEquals("https://example.com/a.png", snapshot.channels.single().avatarUrl)
+        assertEquals(listOf("group-1"), snapshot.channels.single().groupIds.toList())
+        assertEquals("Tech", snapshot.groups.single().name)
+        assertEquals(listOf("UC-1"), snapshot.groups.single().channelIds)
+        assertEquals(setOf("vid-read", "short-1"), snapshot.favoriteVideoIds)
+    }
+
+    @Test
+    fun setFavoriteWritesTheMacRecordAndUnfavoriteRemovesIt() {
+        val file = SyncFile.parse(fixture)
+        val added = VideoItem(
+            id = "vid-new",
+            title = "New video",
+            channelId = "UC-1",
+            channelTitle = "Channel One",
+            thumbnailUrl = "https://example.com/new.jpg",
+            publishedAt = "2023-11-16T10:00:00Z",
+            duration = "PT8M",
+            description = "A new video",
+        )
+
+        file.setVideoFavorite(added, favorite = true, now = 1_700_000_100_000L)
+        val record = org.json.JSONObject(file.toJson()).getJSONObject("favorites").getJSONObject("vid-new")
+        assertEquals("vid-new", record.getString("videoID"))
+        assertEquals(1_700_000_100_000L, record.getLong("favoritedAt"))
+        assertEquals(1_700_000_100_000L, record.getLong("updatedAt"))
+        val embedded = record.getJSONObject("video")
+        assertEquals("New video", embedded.getString("title"))
+        assertEquals("UC-1", embedded.getString("channelID"))
+        assertFalse(embedded.getBoolean("isShort"))
+        assertTrue("vid-new" in SyncFile.parse(file.toJson()).snapshot().favoriteVideoIds)
+
+        file.setVideoFavorite(added.copy(title = "Renamed"), favorite = true, now = 1_700_000_200_000L)
+        val again = org.json.JSONObject(file.toJson()).getJSONObject("favorites").getJSONObject("vid-new")
+        assertEquals(1_700_000_100_000L, again.getLong("favoritedAt"))
+        assertEquals("Renamed", again.getJSONObject("video").getString("title"))
+
+        file.setVideoFavorite(added, favorite = false, now = 1_700_000_300_000L)
+        assertFalse(org.json.JSONObject(file.toJson()).getJSONObject("favorites").has("vid-new"))
+        assertFalse("vid-new" in SyncFile.parse(file.toJson()).snapshot().favoriteVideoIds)
+        assertTrue(org.json.JSONObject(file.toJson()).has("unknownTopSection"))
+    }
+
+    @Test
+    fun aNewerFavoriteWinsAMerge() {
+        val newer = SyncFile.parse(
+            """
+            {"schemaVersion":1,"deviceID":"android","updatedAt":2000,"groups":{},"channels":{},
+             "readStates":{},"favorites":{"v":{"videoID":"v","favoritedAt":1500,
+               "video":{"id":"v","channelID":"UC-1","title":"Newest title"},"updatedAt":1900}}}
+            """.trimIndent(),
+        )
+        val older = SyncFile.parse(
+            """
+            {"schemaVersion":1,"deviceID":"mac","updatedAt":1000,"groups":{},"channels":{},
+             "readStates":{},"favorites":{"v":{"videoID":"v","favoritedAt":900,
+               "video":{"id":"v","channelID":"UC-1","title":"Stale title"},"updatedAt":800}}}
+            """.trimIndent(),
+        )
+
+        newer.mergeFrom(older)
+
+        assertEquals("Newest title", newer.snapshot().videos.single().title)
     }
 }

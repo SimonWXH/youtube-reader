@@ -137,7 +137,7 @@ This document is the platform-independent behavioral specification for the nativ
 - [ ] **Order persistence**:
   - YouTube `GroupOrder` is local-only in `Settings.GroupOrder` (`app.go:464-472`); groups not in `GroupOrder` (e.g., synced from another device) append at end sorted by `Name`, then `ID` (`app.go:431-453`).
   - RSS `RSSGroupOrder` and `RSSUngroupedOrder` are local-only in `Settings`, plus `rss_groups.sort_order` in SQLite (`app_rss.go:406-417,644-650`, `core/rss_store.go:254-268`).
-- [ ] **Android delta**: Phone UI replaces pointer drag-and-drop with touch long-press drag reorder and a "Move to Group" bottom sheet/menu, preserving the same single-group membership, sorting, and order persistence rules.
+- [ ] **Android delta**: Phone UI replaces pointer drag-and-drop with touch long-press drag reorder and a "Move to Group" bottom sheet/menu, preserving the same single-group membership, sorting, and order persistence rules. The channel/group bottom sheet and channel filtering landed in the video-page slice; touch reorder and the explicit move action are still pending.
 
 ---
 
@@ -148,7 +148,7 @@ This document is the platform-independent behavioral specification for the nativ
   - `ExportFavorites` (`app.go:1262-1294`) writes `favoritesBackup{schemaVersion: 1, exportedAt, favorites: [...]}` sorted by `favoritedAt DESC, videoID ASC` via atomic write.
   - `ApplyFavoritesBackup` (`app.go:1327-1372`) validates `schemaVersion == 1`, non-nil `favorites`, and unique non-empty `videoID`; merges into `SyncState.Favorites`, skipping entries where `existing.UpdatedAt > backup.UpdatedAt` and preserving `existing.FavoritedAt` if non-zero (falling back to `favoriteTime` RFC3339 or `now`).
 - [ ] **Permanent retention on unsubscribe**: `UnsubscribeChannel` (`app.go:884-983`) collects all favorited `videoID`s for the channel and passes them as `keepVideoIDs` to `Store.DeleteChannel` (`core/store.go:314-338`), deleting the channel and non-favorited videos while permanently keeping favorited videos in SQLite and `SyncState.Favorites`. Similarly, hard-deleting an RSS feed preserves `starred = 1` articles (`core/rss_store.go:149`).
-- [ ] **Android delta**: Same `Favorites` map, merge semantics, and unsubscribe retention. Backup export/import uses Android SAF document picker if exposed.
+- [ ] **Android delta**: Same `Favorites` map, merge semantics, and unsubscribe retention. Backup export/import uses Android SAF document picker if exposed. The video detail now writes the same `favorites` record shape and replays a failed write from the local journal; unsubscribe retention and backup export remain pending.
 
 ---
 
