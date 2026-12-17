@@ -96,3 +96,20 @@ class YouTubeVideoStore(
         const val DEFAULT_MAX_VIDEOS = 400
     }
 }
+
+/**
+ * What the cache should hold after a refresh. A total failure keeps the cache
+ * untouched so the page is never blanked by a transient network error; a
+ * partial failure keeps cached videos of failed channels alongside fresh ones.
+ * Returns null when the cache must not be replaced at all.
+ */
+fun videosToCacheAfterRefresh(
+    fetched: List<VideoItem>,
+    cached: List<VideoItem>,
+    failedChannelIds: Set<String>,
+    hasErrors: Boolean,
+): List<VideoItem>? = when {
+    !hasErrors -> fetched
+    fetched.isEmpty() -> null
+    else -> fetched + cached.filter { it.channelId in failedChannelIds }
+}

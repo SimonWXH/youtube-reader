@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.SyncRepository
 import com.simon.youtubereader.data.YouTubeSettingsStore
+import com.simon.youtubereader.data.YouTubeWorkScheduler
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -80,9 +81,13 @@ fun SettingsScreen(
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = streamSettings.apiKey,
-                        onValueChange = {
-                            streamSettings = streamSettings.copy(apiKey = it)
-                            streamStore.save(streamSettings)
+                        onValueChange = { value ->
+                            val updated = streamSettings.copy(apiKey = value)
+                            streamSettings = updated
+                            streamStore.save(updated)
+                            if (value.isNotBlank()) {
+                                YouTubeWorkScheduler.schedule(context.applicationContext, updated.refreshMinutes.toLong())
+                            }
                         },
                         label = { Text(stringResource(R.string.settings_api_key_hint)) },
                         visualTransformation = PasswordVisualTransformation(),
@@ -109,9 +114,13 @@ fun SettingsScreen(
                         "720" to stringResource(R.string.refresh_interval_720),
                     ),
                     selected = streamSettings.refreshMinutes.toString(),
-                    onSelect = {
-                        streamSettings = streamSettings.copy(refreshMinutes = it.toInt())
-                        streamStore.save(streamSettings)
+                    onSelect = { minutes ->
+                        val updated = streamSettings.copy(refreshMinutes = minutes.toInt())
+                        streamSettings = updated
+                        streamStore.save(updated)
+                        if (updated.apiKey.isNotBlank()) {
+                            YouTubeWorkScheduler.schedule(context.applicationContext, updated.refreshMinutes.toLong())
+                        }
                     },
                 )
                 HorizontalDivider()

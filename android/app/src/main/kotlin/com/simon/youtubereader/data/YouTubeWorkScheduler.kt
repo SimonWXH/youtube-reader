@@ -22,7 +22,7 @@ object YouTubeWorkScheduler {
             .setConstraints(constraints)
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            UNIQUE_WORK, ExistingPeriodicWorkPolicy.KEEP, request,
+            UNIQUE_WORK, ExistingPeriodicWorkPolicy.UPDATE, request,
         )
     }
 }

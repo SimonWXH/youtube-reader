@@ -31,6 +31,7 @@ class YouTubeRefreshWorker(
 
         val allVideos = mutableListOf<YouTubeVideo>()
         val errors = mutableListOf<String>()
+        val failedChannelIds = mutableSetOf<String>()
         for (channel in snapshot.channels) {
             val youTubeChannel = YouTubeChannel(
                 id = channel.id,
@@ -47,6 +48,7 @@ class YouTubeRefreshWorker(
                     favoriteIds = favoriteIds,
                     now = now,
                 )
+                if (failures.isNotEmpty()) failedChannelIds += channel.id
                 allVideos += videos
                 errors += failures.map { it.message }
             } catch (e: YouTubeException) {
@@ -54,25 +56,30 @@ class YouTubeRefreshWorker(
                     settingsStore.save(settings.copy(quotaPausedUntil = now + 24L * 3600_000))
                     return@withContext Result.success()
                 }
+                failedChannelIds += channel.id
                 errors += "${channel.title}: ${e.message}"
             }
         }
 
         // Persist fetched videos so the video page shows real channel content
-        // offline; the UI reads the cache rather than the network.
-        YouTubeVideoStore(applicationContext.filesDir.let { java.io.File(it, YouTubeVideoStore.CACHE_FILE_NAME) })
-            .replace(allVideos.map { v ->
-                VideoItem(
-                    id = v.id,
-                    title = v.title,
-                    channelId = v.channelId,
-                    channelTitle = v.channelTitle,
-                    thumbnailUrl = v.thumbnailUrl,
-                    publishedAt = v.publishedAt,
-                    duration = v.duration,
-                    description = v.description,
-                )
-            })
+        // offline. A transient failure must never blank the cached list.
+        val videoStore = YouTubeVideoStore(
+            java.io.File(applicationContext.filesDir, YouTubeVideoStore.CACHE_FILE_NAME)
+        )
+        val fetched = allVideos.map { v ->
+            VideoItem(
+                id = v.id,
+                title = v.title,
+                channelId = v.channelId,
+                channelTitle = v.channelTitle,
+                thumbnailUrl = v.thumbnailUrl,
+                publishedAt = v.publishedAt,
+                duration = v.duration,
+                description = v.description,
+            )
+        }
+        videosToCacheAfterRefresh(fetched, videoStore.load(), failedChannelIds, errors.isNotEmpty())
+            ?.let { videoStore.replace(it) }
 
         val plans = planNotifications(
             allVideos, existingIds, settings.notifiedIds, readIds, settings.notificationChannelIds,
