@@ -1215,3 +1215,57 @@ func (a *App) publishReadLaterItem(item core.ReadLaterItem) {
 		log.Printf("publish read-later item: %v", err)
 	}
 }
+
+// ReloadWeread refreshes in-memory WeRead books and notes from SQLite.
+func (a *App) ReloadWeread() error {
+	if a.Store == nil {
+		return nil
+	}
+	ctx := context.Background()
+	books, err := a.Store.ListWereadBooks(ctx)
+	if err != nil {
+		return err
+	}
+	a.WereadBooks = books
+	if a.WereadTab == "" {
+		a.WereadTab = "shelf"
+	}
+	if a.WereadSelectedBookID == "" && len(books) > 0 {
+		a.WereadSelectedBookID = books[0].BookID
+	}
+	// keep selected valid
+	found := false
+	for _, b := range books {
+		if b.BookID == a.WereadSelectedBookID {
+			found = true
+			break
+		}
+	}
+	if !found && len(books) > 0 {
+		a.WereadSelectedBookID = books[0].BookID
+	}
+	// last synced
+	if raw := a.Store.Meta(ctx, "weread_last_synced_at"); raw != "" {
+		var v int64
+		fmt.Sscan(raw, &v)
+		a.WereadLastSyncedAt = v
+	}
+	return nil
+}
+
+// WereadNotesFor returns stored notes for a book, optionally by kind.
+func (a *App) WereadNotesFor(bookID string, kind core.WereadNoteKind) []core.WereadNote {
+	if a.Store == nil {
+		return nil
+	}
+	notes, err := a.Store.ListWereadNotes(context.Background(), bookID, kind)
+	if err != nil {
+		return nil
+	}
+	return notes
+}
+
+// SyncWereadManual reports that a real sync requires an approved Secrets key.
+func (a *App) SyncWereadManual() string {
+	return "weread/api-key"
+}
