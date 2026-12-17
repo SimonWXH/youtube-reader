@@ -111,6 +111,7 @@
     <string name="action_copy_title">Copy title</string>
     <string name="action_copy_link">Copy link</string>
     <string name="link_copied">Link copied</string>
+    <string name="title_copied">Title copied</string>
     <string name="action_copy_id">Copy article ID</string>
     <string name="id_copied">Article ID copied</string>
 

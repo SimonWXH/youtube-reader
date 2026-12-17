@@ -252,6 +252,7 @@ fun ArticleDetailScreen(
     val shareLabel = stringResource(R.string.action_share)
     val idCopiedLabel = stringResource(R.string.id_copied)
     val linkCopiedLabel = stringResource(R.string.link_copied)
+    val titleCopiedLabel = stringResource(R.string.title_copied)
     val linkUnavailableLabel = stringResource(R.string.error_open_link)
     val fetchingLabel = stringResource(R.string.full_text_fetching)
     LaunchedEffect(textSize) {
@@ -581,7 +582,7 @@ fun ArticleDetailScreen(
                             if (clipboard != null) {
                                 clipboard.setPrimaryClip(android.content.ClipData.newPlainText("article-title", article.title))
                                 showMore = false
-                                scope.launch { snackbarHostState.showSnackbar(linkCopiedLabel) }
+                                scope.launch { snackbarHostState.showSnackbar(titleCopiedLabel) }
                             }
                         },
                         leadingContent = {

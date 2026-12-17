@@ -111,6 +111,7 @@
     <string name="action_copy_title">复制标题</string>
     <string name="action_copy_link">复制链接</string>
     <string name="link_copied">链接已复制</string>
+    <string name="title_copied">标题已复制</string>
     <string name="action_copy_id">复制文章 ID</string>
     <string name="id_copied">文章 ID 已复制</string>
 
