@@ -57,6 +57,17 @@ data class NotificationPlan(
     val newestTitle: String,
 )
 
+/** Videos that qualify for an announcement: new, unseen, unread, on an enabled channel. */
+private fun freshNotifiableVideos(
+    videos: List<YouTubeVideo>,
+    existingIds: Set<String>,
+    notifiedIds: Set<String>,
+    readIds: Set<String>,
+    enabledChannelIds: Set<String>,
+): List<YouTubeVideo> = videos.filter {
+    it.id !in existingIds && it.id !in notifiedIds && it.id !in readIds && it.channelId in enabledChannelIds
+}
+
 /** Decide which channels should be announced, matching core's notification rule. */
 fun planNotifications(
     videos: List<YouTubeVideo>,
@@ -64,12 +75,21 @@ fun planNotifications(
     notifiedIds: Set<String>,
     readIds: Set<String>,
     enabledChannelIds: Set<String>,
-): List<NotificationPlan> {
-    val fresh = videos.filter { it.id !in existingIds && it.id !in notifiedIds && it.id !in readIds }
-    return fresh
-        .filter { it.channelId in enabledChannelIds }
+): List<NotificationPlan> =
+    freshNotifiableVideos(videos, existingIds, notifiedIds, readIds, enabledChannelIds)
         .groupBy { it.channelId }
         .map { (id, group) ->
             NotificationPlan(id, group.first().channelTitle, group.size, group.first().title)
         }
-}
+
+/** The exact videos a refresh announced; only these are recorded to avoid re-announcing. */
+fun announcedVideoIds(
+    videos: List<YouTubeVideo>,
+    existingIds: Set<String>,
+    notifiedIds: Set<String>,
+    readIds: Set<String>,
+    enabledChannelIds: Set<String>,
+): Set<String> =
+    freshNotifiableVideos(videos, existingIds, notifiedIds, readIds, enabledChannelIds)
+        .map { it.id }
+        .toSet()

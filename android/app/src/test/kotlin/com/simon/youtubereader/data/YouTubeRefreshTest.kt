@@ -130,4 +130,21 @@ class YouTubeRefreshTest {
         assertEquals(1, plans[0].count)
         assertEquals("v1", plans[0].newestTitle)
     }
+
+    @Test
+    fun announcedIdsExcludeReadAndDisabledChannelVideos() {
+        val enabled = video("on", "2023-11-14T10:00:00Z").copy(channelId = "UC-1", channelTitle = "One")
+        val disabled = video("off", "2023-11-14T10:00:00Z").copy(channelId = "UC-2", channelTitle = "Two")
+        val read = video("read", "2023-11-14T10:00:00Z").copy(channelId = "UC-1", channelTitle = "One")
+        val seen = video("seen", "2023-11-14T10:00:00Z").copy(channelId = "UC-1", channelTitle = "One")
+
+        val ids = announcedVideoIds(
+            videos = listOf(enabled, disabled, read, seen),
+            existingIds = emptySet(),
+            notifiedIds = setOf("seen"),
+            readIds = setOf("read"),
+            enabledChannelIds = setOf("UC-1"),
+        )
+        assertEquals(setOf("on"), ids)
+    }
 }

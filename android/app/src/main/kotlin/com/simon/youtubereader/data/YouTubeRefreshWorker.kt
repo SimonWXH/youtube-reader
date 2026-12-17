@@ -23,12 +23,15 @@ class YouTubeRefreshWorker(
         if (isQuotaPaused(now, settings.quotaPausedUntil)) return@withContext Result.success()
 
         val sync = SyncRepository(applicationContext).load()
-        val channels = (sync as? SyncLoadResult.Success)?.file?.snapshot()?.channels ?: return@withContext Result.success()
+        val snapshot = (sync as? SyncLoadResult.Success)?.file?.snapshot() ?: return@withContext Result.success()
+        val existingIds = snapshot.videos.map { it.id }.toSet()
+        val readIds = snapshot.readVideoIds
+        val favoriteIds = snapshot.favoriteVideoIds
         val client = YouTubeClient(settings.apiKey)
 
         val allVideos = mutableListOf<YouTubeVideo>()
         val errors = mutableListOf<String>()
-        for (channel in channels) {
+        for (channel in snapshot.channels) {
             val youTubeChannel = YouTubeChannel(
                 id = channel.id,
                 title = channel.title,
@@ -38,10 +41,10 @@ class YouTubeRefreshWorker(
             try {
                 val (videos, failures) = refreshChannel(
                     client, youTubeChannel,
-                    existingIds = emptySet(),
+                    existingIds = existingIds,
                     notifiedIds = settings.notifiedIds,
-                    readIds = emptySet(),
-                    favoriteIds = emptySet(),
+                    readIds = readIds,
+                    favoriteIds = favoriteIds,
                     now = now,
                 )
                 allVideos += videos
@@ -56,14 +59,19 @@ class YouTubeRefreshWorker(
         }
 
         val plans = planNotifications(
-            allVideos, emptySet(), settings.notifiedIds, emptySet(), settings.notificationChannelIds,
+            allVideos, existingIds, settings.notifiedIds, readIds, settings.notificationChannelIds,
         )
         for (plan in plans) YouTubeNotifier.post(applicationContext, plan)
 
+        // Only videos actually announced are recorded, so enabling notifications
+        // later still announces older videos and read videos are never counted.
+        val announced = announcedVideoIds(
+            allVideos, existingIds, settings.notifiedIds, readIds, settings.notificationChannelIds,
+        )
         settingsStore.save(
             settings.copy(
                 lastRefresh = now,
-                notifiedIds = settings.notifiedIds + allVideos.map { it.id },
+                notifiedIds = settings.notifiedIds + announced,
             )
         )
         if (errors.isNotEmpty()) Result.retry() else Result.success()
