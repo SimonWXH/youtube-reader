@@ -120,6 +120,7 @@ This document is the platform-independent behavioral specification for the nativ
   - **All Unread (`all`)**: Count is `RSSTotalUnreadCount` across all non-deleted feeds (`core/rss_store.go:786-794`). List freezes unread membership on view entry (`rssUnreadMembership`, `app.go:1789-1819`) so marking an article read while reading does not immediately remove its row until navigating away.
   - **Starred (`starred`)**: Sidebar badge shows `RSSStarredTotal` (all starred articles in non-deleted feeds, `core/rss_store.go:797-805`, `workspace_rss.go:270`); column header unread count shows `art.Starred && !art.Read` (`workspace.go:619-627`).
 - [ ] **Android delta**: Identical Smart Feed definitions, count queries, and single-transaction bulk read.
+- [x] **Android: smart feed cards, bulk read and RSS management**: `RssScreen` shows Today / All Unread / Starred counts, and tapping a card filters the list; Today uses the same rolling 24-hour window as macOS and drops articles without a valid publish time. A mark-all-as-read row reads the ids of the selected smart feed, feed or group, and the source sheet offers the same per-feed action. The source sheet also adds, renames and unsubscribes feeds, toggles per-feed automatic full text and moves a feed between groups; groups are created and deleted there and filter the list. The reader toggles between the feed's original text and the extracted full text, lists H2/H3 chapters, copies title or link, and keeps the chosen text size in shared preferences.
 - [x] **RSS cross-device read sync (macOS contract landed)**: `rss.readStates` in `youtube-reader-sync.json` carries `articleID -> deviceID -> {read, updatedAt}`. `SyncState.MarkRSSReads` records this device's read in memory and `SaveSync` writes it out on the existing save path; `MergeSync` / `MergeRSSSync` union by stable article id with monotonic absorption; `ReloadRSS` applies the merged reads to SQLite and the article column. Android reads and writes the same shape (§9.1).
 
 ---
@@ -137,7 +138,8 @@ This document is the platform-independent behavioral specification for the nativ
 - [ ] **Order persistence**:
   - YouTube `GroupOrder` is local-only in `Settings.GroupOrder` (`app.go:464-472`); groups not in `GroupOrder` (e.g., synced from another device) append at end sorted by `Name`, then `ID` (`app.go:431-453`).
   - RSS `RSSGroupOrder` and `RSSUngroupedOrder` are local-only in `Settings`, plus `rss_groups.sort_order` in SQLite (`app_rss.go:406-417,644-650`, `core/rss_store.go:254-268`).
-- [ ] **Android delta**: Phone UI replaces pointer drag-and-drop with touch long-press drag reorder and a "Move to Group" bottom sheet/menu, preserving the same single-group membership, sorting, and order persistence rules. The channel/group bottom sheet and channel filtering landed in the video-page slice; touch reorder and the explicit move action are still pending.
+- [ ] **Android delta**: Phone UI replaces pointer drag-and-drop with touch long-press drag reorder and a "Move to Group" bottom sheet/menu, preserving the same single-group membership, sorting, and order persistence rules.
+- [x] **Android: single-group membership from the source sheet**: A feed moves into at most one group through the sheet's group menu, which removes it from its previous group and adds it to the chosen one by publishing both `rss.groups` records.
 
 ---
 
@@ -148,7 +150,7 @@ This document is the platform-independent behavioral specification for the nativ
   - `ExportFavorites` (`app.go:1262-1294`) writes `favoritesBackup{schemaVersion: 1, exportedAt, favorites: [...]}` sorted by `favoritedAt DESC, videoID ASC` via atomic write.
   - `ApplyFavoritesBackup` (`app.go:1327-1372`) validates `schemaVersion == 1`, non-nil `favorites`, and unique non-empty `videoID`; merges into `SyncState.Favorites`, skipping entries where `existing.UpdatedAt > backup.UpdatedAt` and preserving `existing.FavoritedAt` if non-zero (falling back to `favoriteTime` RFC3339 or `now`).
 - [ ] **Permanent retention on unsubscribe**: `UnsubscribeChannel` (`app.go:884-983`) collects all favorited `videoID`s for the channel and passes them as `keepVideoIDs` to `Store.DeleteChannel` (`core/store.go:314-338`), deleting the channel and non-favorited videos while permanently keeping favorited videos in SQLite and `SyncState.Favorites`. Similarly, hard-deleting an RSS feed preserves `starred = 1` articles (`core/rss_store.go:149`).
-- [ ] **Android delta**: Same `Favorites` map, merge semantics, and unsubscribe retention. Backup export/import uses Android SAF document picker if exposed. The video detail now writes the same `favorites` record shape and replays a failed write from the local journal; unsubscribe retention and backup export remain pending.
+- [ ] **Android delta**: Same `Favorites` map, merge semantics, and unsubscribe retention. Backup export/import uses Android SAF document picker if exposed.
 
 ---
 

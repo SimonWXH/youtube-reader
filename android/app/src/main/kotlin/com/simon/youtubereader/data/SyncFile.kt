@@ -1,5 +1,6 @@
 package com.simon.youtubereader.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** A display-ready video, derived from the embedded video of a sync favorite. */
@@ -67,6 +68,36 @@ data class SyncedFeedRecord(
     }
 }
 
+/** One RSS group record from `rss.groups`, tombstones included. */
+data class SyncedRssGroup(
+    val id: String,
+    val name: String,
+    val feedIds: List<String> = emptyList(),
+    val sortOrder: Int = 0,
+    val updatedAt: Long = 0L,
+    val deleted: Boolean = false,
+    val deletedAt: Long = 0L,
+) {
+    companion object {
+        fun fromJson(id: String, obj: JSONObject): SyncedRssGroup {
+            val feedIds = obj.optJSONArray("feedIds")?.let { arr ->
+                (0 until arr.length()).mapNotNull { index ->
+                    arr.optString(index, "").takeIf { it.isNotEmpty() }
+                }
+            }.orEmpty()
+            return SyncedRssGroup(
+                id = obj.optString("id", id).ifEmpty { id },
+                name = obj.optString("name", ""),
+                feedIds = feedIds,
+                sortOrder = obj.optInt("sortOrder", 0),
+                updatedAt = SyncFile.optLong(obj, "updatedAt"),
+                deleted = obj.optBoolean("deleted", false),
+                deletedAt = SyncFile.optLong(obj, "deletedAt"),
+            )
+        }
+    }
+}
+
 /** One article star in the shared `rss.favorites` map. */
 data class RSSFavoriteRecord(
     val articleId: String,
@@ -116,6 +147,8 @@ data class SyncSnapshot(
     val channels: List<ChannelInfo> = emptyList(),
     val groups: List<ChannelGroupInfo> = emptyList(),
     val favoriteVideoIds: Set<String> = emptySet(),
+    /** Live RSS groups, ordered as the macOS sidebar shows them. */
+    val rssGroups: List<SyncedRssGroup> = emptyList(),
 )
 
 /**
@@ -168,6 +201,14 @@ class SyncFile internal constructor(private val root: JSONObject) {
         val readVideoIds = readIds(videoReads)
         val readArticleIds = readIds(articleReads)
         val feeds = rss?.optJSONObject("feeds")
+        val groupRecords = rss?.optJSONObject("groups")?.let { groups ->
+            groups.keys().asSequence().mapNotNull { key ->
+                groups.optJSONObject(key)?.let { SyncedRssGroup.fromJson(key, it) }
+            }.toList()
+        }.orEmpty()
+        val liveGroups = groupRecords
+            .filter { !it.deleted && it.name.isNotBlank() }
+            .sortedWith(compareBy({ it.sortOrder }, { it.name.lowercase() }, { it.id }))
         val feedRecords = mutableListOf<SyncedFeedRecord>()
         val syncedFeeds = mutableListOf<SyncedFeed>()
         if (feeds != null) {
@@ -220,6 +261,7 @@ class SyncFile internal constructor(private val root: JSONObject) {
             channels = parseChannels(channelsObject),
             groups = parseGroups(groupsObject),
             favoriteVideoIds = favorites?.keys()?.asSequence()?.toSet().orEmpty(),
+            rssGroups = liveGroups,
         )
     }
 
@@ -370,6 +412,37 @@ class SyncFile internal constructor(private val root: JSONObject) {
             )
         }
         if (optLong(root, KEY_UPDATED_AT) < now) root.put(KEY_UPDATED_AT, now)
+    }
+
+    /**
+     * Publish one RSS group record into `rss.groups` under the same
+     * last-write-wins rule as [`publishFeedRecord`].
+     */
+    fun publishGroupRecord(record: SyncedRssGroup): Boolean {
+        if (record.id.isEmpty()) return false
+        val groups = ensureObject(ensureObject(root, KEY_RSS), "groups")
+        val current = groups.optJSONObject(record.id)?.let { SyncedRssGroup.fromJson(record.id, it) }
+        if (current != null) {
+            val wins = when {
+                record.updatedAt != current.updatedAt -> record.updatedAt > current.updatedAt
+                else -> record.deleted && !current.deleted
+            }
+            if (!wins) return false
+        }
+        val feedIds = JSONArray()
+        record.feedIds.forEach { feedIds.put(it) }
+        groups.put(
+            record.id,
+            JSONObject()
+                .put("id", record.id)
+                .put("name", record.name)
+                .put("feedIds", feedIds)
+                .put("sortOrder", record.sortOrder)
+                .put("updatedAt", record.updatedAt)
+                .put("deleted", record.deleted)
+                .put("deletedAt", record.deletedAt),
+        )
+        return true
     }
 
     /** Stamp writer identity and timestamps, exactly as the macOS save path does. */
@@ -609,9 +682,10 @@ internal data class PendingReads(
     val stars: Map<String, PendingStar> = emptyMap(),
     val feeds: Map<String, SyncedFeedRecord> = emptyMap(),
     val favorites: Map<String, PendingFavorite> = emptyMap(),
+    val groups: Map<String, SyncedRssGroup> = emptyMap(),
 ) {
     fun isEmpty(): Boolean =
-        videos.isEmpty() && articles.isEmpty() && stars.isEmpty() && feeds.isEmpty() && favorites.isEmpty()
+        videos.isEmpty() && articles.isEmpty() && stars.isEmpty() && feeds.isEmpty() && favorites.isEmpty() && groups.isEmpty()
 
     fun recordVideo(videoId: String, at: Long): PendingReads =
         copy(videos = videos + (videoId to maxOf(videos[videoId] ?: 0L, at)))
@@ -636,6 +710,9 @@ internal data class PendingReads(
             ),
         )
 
+    fun recordGroup(record: SyncedRssGroup): PendingReads =
+        copy(groups = groups + (record.id to record))
+
     /** Replay every pending change into a file freshly read from the sync directory. */
     fun applyTo(file: SyncFile, deviceId: String) {
         videos.forEach { (id, at) -> file.markVideoRead(id, deviceId, at) }
@@ -643,6 +720,7 @@ internal data class PendingReads(
         stars.forEach { (id, star) -> file.markArticleStarred(id, star.starred, star.at) }
         feeds.values.forEach { file.publishFeedRecord(it) }
         favorites.values.forEach { file.setVideoFavorite(it.video, it.favorite, it.at) }
+        groups.values.forEach { file.publishGroupRecord(it) }
     }
 
     fun toJson(): String {
@@ -677,12 +755,29 @@ internal data class PendingReads(
                     .put("video", videoJson(op.video)),
             )
         }
+        val groupRecords = JSONObject()
+        groups.forEach { (id, record) ->
+            val feedIds = JSONArray()
+            record.feedIds.forEach { feedIds.put(it) }
+            groupRecords.put(
+                id,
+                JSONObject()
+                    .put("id", record.id)
+                    .put("name", record.name)
+                    .put("feedIds", feedIds)
+                    .put("sortOrder", record.sortOrder)
+                    .put("updatedAt", record.updatedAt)
+                    .put("deleted", record.deleted)
+                    .put("deletedAt", record.deletedAt),
+            )
+        }
         return JSONObject()
             .put(KEY_VIDEOS, videoStamps)
             .put(KEY_ARTICLES, articleStamps)
             .put(KEY_STARS, starRecords)
             .put(KEY_FEEDS, feedRecords)
             .put(KEY_FAVORITES, favoriteStamps)
+            .put(KEY_GROUPS, groupRecords)
             .toString()
     }
 
@@ -692,6 +787,7 @@ internal data class PendingReads(
         private const val KEY_STARS = "stars"
         private const val KEY_FEEDS = "feeds"
         private const val KEY_FAVORITES = "favorites"
+        private const val KEY_GROUPS = "groups"
 
         fun fromJson(text: String?): PendingReads {
             if (text.isNullOrEmpty()) return PendingReads()
@@ -703,6 +799,7 @@ internal data class PendingReads(
                     stars = starsOf(root.optJSONObject(KEY_STARS)),
                     feeds = feedsOf(root.optJSONObject(KEY_FEEDS)),
                     favorites = favoritesOf(root.optJSONObject(KEY_FAVORITES)),
+                    groups = groupsOf(root.optJSONObject(KEY_GROUPS)),
                 )
             } catch (_: Exception) {
                 PendingReads()
@@ -790,6 +887,17 @@ internal data class PendingReads(
                 )
             }
             return feeds
+        }
+
+        private fun groupsOf(objectOrNull: JSONObject?): Map<String, SyncedRssGroup> {
+            if (objectOrNull == null) return emptyMap()
+            val groups = mutableMapOf<String, SyncedRssGroup>()
+            for (id in objectOrNull.keys()) {
+                val record = objectOrNull.optJSONObject(id) ?: continue
+                val group = SyncedRssGroup.fromJson(id, record)
+                if (group.updatedAt > 0L) groups[group.id] = group
+            }
+            return groups
         }
 
         private fun longOf(obj: JSONObject, key: String): Long =

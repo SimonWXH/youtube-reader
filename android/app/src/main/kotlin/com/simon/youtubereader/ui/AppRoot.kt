@@ -331,6 +331,11 @@ fun AppRoot(
         scope.launch { reportRead(repository.markArticleRead(id), confirm) }
     }
 
+    fun markArticlesRead(ids: List<String>) {
+        if (ids.isEmpty()) return
+        scope.launch { reportRead(repository.markArticlesRead(ids), confirm = true) }
+    }
+
     fun closeArticle() {
         val id = detailArticleId
         if (id != null) {
@@ -430,12 +435,59 @@ fun AppRoot(
                         if (snapshot?.readArticleIds?.contains(id) != true) {
                             markArticleRead(id, confirm = false)
                         }
+                        val article = articleById[id]
+                        if (article != null && feedFullTextState.getOrElse(article.feedId) { true }) {
+                            if (article.renderedSource != "extracted") {
+                                fullTextQueue.request(article.id, manual = false)
+                                fullTextQueueTick++
+                            }
+                        }
                     },
                     onChooseFolder = onPickFolder,
                     onRefresh = { scope.launch { reload(fetchRss = true) } },
                     onQueryChange = { articleQuery = it },
                     onUnreadOnlyChange = { articleUnreadOnly = it },
                     onClearFilters = { articleQuery = ""; articleUnreadOnly = false },
+                    onMarkArticlesRead = { ids -> markArticlesRead(ids) },
+                    onSubscribeFeed = { url ->
+                        scope.launch {
+                            val result = repository.subscribeFeed(url, title = url)
+                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                        }
+                    },
+                    onUnsubscribeFeed = { feed ->
+                        scope.launch {
+                            val result = repository.unsubscribeFeed(feed)
+                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                        }
+                    },
+                    onCreateGroup = { name ->
+                        scope.launch {
+                            val result = repository.createGroup(name)
+                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                        }
+                    },
+                    onDeleteGroup = { group ->
+                        scope.launch {
+                            val result = repository.deleteGroup(group)
+                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                        }
+                    },
+                    onRenameFeed = { feed, title ->
+                        scope.launch {
+                            val result = repository.subscribeFeed(feed.feedUrl, title)
+                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                        }
+                    },
+                    onMoveFeedToGroup = { feedId, fromGroupId, toGroupId ->
+                        scope.launch {
+                            val groups = snapshot?.rssGroups.orEmpty()
+                            val from = groups.firstOrNull { it.id == fromGroupId }
+                            val to = groups.firstOrNull { it.id == toGroupId }
+                            val result = repository.moveFeedToGroup(feedId, from, to)
+                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                        }
+                    },
                 )
                 Destination.Settings -> SettingsScreen(
                     repository = repository,
@@ -497,9 +549,16 @@ fun AppRoot(
                     ArticleDetailScreen(
                         article = openArticle,
                         isRead = currentSnapshot.readArticleIds.contains(openArticle.id),
+                        isStarred = currentSnapshot.starredArticleIds.contains(openArticle.id),
                         snackbarHostState = snackbarHostState,
                         onBack = { closeArticle() },
                         onMarkRead = { markArticleRead(openArticle.id) },
+                        onStar = { starred ->
+                            scope.launch {
+                                repository.setArticleStarred(openArticle.id, starred)
+                                reload()
+                            }
+                        },
                         fullTextPhase = run {
                             @Suppress("UNUSED_EXPRESSION")
                             fullTextQueueTick

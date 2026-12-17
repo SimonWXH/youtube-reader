@@ -77,6 +77,16 @@ internal class PendingWriteCoordinator(
         return write()
     }
 
+    /** Record a batch of article reads in the journal, then write once. */
+    fun markArticles(articleIds: List<String>): Result<Unit> {
+        if (articleIds.isEmpty()) return Result.success(Unit)
+        val at = now()
+        var journal = store.load()
+        for (id in articleIds) journal = journal.recordArticle(id, at)
+        store.save(journal)
+        return write()
+    }
+
     /** Record one article star and publish it through the same serialized cycle. */
     fun star(articleId: String, starred: Boolean): Result<Unit> {
         if (articleId.isEmpty()) return Result.failure(IllegalArgumentException("No article to star"))
@@ -93,6 +103,21 @@ internal class PendingWriteCoordinator(
     /** Record a favorite change first, then run the same serialized write cycle. */
     fun setFavorite(video: VideoItem, favorite: Boolean): Result<Unit> {
         val journal = store.load().recordFavorite(video, favorite, now())
+        store.save(journal)
+        return write()
+    }
+
+    /** Record one published RSS group record, live or tombstoned. */
+    fun publishGroup(record: SyncedRssGroup): Result<Unit> {
+        store.save(store.load().recordGroup(record))
+        return write()
+    }
+
+    /** Record several published RSS group records, then write once. */
+    fun publishGroups(records: List<SyncedRssGroup>): Result<Unit> {
+        if (records.isEmpty()) return Result.success(Unit)
+        var journal = store.load()
+        for (record in records) journal = journal.recordGroup(record)
         store.save(journal)
         return write()
     }
@@ -264,6 +289,12 @@ class SyncRepository(private val context: Context) {
         mutex.withLock { coordinator().mark(videoId = null, articleId = articleId) }
     }
 
+    /** Mark a batch of articles as read in one write cycle. */
+    suspend fun markArticlesRead(articleIds: List<String>): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock { coordinator().markArticles(articleIds) }
+        }
+
     /** Star or unstar one article in the shared `rss.favorites` map. */
     suspend fun setArticleStarred(articleId: String, starred: Boolean): Result<Unit> =
         withContext(Dispatchers.IO) {
@@ -312,6 +343,73 @@ class SyncRepository(private val context: Context) {
 
     suspend fun setVideoFavorite(video: VideoItem, favorite: Boolean): Result<Unit> = withContext(Dispatchers.IO) {
         mutex.withLock { coordinator().setFavorite(video, favorite) }
+    }
+
+    /**
+     * Create one RSS group. The id follows the macOS `rss-group-` prefix so
+     * both clients recognise the record; the group is written through the
+     * same serialized sync cycle as feeds.
+     */
+    suspend fun createGroup(name: String, feedIds: List<String> = emptyList()): Result<SyncedRssGroup> =
+        withContext(Dispatchers.IO) {
+            val trimmed = name.trim()
+            if (trimmed.isEmpty()) return@withContext Result.failure(IllegalArgumentException("No group name"))
+            val at = System.currentTimeMillis()
+            val record = SyncedRssGroup(
+                id = "rss-group-" + UUID.randomUUID().toString().take(8),
+                name = trimmed,
+                feedIds = feedIds,
+                updatedAt = at,
+            )
+            mutex.withLock { coordinator().publishGroup(record) }.map { record }
+        }
+
+    /** Rename a group, change its member feeds, or both. */
+    suspend fun updateGroup(
+        group: SyncedRssGroup,
+        name: String? = null,
+        feedIds: List<String>? = null,
+    ): Result<SyncedRssGroup> = withContext(Dispatchers.IO) {
+        val at = System.currentTimeMillis()
+        val record = group.copy(
+            name = name?.trim()?.ifEmpty { group.name } ?: group.name,
+            feedIds = feedIds ?: group.feedIds,
+            updatedAt = maxOf(at, group.updatedAt + 1L),
+        )
+        mutex.withLock { coordinator().publishGroup(record) }.map { record }
+    }
+
+    /** Delete a group; its feeds stay subscribed. */
+    suspend fun deleteGroup(group: SyncedRssGroup): Result<SyncedRssGroup> =
+        withContext(Dispatchers.IO) {
+            val at = System.currentTimeMillis()
+            val stamp = maxOf(at, group.updatedAt + 1L)
+            val record = group.copy(
+                feedIds = emptyList(),
+                updatedAt = stamp,
+                deleted = true,
+                deletedAt = stamp,
+            )
+            mutex.withLock { coordinator().publishGroup(record) }.map { record }
+        }
+
+    /** Move one feed between groups with a single write cycle. */
+    suspend fun moveFeedToGroup(
+        feedId: String,
+        from: SyncedRssGroup?,
+        to: SyncedRssGroup?,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (from != null && from.id == to?.id) return@withContext Result.success(Unit)
+        val at = System.currentTimeMillis()
+        val records = buildList {
+            if (from != null && from.feedIds.contains(feedId)) {
+                add(from.copy(feedIds = from.feedIds - feedId, updatedAt = maxOf(at, from.updatedAt + 1L)))
+            }
+            if (to != null && !to.feedIds.contains(feedId)) {
+                add(to.copy(feedIds = to.feedIds + feedId, updatedAt = maxOf(at, to.updatedAt + 1L)))
+            }
+        }
+        mutex.withLock { coordinator().publishGroups(records) }
     }
 
     private fun coordinator(): PendingWriteCoordinator {

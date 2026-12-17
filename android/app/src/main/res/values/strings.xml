@@ -96,8 +96,22 @@
     <string name="action_open_original_image">Open original image</string>
     <string name="action_share">Share</string>
     <string name="action_more">More</string>
+    <string name="action_chapters">Chapters</string>
+    <string name="action_mark_all_read">Mark all as read</string>
+    <string name="rss_subscriptions">Subscriptions</string>
+    <string name="rss_add_feed">Add</string>
+    <string name="rss_add_feed_hint">Feed URL</string>
+    <string name="rss_unsubscribe">Unsubscribe</string>
+    <string name="rss_new_group_hint">New group name</string>
+    <string name="rss_delete_group">Delete group</string>
+    <string name="rss_rename_feed">Rename</string>
+    <string name="rss_no_group">No group</string>
+    <string name="action_show_full_text">Show full text</string>
+    <string name="action_show_feed_text">Show original feed text</string>
+    <string name="action_copy_title">Copy title</string>
     <string name="action_copy_link">Copy link</string>
     <string name="link_copied">Link copied</string>
+    <string name="title_copied">Title copied</string>
     <string name="action_copy_id">Copy article ID</string>
     <string name="id_copied">Article ID copied</string>
 
@@ -124,5 +138,8 @@
     <string name="full_text_failed">Full text failed; tap to retry</string>
     <string name="full_text_fetched">Full text fetched</string>
     <string name="rss_feed_full_text_default">Fetch full text by default</string>
+    <string name="smart_feed_today">Today</string>
+    <string name="smart_feed_all_unread">All Unread</string>
+    <string name="smart_feed_starred">Starred</string>
 
 </resources>
