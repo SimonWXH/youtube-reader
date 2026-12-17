@@ -11,17 +11,26 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.SyncRepository
+import com.simon.youtubereader.data.YouTubeSettingsStore
+import com.simon.youtubereader.data.YouTubeWorkScheduler
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -32,6 +41,9 @@ fun SettingsScreen(
     onRecreate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val streamStore = remember(context) { YouTubeSettingsStore(context.applicationContext) }
+    var streamSettings by remember { mutableStateOf(streamStore.load()) }
     val language = repository.language
     val theme = repository.darkMode
 
@@ -59,6 +71,57 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(72.dp),
+                )
+                HorizontalDivider()
+            }
+            item {
+                SectionTitle(stringResource(R.string.settings_youtube))
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(stringResource(R.string.settings_api_key), style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = streamSettings.apiKey,
+                        onValueChange = { value ->
+                            val updated = streamSettings.copy(apiKey = value)
+                            streamSettings = updated
+                            streamStore.save(updated)
+                            if (value.isNotBlank()) {
+                                YouTubeWorkScheduler.schedule(context.applicationContext, updated.refreshMinutes.toLong())
+                            }
+                        },
+                        label = { Text(stringResource(R.string.settings_api_key_hint)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (streamSettings.apiKey.isBlank()) stringResource(R.string.settings_api_key_missing)
+                        else stringResource(R.string.settings_api_key_set),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider()
+            }
+            item {
+                SettingsChoice(
+                    label = stringResource(R.string.settings_refresh_interval),
+                    options = listOf(
+                        "60" to stringResource(R.string.refresh_interval_60),
+                        "180" to stringResource(R.string.refresh_interval_180),
+                        "360" to stringResource(R.string.refresh_interval_360),
+                        "720" to stringResource(R.string.refresh_interval_720),
+                    ),
+                    selected = streamSettings.refreshMinutes.toString(),
+                    onSelect = { minutes ->
+                        val updated = streamSettings.copy(refreshMinutes = minutes.toInt())
+                        streamSettings = updated
+                        streamStore.save(updated)
+                        if (updated.apiKey.isNotBlank()) {
+                            YouTubeWorkScheduler.schedule(context.applicationContext, updated.refreshMinutes.toLong())
+                        }
+                    },
                 )
                 HorizontalDivider()
             }

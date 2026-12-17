@@ -1,6 +1,8 @@
 package com.simon.youtubereader
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,11 +14,16 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.simon.youtubereader.data.SyncRepository
+import com.simon.youtubereader.data.YouTubeSettingsStore
+import com.simon.youtubereader.data.YouTubeWorkScheduler
 import com.simon.youtubereader.ui.AppRoot
 import com.simon.youtubereader.ui.YouTubeReaderTheme
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun attachBaseContext(newBase: Context) {
         val language = newBase.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -32,6 +39,15 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
+        }
+        val streamSettings = YouTubeSettingsStore(this).load()
+        if (streamSettings.apiKey.isNotBlank()) {
+            YouTubeWorkScheduler.schedule(this, streamSettings.refreshMinutes.toLong())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
         setContent {
             val repository = remember { SyncRepository(this@MainActivity) }

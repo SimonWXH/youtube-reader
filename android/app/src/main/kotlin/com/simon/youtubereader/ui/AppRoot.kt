@@ -60,6 +60,7 @@ import com.simon.youtubereader.data.SyncRepository
 import com.simon.youtubereader.data.SyncSnapshot
 import com.simon.youtubereader.data.FullTextFetchPhase
 import com.simon.youtubereader.data.VideoItem
+import com.simon.youtubereader.data.YouTubeVideoStore
 import com.simon.youtubereader.ui.rss.ArticleDetailScreen
 import com.simon.youtubereader.ui.rss.RssScreen
 import com.simon.youtubereader.ui.settings.SettingsScreen
@@ -118,6 +119,10 @@ fun AppRoot(
     var articleUnreadOnly by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val rssRepository = remember(context) { RssRepository(context.applicationContext) }
+    val youTubeVideoStore = remember(context) {
+        YouTubeVideoStore(java.io.File(context.applicationContext.filesDir, YouTubeVideoStore.CACHE_FILE_NAME))
+    }
+    var streamVideos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var cachedRss by remember { mutableStateOf(RssCacheSnapshot(emptyList(), emptyList())) }
     var rssRefreshing by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -186,6 +191,7 @@ fun AppRoot(
                     feedFullTextState = m
                 }
                 snapshot = snap
+                streamVideos = youTubeVideoStore.load()
                 status = Status.Ready
                 reason = null
                 rssCacheOrNull { rssRepository.loadCached(snap.feeds) }?.let { cachedRss = it }
@@ -239,8 +245,11 @@ fun AppRoot(
             rssFeedErrors = cachedRss.feedErrors,
         )
         if (status != Status.Ready || current == null) return base
+        val mergedVideos = (current.videos + streamVideos)
+            .distinctBy { it.id }
+            .sortedByDescending { it.publishedAt }
         val scope = VideoNavigation.scopeVideos(
-            videos = current.videos,
+            videos = mergedVideos,
             destination = videoDestination,
             favoriteIds = current.favoriteVideoIds,
             groups = current.groups,
@@ -524,7 +533,8 @@ fun AppRoot(
         ) {
             val currentSnapshot = snapshot
             if (currentSnapshot != null) {
-                val openVideo = currentSnapshot.videos.firstOrNull { it.id == detailVideoId }
+                val openVideo = (currentSnapshot.videos + streamVideos)
+                    .firstOrNull { it.id == detailVideoId }
                 val openArticle = cachedRss.articles.firstOrNull { it.id == detailArticleId }
                     ?: currentSnapshot.articles.firstOrNull { it.id == detailArticleId }
 
