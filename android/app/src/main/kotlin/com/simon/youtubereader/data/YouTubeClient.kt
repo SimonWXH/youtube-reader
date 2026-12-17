@@ -22,6 +22,8 @@ class YouTubeClient(
             val q = buildQuery("part" to "snippet,contentDetails", "id" to chunk.joinToString(","), "maxResults" to "50", "key" to apiKey)
             val body = transport.get("$baseUrl/channels?$q")
             val json = JSONObject(body)
+            val apiErr = json.optJSONObject("error")
+            if (apiErr != null) throw YouTubeException(apiErr.optString("message", "unknown error"))
             val items = json.optJSONArray("items") ?: org.json.JSONArray()
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
@@ -38,8 +40,6 @@ class YouTubeClient(
                     updatedAt = System.currentTimeMillis(),
                 )
             }
-            val err = json.optJSONObject("error")
-            if (err != null) throw YouTubeException(err.optString("message", "unknown error"))
         }
         out
     }
@@ -51,6 +51,8 @@ class YouTubeClient(
             val q = buildQuery(*params.entries.map { it.key to it.value }.toTypedArray())
             val body = transport.get("$baseUrl/playlistItems?$q")
             val json = JSONObject(body)
+            val apiErr = json.optJSONObject("error")
+            if (apiErr != null) throw YouTubeException(apiErr.optString("message", "unknown error"))
             val items = json.optJSONArray("items") ?: org.json.JSONArray()
             val videos = mutableListOf<YouTubeVideo>()
             for (i in 0 until items.length()) {
@@ -79,6 +81,8 @@ class YouTubeClient(
             val q = buildQuery("part" to "snippet,contentDetails", "id" to ids, "maxResults" to "50", "key" to apiKey)
             val body = transport.get("$baseUrl/videos?$q")
             val json = JSONObject(body)
+            val apiErr = json.optJSONObject("error")
+            if (apiErr != null) throw YouTubeException(apiErr.optString("message", "unknown error"))
             val items = json.optJSONArray("items") ?: org.json.JSONArray()
             val byId = mutableMapOf<String, JSONObject>()
             for (i in 0 until items.length()) {
@@ -87,7 +91,7 @@ class YouTubeClient(
             }
             for (v in chunk) {
                 val item = byId[v.id]
-                if (item == null) { out += v; continue }
+                if (item == null) continue
                 val snippet = item.optJSONObject("snippet") ?: JSONObject()
                 val content = item.optJSONObject("contentDetails") ?: JSONObject()
                 val thumbs = snippet.optJSONObject("thumbnails") ?: JSONObject()
