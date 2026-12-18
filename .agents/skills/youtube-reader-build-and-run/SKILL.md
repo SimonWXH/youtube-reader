@@ -3,13 +3,13 @@ name: youtube-reader-build-and-run
 description: Build, test, package, sign, and locally install the macOS app, and lint, test, and assemble the Android client. Load when building, running, testing, packaging a DMG, or delivering a landed change to /Applications.
 ---
 
-# YouTube Reader build, run, test, and local delivery
+# folio build, run, test, and local delivery
 
 `Makefile` owns the commands, `README.md` owns new-machine setup, and `.github/workflows/ci.yml` plus `android.yml` own what CI runs. This skill is the checklist, not a second source of truth; app structure, invariants, and the design contract live in `AGENTS.md` and the skills it points to.
 
 ## macOS app
 
-- There is no Xcode project. `make build` compiles the helper into `resources/darwin`, builds the app with `mygo build`, and signs `dist/darwin-arm64/YouTube Reader.app` through `Scripts/sign-app.sh`.
+- There is no Xcode project. `make build` compiles the helper into `resources/darwin`, builds the app with `mygo build`, and signs `dist/darwin-arm64/folio.app` through `Scripts/sign-app.sh`.
 - `make test` runs `go vet ./...` and `go test ./...`.
 - `make dmg` packages the signed bundle plus an `/Applications` symlink into a compressed disk image, and `make dmg-path` prints the artifact path. `make run` builds and opens the app; `make clean` removes `dist/` and the staged helper.
 - CI verifies packaging with `make dmg` followed by `hdiutil verify "$(make --no-print-directory dmg-path)"`.
@@ -33,7 +33,7 @@ A merged pull request is not delivery. All five steps must pass, and step 4 is t
 
 1. Quit the running app cleanly, with `kill -TERM <pid>` when it is unresponsive.
 2. Run `make build` for a fresh bundle.
-3. Install with `ditto dist/darwin-arm64/YouTube Reader.app "/Applications/YouTube Reader.app"`.
+3. Install with `ditto dist/darwin-arm64/folio.app "/Applications/folio.app"`.
 4. Verify the installed binary carries this change, by a matching hash or a literal unique to it.
 5. Batch several landed changes into one rebuild and install cycle, and name any manual step in the same message.
 

@@ -86,7 +86,7 @@ func TestPostHelperNotificationsFallsBackToPendingNotifyOnly(t *testing.T) {
 		return os.ErrClosed
 	}
 	resolveAppBundleForHelper = func() (string, error) {
-		return "/Applications/YouTube Reader.app", nil
+		return "/Applications/folio.app", nil
 	}
 	launchNotifyOnlyForHelper = func(bundlePath string) error {
 		launchedBundle = bundlePath
@@ -105,8 +105,8 @@ func TestPostHelperNotificationsFallsBackToPendingNotifyOnly(t *testing.T) {
 	}
 	postHelperNotifications(dir, plans)
 
-	if launchedBundle != "/Applications/YouTube Reader.app" {
-		t.Fatalf("launched bundle = %q, want /Applications/YouTube Reader.app", launchedBundle)
+	if launchedBundle != "/Applications/folio.app" {
+		t.Fatalf("launched bundle = %q, want /Applications/folio.app", launchedBundle)
 	}
 
 	pending, err := core.ReadPendingNotifications(dir)
@@ -122,7 +122,7 @@ func TestPostHelperNotificationsFallsBackToPendingNotifyOnly(t *testing.T) {
 // correctly resolves its enclosing bundle path.
 func TestAppBundleForExecutable(t *testing.T) {
 	dir := t.TempDir()
-	appPath := filepath.Join(dir, "YouTube Reader.app")
+	appPath := filepath.Join(dir, "folio.app")
 	contentsDir := filepath.Join(appPath, "Contents")
 	resourcesDir := filepath.Join(contentsDir, "Resources")
 	if err := os.MkdirAll(resourcesDir, 0o755); err != nil {
@@ -234,7 +234,7 @@ func TestIntegratedClosedAppToDeliveryCompleted(t *testing.T) {
 		return os.ErrClosed
 	}
 	resolveAppBundleForHelper = func() (string, error) {
-		return "/Applications/YouTube Reader.app", nil
+		return "/Applications/folio.app", nil
 	}
 
 	var launchedBundle string
@@ -267,8 +267,8 @@ func TestIntegratedClosedAppToDeliveryCompleted(t *testing.T) {
 
 	// 4. Assertions:
 	// App bundle was resolved and launched with --notify-only
-	if launchedBundle != "/Applications/YouTube Reader.app" {
-		t.Fatalf("launched bundle = %q, want /Applications/YouTube Reader.app", launchedBundle)
+	if launchedBundle != "/Applications/folio.app" {
+		t.Fatalf("launched bundle = %q, want /Applications/folio.app", launchedBundle)
 	}
 
 	// Native delivery received the notification

@@ -46,7 +46,7 @@ var launchNotifyOnlyForHelper = func(bundlePath string) error {
 }
 
 // appBundleForExecutable walks up the path from exe looking for an enclosing
-// .app directory bundle (e.g. YouTube Reader.app/Contents/Resources/ytreader-helper).
+// .app directory bundle (e.g. folio.app/Contents/Resources/ytreader-helper).
 func appBundleForExecutable(exe string) string {
 	dir := filepath.Dir(exe)
 	for dir != "/" && dir != "." && dir != filepath.Dir(dir) {
@@ -60,7 +60,7 @@ func appBundleForExecutable(exe string) string {
 	return ""
 }
 
-// resolveAppBundleForHelper finds the actual installation bundle path of YouTube Reader.
+// resolveAppBundleForHelper finds the actual installation bundle path of folio.
 // It prioritizes the enclosing bundle of the current helper executable, followed by
 // standard application paths.
 var resolveAppBundleForHelper = func() (string, error) {
@@ -74,17 +74,17 @@ var resolveAppBundleForHelper = func() (string, error) {
 		}
 	}
 	candidates := []string{
-		"/Applications/YouTube Reader.app",
+		"/Applications/folio.app",
 	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		candidates = append(candidates, filepath.Join(home, "Applications", "YouTube Reader.app"))
+		candidates = append(candidates, filepath.Join(home, "Applications", "folio.app"))
 	}
 	for _, path := range candidates {
 		if fi, err := os.Stat(path); err == nil && fi.IsDir() {
 			return path, nil
 		}
 	}
-	return "", errors.New("cannot resolve YouTube Reader.app bundle path")
+	return "", errors.New("cannot resolve folio.app bundle path")
 }
 
 // deliverNotificationsForHelper is the socket the running app listens on. It

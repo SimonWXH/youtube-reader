@@ -1,6 +1,6 @@
 # Vision
 
-`YouTube Reader` exists so that one person can read the channels they
+`folio` exists so that one person can read the channels they
 follow and the articles they save, on every device they own, without
 surrendering their data or attention to a platform.
 

@@ -63,7 +63,7 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 		ui.Column(c).Height(railTopInset).Shrink(0)
 		if bmp := railAppIconBitmap(); bmp != nil {
 			ui.Box(c.Key("rail-app-icon")).Size(railIconSize, railIconSize).Radius(railIconRadius).Clip().Children(func() {
-				ui.Image(c, bmp).Fit(ui.Cover).Size(railIconSize, railIconSize).Role(ui.RoleImage).Label("YouTube Reader")
+				ui.Image(c, bmp).Fit(ui.Cover).Size(railIconSize, railIconSize).Role(ui.RoleImage).Label("folio")
 			})
 		}
 		ui.Column(c).Height(mui.Space(3)).Shrink(0)

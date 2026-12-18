@@ -1052,7 +1052,7 @@ func (a *App) ExportRSSOPMLToFile(path string) error {
 		return err
 	}
 	orderedGroups := orderRSSGroups(groups, a.settingsSnapshot().RSSGroupOrder)
-	return core.ExportRSSOPMLFile(path, orderedGroups, feeds, "YouTube Reader RSS Subscriptions")
+	return core.ExportRSSOPMLFile(path, orderedGroups, feeds, "folio RSS Subscriptions")
 }
 
 // PublishRSSReadHistory publishes this device's pre-existing RSS read history:

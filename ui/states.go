@@ -177,7 +177,7 @@ type EmptyStateCopy struct {
 var (
 	emptyCopySetup = EmptyStateCopy{
 		Symbol:   "key.fill",
-		Title:    "Set up YouTube Reader",
+		Title:    "Set up folio",
 		Sentence: "Add a YouTube Data API key in Settings to start following channels.",
 		Action:   "Open Settings…",
 	}
@@ -236,7 +236,7 @@ func CopyForEmptyIn(locale string, v EmptyVariant) EmptyStateCopy {
 	}
 	switch v {
 	case EmptySetup:
-		return EmptyStateCopy{Symbol: "key.fill", Title: "设置 YouTube Reader", Sentence: "在设置中添加 YouTube Data API 密钥，即可开始关注频道。", Action: "打开设置…"}
+		return EmptyStateCopy{Symbol: "key.fill", Title: "设置 folio", Sentence: "在设置中添加 YouTube Data API 密钥，即可开始关注频道。", Action: "打开设置…"}
 	case EmptyImportChannels:
 		return EmptyStateCopy{Symbol: "tray.and.arrow.down", Title: "导入你的频道", Sentence: "选择 Mac 上的 OPML 文件，导入频道分组。", Action: "导入 OPML"}
 	case EmptyChannel:
