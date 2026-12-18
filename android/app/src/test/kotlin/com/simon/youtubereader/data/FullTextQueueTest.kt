@@ -1,5 +1,6 @@
 package com.simon.youtubereader.data
 
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -15,10 +16,10 @@ class FullTextQueueTest {
     fun capsConcurrencyAtThreeAndDeduplicatesPending() = runBlocking {
         val started = Channel<String>(Channel.UNLIMITED)
         val release = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val calls = mutableMapOf<String, Int>()
+        val calls = ConcurrentHashMap<String, Int>()
         val queue = FullTextQueue(
             fetch = { id ->
-                calls[id] = (calls[id] ?: 0) + 1
+                calls.merge(id, 1, Int::plus)
                 started.send(id)
                 release.await()
                 ArticleItem(id = id, sourceTitle = "", title = id)
@@ -33,10 +34,13 @@ class FullTextQueueTest {
         // A second request for an article already in flight joins it instead of
         // queueing a duplicate fetch.
         assertEquals(FullTextFetchPhase.FETCHING, queue.request(ids.first()))
-        assertEquals(1, calls[ids.first()]!!) // still one in-flight attempt
 
         val firstWave = (1..3).map { started.receive() }.toSet()
         assertEquals(3, firstWave.size)
+        // A second request for an article already in flight joins it instead of
+        // queueing a duplicate fetch; the duplicate would also show in calls
+        // when the queue settles below.
+        assertEquals(1, calls[ids.first()]!!)
 
         // The pool is full: no fourth fetch starts.
         assertNull(withTimeoutOrNull(100L) { started.receive() })
