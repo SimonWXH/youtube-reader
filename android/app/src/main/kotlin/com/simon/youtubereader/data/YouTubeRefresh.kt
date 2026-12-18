@@ -140,7 +140,7 @@ suspend fun backfillChannel(
 ): Pair<List<YouTubeVideo>, String> {
     val uploads = channel.uploadsPlaylistId
     if (uploads.isEmpty()) throw YouTubeException("no uploads playlist")
-    val page = client.playlistItems(uploads, pageToken, 50)
+    val page = client.playlistItems(uploads, pageToken, BACKFILL_PAGE_SIZE)
     val marked = page.videos.map {
         it.copy(channelId = channel.id, channelTitle = channel.title, avatarUrl = channel.avatarUrl, isBackfilled = true)
     }

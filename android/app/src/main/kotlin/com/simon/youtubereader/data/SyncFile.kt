@@ -13,6 +13,8 @@ data class VideoItem(
     val publishedAt: String,
     val duration: String,
     val description: String,
+    /** True for rows loaded from channel history rather than the recent refresh window. */
+    val isBackfilled: Boolean = false,
 )
 
 /** A subscribed channel as published by the Mac, used to filter and label videos. */

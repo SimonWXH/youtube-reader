@@ -4,16 +4,27 @@ The Android client of YouTube Reader. This directory is its own Gradle build -
 run every command here, not from the repository root, so the Go/MyGo macOS app
 and this client stay independent.
 
-What ships today is the V1 vertical slice: the Videos and RSS lists and their
-detail screens read `youtube-reader-sync.json` from a folder you grant through
-the Storage Access Framework, and marking a video or an article read writes the
-same cross-device read record the macOS client reads back. The Mac publishes the
-RSS subscription list in `rss.feeds` and the phone fetches those feeds itself
-with conditional requests, keeping the article bodies in a local cache. Only
-that list and the read state travel through the sync file, a read is never
-taken back, so there is no mark-unread here. `Read Later` and `WeChat Notes`
-remain settings placeholders, and no YouTube Data API request is made from the
-phone.
+What ships today is the V1 vertical slice plus the first Android redesign phase:
+the Videos and RSS lists and their detail screens read `youtube-reader-sync.json`
+from a folder you grant through the Storage Access Framework, and marking a
+video or an article read writes the same cross-device read record the macOS
+client reads back. The Mac publishes the RSS subscription list in `rss.feeds`
+and the phone fetches those feeds itself with conditional requests, keeping the
+article bodies in a local cache. Only that list and the read state travel
+through the sync file, a read is never taken back, so there is no mark-unread
+here.
+
+The primary navigation is a four-item floating capsule bottom bar (`Videos`,
+`RSS`, `Read Later`, `WeRead`) whose order and visibility are customized in
+`Settings -> Customize bottom bar` (at least one tab stays visible; long-press
+drag reorders with `sh.calvin.reorderable`, and the preference is local-only).
+Settings opens from the gear in each primary page's top bar instead of being a
+bar tab. `Videos` uses a two-column 16:9 grid by default, and a channel with no
+recent uploads shows an illustrated empty-state card that can load earlier
+history pages through the YouTube Data API using the stored API key (50 uploads
+per page, 2 quota units, 24-hour quota pause, per-channel cursor and backfilled
+cache rows kept locally). `Read Later` and `WeRead` are standard empty-state
+placeholder pages until their later phases.
 
 ## Requirements
 
@@ -60,6 +71,7 @@ Everything is pinned in [`gradle/libs.versions.toml`](gradle/libs.versions.toml)
 | compileSdk | 37, minor 1 | Compose 1.13 requires compiling against API 37.1 or newer; API 37.0 is rejected by its AAR metadata. |
 | targetSdk | 37 | Targets the current platform behaviour. |
 | minSdk | 24 | The lowest version worth supporting: it covers Android 7.0 and newer, where Compose, edge-to-edge and adaptive icons are all fully usable, and keeps pre-adaptive-icon devices on the fallback icon in `res/mipmap/ic_launcher.xml`. |
+| reorderable | 3.1.0 | Apache-2.0 Compose drag-and-drop library (`sh.calvin.reorderable`) used by the bottom bar customizer; it provides long-press drag reorder for the four-tab row with `ReorderableRow` / `ReorderableItem` and haptics, which Compose foundation does not offer out of the box. |
 
 ## Layout
 
@@ -79,12 +91,17 @@ android/
       data/SyncCycle.kt         read/merge pass over the tree: quarantine, staged write
       data/SyncRepository.kt    SAF tree, serialized read-merge-write cycles
       data/Rss*.kt              feed fetching, parsing, stable ids, article cache
-      ui/Theme.kt               MaterialExpressiveTheme + MotionScheme.expressive()
-      ui/AppRoot.kt             destination shell, filtered workspace state, detail overlays
+      ui/Theme.kt               MaterialExpressiveTheme + MotionScheme.expressive(), quiet-art colors
+      ui/Motion.kt              press feedback, expressive content transitions, floating pill surface
+      ui/BottomBarConfig.kt     four-tab order/visibility model + local SharedPreferences store
+      ui/FloatingBottomBar.kt   floating four-tab capsule bottom bar
+      ui/PlaceholderScreen.kt   Read Later / WeRead empty placeholder pages with settings gear
+      ui/AppRoot.kt             destination shell, filtered workspace state, backfill, detail overlays
       ui/Common.kt              shared state panes, read dot, relative time, thumbnails
-      ui/videos/                video list and video detail
+      ui/videos/                two-column video grid, quiet channel empty state, backfill control, detail
       ui/rss/                   article list and article detail
-      ui/settings/              sync folder, language, theme, device id
+      ui/settings/              settings page + bottom bar customizer
+      data/ChannelHistory.kt    per-channel backfill cursor + uploads playlist derivation
     src/main/res/values/        English strings, light theme
     src/main/res/values-zh-rCN/ 简体中文 strings
     src/main/res/values-night/  dark theme window background

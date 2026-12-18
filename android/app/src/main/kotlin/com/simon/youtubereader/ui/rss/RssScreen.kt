@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Card
@@ -80,6 +81,7 @@ fun RssScreen(
     onQueryChange: (String) -> Unit,
     onUnreadOnlyChange: (Boolean) -> Unit,
     onClearFilters: () -> Unit,
+    modifier: Modifier = Modifier,
     onToggleFeedFullText: (String, Boolean) -> Unit = { _, _ -> },
     feedFullTextEnabled: (String) -> Boolean = { true },
     onMarkArticlesRead: (List<String>) -> Unit = {},
@@ -89,7 +91,7 @@ fun RssScreen(
     onDeleteGroup: (com.simon.youtubereader.data.SyncedRssGroup) -> Unit = {},
     onRenameFeed: (com.simon.youtubereader.data.SyncedFeed, String) -> Unit = { _, _ -> },
     onMoveFeedToGroup: (String, String?, String?) -> Unit = { _, _, _ -> },
-    modifier: Modifier = Modifier,
+    onOpenSettings: () -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
@@ -127,6 +129,9 @@ fun RssScreen(
                         Icons.Filled.Tune,
                         stringResource(R.string.rss_feed_full_text_default),
                     )
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
                 }
             },
             scrollBehavior = scrollBehavior,

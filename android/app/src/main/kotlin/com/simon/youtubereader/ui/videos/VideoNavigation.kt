@@ -15,6 +15,9 @@ internal data class VideoScopeResult(
     val emptyScope: Boolean,
 )
 
+/** Which empty pane a destination shows when its scope has no videos. */
+internal enum class VideoEmptyState { ChannelHistory, Favorites, View }
+
 /**
  * Pure video-list selection, shared by the workspace state and its unit tests.
  * Group membership comes from the sync file's published channelIds, never from
@@ -30,6 +33,17 @@ internal object VideoNavigation {
 
     fun channelIdOf(destination: String): String? =
         destination.takeIf { it.startsWith(VIDEO_DEST_CHANNEL) }?.removePrefix(VIDEO_DEST_CHANNEL)
+
+    /**
+     * A channel with no recent uploads gets the illustrated history pane and
+     * backfill action; favorites get their own prompt; every other view uses
+     * the standard empty pane.
+     */
+    fun emptyState(destination: String): VideoEmptyState = when {
+        channelIdOf(destination) != null -> VideoEmptyState.ChannelHistory
+        destination == VIDEO_DEST_FAVORITES -> VideoEmptyState.Favorites
+        else -> VideoEmptyState.View
+    }
 
     fun scopeVideos(
         videos: List<VideoItem>,

@@ -24,18 +24,10 @@ class YouTubeVideoStore(
         mutex.withLock { readLocked() }
     }
 
-    /** Replace the cache with one refresh's videos, deduped and capped. */
+    /** Replace the cache with the given videos, deduped and capped by [selectCachedVideos]. */
     suspend fun replace(videos: List<VideoItem>): List<VideoItem> = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val byId = LinkedHashMap<String, VideoItem>()
-            for (v in videos) {
-                if (v.id.isEmpty()) continue
-                val old = byId[v.id]
-                if (old == null || v.publishedAt > old.publishedAt) byId[v.id] = v
-            }
-            val kept = byId.values
-                .sortedByDescending { it.publishedAt }
-                .take(maxVideos)
+            val kept = selectCachedVideos(videos, maxVideos)
             writeLocked(kept)
             kept
         }
@@ -58,6 +50,7 @@ class YouTubeVideoStore(
                     publishedAt = o.optString("publishedAt"),
                     duration = o.optString("duration"),
                     description = o.optString("description"),
+                    isBackfilled = o.optBoolean("isBackfilled", false),
                 )
             }
             out
@@ -78,7 +71,8 @@ class YouTubeVideoStore(
                     .put("thumbnailUrl", v.thumbnailUrl)
                     .put("publishedAt", v.publishedAt)
                     .put("duration", v.duration)
-                    .put("description", v.description),
+                    .put("description", v.description)
+                    .put("isBackfilled", v.isBackfilled),
             )
         }
         val text = JSONObject().put("schemaVersion", 1).put("videos", arr).toString()
@@ -97,10 +91,50 @@ class YouTubeVideoStore(
     }
 }
 
+/** Dedupe by id (newer publishedAt wins, backfilled wins a tie), sort newest first. */
+fun dedupeCachedVideos(videos: List<VideoItem>): List<VideoItem> {
+    val byId = LinkedHashMap<String, VideoItem>()
+    for (v in videos) {
+        if (v.id.isEmpty()) continue
+        val old = byId[v.id]
+        if (old == null || v.publishedAt > old.publishedAt ||
+            (v.publishedAt == old.publishedAt && v.isBackfilled && !old.isBackfilled)
+        ) {
+            byId[v.id] = v
+        }
+    }
+    return byId.values.sortedByDescending { it.publishedAt }
+}
+
+/**
+ * Keep up to [maxVideos] recent videos plus up to [maxVideos] backfilled
+ * history rows, so loading an older page survives the next refresh window
+ * replacing the cache without a long history ever crowding out the recent
+ * window. The file stays bounded at twice the cap.
+ */
+fun selectCachedVideos(videos: List<VideoItem>, maxVideos: Int = YouTubeVideoStore.DEFAULT_MAX_VIDEOS): List<VideoItem> {
+    val deduped = dedupeCachedVideos(videos)
+    val recent = deduped.filterNot { it.isBackfilled }.take(maxVideos)
+    val backfilled = deduped.filter { it.isBackfilled }.take(maxVideos)
+    return (recent + backfilled).sortedByDescending { it.publishedAt }
+}
+
+/**
+ * Merge one loaded history page into the cached videos, then apply the same
+ * cap as [YouTubeVideoStore].
+ */
+fun mergeHistoryVideos(
+    cached: List<VideoItem>,
+    fetched: List<VideoItem>,
+    maxVideos: Int = YouTubeVideoStore.DEFAULT_MAX_VIDEOS,
+): List<VideoItem> = selectCachedVideos(cached + fetched, maxVideos)
+
 /**
  * What the cache should hold after a refresh. A total failure keeps the cache
  * untouched so the page is never blanked by a transient network error; a
  * partial failure keeps cached videos of failed channels alongside fresh ones.
+ * Backfilled history is kept on every successful refresh because a refresh
+ * only reads the recent window and would otherwise drop older pages.
  * Returns null when the cache must not be replaced at all.
  */
 fun videosToCacheAfterRefresh(
@@ -109,7 +143,7 @@ fun videosToCacheAfterRefresh(
     failedChannelIds: Set<String>,
     hasErrors: Boolean,
 ): List<VideoItem>? = when {
-    !hasErrors -> fetched
+    !hasErrors -> fetched + cached.filter { it.isBackfilled }
     fetched.isEmpty() -> null
-    else -> fetched + cached.filter { it.channelId in failedChannelIds }
+    else -> fetched + cached.filter { it.channelId in failedChannelIds || it.isBackfilled }
 }

@@ -18,15 +18,16 @@
 ### 1.1 绑定层（Binding — 实现必须严格照做）
 
 1. **信息架构与导航骨架**：
-   - Compact (`< 600dp`) 单栏布局，底部采用 M3E `ShortNavigationBar`（高度 `64dp`，仅容纳图标与简短标签），固定 3 个顶级 destination：`Videos`、`RSS`、`Settings`（不可增减、不可滚动、不可重排；遵循 Material 3 Expressive 1.5.0 Navigation 规范）。
+   - Compact (`< 600dp`) 单栏布局，底部采用四项悬浮胶囊底栏（`FloatingPillSurface` 内 `Row`，高度 `64dp`，距屏幕左右各 `16dp`、底部手势区上方 `10dp`），顶级 destination 为 `Videos`、`RSS`、`Read Later`、`WeRead`；底栏顺序与显隐可在设置页「自定义底栏」中调整（至少保留 1 项可见，默认四项全显、顺序即上述顺序），长按拖动排序并带触感反馈。
+   - 设置入口不再是底栏标签：`Videos`、`RSS`、`Read Later`、`WeRead` 四个主页面顶栏右上角均放置齿轮 `IconButton`，打开全屏 `Settings` 页（顶栏带返回箭头，隐藏底栏）；`Read Later` 与 `WeRead` 本阶段为标准空状态占位页。
    - 频道树与订阅源分组（替代桌面端侧栏）通过 `ModalBottomSheet` 呈现，顶部带 `32dp × 4dp` 拖拽手柄与 `+ Add` 入口（遵循 Material 3 Expressive 1.5.0 Bottom Sheet 规范）。
 2. **每屏组件族与混合密度**：
-   - **Videos 时间线（Screen 1A）**：`TopAppBar` + `AppBarWithSearch` + `FilterChip` 分组条（`Unwatched` 置于芯片条首位，**禁止**内嵌进搜索胶囊）+ 可选配额/状态内联横幅 + **单列 16:9 大卡片**（带时长角标、频道头像、2 行标题截断、频道名单行省略而相对时间永不截断、未看蓝点）。Shorts 必须过滤。
-   - **频道页与历史回溯（Screen 2）**：`TopAppBar`（含返回与更多）+ 频道摘要卡 + **紧凑视频行**（`96×54dp` 16:9 缩略图）+ 底部 `BackfillControl`（可用态为 `OutlinedButton`，绝不用 primary 实心填充按钮；加载态禁点；耗尽态退化为静态文案；依据 `ui/backfill.go`）。
+   - **Videos 时间线（Screen 1A）**：`TopAppBar`（含收藏、频道/分组抽屉、刷新、设置齿轮）+ `FilterChip` 分组条（`Unwatched` 置于芯片条首位，**禁止**内嵌进搜索胶囊）+ 搜索框 + 可选配额/状态内联横幅 + **默认双列 `LazyVerticalGrid(GridCells.Fixed(2))` 视频卡**（`16dp` 圆角、16:9 缩略图带时长角标、频道头像 `20dp`、未看蓝点、2 行标题截断、频道名省略而相对时间永不截断），内容边距 `16dp`、列间距与行间距 `12dp`。Shorts 必须过滤。
+   - **频道页与历史回溯（Screen 2）**：频道作为 `Videos` 的筛选目的地沿用双列视频格；列表末尾为 `ChannelHistoryControl`（可用态为 `OutlinedButton`，绝不用 primary 实心填充按钮；加载态禁点；耗尽态退化为静态文案；上一页无长视频或失败时在按钮上方显示内联原因；依据 `ui/backfill.go`）。频道近期无视频时用趣味插画空状态卡（浅/深两套色板移植自 macOS `drawQuietChannelArt`，文案与 `ChannelEmptyCopy` 对齐），卡内操作为 `FilledTonalButton`（预览已确认；非 primary 填充），耗尽后改为完成文案且不再显示按钮。
    - **RSS 时间线（Screen 3）**：`TopAppBar` + Smart Feeds 3 格摘要卡（`Today` / `All Unread` / `Starred`，等宽数字 `tnum`）+ `FilterChip` 分组条 + **紧凑两行条目**（`24dp` 源图标 + 最多 2 行标题 + 源名省略与相对时间固定 + 未读蓝点 + 仅已星标条目显示实心 `Warning` 星标，**禁止**用 `opacity` 降低已读行对比度）。
-   - **RSS 阅读器（Screen 4）**：**全屏独立 destination**（隐藏底部 `ShortNavigationBar`），顶部悬浮 6 图标 `HorizontalFloatingToolbar`（已读 / 星标 / 原文切换 / `Aa` 字号 / 分享 / 更多）+ 3 档字号切换（`S` / `M` / `L` connected `ButtonGroup`，每项热区 `≥ 48×48dp`）+ 正文阅读区（代码块独立横向滚动、超宽图 `Fit` 限高 `360dp`、失败图 `OutlinedCard` 占位）+ 右侧非交互 `SectionRail`（仅映射 `H2`、上限 `12` 采样点、避让系统边缘返回手势区），支持**系统预测性返回（Predictive Back）**。
+   - **RSS 阅读器（Screen 4）**：**全屏独立 destination**（隐藏底部悬浮胶囊），顶部悬浮 6 图标 `HorizontalFloatingToolbar`（已读 / 星标 / 原文切换 / `Aa` 字号 / 分享 / 更多）+ 3 档字号切换（`S` / `M` / `L` connected `ButtonGroup`，每项热区 `≥ 48×48dp`）+ 正文阅读区（代码块独立横向滚动、超宽图 `Fit` 限高 `360dp`、失败图 `OutlinedCard` 占位）+ 右侧非交互 `SectionRail`（仅映射 `H2`、上限 `12` 采样点、避让系统边缘返回手势区），支持**系统预测性返回（Predictive Back）**。
    - **添加订阅对话框（Screen 5）**：`AlertDialog` / `BasicAlertDialog`，字段级校验错误必须行内显示（`OutlinedTextField` `isError` + `supportingText`），离线时主操作按钮禁用并附原因说明。
-   - **设置页（Screen 6）**：最小集 5 项核心控制（YouTube Data API Key 状态、刷新间隔、主题、界面语言、同步目录）。
+   - **设置页（Screen 6）**：由主页面顶栏齿轮打开的全屏页面（顶栏带返回），最小集 5 项核心控制（YouTube Data API Key 状态、刷新间隔、主题、界面语言、同步目录）以及「自定义底栏」入口：胶囊列表展示四项标签，点按切换显隐（最后一项不可隐藏并提示「至少保留一个可见标签」），长按拖动重排（`sh.calvin.reorderable`），下方带显示/隐藏图例与说明，修改即时生效并本地持久化。
 3. **四态表现**：
    - 状态决策逻辑严格遵循 `ui/states.go` `ContentPaneState` 与 `EmptyVariantFor`（已缓存内容永远优先于刷新/离线/错误）。
    - 必须完整实现 Empty（6 种 `EmptyVariant`）、Loading（`LinearWavyProgressIndicator` + 静态 12 张占位卡，无脉冲动画）、Error（内联 `RoleAlert` 语义，含原因与 `Retry`）、Offline（禁用 `Retry` + 保留已缓存内容）。
@@ -67,7 +68,7 @@
 | `ui/theme.go` Token | Light 值 | Dark 值 | M3E `ColorScheme` / 扩展角色 | 用途说明 |
 |---|---|---|---|---|
 | `App` | `#f7f7f5` | `#191a1c` | `background` / `surface` | 页面底层背景与阅读器底色 |
-| `Sidebar` | `#f1f1ee` | `#1f2023` | `surfaceContainerLow` | `ShortNavigationBar` 容器、`ModalBottomSheet` 容器、代码块底色 |
+| `Sidebar` | `#f1f1ee` | `#1f2023` | `surfaceContainerLow` | `ModalBottomSheet` 容器、代码块底色；悬浮底栏使用 `surfaceContainer` + `outlineVariant` 描边 |
 | `Surface` | `#ffffff` | `#25272b` | `surfaceContainerLowest` (Light) / `surfaceContainer` (Dark) | 视频卡片、RSS 行、设置分组容器、`AlertDialog` / `HorizontalFloatingToolbar` 底色 |
 | `SurfaceAlt` | `#f5f5f3` | `#2c2e33` | `surfaceContainer` (Light) / `surfaceContainerHigh` (Dark) | 搜索框、频道摘要卡、引用块、禁用按钮底色、状态说明盒 |
 | *(派生)* | `#ebebea` | `#33363c` | `surfaceContainerHigh` (Light) / `surfaceContainerHighest` (Dark) | 占位缩略图、骨架屏条、按钮 hover 状态底色 |
@@ -90,7 +91,7 @@
 | `ModalScrim` | `rgba(0,0,0,0.32)` | `rgba(0,0,0,0.44)` | `scrim` (M3E 标准 32% / Dark 44%) | `ModalBottomSheet` 与 `AlertDialog` 遮罩 |
 | `WorkspaceVideo` | `#ff0033` | `#ff5b74` | `ExtendedColors.workspaceVideo` | Videos 图标专属品牌色（深色微提亮，依据 `ui/theme.go` L87） |
 | `WorkspaceRSS` | `#2bb24c` | `#2bb24c` | `ExtendedColors.workspaceRss` | RSS 图标专属品牌色（浅/深保持 `#2bb24c`；白字 monogram 占位须改用 `#1d7a34` 以满足 ≥ 4.5:1） |
-| `WorkspaceDockIdle` | `#7a7a7a` | `#919294` | `ExtendedColors.navIdle` | 仅作桌面 Dock 历史值记录；Android `ShortNavigationBarItem` 未选中态**必须**使用 `Muted`（`onSurfaceVariant`），因 `#7a7a7a` 在浅色 `Sidebar` 上仅 `3.79:1` |
+| `WorkspaceDockIdle` | `#7a7a7a` | `#919294` | `ExtendedColors.navIdle` | 仅作桌面 Dock 历史值记录；Android 悬浮底栏未选中态**必须**使用 `Muted`（`onSurfaceVariant`），因 `#7a7a7a` 在浅色 `Sidebar` 上仅 `3.79:1` |
 
 ### 2.3 实测对比度矩阵（WCAG 2.1 AA 算术核验）
 
@@ -136,7 +137,7 @@
 
 | M3E Shape Token | 圆角值 | `ui/theme.go` 对应 | 组件落地规则 |
 |---|---|---|---|
-| `CornerNone` | `0dp` | — | `TopAppBar`、`ShortNavigationBar` 容器、全屏阅读器底层（App bar 与底部导航栏不可带圆角，以免暗示可展开或悬浮） |
+| `CornerNone` | `0dp` | — | `TopAppBar`、全屏阅读器底层（顶栏不可带圆角）；悬浮底栏为胶囊形，不属于此层 |
 | `extraSmall` | `4dp` | `RadiusCheck (3)` | 视频时长角标、RSS 源小图标 (`24dp`)、骨架屏文本条、`Snackbar`、`PlainTooltip` |
 | `small` | `8dp` | `RadiusNotice (8)` | 未选中 `FilterChip`、紧凑列表缩略图 (`96×54dp`)、阅读器引用块与代码块、输入框 (`OutlinedTextField`) |
 | `medium` | `12dp` | `RadiusWindow (12)` | 紧凑 RSS/视频行容器、Smart Feed 卡片、Sheet 列表行、方形按钮 (`XS/S`) |
@@ -145,7 +146,7 @@
 | `extraLarge` | `28dp` | — | `AppBarWithSearch` 搜索胶囊、`AlertDialog` 容器、`ModalBottomSheet` 仅顶部圆角（`CornerExtraLargeTop`） |
 | `extraLargeIncreased` | `32dp` | — | 预留大容器过渡态 |
 | `extraExtraLarge` | `48dp` | — | 预留近圆形容器 |
-| `CircleShape` (`CornerFull`) | `50%` | 头像与未看点 | 频道头像、未看圆点 (`7dp`)、`ShortNavigationBar` 激活胶囊、Round 按钮、`HorizontalFloatingToolbar`、IconButton |
+| `CircleShape` (`CornerFull`) | `50%` | 头像与未看点 | 频道头像、未看圆点 (`7dp`)、悬浮底栏激活胶囊与自定标签胶囊、Round 按钮、`HorizontalFloatingToolbar`、IconButton |
 
 ---
 
@@ -169,7 +170,7 @@
 
 ### 4.2 每屏关键间距
 
-- **Videos / RSS 列表页**：左右内容边距 `16dp`；`TopAppBar` 到搜索框 `0–4dp`；搜索框底部 `12dp`；`FilterChip` 行底部 `12dp`；Video 卡片间 `12dp`；RSS 紧凑行间 `8dp`；列表 `LazyColumn` `contentPadding` 底部需包含 `ShortNavigationBar` 高度 (`64dp`) + 系统手势条 inset + `16dp` 呼吸空间。
+- **Videos / RSS 列表页**：左右内容边距 `16dp`；`TopAppBar` 到搜索框 `0–4dp`；搜索框底部 `12dp`；`FilterChip` 行底部 `12dp`；Videos 双列网格列间距与行间距 `12dp`；RSS 紧凑行间 `8dp`。悬浮底栏放在 `Scaffold` 的 `bottomBar` 槽中，由 `innerPadding` 统一避让底栏与系统手势条，不再在列表尾部重复叠加底栏高度。
 - **ModalBottomSheet（Screen 1B）**：顶部留白 `12dp`（含 `32×4dp` 手柄）；行高 `≥ 48dp`；组标题上 `12dp` 下 `4dp`；底部 `navigationBars` inset 自动避让。
 - **Channel Page（Screen 2）**：频道摘要卡内边距 `16dp`，底部 `12dp`；回溯控制区上边距 `16dp`（带 `1dp` `outlineVariant` 顶部分隔线）。
 - **RSS Reader（Screen 4）**：悬浮 `HorizontalFloatingToolbar` 距状态栏 `8dp`；字号切换栏左右 `16dp`；正文左 `16dp`、右 `28–32dp`（给 `22dp` 宽 `SectionRail` 留位）；底部 `contentPadding` 含 `navigationBars` inset + `24dp`。
@@ -179,7 +180,7 @@
 在 `390×844dp`（可用内容高约 `782dp`）下以 **40 条视频**、**100 条未读 RSS** 与 **20 个 H2 长文** 实测后的绑定规则：
 
 1. **一屏密度与实测高度**：
-   - **Videos 单列 16:9 卡**：顶栏 `64dp` + 搜索栏 `52dp` + 芯片行 `48dp` + 底栏 `64dp` 后，列表可视区 `554dp`（带配额横幅 `490dp`）。每卡宽 `358dp`（`16:9` 缩略图高 `201.4dp` + `meta` 内边距 `24dp` + 2 行标题 `40dp` + 元信息 `20dp` = **`285.4dp`**，1 行标题 `265.4dp`，含 `12dp` 间距步长 `~297dp`），一屏可见 **~1.85 张卡**（1 张完整 + 第 2 张约 85%）。
+   - **Videos 双列 16:9 卡**：顶栏 `64dp` + 芯片行 `48dp` + 搜索栏 `56dp` + 底栏 `84dp`（含外边距）后，列表可视区约 `544dp`。`390dp` 屏左右边距 `16dp`、列间距 `12dp` 后每卡宽 `173dp`：`16:9` 缩略图高 `97.3dp` + 标题 `40dp`（2 行 `titleSmall`）+ 元信息行 `20dp` + 内边距与间距约 `20dp`，单卡约 `178dp`；一屏可见约 **3 行（约 5–6 张卡，第 3 行底部略超出）**。
    - **RSS 紧凑两行**：顶栏 `64dp` + Smart Feeds `72dp` + 芯片行 `48dp` + 底栏 `64dp` 后，列表可视区 `534dp`。单行标题行高 **`58dp`**（双行 `78dp`，含 `8dp` 间距步长 `66–86dp`），一屏稳定可见 **6–8 条**。
 2. **截断与极端内容处理（禁止顶乱版式或出现半行）**：
    - **中英混排长标题 / 无空格长词 / URL**：Videos 标题与 RSS 标题统一 **`maxLines = 2`**、`overflow = TextOverflow.Ellipsis`、`14sp / 20sp`（整数倍行高避免半行裁切），并启用 `LineBreak.Paragraph` 软断行；`Row` 内文字父容器必须带 `Modifier.weight(1f)`（或 `minWidth = 0`），禁止长单词撑出屏幕。
@@ -200,14 +201,14 @@
 
 | 屏幕 | 使用的 M3E 正式组件 | 取代的已弃用/旧组件 | 规范来源 |
 |---|---|---|---|
-| **全局导航外壳** | `ShortNavigationBar` + `ShortNavigationBarItem`（`64dp` 高） | 基线 `NavigationBar` / `NavigationBarItem` | Material 3 Expressive 1.5.0 Navigation |
+| **全局导航外壳** | 悬浮胶囊底栏 `FloatingPillSurface`（`surfaceContainer`、圆形胶囊、`64dp` 高、`shadowElevation 6dp`）+ 自排四项标签（Filled/Outlined 图标 + `labelSmall`、`primaryContainer` 激活胶囊、按压缩放）+ `TopAppBar` 右上角设置齿轮；设置内「自定义底栏」使用 `ReorderableRow` / `ReorderableItem`（`sh.calvin.reorderable`，长按拖动 + 触感反馈） | 固定 3 项 `ShortNavigationBar`（`Settings` 底栏标签移除） | 2026-12-18 Android 重设计第一阶段版面与 `MotionScheme.expressive()` |
 | **1A. Videos 工作区** | `TopAppBar`（`pinnedScrollBehavior`）<br>`AppBarWithSearch` / `SearchBar` + `SearchBarState`<br>`FilterChip`（横向滚动，`32dp` 高，选中态形变 `8dp→16dp`）<br>`OutlinedCard` / `Card`（16:9 主卡片，`16dp` 圆角）<br>`Surface`（内联配额警告横幅） | `MediumTopAppBar` / `LargeTopAppBar`<br>`TopSearchBar`（已移除） | Material 3 Expressive 1.5.0 App Bars & Containers |
 | **1B. 分组与频道抽屉** | `ModalBottomSheet`（`SheetDefaults.DragHandle()` `32×4dp`）<br>`FilledTonalButton`（`+ Add`）<br>`ListItem`（`≥ 48dp` 触控） | `ModalNavigationDrawer` / `PermanentNavigationDrawer` / `DismissibleNavigationDrawer` | Material 3 Expressive 1.5.0 Bottom Sheets |
 | **2. 频道页与历史回溯** | `TopAppBar`（`Icons.AutoMirrored.Filled.ArrowBack`）<br>`Surface`（`surfaceContainer`，频道摘要卡）<br>`OutlinedCard` / `ListItem`（紧凑视频行）<br>`OutlinedButton`（`BackfillControl`，`40dp` S 档高、`16dp` 水平内边距，严禁 Primary 填充） | 48dp 固定高度旧按钮；24dp 小按钮内边距 | Material 3 Expressive 1.5.0 Buttons；`ui/backfill.go` L16–18 |
 | **3. RSS 时间线** | `TopAppBar`<br>3 格 `Card` / `OutlinedCard`（Smart Feeds）<br>`FilterChip`<br>`OutlinedCard` / `ListItem`（紧凑两行）<br>`Badge`（6dp 未看圆点） | 传统分隔线堆砌列表 | Material 3 Expressive 1.5.0 Cards & Badges |
 | **4. RSS 全屏阅读器** | `HorizontalFloatingToolbar`（6 图标悬浮胶囊）<br>Connected `ButtonGroup`（`FlowRow` + `ToggleButton` + `connected*ButtonShapes()`，用于 `S/M/L` 字号）<br>右侧自绘 `SectionRail`（非交互进度指示，需 `≥ 24dp` 避让） | `BottomAppBar`（80dp，已淘汰）<br>`SegmentedButton` / `SingleChoiceSegmentedButtonRow`（已淘汰） | Material 3 Expressive 1.5.0 Floating Toolbar & Button Groups |
 | **5. 添加订阅对话框** | `AlertDialog` / `BasicAlertDialog`<br>`OutlinedTextField`（`isError` + `supportingText` 行内校验）<br>`OutlinedButton`（否定/取消放左）+ `Button`（确认放右） | 弹窗内再套弹窗报错；模糊的确认按钮顺序 | Material 3 Expressive 1.5.0 Dialogs |
-| **6. 设置页** | `TopAppBar`<br>`Surface` + `HorizontalDivider`（分组设置卡）<br>`ListItem`（`≥ 48dp`）<br>`FilterChip` / `ExposedDropdownMenuBox`（间隔/主题/语言，使用 1.5.0 签名）<br>`FilledTonalButton`（更改同步目录） | `ExposedDropdownMenu` 旧导入路径 | Material 3 Expressive 1.5.0 Lists & Menus |
+| **6. 设置页** | `TopAppBar`（返回箭头 + 标题）<br>`Surface` + `HorizontalDivider`（分组设置卡）<br>`ListItem`（`≥ 48dp`，含「自定义底栏」入口）<br>`FilterChip` / `ExposedDropdownMenuBox`（间隔/主题/语言，使用 1.5.0 签名）<br>`FilledTonalButton`（更改同步目录） | `ExposedDropdownMenu` 旧导入路径 | Material 3 Expressive 1.5.0 Lists & Menus |
 | **7A. Empty（空态）** | `Surface`（居中 `320dp` 限宽列）+ `Icon`（`32dp`）+ `Button`（主操作） | 插画/假卡片占位 | `ui/states.go` L15–17, L410–446 |
 | **7B. Loading（加载态）** | `LinearWavyProgressIndicator()`（不确定态，无参数）+ 静态 12 张 `SkeletonCard`（无脉冲动画） | `WavyProgressIndicator`（已重命名） | Material 3 Expressive 1.5.0 Progress Indicators；`ui/states.go` L21–26, L32–33 |
 | **7C. Error（错误态）** | 内联 `Surface`（`semantics { liveRegion = LiveRegionMode.Polite }`）+ `Button`（`Open Settings`）+ `OutlinedButton`（`Retry`） | 阻塞式 `AlertDialog`（仅配额暂停等不可逆/全局故障才用弹窗） | `ui/states.go` L27–29, L373–393 |
@@ -270,7 +271,9 @@
 
 | 类别 / Key | English (Default) | 简体中文 | 来源 |
 |---|---|---|---|
-| **底部导航** | `Videos` / `RSS` / `Settings` | `Videos` / `RSS` / `设置` | `prototype.html` |
+| **底部导航** | `Videos` / `RSS` / `Read Later` / `WeRead` | `视频` / `RSS` / `稍后读` / `微信读书` | 第一阶段悬浮底栏与 `title_*` 词条 |
+| **自定义底栏** | `Customize bottom bar` / `Shown` / `Hidden` / `At least one tab must stay visible.` / `Tap a tab to show or hide it. Long-press and drag to reorder.` | `自定义底栏` / `显示` / `隐藏` / `至少保留一个可见标签。` / `点按标签可显示或隐藏。长按并拖动可调整顺序。` | `BottomBarCustomizeScreen` |
+| **占位页（稍后读 / 微信读书）** | `Read Later is coming soon` / `Saved articles will appear here in a later update.`；`WeRead is coming soon` / `The WeRead dashboard will appear here in a later update.` | `稍后读即将上线` / `稍后读内容将在后续版本中接入。`；`微信读书即将上线` / `微信读书页面将在后续版本中提供。` | `PlaceholderScreen` |
 | **频道抽屉** | `Channels & Groups` / `All Unwatched` / `Favorites` / `Add` | `频道与分组` / `全部未看` / `收藏夹` / `添加` | `prototype.html` |
 | **搜索与筛选** | `Search videos or channels…` / `Unwatched` / `All Channels` | `搜索视频或频道…` / `仅未看` / `全部频道` | `prototype.html` |
 | **Smart Feeds** | `Today` / `All Unread` / `Starred` | `今日` / `全部未读` / `星标` | `prototype.html` |
@@ -299,14 +302,14 @@
 2. **Manifest 键盘模式**：所有包含输入（搜索、添加订阅）的 Activity 必须设置 `android:windowSoftInputMode="adjustResize"`，禁止使用已弃用的 `SOFT_INPUT_ADJUST_RESIZE`。
 3. **系统栏图标与对比度**：
    - 浅色模式设置 `isAppearanceLightStatusBars = true`、`isAppearanceLightNavigationBars = true`；深色模式设为 `false`（`ComponentActivity.enableEdgeToEdge()` 默认自动处理，若用 `WindowCompat` 需在主题 `SideEffect` 中显式同步）。
-   - 使用 `ShortNavigationBar` 的页面必须设置 `window.isNavigationBarContrastEnforced = false`（API 29+），防止系统在三键/手势导航栏下方强加半透明遮罩破坏底栏一体色。
+   - 使用悬浮底栏的页面必须设置 `window.isNavigationBarContrastEnforced = false`（API 29+），防止系统在三键/手势导航栏下方强加半透明遮罩破坏底栏观感。
 4. **触控下限**：所有按钮、图标按钮（含顶部栏与悬浮 6 图标胶囊 `HorizontalFloatingToolbar`）、Chip、设置行、BottomSheet 行，触控热区必须 **`≥ 48×48dp`**，相邻热区间距 **`≥ 8dp`**（视觉图标可为 `20–24dp`，通过 `minimumInteractiveComponentSize()` 或容器尺寸补足）。
 
 ### 8.2 分屏 Inset 与手势契约
 
 | 屏幕 | 顶部 `statusBars` / `displayCutout` | 底部 `navigationBars` | 键盘 `IME` | 预测性返回 / 边缘手势 |
 |---|---|---|---|---|
-| **1A / 3 / 6（主 Tab 页）** | `TopAppBar` 自动消费顶部 inset；滚动列表不加顶 padding | `ShortNavigationBar` 自动消费底部 inset；`LazyColumn` 通过 `contentPadding = innerPadding` 避让，内容可滑到底栏下方 | 搜索展开时容器使用 `Modifier.fitInside(WindowInsetsRulers.Ime.current)`（优先于 `imePadding()`，避免 jank） | 顶级 Tab 间切换直接响应；返回按系统默认退出/回主 Tab |
+| **1A / 3 / 4（主 Tab 页）** | `TopAppBar` 自动消费顶部 inset；滚动列表不加顶 padding | 悬浮底栏在 `Scaffold` `bottomBar` 槽内自行消费 `navigationBars` inset，页面通过 `innerPadding` 避让 | 搜索展开时容器使用 `Modifier.fitInside(WindowInsetsRulers.Ime.current)`（优先于 `imePadding()`，避免 jank） | 顶级 Tab 间切换直接响应；设置/自定义页返回回到上一主页面；返回按系统默认退出/回主 Tab |
 | **1B. ModalBottomSheet** | 半屏/全展开时 `ModalBottomSheet` 自动避让 `statusBars` | `ModalBottomSheet` 默认管理 `navigationBars` 底部安全区，内容末尾额外加 `16dp` | 若内含搜索，使用 `WindowInsetsRulers.Ime` | 支持向下拖拽关闭 + 系统预测性返回预览收起 |
 | **2. Channel Page** | `TopAppBar` 处理顶部 inset | `LazyColumn` `contentPadding` 消费底部 `navigationBars` inset | 无输入框 | **启用系统预测性返回**：边缘左/右滑预览缩放并退回 Videos 时间线 |
 | **4. RSS 全屏阅读器** | 悬浮 `HorizontalFloatingToolbar` 使用 `windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout))` | 阅读正文 `LazyColumn` / `verticalScroll` `contentPadding` 包含 `navigationBars.asPaddingValues()` | 无输入框 | **启用系统预测性返回**。**硬性安全区**：右侧 `SectionRail` 仅作非交互视觉进度/章节指示，禁止拦截边缘水平滑动手势，且需留足内边距避免与系统右侧返回热区冲突 |
