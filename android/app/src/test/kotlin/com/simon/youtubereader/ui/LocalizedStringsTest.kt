@@ -62,6 +62,16 @@ class LocalizedStringsTest {
             "bottom_bar_keep_one",
             "bottom_bar_shown",
             "bottom_bar_hidden",
+            "settings_reading",
+            "settings_reading_font",
+            "settings_reading_font_default",
+            "settings_reading_font_builtin",
+            "settings_reading_font_current",
+            "settings_font_import",
+            "settings_font_helper",
+            "settings_font_imported",
+            "settings_font_import_none",
+            "settings_font_import_skipped",
         )
 
         newKeys.forEach { key ->

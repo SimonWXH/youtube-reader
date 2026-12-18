@@ -1,14 +1,19 @@
 package com.simon.youtubereader.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -21,22 +26,30 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
+import com.simon.youtubereader.data.ReadingFontStore
 import com.simon.youtubereader.data.SyncRepository
 import com.simon.youtubereader.data.YouTubeSettingsStore
 import com.simon.youtubereader.data.YouTubeWorkScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -54,6 +67,27 @@ fun SettingsScreen(
     var streamSettings by remember { mutableStateOf(streamStore.load()) }
     val language = repository.language
     val theme = repository.darkMode
+    val scope = rememberCoroutineScope()
+    val fontStore = remember(context) { ReadingFontStore(context.applicationContext) }
+    var importedFonts by remember { mutableStateOf(fontStore.importedFonts()) }
+    var selectedFontId by remember { mutableStateOf(fontStore.selectedId()) }
+    var fontImportStatus by remember { mutableStateOf<FontImportSummary?>(null) }
+    val fontFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    fontStore.importFolder(uri, context.contentResolver)
+                }
+                importedFonts = fontStore.importedFonts()
+                val current = selectedFontId
+                if (current.isNotEmpty() && importedFonts.none { it.id == current }) {
+                    selectedFontId = ""
+                    fontStore.setSelected("")
+                }
+                fontImportStatus = FontImportSummary(result.imported, result.skipped)
+            }
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
@@ -169,6 +203,74 @@ fun SettingsScreen(
                 HorizontalDivider()
             }
             item {
+                SectionTitle(stringResource(R.string.settings_reading))
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(
+                        stringResource(R.string.settings_reading_font),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    val selectedName = importedFonts.firstOrNull { it.id == selectedFontId }?.name
+                        ?: stringResource(R.string.settings_reading_font_default)
+                    Text(
+                        stringResource(R.string.settings_reading_font_current, selectedName),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    FontChoiceRow(
+                        label = stringResource(R.string.settings_reading_font_default),
+                        supporting = stringResource(R.string.settings_reading_font_builtin),
+                        selected = selectedFontId.isEmpty(),
+                        onClick = {
+                            selectedFontId = ""
+                            fontStore.setSelected("")
+                        },
+                    )
+                    importedFonts.forEach { font ->
+                        FontChoiceRow(
+                            label = font.name,
+                            supporting = font.id,
+                            selected = selectedFontId == font.id,
+                            onClick = {
+                                selectedFontId = font.id
+                                fontStore.setSelected(font.id)
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(
+                        onClick = { fontFolderLauncher.launch(null) },
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_font_import))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(R.string.settings_font_helper),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    fontImportStatus?.let { status ->
+                        Spacer(Modifier.height(6.dp))
+                        val message = when {
+                            status.imported == 0 && status.skipped == 0 ->
+                                stringResource(R.string.settings_font_import_none)
+                            status.imported == 0 ->
+                                stringResource(R.string.settings_font_import_skipped, status.skipped)
+                            else ->
+                                stringResource(R.string.settings_font_imported, status.imported, status.skipped)
+                        }
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                HorizontalDivider()
+            }
+            item {
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.settings_device_id)) },
                     supportingContent = { Text(repository.deviceId) },
@@ -199,6 +301,38 @@ fun SettingsScreen(
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
                 Spacer(Modifier.height(32.dp))
+            }
+        }
+    }
+}
+
+private data class FontImportSummary(val imported: Int, val skipped: Int)
+
+@Composable
+private fun FontChoiceRow(
+    label: String,
+    supporting: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.height(0.dp))
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            if (!supporting.isNullOrBlank()) {
+                Text(
+                    supporting,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

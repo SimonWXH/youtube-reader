@@ -147,6 +147,16 @@
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="settings_reading">Reading</string>
+    <string name="settings_reading_font">Reading font</string>
+    <string name="settings_reading_font_default">Geist (default)</string>
+    <string name="settings_reading_font_builtin">Built in</string>
+    <string name="settings_reading_font_current">Current: %1$s</string>
+    <string name="settings_font_import">Import font folder…</string>
+    <string name="settings_font_helper">Choose a folder containing .ttf or .otf fonts. Imported files are copied into the app so the folder permission can go away.</string>
+    <string name="settings_font_imported">Imported %1$d fonts (%2$d skipped)</string>
+    <string name="settings_font_import_none">No .ttf or .otf font files in that folder.</string>
+    <string name="settings_font_import_skipped">No fonts imported (%1$d skipped)</string>
     <string name="settings_device_id">Device ID</string>
     <string name="settings_bottom_bar">Bottom bar</string>
     <string name="bottom_bar_customize">Customize bottom bar</string>

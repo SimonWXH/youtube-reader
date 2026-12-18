@@ -1,9 +1,11 @@
 package com.simon.youtubereader.data
 
+import com.simon.youtubereader.ui.rss.ArticleFont
 import com.simon.youtubereader.ui.rss.ArticleTemplate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ArticleTemplateTest {
     @Test
@@ -100,6 +102,33 @@ class ArticleTemplateTest {
         val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
         assertTrue(doc.contains("img:not([width]):not([height]) { aspect-ratio: auto 16 / 9; }"))
         assertTrue(doc.contains("background: var(--surface-alt)"))
+    }
+
+    @Test
+    fun readingTextUsesBundledGeistWithChineseFallbacks() {
+        val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
+        assertTrue(doc.contains("font-family: 'Geist'; src: url('https://appassets.androidplatform.net/reading-fonts/geist-regular.woff2') format('woff2')"))
+        assertTrue(doc.contains("font-family: 'Geist'; src: url('https://appassets.androidplatform.net/reading-fonts/geist-medium.woff2') format('woff2')"))
+        assertTrue(doc.contains("font-family: 'Geist'; src: url('https://appassets.androidplatform.net/reading-fonts/geist-semibold.woff2') format('woff2')"))
+        assertTrue(doc.contains("font-family: var(--reading-font);"))
+        assertTrue(doc.contains("--reading-font: 'Geist', 'LXGW WenKai', 'Sarasa UI SC'"))
+    }
+
+    @Test
+    fun importedReadingFontLeadsTheStack() {
+        val chosen = ImportedFont(
+            id = "LXGWWenKai-Regular.ttf",
+            name = "LXGW WenKai",
+            file = File("src/main/res/font/geist_regular.ttf"),
+        )
+        val doc = ArticleTemplate.document(
+            "<p>hi</p>",
+            "https://example.com/a",
+            2,
+            ArticleFont.css(chosen),
+        )
+        assertTrue(doc.contains("font-family: 'Reading Font'; src: url('https://appassets.androidplatform.net/reading-fonts/imported/LXGWWenKai-Regular.ttf') format('truetype')"))
+        assertTrue(doc.contains("--reading-font: 'Reading Font', 'Geist', 'LXGW WenKai', 'Sarasa UI SC'"))
     }
 
     @Test
