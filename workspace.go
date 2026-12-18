@@ -877,7 +877,6 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 			if feedName == "" {
 				feedName = art.FeedID
 			}
-			mui.ArticleThumbnail(c, t, art.HeroImage, feed.AvatarURL, feed.ID, feedName, mui.ArticleThumbnailWidth, mui.ArticleThumbnailHeight)
 
 			// Text column: Source+Date, Title, Snippet
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
@@ -929,6 +928,9 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 					mui.Secondary.Apply(ui.Text(c, snippet)).TextColor(snippetColor).MaxLines(2).Wrap()
 				}
 			})
+
+			// The article picture trails the row, after the text column.
+			mui.ArticleThumbnail(c, t, art.HeroImage, feed.AvatarURL, feed.ID, feedName, art.Title, mui.ArticleThumbnailWidth, mui.ArticleThumbnailHeight)
 		})
 	})
 

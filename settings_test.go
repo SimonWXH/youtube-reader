@@ -154,7 +154,7 @@ func TestSettingsPathsSurviveReopen(t *testing.T) {
 func TestSettingsAPIKeyValidatesOnBlur(t *testing.T) {
 	a := settingsTestApp(t)
 	validKey := a.Settings.APIKey
-	_, tt := settingsTester(t, a, settingsGeneral)
+	_, tt := settingsTester(t, a, settingsAPI)
 	clickField(t, tt, "API key")
 	tt.Command("selectAll")
 	tt.Type("not-a-key")
@@ -197,7 +197,7 @@ func TestSettingsAPIKeyValidatesOnBlur(t *testing.T) {
 func TestSettingsEmptyAPIKeyStaysNeutral(t *testing.T) {
 	a := settingsTestApp(t)
 	a.Settings.APIKey = ""
-	_, tt := settingsTester(t, a, settingsGeneral)
+	_, tt := settingsTester(t, a, settingsAPI)
 	if !tt.HasText("Stored on this Mac only. Never synced.") {
 		t.Fatal("an empty API key does not show the neutral helper")
 	}
@@ -205,7 +205,7 @@ func TestSettingsEmptyAPIKeyStaysNeutral(t *testing.T) {
 		t.Fatal("an untouched empty API key shows the invalid-key error")
 	}
 	a.Settings.APIKey = "not-a-key"
-	_, tt = settingsTester(t, a, settingsGeneral)
+	_, tt = settingsTester(t, a, settingsAPI)
 	if !tt.HasText("That is not a YouTube Data API key.") {
 		t.Fatal("a stored invalid key shows no error")
 	}
@@ -217,7 +217,7 @@ func TestSettingsAPIKeySavesTrimmed(t *testing.T) {
 	a := settingsTestApp(t)
 	key := a.Settings.APIKey
 	a.Settings.APIKey = ""
-	_, tt := settingsTester(t, a, settingsGeneral)
+	_, tt := settingsTester(t, a, settingsAPI)
 	clickField(t, tt, "API key")
 	tt.SetClipboard("  " + key + "  ")
 	tt.Command("selectAll")
@@ -244,7 +244,7 @@ func TestSettingsAPIKeySavesTrimmed(t *testing.T) {
 func TestSettingsAPIKeyRevealToggles(t *testing.T) {
 	a := settingsTestApp(t)
 	key := a.Settings.APIKey
-	_, tt := settingsTester(t, a, settingsGeneral)
+	_, tt := settingsTester(t, a, settingsAPI)
 	field, ok := tt.AccessByRole(ui.RoleTextField, "API key")
 	if !ok || !field.Password {
 		t.Fatal("the key did not start masked")
@@ -420,7 +420,7 @@ func TestSettingsTabOrderFollowsVisualOrder(t *testing.T) {
 		tt.Frame()
 		observe("Tab step " + strconv.Itoa(i))
 	}
-	for _, want := range []string{"segment General", "API key", "Reveal API key", "15 min", "Show Shorts", "Decrease", "Increase", "Install helper…"} {
+	for _, want := range []string{"segment General", "15 min", "Show Shorts", "Decrease", "Increase", "Install helper…"} {
 		if !seen[want] {
 			t.Errorf("Tab never reached %q", want)
 		}

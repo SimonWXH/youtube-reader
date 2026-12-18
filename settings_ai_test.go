@@ -8,10 +8,10 @@ import (
 	"github.com/simon/youtube-reader/core"
 )
 
-// TestSettingsAIPaneShowsBothProvidersAndSavesKey covers the AI pane's core
+// TestSettingsAPIPaneShowsBothProvidersAndSavesKey covers the API pane's AI section
 // job: both sources are visible, the active one is marked, and editing a key
 // writes it to settings.json without touching the other provider's key.
-func TestSettingsAIPaneShowsBothProvidersAndSavesKey(t *testing.T) {
+func TestSettingsAPIPaneShowsBothProvidersAndSavesKey(t *testing.T) {
 	a := settingsTestApp(t)
 	const openCodeKey = "test-opencode-go-key-not-real"
 	const deepSeekKey = "test-deepseek-key-not-real"
@@ -20,7 +20,7 @@ func TestSettingsAIPaneShowsBothProvidersAndSavesKey(t *testing.T) {
 		OpenCodeGoAPIKey: openCodeKey,
 		DeepSeekAPIKey:   deepSeekKey,
 	}
-	_, tt := settingsTester(t, a, settingsAI)
+	_, tt := settingsTester(t, a, settingsAPI)
 
 	if !tt.HasText("OpenCode Go") || !tt.HasText("DeepSeek") {
 		t.Fatalf("AI pane is missing a provider name: %v", tt.Texts())
@@ -50,17 +50,17 @@ func TestSettingsAIPaneShowsBothProvidersAndSavesKey(t *testing.T) {
 	}
 }
 
-// TestSettingsAIPaneSwitchesActiveProvider drives the provider segmented
+// TestSettingsAPIPaneSwitchesActiveProvider drives the provider segmented
 // control: choosing DeepSeek saves it as the active source, and the choice
 // survives a rebuild of the pane.
-func TestSettingsAIPaneSwitchesActiveProvider(t *testing.T) {
+func TestSettingsAPIPaneSwitchesActiveProvider(t *testing.T) {
 	a := settingsTestApp(t)
 	a.Settings.AI = core.AISettings{
 		Provider:         string(core.AIProviderOpenCodeGo),
 		OpenCodeGoAPIKey: "test-opencode-go-key-not-real",
 		DeepSeekAPIKey:   "test-deepseek-key-not-real",
 	}
-	_, tt := settingsTester(t, a, settingsAI)
+	_, tt := settingsTester(t, a, settingsAPI)
 
 	group, ok := tt.AccessByRole(ui.RoleRadioGroup, "Active AI provider")
 	if !ok {
@@ -91,17 +91,17 @@ func TestSettingsAIPaneSwitchesActiveProvider(t *testing.T) {
 	}
 }
 
-// TestSettingsAIPaneRevealTogglesPasswordMask keeps both key fields masked by
+// TestSettingsAPIPaneRevealTogglesPasswordMask keeps both key fields masked by
 // default and lets the eye button show one provider's key without exposing the
 // other.
-func TestSettingsAIPaneRevealTogglesPasswordMask(t *testing.T) {
+func TestSettingsAPIPaneRevealTogglesPasswordMask(t *testing.T) {
 	a := settingsTestApp(t)
 	a.Settings.AI = core.AISettings{
 		Provider:         string(core.AIProviderOpenCodeGo),
 		OpenCodeGoAPIKey: "test-opencode-go-key-not-real",
 		DeepSeekAPIKey:   "test-deepseek-key-not-real",
 	}
-	_, tt := settingsTester(t, a, settingsAI)
+	_, tt := settingsTester(t, a, settingsAPI)
 	for _, name := range []string{"OpenCode Go API key", "DeepSeek API key"} {
 		info, ok := tt.AccessByRole(ui.RoleTextField, name)
 		if !ok {
@@ -132,18 +132,78 @@ func TestSettingsAIPaneRevealTogglesPasswordMask(t *testing.T) {
 	}
 }
 
-// TestSettingsAIPaneBilingualCopy checks the pane's labels and helpers in
+// TestSettingsAPIPaneIncludesYouTubeKeyBeforeAI keeps every API credential in
+// one pane: the YouTube Data API key sits above the AI section, saves to the
+// existing setting, and General no longer asks for it.
+func TestSettingsAPIPaneIncludesYouTubeKeyBeforeAI(t *testing.T) {
+	a := settingsTestApp(t)
+	a.Settings.AI = core.AISettings{
+		Provider:         string(core.AIProviderOpenCodeGo),
+		OpenCodeGoAPIKey: "test-opencode-go-key-not-real",
+		DeepSeekAPIKey:   "test-deepseek-key-not-real",
+	}
+	_, tt := settingsTester(t, a, settingsAPI)
+	field, ok := tt.AccessByRole(ui.RoleTextField, "API key")
+	if !ok {
+		t.Fatalf("API pane has no YouTube API key field: %v", tt.Texts())
+	}
+	if !tt.HasText("YouTube API") || !tt.HasText("AI") {
+		t.Fatalf("API pane does not show both sections: %v", tt.Texts())
+	}
+	group, ok := tt.AccessByRole(ui.RoleRadioGroup, "Active AI provider")
+	if !ok {
+		t.Fatalf("API pane has no AI provider switch: %v", tt.Texts())
+	}
+	if field.Bounds.Y >= group.Bounds.Y {
+		t.Fatalf("YouTube API key at y=%v is not above the AI section at y=%v", field.Bounds.Y, group.Bounds.Y)
+	}
+	for _, name := range []string{"OpenCode Go API key", "DeepSeek API key"} {
+		ai, ok := tt.AccessByRole(ui.RoleTextField, name)
+		if !ok {
+			t.Fatalf("API pane is missing %q", name)
+		}
+		if ai.Bounds.Y <= group.Bounds.Y {
+			t.Fatalf("%q at y=%v is not below the AI provider switch at y=%v", name, ai.Bounds.Y, group.Bounds.Y)
+		}
+	}
+
+	originalAI := a.Settings.AI
+	clickField(t, tt, "API key")
+	tt.Command("selectAll")
+	tt.Type("test-youtube-key-not-real")
+	tt.Frame()
+	saved := loadSettingsFile(t, a.Dir)
+	if saved.APIKey != "test-youtube-key-not-real" {
+		t.Fatalf("YouTube API key saved as %q", saved.APIKey)
+	}
+	if saved.AI != originalAI {
+		t.Fatalf("editing the YouTube key changed AI settings: %+v", saved.AI)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleTextField, "API key"); !ok {
+		t.Fatal("YouTube API key field disappeared from the API pane")
+	}
+
+	_, general := settingsTester(t, a, settingsGeneral)
+	if _, ok := general.AccessByRole(ui.RoleTextField, "API key"); ok {
+		t.Fatal("General still asks for the YouTube API key")
+	}
+	if got := settingsPaneFromName("AI"); got != settingsAPI {
+		t.Fatalf("legacy AI pane name restored %v, want API pane", got)
+	}
+}
+
+// TestSettingsAPIPaneBilingualCopy checks the pane's labels and helpers in
 // Simplified Chinese, matching the app's other settings panes.
-func TestSettingsAIPaneBilingualCopy(t *testing.T) {
+func TestSettingsAPIPaneBilingualCopy(t *testing.T) {
 	a := settingsTestApp(t)
 	a.Settings.AI = core.AISettings{Provider: string(core.AIProviderDeepSeek)}
-	_, tt := settingsTester(t, a, settingsAI)
+	_, tt := settingsTester(t, a, settingsAPI)
 	words := settingsCopy("zh-Hans")
 	if !strings.Contains(words.aiProvider, "AI") || !strings.Contains(words.aiKeyHelper, "不会同步") {
 		t.Fatalf("Chinese AI copy is incomplete: %+v", words)
 	}
-	if got := settingsAI.titleIn("zh-Hans"); got != "AI" {
-		t.Fatalf("AI pane title in Chinese = %q", got)
+	if got := settingsAPI.titleIn("zh-Hans"); got != "API" {
+		t.Fatalf("API pane title in Chinese = %q", got)
 	}
 	// The pane draws in the test context's English locale; both provider names
 	// and the missing-key helper appear there.

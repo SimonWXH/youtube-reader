@@ -2727,3 +2727,35 @@ func saveRSSReaderScreenshot(t *testing.T, tt *ui.Tester, name string) {
 		t.Logf("screenshot encode: %v", err)
 	}
 }
+
+// TestRSSArticleThumbnailsTrailEachRow pins the article picture to the row's
+// trailing edge, after the text column: the title ends left of the thumbnail
+// and both rows reserve the same 72 x 48 frame on the right.
+func TestRSSArticleThumbnailsTrailEachRow(t *testing.T) {
+	_, w := rssReaderTestApp(t)
+	tt := ui.NewTester(w.view, 1280, 808)
+	tt.Frame()
+	var firstX float32
+	for i, title := range []string{"The Quiet Return of the Open Feed", "A Summary Only Post"} {
+		image, ok := tt.AccessByRole(ui.RoleImage, "Article image: "+title)
+		if !ok {
+			t.Fatalf("row %q has no article thumbnail: %v", title, tt.AccessAll())
+		}
+		if image.Bounds.W != mui.ArticleThumbnailWidth || image.Bounds.H != mui.ArticleThumbnailHeight {
+			t.Fatalf("row %q thumbnail = %vx%v, want %vx%v", title, image.Bounds.W, image.Bounds.H, mui.ArticleThumbnailWidth, mui.ArticleThumbnailHeight)
+		}
+		row, ok := tt.Find(title)
+		if !ok {
+			t.Fatalf("row %q not found", title)
+		}
+		if image.Bounds.X < row.X+row.W/2 || image.Bounds.X+image.Bounds.W > row.X+row.W+0.5 {
+			t.Fatalf("row %q thumbnail at x=%v..%v is not at the row's trailing edge %v..%v",
+				title, image.Bounds.X, image.Bounds.X+image.Bounds.W, row.X, row.X+row.W)
+		}
+		if i == 0 {
+			firstX = image.Bounds.X
+		} else if abs(image.Bounds.X-firstX) > 0.5 {
+			t.Fatalf("row thumbnail x=%v differs from the first row x=%v; want one trailing column", image.Bounds.X, firstX)
+		}
+	}
+}

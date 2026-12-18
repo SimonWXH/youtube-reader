@@ -76,10 +76,10 @@ const (
 	settingsGeneral settingsPane = iota
 	settingsBackups
 	settingsNotifications
-	settingsAI
+	settingsAPI
 )
 
-var settingsPaneNames = [...]string{"General", "Backups", "Notifications", "AI"}
+var settingsPaneNames = [...]string{"General", "Backups", "Notifications", "API"}
 
 // title is the pane's name, which the window title follows.
 func (p settingsPane) title() string {
@@ -98,8 +98,8 @@ func (p settingsPane) titleIn(locale string) string {
 			return "备份"
 		case settingsNotifications:
 			return "通知"
-		case settingsAI:
-			return "AI"
+		case settingsAPI:
+			return "API"
 		default:
 			return "通用"
 		}
@@ -113,6 +113,11 @@ func (p settingsPane) name() string { return p.title() }
 // settingsPaneFromName restores the pane shown last time, General for a name
 // this build does not know.
 func settingsPaneFromName(name string) settingsPane {
+	if name == "AI" {
+		// Older builds stored the AI pane under this name before API
+		// credentials from every source lived together.
+		return settingsAPI
+	}
 	for i, candidate := range settingsPaneNames {
 		if candidate == name {
 			return settingsPane(i)
@@ -309,7 +314,7 @@ func languageChoiceLabel(chosen string) string {
 
 // settingsWords are the Settings window's rows and labels in the reader's
 // language. The Notifications pane's own copy already follows the language
-// through its helpers; the General and Backups panes take these.
+// through its helpers; the General, Backups and API panes take these.
 type settingsWords struct {
 	apiKey, apiKeyTooltip, revealAPIKey, hideAPIKey, invalidAPIKey, apiKeyHelper string
 	refreshInterval, refreshManualHelper                                         string
@@ -553,8 +558,8 @@ func (w *Window) settingsView(c *ui.Context) {
 					w.backupsPane(c, tokens, settings)
 				case settingsNotifications:
 					w.notificationsPane(c, tokens, settings)
-				case settingsAI:
-					w.aiPane(c, tokens, settings)
+				case settingsAPI:
+					w.apiPane(c, tokens, settings)
 				default:
 					w.generalPane(c, tokens, settings)
 				}
@@ -651,55 +656,12 @@ func (w *Window) settingsDivider(c *ui.Context, t mui.Tokens) {
 	ui.Box(c).Height(mui.Hairline).FillWidth().Background(t.BorderSoft).MarginY(mui.Space(1))
 }
 
-// generalPane holds the API key, the refresh schedule, the grid, the
+// generalPane holds the refresh schedule, the grid, the language, the
 // background helper, and the subscription import, as the board's A4 General
-// pane draws it.
+// pane draws it. Every API credential lives in the API pane.
 func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 	words := settingsCopy(c.Locale())
 	language := chosenLanguage()
-	apiKey := strings.TrimSpace(settings.APIKey)
-	invalidKey := false
-	w.settingsRow(c, t, words.apiKey, func() {
-		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			field := ui.TextInput(c.Key("settings-api-key"), &apiKey).Width(settingsAPIKeyWidth).Height(settingsControlH).
-				PaddingX(mui.Space(2)).Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
-				TextColor(t.Text).Label(words.apiKey).Tooltip(words.apiKeyTooltip).
-				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-			mui.Control.Apply(field)
-			if !w.settingsWindow.revealAPIKey {
-				field.Password()
-			}
-			// The board validates on blur: while the field has the focus the
-			// message stays neutral, and a stored key that is wrong shows its
-			// message as soon as the pane opens. An empty key stays neutral.
-			invalidKey = !field.Focused() && apiKey != "" && !validAPIKey(apiKey)
-			if field.Changed() {
-				key := strings.TrimSpace(apiKey)
-				w.saveSettings(func(s *core.Settings) bool {
-					if s.APIKey == key {
-						return false
-					}
-					s.APIKey = key
-					return true
-				})
-			}
-			revealLabel := words.revealAPIKey
-			revealGlyph := settingsIconEye
-			if w.settingsWindow.revealAPIKey {
-				revealLabel = words.hideAPIKey
-				revealGlyph = settingsIconEyeOff
-			}
-			w.settingsButton(c, t, "settings-reveal-key", "", revealGlyph, settingsButtonSecondary, true, revealLabel, func() {
-				w.settingsWindow.revealAPIKey = !w.settingsWindow.revealAPIKey
-				w.refreshSettingsWindow()
-			})
-		})
-		if invalidKey {
-			w.settingsHelper(c, t, words.invalidAPIKey, true)
-			return
-		}
-		w.settingsHelper(c, t, words.apiKeyHelper, false)
-	})
 
 	w.settingsRow(c, t, words.refreshInterval, func() {
 		selected := refreshChoiceLabelIn(c.Locale(), settings.RefreshMinutes)
@@ -835,11 +797,60 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 	})
 }
 
-// aiPane holds the two AI sources: the active-provider switch and each
-// provider's API key. Keys stay in settings.json on this Mac, beside the
-// YouTube key, and are never copied into the sync file.
-func (w *Window) aiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
+// apiPane holds every API credential the app asks for: the YouTube Data API
+// key first, then the AI section's active-provider switch and each provider's
+// key. Keys stay in settings.json on this Mac and are never copied into the
+// sync file.
+func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 	words := settingsCopy(c.Locale())
+	apiKey := strings.TrimSpace(settings.APIKey)
+	invalidKey := false
+	w.settingsSectionHeader(c, t, "YouTube API")
+	w.settingsRow(c, t, words.apiKey, func() {
+		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
+			field := ui.TextInput(c.Key("settings-api-key"), &apiKey).Width(settingsAPIKeyWidth).Height(settingsControlH).
+				PaddingX(mui.Space(2)).Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
+				TextColor(t.Text).Label(words.apiKey).Tooltip(words.apiKeyTooltip).
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			mui.Control.Apply(field)
+			if !w.settingsWindow.revealAPIKey {
+				field.Password()
+			}
+			// The board validates on blur: while the field has the focus the
+			// message stays neutral, and a stored key that is wrong shows its
+			// message as soon as the pane opens. An empty key stays neutral.
+			invalidKey = !field.Focused() && apiKey != "" && !validAPIKey(apiKey)
+			if field.Changed() {
+				key := strings.TrimSpace(apiKey)
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.APIKey == key {
+						return false
+					}
+					s.APIKey = key
+					return true
+				})
+			}
+			revealLabel := words.revealAPIKey
+			revealGlyph := settingsIconEye
+			if w.settingsWindow.revealAPIKey {
+				revealLabel = words.hideAPIKey
+				revealGlyph = settingsIconEyeOff
+			}
+			w.settingsButton(c, t, "settings-reveal-key", "", revealGlyph, settingsButtonSecondary, true, revealLabel, func() {
+				w.settingsWindow.revealAPIKey = !w.settingsWindow.revealAPIKey
+				w.refreshSettingsWindow()
+			})
+		})
+		if invalidKey {
+			w.settingsHelper(c, t, words.invalidAPIKey, true)
+			return
+		}
+		w.settingsHelper(c, t, words.apiKeyHelper, false)
+	})
+
+	w.settingsDivider(c, t)
+
+	w.settingsSectionHeader(c, t, "AI")
 	active := settings.AI.ActiveProvider()
 	providers := []core.AIProviderID{core.AIProviderOpenCodeGo, core.AIProviderDeepSeek}
 	selected := 0

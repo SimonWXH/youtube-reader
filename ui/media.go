@@ -153,19 +153,29 @@ func mediaTile(c *ui.Context, tokens Tokens, url, title string, size, radius flo
 	})
 }
 
-// ArticleThumbnailSize is the frame an article row reserves for its lead
-// picture, so rows without one keep the same text alignment.
+// ArticleThumbnailSize is the frame an article row reserves at its trailing
+// edge for the article picture, so rows without one keep the same text alignment.
 const (
 	ArticleThumbnailWidth  float32 = 72
 	ArticleThumbnailHeight float32 = 48
 )
 
-// ArticleThumbnail draws an article's own lead picture when it loads, and the
+// articleImageLabel names an article's thumbnail for assistive technology.
+func articleImageLabel(locale, title string) string {
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		return "文章配图：" + title
+	}
+	return "Article image: " + title
+}
+
+// ArticleThumbnail draws an article's own picture when it loads, and the
 // feed's icon (or its generated geometric fallback) when the article has no
 // picture or the picture cannot be loaded. The caller passes the feed's URL,
-// stable id and display name so the fallback matches the sidebar row.
-func ArticleThumbnail(c *ui.Context, tokens Tokens, heroURL, avatarURL, seed, title string, w, h float32) ui.Element {
-	frame := ui.Box(c).Size(w, h).Radius(RadiusControl).Clip().Background(tokens.SurfaceAlt)
+// stable id and display name so the fallback matches the sidebar row, plus
+// the article title for the frame's accessible name.
+func ArticleThumbnail(c *ui.Context, tokens Tokens, heroURL, avatarURL, seed, feedName, articleTitle string, w, h float32) ui.Element {
+	frame := ui.Box(c).Size(w, h).Radius(RadiusControl).Clip().Background(tokens.SurfaceAlt).
+		Role(ui.RoleImage).Label(articleImageLabel(c.Locale(), articleTitle))
 	if strings.TrimSpace(heroURL) != "" {
 		opts := netimage.Options{MaxSide: int(w * 2)}
 		if src, _ := netimage.Load(c, heroURL, opts); src != nil {
@@ -176,7 +186,7 @@ func ArticleThumbnail(c *ui.Context, tokens Tokens, heroURL, avatarURL, seed, ti
 		}
 	}
 	frame.Center().Children(func() {
-		FeedIconSeeded(c, tokens, avatarURL, seed, title, 24)
+		FeedIconSeeded(c, tokens, avatarURL, seed, feedName, 24)
 	})
 	return frame
 }
