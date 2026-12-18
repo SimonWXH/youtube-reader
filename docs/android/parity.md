@@ -3,7 +3,7 @@
 This document is the platform-independent behavioral specification for the native Android client (`Kotlin + Jetpack Compose`). It is derived directly from the macOS Go/MyGo implementation in `core/` and the root application files.
 
 > **Scope & Design Boundary**
-> - **Workspaces**: `Videos`, `RSS` and `Read Later` (`稍后读`) are functional in the four-tab floating bottom bar; `WeRead` (`微信读书`) remains a placeholder destination until a later phase.
+> - **Workspaces**: `Videos`, `RSS`, `Read Later` (`稍后读`) and `WeRead` (`微信读书`) are functional in the four-tab floating bottom bar.
 > - **v1 Form Factor**: Phone only.
 > - **v1 Sync**: Both platforms share only `youtube-reader-sync.json` via a user-selected SAF directory on Android.
 > - **No Visual Spec**: Visual tokens, M3E styling, spacing, and component appearance are out of scope here.
@@ -142,6 +142,7 @@ This document is the platform-independent behavioral specification for the nativ
   - RSS `RSSGroupOrder` and `RSSUngroupedOrder` are local-only in `Settings`, plus `rss_groups.sort_order` in SQLite (`app_rss.go:406-417,644-650`, `core/rss_store.go:254-268`).
 - [ ] **Android delta**: Phone UI replaces pointer drag-and-drop with touch long-press drag reorder and a "Move to Group" bottom sheet/menu, preserving the same single-group membership, sorting, and order persistence rules.
 - [x] **Android: single-group membership from the source sheet**: A feed moves into at most one group through the sheet's group menu, which removes it from its previous group and adds it to the chosen one by publishing both `rss.groups` records.
+- [x] **Android: WeRead four tabs and one-time font folder authorization (phase four)**: `WereadScreen` ports the macOS Today / Review / Shelf with book detail / Stats pages (reading duration, daily reading bars, top books, category preference, highlights, thoughts, reviews, popular highlights, local notes) using the web-cookie sync endpoints, local cache and non-backed-up cookie storage; expired cookies prompt for a fresh cookie while keeping the cached shelf. `SettingsScreen` asks for the font folder once through the system folder picker, keeps the persisted folder grant for rescans, copies `.ttf`/`.otf` files into app storage and feeds the same reading-font injection as the bundled Geist default.
 
 ---
 
