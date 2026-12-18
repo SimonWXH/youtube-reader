@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,6 +46,7 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalToggleButton
 import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -463,14 +465,49 @@ fun ArticleDetailScreen(
                             TranslationDisplayMode.BILINGUAL to stringResource(R.string.ai_mode_bilingual),
                             TranslationDisplayMode.TRANSLATED_ONLY to stringResource(R.string.ai_mode_translated),
                         )
+                        val leadingShapes = ButtonGroupDefaults.connectedLeadingButtonShapes()
+                        val middleShapes = ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        val trailingShapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
                         ButtonGroup(
                             overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
+                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 12.dp),
                         ) {
-                            modes.forEach { (mode, label) ->
-                                toggleableItem(
-                                    checked = translationMode == mode,
-                                    label = label,
-                                    onCheckedChange = { checked -> if (checked) translationMode = mode },
+                            modes.forEachIndexed { index, (mode, label) ->
+                                val shapes = when (index) {
+                                    0 -> leadingShapes
+                                    modes.lastIndex -> trailingShapes
+                                    else -> middleShapes
+                                }
+                                customItem(
+                                    buttonGroupContent = {
+                                        FilledTonalToggleButton(
+                                            checked = translationMode == mode,
+                                            onCheckedChange = { checked -> if (checked) translationMode = mode },
+                                            shapes = shapes,
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.labelLarge,
+                                            )
+                                        }
+                                    },
+                                    menuContent = { menuState ->
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text(label) },
+                                            onClick = {
+                                                translationMode = mode
+                                                menuState.dismiss()
+                                            },
+                                        )
+                                    },
                                 )
                             }
                         }
@@ -776,7 +813,6 @@ fun ArticleDetailScreen(
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                BottomSheetDefaults.DragHandle(modifier = Modifier.align(Alignment.CenterHorizontally))
                 Text(stringResource(R.string.reading_typography), style = MaterialTheme.typography.titleMedium)
 
                 Row(
@@ -871,8 +907,6 @@ fun ArticleDetailScreen(
     if (showChapters) {
         ModalBottomSheet(onDismissRequest = { showChapters = false }) {
             Column(Modifier.fillMaxWidth().padding(24.dp)) {
-                BottomSheetDefaults.DragHandle()
-                Spacer(Modifier.height(12.dp))
                 Text(stringResource(R.string.action_chapters), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(12.dp))
                 val headings = Regex("<h[1-3][^>]*>(.*?)</h[1-3]>", RegexOption.IGNORE_CASE)
@@ -900,8 +934,6 @@ fun ArticleDetailScreen(
             sheetState = rememberModalBottomSheetState(),
         ) {
             Column(Modifier.fillMaxWidth().padding(24.dp)) {
-                BottomSheetDefaults.DragHandle()
-                Spacer(Modifier.height(12.dp))
                 if (feedTextAvailable && extractedTextAvailable) {
                     androidx.compose.material3.ListItem(
                         onClick = { preferFeedText = !preferFeedText },
