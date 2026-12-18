@@ -43,9 +43,22 @@ type App struct {
 	// currently selected book, and its notes. ReloadWeread refreshes them.
 	WereadBooks          []core.WereadBook
 	WereadSelectedBookID string
-	WereadTab            string // "shelf" | "favorites" | "stats"
-	WereadSyncBlocked    bool   // the sync button was pressed without an approved key
+	WereadTab            string // "today" | "review" | "shelf" | "stats"
+	WereadSyncBlocked    bool   // kept for older callers; sync now uses a saved web cookie
 	WereadLastSyncedAt   int64
+	// Web-cookie login state and derived data. The cookie itself lives only in
+	// the local store and is never copied onto these fields.
+	WereadLoggedIn          bool
+	WereadSyncing           bool
+	WereadSyncError         string
+	WereadSyncNotice        string
+	WereadReadDays          []core.WereadReadingDay
+	WereadAllNotes          []core.WereadNote
+	WereadPopularHighlights []core.WereadPopularHighlight
+	WereadDetailOpen        bool
+	WereadDetailTab         string // "highlights" | "thoughts" | "popular" | "reviews"
+	WereadStatsRange        string // "week" | "month" | "year" | "all"
+	WereadReviewDay         int    // YYYYMMDD selected in the review calendar; 0 means today
 
 	// RSSArticles holds article summaries in memory; full article bodies are paged on demand via SelectedRSSArticle.
 	RSSArticles          []core.RSSArticle
@@ -56,6 +69,10 @@ type App struct {
 	// newest first; page bodies load on demand when an item opens.
 	ReadLaterItems      []core.ReadLaterItem
 	SelectedReadLaterID string
+	// ReadLaterHighlights holds live highlights grouped by saved page id,
+	// loaded beside the items so a reader frame draws and syncs them without
+	// a query per frame.
+	ReadLaterHighlights map[string][]core.ReadLaterHighlight
 
 	// aiClient is the shared provider client for summaries and translations.
 	// It holds no keys: each request reads the active settings snapshot, so a

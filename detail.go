@@ -250,7 +250,7 @@ func (w *Window) view(c *ui.Context) {
 	// Read Later is a two-column reading workspace of its own (list and
 	// reader) beside the rail, with no library sidebar; the other workspaces
 	// keep the sidebar column the toggle folds away.
-	showSidebar := !w.sidebarHidden && w.activeWorkspaceName() != WorkspaceReadLater
+	showSidebar := !w.sidebarHidden && w.activeWorkspaceName() != WorkspaceReadLater && w.activeWorkspaceName() != WorkspaceWeChatNotes
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		// Zone A hook: a folded sidebar has no column, split or grip.
 		layoutSidebar := sidebar

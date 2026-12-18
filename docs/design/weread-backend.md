@@ -26,3 +26,10 @@
 - macOS 微信读书页基础呈现（YOR-59）：书架/收藏/统计三页与按书笔记列表；同步入口先做手动按钮，启动自动同步待定。
 - 真实 key 抓取链路验证（YOR-60）：由上层获批注入 key 后调用已实现的抓取层，核对落库与界面。
 - 跨端同步段（sync.json weread 元数据）。
+
+## 第三阶段更新（YOR-87，2026-12-18）
+
+- 船长确认数据源改为 `web_cookie`（网页版 Cookie 登录），同时保留既有官方接口解析与数据（`core/weread_parse.go`、`core/weread_fetch.go` 不删除）。
+- 新增 `core/weread_web.go` 与 `core/weread_web_store.go`：通过 `https://weread.qq.com` 的 Cookie 接口同步书架（`/web/shelf/sync`，分类取主分类）、有笔记书籍（`/api/user/notebook`）、逐书阅读时长与每日明细（`/web/book/readinfo`）、划线（`/web/book/bookmarklist`）、想法（`/web/review/list`）与热门划线（`/web/book/bestbookmarks`）。
+- Cookie 只保存于本机 SQLite `meta`（`weread_web_cookie`），不写入仓库、日志、fixture 或同步文件；测试只用假 Cookie 与 `httptest`。过期（`errcode -2012/-2010`）返回 `ErrWereadCookieExpired`，不改动已存数据。
+- macOS 界面按船长确认版（YOR-84 预览）重做为「今日 / 回顾 / 书架（含书籍详情）/ 统计」四标签 + 网页版 Cookie 登录面板；`WereadTab` 取值改为 `today | review | shelf | stats`。

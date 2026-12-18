@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"strings"
@@ -38,10 +39,89 @@ func (a *App) ReloadReadLater() error {
 		return err
 	}
 	a.ReadLaterItems = items
+	highlights, err := a.Store.ListReadLaterHighlights(context.Background(), "")
+	if err != nil {
+		return err
+	}
+	grouped := make(map[string][]core.ReadLaterHighlight)
+	for _, h := range highlights {
+		grouped[h.ItemID] = append(grouped[h.ItemID], h)
+	}
+	a.ReadLaterHighlights = grouped
 	if a.SelectedReadLaterID != "" && a.ReadLaterItemByID(a.SelectedReadLaterID) == nil {
 		a.SelectedReadLaterID = ""
 	}
 	return nil
+}
+
+// ReadLaterHighlightsFor returns the live highlights of one saved page in the
+// order they were made.
+func (a *App) ReadLaterHighlightsFor(itemID string) []core.ReadLaterHighlight {
+	if a.ReadLaterHighlights == nil {
+		return nil
+	}
+	return append([]core.ReadLaterHighlight(nil), a.ReadLaterHighlights[itemID]...)
+}
+
+// SaveReadLaterHighlight stores one selection on a saved page, publishes it to
+// the shared sync file and returns the stored record. The item must still be
+// live: a deleted page cannot gain highlights.
+func (a *App) SaveReadLaterHighlight(itemID string, ranges []core.ReadLaterHighlightRange, quote, color string) (*core.ReadLaterHighlight, error) {
+	if a.Store == nil {
+		return nil, errors.New("store not initialized")
+	}
+	item := a.ReadLaterItemByID(itemID)
+	if item == nil {
+		return nil, fmt.Errorf("read-later item %q not found", itemID)
+	}
+	now := a.clockNow().UnixMilli()
+	h, ok := core.NewReadLaterHighlight(itemID, ranges, quote, color, now)
+	if !ok {
+		return nil, errors.New("select some text to highlight")
+	}
+	if err := a.Store.SaveReadLaterHighlight(context.Background(), h); err != nil {
+		return nil, err
+	}
+	if err := a.ReloadReadLater(); err != nil {
+		return nil, err
+	}
+	a.publishReadLaterHighlight(h)
+	return &h, nil
+}
+
+// DeleteReadLaterHighlight removes one highlight and publishes its tombstone.
+func (a *App) DeleteReadLaterHighlight(id string) error {
+	if a.Store == nil {
+		return errors.New("store not initialized")
+	}
+	deleted, err := a.Store.DeleteReadLaterHighlight(context.Background(), id, a.clockNow().UnixMilli())
+	if err != nil {
+		return err
+	}
+	if deleted == nil {
+		return fmt.Errorf("highlight %q not found", id)
+	}
+	if err := a.ReloadReadLater(); err != nil {
+		return err
+	}
+	a.publishReadLaterHighlight(*deleted)
+	return nil
+}
+
+// publishReadLaterHighlight writes one highlight (or its tombstone) into the
+// shared sync file beside the page metadata.
+func (a *App) publishReadLaterHighlight(h core.ReadLaterHighlight) {
+	if a.settingsSnapshot().SyncPath == "" {
+		return
+	}
+	if a.Sync.ReadLater == nil {
+		rl := core.NewReadLaterSyncState()
+		a.Sync.ReadLater = &rl
+	}
+	a.Sync.ReadLater.PublishHighlight(h)
+	if err := a.SaveSync(); err != nil {
+		log.Printf("publish read-later highlight: %v", err)
+	}
 }
 
 // ReadLaterItemByID returns one live saved page, or nil.
@@ -203,6 +283,13 @@ func (a *App) DeleteReadLaterItem(id string) error {
 		return err
 	}
 	_ = a.Store.DeleteAISummary(ctx, aiSourceReadLater, id)
+	tombstones, err := a.Store.DeleteReadLaterHighlightsForItem(ctx, id, now)
+	if err != nil {
+		return err
+	}
+	for _, h := range tombstones {
+		a.publishReadLaterHighlight(h)
+	}
 	if err := a.ReloadReadLater(); err != nil {
 		return err
 	}
@@ -252,6 +339,17 @@ func readLaterDisplayDate(raw string, now time.Time) string {
 // manual source and selects it. The page body is fetched when the reader
 // opens the item, which also fills in the real title.
 func (a *App) AddReadLaterLink(rawURL string) (*core.ReadLaterItem, error) {
+	return a.addReadLaterLink(rawURL, "")
+}
+
+// AddReadLaterLinkFromExtension saves a page sent by the browser extension.
+// A title the extension supplies gives the page its name before the reader
+// opens it; an empty one falls back to the host as a pasted link does.
+func (a *App) AddReadLaterLinkFromExtension(rawURL, title string) (*core.ReadLaterItem, error) {
+	return a.addReadLaterLink(rawURL, title)
+}
+
+func (a *App) addReadLaterLink(rawURL, title string) (*core.ReadLaterItem, error) {
 	if a.Store == nil {
 		return nil, errors.New("store not initialized")
 	}
@@ -260,7 +358,11 @@ func (a *App) AddReadLaterLink(rawURL string) (*core.ReadLaterItem, error) {
 		return nil, errors.New("enter a web address")
 	}
 	now := a.clockNow().UnixMilli()
-	item, ok := core.NewReadLaterItem(raw, readLaterHost(raw), core.ReadLaterSourceManual, "", now)
+	savedTitle := strings.TrimSpace(title)
+	if savedTitle == "" {
+		savedTitle = readLaterHost(raw)
+	}
+	item, ok := core.NewReadLaterItem(raw, savedTitle, core.ReadLaterSourceManual, "", now)
 	if !ok {
 		return nil, errors.New("enter a valid http or https web address")
 	}

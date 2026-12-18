@@ -70,8 +70,6 @@ func (w *Window) sidebar(c *ui.Context, t mui.Tokens) {
 			w.rssSidebar(c, t, sidebar)
 		case WorkspaceReadLater:
 			w.readLaterSidebar(c, t)
-		case WorkspaceWeChatNotes:
-			w.wechatNotesSidebar(c, t)
 		default:
 			w.videosSidebar(c, t, sidebar)
 		}

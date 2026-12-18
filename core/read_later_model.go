@@ -3,6 +3,7 @@ package core
 import (
 	"crypto/sha256"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -124,16 +125,133 @@ func (i ReadLaterItem) ApplyDelete(now int64) ReadLaterItem {
 	return out
 }
 
-// ReadLaterSyncState is the lightweight cross-device metadata for saved items.
-// It deliberately has no read, archive or body fields.
+// ReadLaterHighlightRange is one selected passage inside a saved page's
+// extracted body: a rune range of one block's display text. Offsets are runes,
+// not bytes or pixels, so a font-size or window change re-renders the same
+// passage on the same sentence without re-anchoring it.
+type ReadLaterHighlightRange struct {
+	Block int `json:"block"`
+	Start int `json:"start"`
+	End   int `json:"end"`
+}
+
+// ReadLaterHighlight is one saved highlight on a saved page. Several ranges
+// share one highlight when the reader selected across paragraphs. The record
+// is synchronized to phones beside the page metadata; the page body itself
+// stays local and the ranges are resolved against it on each device.
+type ReadLaterHighlight struct {
+	ID        string                    `json:"id"`
+	ItemID    string                    `json:"itemId"`
+	Ranges    []ReadLaterHighlightRange `json:"ranges"`
+	Quote     string                    `json:"quote,omitempty"`
+	Color     string                    `json:"color,omitempty"`
+	CreatedAt int64                     `json:"createdAt"`
+	UpdatedAt int64                     `json:"updatedAt"`
+	Deleted   bool                      `json:"deleted,omitempty"`
+	DeletedAt int64                     `json:"deletedAt,omitempty"`
+}
+
+// SyncRecord drops nothing a peer needs to draw the highlight: its item,
+// ranges, quote, colour and tombstone stamp.
+func (h ReadLaterHighlight) SyncRecord() ReadLaterHighlight {
+	out := h
+	out.Ranges = append([]ReadLaterHighlightRange(nil), h.Ranges...)
+	return out
+}
+
+// NormalizeReadLaterHighlightRanges sorts and merges ranges, dropping empty or
+// negative ones, so the same selection always produces the same record.
+func NormalizeReadLaterHighlightRanges(ranges []ReadLaterHighlightRange) []ReadLaterHighlightRange {
+	clean := make([]ReadLaterHighlightRange, 0, len(ranges))
+	for _, r := range ranges {
+		if r.Block < 0 || r.Start < 0 || r.End <= r.Start {
+			continue
+		}
+		clean = append(clean, r)
+	}
+	sort.Slice(clean, func(i, j int) bool {
+		if clean[i].Block != clean[j].Block {
+			return clean[i].Block < clean[j].Block
+		}
+		return clean[i].Start < clean[j].Start
+	})
+	out := make([]ReadLaterHighlightRange, 0, len(clean))
+	for _, r := range clean {
+		if len(out) > 0 {
+			last := &out[len(out)-1]
+			if last.Block == r.Block && r.Start <= last.End {
+				if r.End > last.End {
+					last.End = r.End
+				}
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// NewReadLaterHighlight builds a highlight for one saved page. Its ID is the
+// hash of the item and normalized ranges, so saving the same selection twice
+// updates one row instead of stacking duplicates.
+func NewReadLaterHighlight(itemID string, ranges []ReadLaterHighlightRange, quote, color string, now int64) (ReadLaterHighlight, bool) {
+	itemID = strings.TrimSpace(itemID)
+	ranges = NormalizeReadLaterHighlightRanges(ranges)
+	if itemID == "" || len(ranges) == 0 {
+		return ReadLaterHighlight{}, false
+	}
+	if now <= 0 {
+		now = time.Now().UnixMilli()
+	}
+	color = strings.TrimSpace(color)
+	if color == "" {
+		color = "yellow"
+	}
+	var b strings.Builder
+	b.WriteString(itemID)
+	for _, r := range ranges {
+		fmt.Fprintf(&b, "|%d:%d-%d", r.Block, r.Start, r.End)
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return ReadLaterHighlight{
+		ID:        fmt.Sprintf("hl:%x", sum[:8]),
+		ItemID:    itemID,
+		Ranges:    ranges,
+		Quote:     strings.TrimSpace(quote),
+		Color:     color,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}, true
+}
+
+// ApplyDelete returns a tombstone copy for a removed highlight.
+func (h ReadLaterHighlight) ApplyDelete(now int64) ReadLaterHighlight {
+	out := h
+	out.Deleted = true
+	out.UpdatedAt = max(now, h.UpdatedAt)
+	if h.DeletedAt != 0 {
+		out.DeletedAt = min(h.DeletedAt, out.UpdatedAt)
+	} else {
+		out.DeletedAt = out.UpdatedAt
+	}
+	return out
+}
+
+// ReadLaterSyncState is the lightweight cross-device metadata for saved items
+// and their highlights. It deliberately has no read, archive or body fields.
 type ReadLaterSyncState struct {
-	SchemaVersion int                      `json:"schemaVersion"`
-	UpdatedAt     int64                    `json:"updatedAt,omitempty"`
-	Items         map[string]ReadLaterItem `json:"items,omitempty"`
+	SchemaVersion int                           `json:"schemaVersion"`
+	UpdatedAt     int64                         `json:"updatedAt,omitempty"`
+	Items         map[string]ReadLaterItem      `json:"items,omitempty"`
+	Highlights    map[string]ReadLaterHighlight `json:"highlights,omitempty"`
 }
 
 func NewReadLaterSyncState() ReadLaterSyncState {
-	return ReadLaterSyncState{SchemaVersion: 1, Items: make(map[string]ReadLaterItem)}
+	return ReadLaterSyncState{
+		SchemaVersion: 1,
+		Items:         make(map[string]ReadLaterItem),
+		Highlights:    make(map[string]ReadLaterHighlight),
+	}
 }
 
 // Normalize initializes maps an older or hand-edited sync file left out.
@@ -143,6 +261,9 @@ func (s *ReadLaterSyncState) Normalize() {
 	}
 	if s.Items == nil {
 		s.Items = make(map[string]ReadLaterItem)
+	}
+	if s.Highlights == nil {
+		s.Highlights = make(map[string]ReadLaterHighlight)
 	}
 }
 
@@ -177,11 +298,40 @@ func MergeReadLaterSync(states ...ReadLaterSyncState) ReadLaterSyncState {
 				merged.Items[id] = item.SyncRecord()
 			}
 		}
+		for id, hl := range s.Highlights {
+			old, exists := merged.Highlights[id]
+			if !exists || readLaterHighlightWins(hl, old) {
+				merged.Highlights[id] = hl.SyncRecord()
+			}
+		}
 	}
 	return merged
 }
 
+// PublishHighlight records one highlight's metadata under its id, using the
+// same last-write and tombstone rules as saved pages.
+func (s *ReadLaterSyncState) PublishHighlight(h ReadLaterHighlight) bool {
+	s.Normalize()
+	rec := h.SyncRecord()
+	old, exists := s.Highlights[rec.ID]
+	if exists && !readLaterHighlightWins(rec, old) {
+		return false
+	}
+	s.Highlights[rec.ID] = rec
+	if rec.UpdatedAt > s.UpdatedAt {
+		s.UpdatedAt = rec.UpdatedAt
+	}
+	return true
+}
+
 func readLaterRecordWins(incoming, existing ReadLaterItem) bool {
+	if incoming.UpdatedAt != existing.UpdatedAt {
+		return incoming.UpdatedAt > existing.UpdatedAt
+	}
+	return incoming.Deleted && !existing.Deleted
+}
+
+func readLaterHighlightWins(incoming, existing ReadLaterHighlight) bool {
 	if incoming.UpdatedAt != existing.UpdatedAt {
 		return incoming.UpdatedAt > existing.UpdatedAt
 	}

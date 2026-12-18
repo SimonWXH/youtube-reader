@@ -30,6 +30,14 @@ type WereadBook struct {
 	BookmarkCount   int    `json:"bookmarkCount"`
 	Sort            int64  `json:"sort,omitempty"` // last-note time, the notebooks paging cursor
 	UpdatedAt       int64  `json:"updatedAt"`
+
+	// Filled by the web-cookie source: bookshelf classification and reading
+	// time from the read-info endpoint.
+	Category     string `json:"category,omitempty"`
+	ReadingTime  int64  `json:"readingTime,omitempty"` // seconds
+	TotalReadDay int    `json:"totalReadDay,omitempty"`
+	Finished     bool   `json:"finished,omitempty"`
+	LastReadDate int64  `json:"lastReadDate,omitempty"` // YYYYMMDD in the reader's local time
 }
 
 // TotalNoteCount is the Skill's statistics figure for this book. Thoughts on

@@ -1,0 +1,788 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The web-cookie source talks to the same public endpoints the web reader
+// uses. Tests override these two package variables with an httptest server;
+// production keeps weread.qq.com.
+var (
+	wereadWebBaseURL    = "https://weread.qq.com"
+	wereadWebHTTPClient = &http.Client{Timeout: 30 * time.Second}
+)
+
+const (
+	wereadWebUserAgent       = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
+	wereadWebMaxReplyBytes   = 8 << 20
+	wereadCookieDetailLimit  = 60
+	wereadCookieConcurrency  = 4
+	wereadCookieMaxDayReads  = 100000
+	wereadPopularDefaultSize = 20
+)
+
+// ErrWereadCookieExpired reports a rejected or expired web cookie so the UI
+// can ask the reader to sign in again instead of showing a generic failure.
+var ErrWereadCookieExpired = errors.New("weread cookie expired")
+
+// SetWereadWebEndpoint points the web-cookie source at another base URL and
+// HTTP client, for tests and local proxies. The returned function restores
+// the production endpoint.
+func SetWereadWebEndpoint(baseURL string, client *http.Client) func() {
+	oldURL, oldClient := wereadWebBaseURL, wereadWebHTTPClient
+	if baseURL != "" {
+		wereadWebBaseURL = baseURL
+	}
+	if client != nil {
+		wereadWebHTTPClient = client
+	}
+	return func() {
+		wereadWebBaseURL = oldURL
+		wereadWebHTTPClient = oldClient
+	}
+}
+
+// WereadPopularHighlight is one book-wide popular highlight (what many
+// readers marked), separate from the reader's own highlights.
+type WereadPopularHighlight struct {
+	ID           string `json:"id"`
+	BookID       string `json:"bookId"`
+	ChapterUID   string `json:"chapterUid,omitempty"`
+	ChapterTitle string `json:"chapterTitle,omitempty"`
+	MarkText     string `json:"markText"`
+	TotalCount   int    `json:"totalCount"`
+	Range        string `json:"range,omitempty"`
+	UpdatedAt    int64  `json:"updatedAt,omitempty"`
+}
+
+type wereadWebClient struct {
+	baseURL string
+	client  *http.Client
+	cookie  string
+}
+
+func newWereadWebClient(cookie string) *wereadWebClient {
+	return &wereadWebClient{
+		baseURL: strings.TrimRight(wereadWebBaseURL, "/"),
+		client:  wereadWebHTTPClient,
+		cookie:  strings.TrimSpace(cookie),
+	}
+}
+
+func (c *wereadWebClient) get(ctx context.Context, path string, query url.Values) ([]byte, error) {
+	target := c.baseURL + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, fmt.Errorf("weread web request %s: %w", path, err)
+	}
+	req.Header.Set("Cookie", c.cookie)
+	req.Header.Set("User-Agent", wereadWebUserAgent)
+	req.Header.Set("Accept", "application/json, text/plain, */*")
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+	req.Header.Set("Referer", c.baseURL+"/")
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("weread web %s: %w", path, err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, wereadWebMaxReplyBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("weread web read %s: %w", path, err)
+	}
+	if len(raw) > wereadWebMaxReplyBytes {
+		return nil, fmt.Errorf("weread web reply %s exceeds %d bytes", path, wereadWebMaxReplyBytes)
+	}
+	var envelope struct {
+		ErrCode      int    `json:"errcode"`
+		ErrCodeCamel int    `json:"errCode"`
+		ErrMsg       string `json:"errmsg"`
+		ErrMsgCamel  string `json:"errMsg"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err == nil {
+		code := envelope.ErrCode
+		if code == 0 {
+			code = envelope.ErrCodeCamel
+		}
+		if code != 0 {
+			if code == -2012 || code == -2010 {
+				return nil, fmt.Errorf("%w: errcode=%d", ErrWereadCookieExpired, code)
+			}
+			msg := envelope.ErrMsg
+			if msg == "" {
+				msg = envelope.ErrMsgCamel
+			}
+			return nil, fmt.Errorf("weread web %s errcode=%d errmsg=%s", path, code, clipWereadErrMsg(msg))
+		}
+	}
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, fmt.Errorf("%w: HTTP %d", ErrWereadCookieExpired, resp.StatusCode)
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return nil, fmt.Errorf("weread web %s returned HTTP %d", path, resp.StatusCode)
+	}
+	return raw, nil
+}
+
+// VerifyWereadCookie checks that the web cookie can read the notebook list.
+// The cookie never leaves this package except on that request's header.
+func VerifyWereadCookie(ctx context.Context, cookie string) error {
+	if strings.TrimSpace(cookie) == "" {
+		return fmt.Errorf("%w: empty cookie", ErrWereadCookieExpired)
+	}
+	raw, err := newWereadWebClient(cookie).get(ctx, "/api/user/notebook", nil)
+	if err != nil {
+		return err
+	}
+	var payload struct {
+		Books *[]json.RawMessage `json:"books"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil || payload.Books == nil {
+		return fmt.Errorf("weread web notebook reply did not include books")
+	}
+	return nil
+}
+
+// wereadFlexInt accepts JSON numbers, numeric strings and booleans so a field
+// that changes spelling between web builds still parses.
+type wereadFlexInt int64
+
+func (v *wereadFlexInt) UnmarshalJSON(data []byte) error {
+	if len(data) == 0 || string(data) == "null" {
+		*v = 0
+		return nil
+	}
+	if data[0] == '"' {
+		var s string
+		if err := json.Unmarshal(data, &s); err != nil {
+			return err
+		}
+		if s == "" || s == "null" {
+			*v = 0
+			return nil
+		}
+		var n json.Number
+		if err := json.Unmarshal([]byte(s), &n); err != nil {
+			return err
+		}
+		i, err := n.Int64()
+		if err != nil {
+			f, ferr := n.Float64()
+			if ferr != nil {
+				return err
+			}
+			i = int64(f)
+		}
+		*v = wereadFlexInt(i)
+		return nil
+	}
+	if string(data) == "true" {
+		*v = 1
+		return nil
+	}
+	if string(data) == "false" {
+		*v = 0
+		return nil
+	}
+	var n json.Number
+	if err := json.Unmarshal(data, &n); err != nil {
+		return err
+	}
+	i, err := n.Int64()
+	if err != nil {
+		f, ferr := n.Float64()
+		if ferr != nil {
+			return err
+		}
+		i = int64(f)
+	}
+	*v = wereadFlexInt(i)
+	return nil
+}
+
+type wereadShelfBookRaw struct {
+	BookID          wereadFlexString `json:"bookId"`
+	Title           string           `json:"title"`
+	Author          string           `json:"author"`
+	Cover           string           `json:"cover"`
+	Category        string           `json:"category"`
+	ReadingProgress wereadFlexInt    `json:"readingProgress"`
+	MarkedStatus    wereadFlexInt    `json:"markedStatus"`
+	FinishReading   wereadFlexInt    `json:"finishReading"`
+	Finished        wereadFlexInt    `json:"finished"`
+	ReadUpdateTime  wereadFlexInt    `json:"readUpdateTime"`
+	UpdateTime      wereadFlexInt    `json:"updateTime"`
+	Sort            wereadFlexInt    `json:"sort"`
+	Book            *struct {
+		Title  string `json:"title"`
+		Author string `json:"author"`
+		Cover  string `json:"cover"`
+	} `json:"book"`
+}
+
+type wereadShelfPayload struct {
+	Books []wereadShelfBookRaw `json:"books"`
+}
+
+// wereadPrimaryCategory keeps the first segment of the shelf's dashed
+// category path, the same primary classification the web shelf shows.
+func wereadPrimaryCategory(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	if i := strings.Index(value, "-"); i >= 0 {
+		value = value[:i]
+	}
+	return strings.TrimSpace(value)
+}
+
+// ParseWereadShelf decodes /web/shelf/sync books into local book rows. Public
+// account entries (MP_WXS_...) are skipped because they are not books.
+func ParseWereadShelf(data []byte) ([]WereadBook, error) {
+	var payload wereadShelfPayload
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil, fmt.Errorf("parse weread shelf: %w", err)
+	}
+	out := make([]WereadBook, 0, len(payload.Books))
+	for _, b := range payload.Books {
+		bookID := string(b.BookID)
+		if bookID == "" || strings.HasPrefix(bookID, "MP_WXS_") {
+			continue
+		}
+		title := b.Title
+		author := b.Author
+		cover := b.Cover
+		if b.Book != nil {
+			if title == "" {
+				title = b.Book.Title
+			}
+			if author == "" {
+				author = b.Book.Author
+			}
+			if cover == "" {
+				cover = b.Book.Cover
+			}
+		}
+		sortValue := int64(b.Sort)
+		if int64(b.ReadUpdateTime) > sortValue {
+			sortValue = int64(b.ReadUpdateTime)
+		}
+		if int64(b.UpdateTime) > sortValue {
+			sortValue = int64(b.UpdateTime)
+		}
+		finished := int64(b.FinishReading) != 0 || int64(b.Finished) != 0 || int64(b.MarkedStatus) == 1
+		out = append(out, WereadBook{
+			ID:              NewWereadBookID(bookID),
+			BookID:          bookID,
+			Title:           title,
+			Author:          author,
+			CoverURL:        cover,
+			Category:        wereadPrimaryCategory(b.Category),
+			ReadingProgress: int(b.ReadingProgress),
+			MarkedStatus:    int(b.MarkedStatus),
+			Sort:            sortValue,
+			Finished:        finished,
+		})
+	}
+	return out, nil
+}
+
+// mergeWereadBooks combines shelf rows with notebook rows: the shelf supplies
+// the full library and categories, the notebook list supplies note counts and
+// the last-note sort value. Neither source can blank a field the other has.
+func mergeWereadBooks(shelf, notebooks []WereadBook) []WereadBook {
+	byID := make(map[string]int, len(shelf)+len(notebooks))
+	out := make([]WereadBook, 0, len(shelf)+len(notebooks))
+	add := func(b WereadBook) int {
+		if b.BookID == "" {
+			return -1
+		}
+		if b.ID == "" {
+			b.ID = NewWereadBookID(b.BookID)
+		}
+		if idx, ok := byID[b.BookID]; ok {
+			cur := &out[idx]
+			if cur.Title == "" {
+				cur.Title = b.Title
+			}
+			if cur.Author == "" {
+				cur.Author = b.Author
+			}
+			if cur.CoverURL == "" {
+				cur.CoverURL = b.CoverURL
+			}
+			if cur.Category == "" {
+				cur.Category = b.Category
+			}
+			if b.ReadingProgress > cur.ReadingProgress {
+				cur.ReadingProgress = b.ReadingProgress
+			}
+			if b.MarkedStatus > cur.MarkedStatus {
+				cur.MarkedStatus = b.MarkedStatus
+			}
+			if b.NoteCount > cur.NoteCount {
+				cur.NoteCount = b.NoteCount
+			}
+			if b.ReviewCount > cur.ReviewCount {
+				cur.ReviewCount = b.ReviewCount
+			}
+			if b.BookmarkCount > cur.BookmarkCount {
+				cur.BookmarkCount = b.BookmarkCount
+			}
+			if b.Sort > cur.Sort {
+				cur.Sort = b.Sort
+			}
+			if b.ReadingTime > cur.ReadingTime {
+				cur.ReadingTime = b.ReadingTime
+			}
+			if b.TotalReadDay > cur.TotalReadDay {
+				cur.TotalReadDay = b.TotalReadDay
+			}
+			if b.LastReadDate > cur.LastReadDate {
+				cur.LastReadDate = b.LastReadDate
+			}
+			cur.Finished = cur.Finished || b.Finished
+			return idx
+		}
+		idx := len(out)
+		byID[b.BookID] = idx
+		out = append(out, b)
+		return idx
+	}
+	for _, b := range shelf {
+		add(b)
+	}
+	for _, b := range notebooks {
+		add(b)
+	}
+	return out
+}
+
+type wereadReadInfoPayload struct {
+	ReadingTime     wereadFlexInt `json:"readingTime"`
+	TotalReadDay    wereadFlexInt `json:"totalReadDay"`
+	ReadingProgress wereadFlexInt `json:"readingProgress"`
+	MarkedStatus    wereadFlexInt `json:"markedStatus"`
+	FinishedDate    wereadFlexInt `json:"finishedDate"`
+	ReadDetail      struct {
+		Data []struct {
+			ReadDate wereadFlexInt `json:"readDate"`
+			ReadTime wereadFlexInt `json:"readTime"`
+		} `json:"data"`
+	} `json:"readDetail"`
+}
+
+// wereadDayKey turns the several date spellings the read-info endpoint uses
+// into YYYYMMDD: an 8-digit date, Unix seconds or Unix milliseconds.
+func wereadDayKey(v int64) int {
+	if v >= 19000101 && v <= 29991231 {
+		return int(v)
+	}
+	var t time.Time
+	switch {
+	case v > 1e12:
+		t = time.UnixMilli(v)
+	case v > 1e9:
+		t = time.Unix(v, 0)
+	default:
+		return 0
+	}
+	return t.Year()*10000 + int(t.Month())*100 + t.Day()
+}
+
+// ParseWereadReadInfo decodes /web/book/readinfo into the book's total seconds,
+// days and per-day reading rows. The days list is bounded so a malformed
+// reply cannot grow memory without limit.
+func ParseWereadReadInfo(bookID string, data []byte) (readingTime int64, totalReadDay int, progress int, finished bool, lastReadDate int64, days []WereadReadingDay, err error) {
+	var payload wereadReadInfoPayload
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return 0, 0, 0, false, 0, nil, fmt.Errorf("parse weread read info: %w", err)
+	}
+	readingTime = int64(payload.ReadingTime)
+	totalReadDay = int(payload.TotalReadDay)
+	progress = int(payload.ReadingProgress)
+	finished = int64(payload.FinishedDate) > 0 || int64(payload.MarkedStatus) == 1
+	seen := make(map[int]bool, len(payload.ReadDetail.Data))
+	for _, row := range payload.ReadDetail.Data {
+		if len(days) >= wereadCookieMaxDayReads {
+			break
+		}
+		day := wereadDayKey(int64(row.ReadDate))
+		if day <= 0 {
+			continue
+		}
+		seconds := int64(row.ReadTime)
+		if seconds < 0 {
+			seconds = 0
+		}
+		if seen[day] {
+			for i := range days {
+				if days[i].Day == day {
+					days[i].Seconds += seconds
+					break
+				}
+			}
+		} else {
+			seen[day] = true
+			days = append(days, WereadReadingDay{BookID: bookID, Day: day, Seconds: seconds})
+		}
+		if int64(day) > lastReadDate {
+			lastReadDate = int64(day)
+		}
+	}
+	return readingTime, totalReadDay, progress, finished, lastReadDate, days, nil
+}
+
+type wereadPopularRaw struct {
+	BookmarkID   string           `json:"bookmarkId"`
+	ChapterUID   wereadFlexString `json:"chapterUid"`
+	ChapterTitle string           `json:"chapterTitle"`
+	MarkText     string           `json:"markText"`
+	TotalCount   wereadFlexInt    `json:"totalCount"`
+	Range        string           `json:"range"`
+}
+
+type wereadPopularPayload struct {
+	Items         []wereadPopularRaw `json:"items"`
+	Chapters      []wereadChapter    `json:"chapters"`
+	BestBookMarks *struct {
+		Items    []wereadPopularRaw `json:"items"`
+		Chapters []wereadChapter    `json:"chapters"`
+	} `json:"bestBookMarks"`
+}
+
+// ParseWereadPopularHighlights decodes /web/book/bestbookmarks. Both the
+// nested bestBookMarks object and a flat items array are accepted.
+func ParseWereadPopularHighlights(bookID string, data []byte, limit int) ([]WereadPopularHighlight, error) {
+	var payload wereadPopularPayload
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil, fmt.Errorf("parse weread popular highlights: %w", err)
+	}
+	rawItems := payload.Items
+	chapters := payload.Chapters
+	if payload.BestBookMarks != nil {
+		if len(payload.BestBookMarks.Items) > 0 {
+			rawItems = payload.BestBookMarks.Items
+		}
+		if len(payload.BestBookMarks.Chapters) > 0 {
+			chapters = payload.BestBookMarks.Chapters
+		}
+	}
+	chapterNames := make(map[string]string, len(chapters))
+	for _, c := range chapters {
+		chapterNames[string(c.ChapterUID)] = c.Title
+	}
+	out := make([]WereadPopularHighlight, 0, len(rawItems))
+	for i, item := range rawItems {
+		if strings.TrimSpace(item.MarkText) == "" {
+			continue
+		}
+		id := item.BookmarkID
+		if id == "" {
+			id = fmt.Sprintf("%s:%d:%s", bookID, i, item.Range)
+		}
+		title := item.ChapterTitle
+		if title == "" {
+			title = chapterNames[string(item.ChapterUID)]
+		}
+		out = append(out, WereadPopularHighlight{
+			ID:           "pop:" + bookID + ":" + id,
+			BookID:       bookID,
+			ChapterUID:   string(item.ChapterUID),
+			ChapterTitle: title,
+			MarkText:     item.MarkText,
+			TotalCount:   int(item.TotalCount),
+			Range:        item.Range,
+		})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].TotalCount == out[j].TotalCount {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].TotalCount > out[j].TotalCount
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+// FetchWereadPopularHighlights fetches and caches one book's popular
+// highlights through the web cookie source.
+func FetchWereadPopularHighlights(ctx context.Context, store *Store, cookie, bookID string, limit int) ([]WereadPopularHighlight, error) {
+	if store == nil {
+		return nil, fmt.Errorf("weread popular: nil store")
+	}
+	if strings.TrimSpace(bookID) == "" {
+		return nil, fmt.Errorf("weread popular: empty book id")
+	}
+	if limit <= 0 {
+		limit = wereadPopularDefaultSize
+	}
+	q := url.Values{}
+	q.Set("bookId", bookID)
+	q.Set("count", fmt.Sprintf("%d", limit))
+	raw, err := newWereadWebClient(cookie).get(ctx, "/web/book/bestbookmarks", q)
+	if err != nil {
+		return nil, err
+	}
+	items, err := ParseWereadPopularHighlights(bookID, raw, limit)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UnixMilli()
+	for i := range items {
+		items[i].UpdatedAt = now
+	}
+	if err := store.SaveWereadPopularHighlights(ctx, bookID, items); err != nil {
+		return nil, fmt.Errorf("weread popular store: %w", err)
+	}
+	return items, nil
+}
+
+type wereadBookDetail struct {
+	book        WereadBook
+	notes       []WereadNote
+	days        []WereadReadingDay
+	haveDetails bool
+}
+
+func (c *wereadWebClient) fetchNotebooks(ctx context.Context) ([]WereadBook, error) {
+	raw, err := c.get(ctx, "/api/user/notebook", nil)
+	if err != nil {
+		return nil, err
+	}
+	books, _, err := ParseWereadNotebooks(raw)
+	return books, err
+}
+
+func (c *wereadWebClient) fetchShelf(ctx context.Context) ([]WereadBook, error) {
+	raw, err := c.get(ctx, "/web/shelf/sync", nil)
+	if err != nil {
+		return nil, err
+	}
+	return ParseWereadShelf(raw)
+}
+
+func (c *wereadWebClient) fetchBookDetail(ctx context.Context, bookID string) (wereadBookDetail, error) {
+	var detail wereadBookDetail
+	detail.book = WereadBook{ID: NewWereadBookID(bookID), BookID: bookID}
+
+	infoQuery := url.Values{}
+	infoQuery.Set("bookId", bookID)
+	infoQuery.Set("readingDetail", "1")
+	infoQuery.Set("readingBookIndex", "1")
+	infoQuery.Set("finishedDate", "1")
+	rawInfo, err := c.get(ctx, "/web/book/readinfo", infoQuery)
+	if err != nil {
+		// A book without a read-info record still keeps its notes; only an
+		// expired sign-in stops the pass.
+		if errors.Is(err, ErrWereadCookieExpired) {
+			return detail, err
+		}
+	} else {
+		readingTime, totalReadDay, progress, finished, lastReadDate, days, parseErr := ParseWereadReadInfo(bookID, rawInfo)
+		if parseErr != nil {
+			return detail, parseErr
+		}
+		detail.book.ReadingTime = readingTime
+		detail.book.TotalReadDay = totalReadDay
+		detail.book.ReadingProgress = progress
+		detail.book.Finished = finished
+		detail.book.LastReadDate = lastReadDate
+		detail.days = days
+	}
+
+	bmQuery := url.Values{}
+	bmQuery.Set("bookId", bookID)
+	rawBookmarks, err := c.get(ctx, "/web/book/bookmarklist", bmQuery)
+	if err != nil {
+		return detail, err
+	}
+	highlights, err := ParseWereadBookmarks(bookID, rawBookmarks)
+	if err != nil {
+		return detail, err
+	}
+	detail.notes = append(detail.notes, highlights...)
+
+	var syncKey int64
+	for page := 0; page < wereadMaxPages; page++ {
+		rq := url.Values{}
+		rq.Set("bookId", bookID)
+		rq.Set("listType", "11")
+		rq.Set("mine", "1")
+		rq.Set("count", "100")
+		rq.Set("listMode", "2")
+		rq.Set("maxIdx", "0")
+		rq.Set("synckey", fmt.Sprintf("%d", syncKey))
+		rawReviews, err := c.get(ctx, "/web/review/list", rq)
+		if err != nil {
+			return detail, err
+		}
+		pageNotes, hasMore, nextKey, err := ParseWereadReviews(bookID, rawReviews)
+		if err != nil {
+			return detail, err
+		}
+		detail.notes = append(detail.notes, pageNotes...)
+		if !hasMore {
+			break
+		}
+		if page > 0 && nextKey == syncKey {
+			return detail, fmt.Errorf("weread web reviews synckey stuck at %d for %s", syncKey, bookID)
+		}
+		syncKey = nextKey
+	}
+	detail.notes = dedupWereadNotes(detail.notes)
+	detail.haveDetails = true
+	return detail, nil
+}
+
+// FetchAndStoreWereadCookie syncs the shelf, notebooks and recent books'
+// highlights, thoughts, reading time and daily reading records through the
+// web cookie source. detailLimit limits how many recently read books get the
+// per-book detail calls; zero uses wereadCookieDetailLimit and a negative
+// limit fetches every book. Every request must succeed before anything is
+// saved, so a failed pass leaves the offline shelf intact.
+func FetchAndStoreWereadCookie(ctx context.Context, store *Store, cookie string, detailLimit int) (WereadFetchResult, error) {
+	var zero WereadFetchResult
+	if store == nil {
+		return zero, fmt.Errorf("weread web fetch: nil store")
+	}
+	if strings.TrimSpace(cookie) == "" {
+		return zero, fmt.Errorf("%w: empty cookie", ErrWereadCookieExpired)
+	}
+	client := newWereadWebClient(cookie)
+	notebooks, err := client.fetchNotebooks(ctx)
+	if err != nil {
+		return zero, fmt.Errorf("weread web notebooks: %w", err)
+	}
+	shelf, err := client.fetchShelf(ctx)
+	if err != nil {
+		return zero, fmt.Errorf("weread web shelf: %w", err)
+	}
+	books := mergeWereadBooks(shelf, notebooks)
+	if len(books) == 0 {
+		if err := store.TouchWereadSync(ctx); err != nil {
+			return zero, fmt.Errorf("weread store sync stamp: %w", err)
+		}
+		return zero, nil
+	}
+	if detailLimit == 0 {
+		detailLimit = wereadCookieDetailLimit
+	}
+	order := make([]int, len(books))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := books[order[i]], books[order[j]]
+		if a.Sort == b.Sort {
+			return a.BookID < b.BookID
+		}
+		return a.Sort > b.Sort
+	})
+	if detailLimit > 0 && len(order) > detailLimit {
+		order = order[:detailLimit]
+	}
+
+	details := make([]wereadBookDetail, len(order))
+	errs := make([]error, len(order))
+	sem := make(chan struct{}, wereadCookieConcurrency)
+	var wg sync.WaitGroup
+	var cancelOnce sync.Once
+	workCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	for pos, idx := range order {
+		pos, idx := pos, idx
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			d, err := client.fetchBookDetail(workCtx, books[idx].BookID)
+			details[pos] = d
+			errs[pos] = err
+			if err != nil {
+				cancelOnce.Do(cancel)
+			}
+		}()
+	}
+	wg.Wait()
+	var notes []WereadNote
+	var days []WereadReadingDay
+	for pos, idx := range order {
+		if errs[pos] != nil {
+			return zero, fmt.Errorf("weread web detail for %s: %w", books[idx].BookID, errs[pos])
+		}
+		d := details[pos]
+		if !d.haveDetails {
+			continue
+		}
+		b := &books[idx]
+		if d.book.ReadingTime > b.ReadingTime {
+			b.ReadingTime = d.book.ReadingTime
+		}
+		if d.book.TotalReadDay > b.TotalReadDay {
+			b.TotalReadDay = d.book.TotalReadDay
+		}
+		if d.book.ReadingProgress > b.ReadingProgress {
+			b.ReadingProgress = d.book.ReadingProgress
+		}
+		if d.book.LastReadDate > b.LastReadDate {
+			b.LastReadDate = d.book.LastReadDate
+		}
+		b.Finished = b.Finished || d.book.Finished
+		notes = append(notes, d.notes...)
+		days = append(days, d.days...)
+	}
+	notes = dedupWereadNotes(notes)
+
+	stamp := time.Now().UnixMilli()
+	for i := range books {
+		if books[i].UpdatedAt == 0 {
+			books[i].UpdatedAt = stamp
+		}
+	}
+	for i := range notes {
+		if notes[i].UpdatedAt == 0 {
+			notes[i].UpdatedAt = stamp
+		}
+	}
+	if err := store.SaveWereadBooks(ctx, books); err != nil {
+		return zero, fmt.Errorf("weread store books: %w", err)
+	}
+	if err := store.SaveWereadNotes(ctx, notes); err != nil {
+		return zero, fmt.Errorf("weread store notes: %w", err)
+	}
+	if err := store.SaveWereadReadingDays(ctx, days); err != nil {
+		return zero, fmt.Errorf("weread store reading days: %w", err)
+	}
+	if err := store.TouchWereadSync(ctx); err != nil {
+		return zero, fmt.Errorf("weread store sync stamp: %w", err)
+	}
+	result := WereadFetchResult{Books: len(books)}
+	for _, n := range notes {
+		switch n.Kind {
+		case WereadHighlight:
+			result.Highlights++
+		case WereadThought:
+			result.Thoughts++
+		case WereadReview:
+			result.Reviews++
+		}
+	}
+	return result, nil
+}
