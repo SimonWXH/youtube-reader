@@ -225,12 +225,12 @@ func TestStatusCopyInChinese(t *testing.T) {
 	// The setup state reads Chinese too, and English is unchanged.
 	setup := in
 	setup.Settings.APIKey = ""
-	if got := deriveStatus(setup).Title; got != "设置 YouTube Reader" {
-		t.Errorf("setup title in Chinese = %q, want 设置 YouTube Reader", got)
+	if got := deriveStatus(setup).Title; got != "设置 folio" {
+		t.Errorf("setup title in Chinese = %q, want 设置 folio", got)
 	}
 	setup.Locale = "en"
-	if got := deriveStatus(setup).Title; got != "Set up YouTube Reader" {
-		t.Errorf("setup title in English = %q, want Set up YouTube Reader", got)
+	if got := deriveStatus(setup).Title; got != "Set up folio" {
+		t.Errorf("setup title in English = %q, want Set up folio", got)
 	}
 }
 

@@ -545,7 +545,7 @@ func (w *Window) titleIn(locale string) string {
 		ch := w.channelByID(strings.TrimPrefix(w.app.Selected, "channel:"))
 		return ch.Title
 	}
-	return "YouTube Reader"
+	return "folio"
 }
 
 // installMenu builds the native standard menu bar, App through Help, with

@@ -199,9 +199,9 @@ func deriveStatusIn(in statusInput) status {
 	switch {
 	case settings.APIKey == "":
 		m.State = statusNotConfigured
-		m.Title, m.Body = "Set up YouTube Reader", "Add a YouTube Data API key in Settings to get started."
+		m.Title, m.Body = "Set up folio", "Add a YouTube Data API key in Settings to get started."
 		if zh {
-			m.Title, m.Body = "设置 YouTube Reader", "在设置中添加 YouTube Data API 密钥即可开始。"
+			m.Title, m.Body = "设置 folio", "在设置中添加 YouTube Data API 密钥即可开始。"
 		}
 		m.Primary = statusOpenSettings
 		m.Secondary = statusNoAction

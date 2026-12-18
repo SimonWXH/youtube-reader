@@ -75,7 +75,7 @@ func boundedFrameSize(width, height int) (int, int) {
 func mainWindowOptions(settings core.Settings, displays []mygo.Display) mygo.WindowOptions {
 	f := frameFromSettings(settings)
 	options := mygo.WindowOptions{
-		Title:         "YouTube Reader",
+		Title:         "folio",
 		Width:         f.Width,
 		Height:        f.Height,
 		MinWidth:      minMainWindowWidth,

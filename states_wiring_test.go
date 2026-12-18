@@ -96,7 +96,7 @@ func TestEmptyCenterStatesInTheWindow(t *testing.T) {
 		w := &Window{app: a, selectedIndex: new(int)}
 		tt := statesTester(t, w)
 
-		if !tt.HasText("Set up YouTube Reader") {
+		if !tt.HasText("Set up folio") {
 			t.Fatalf("setup state texts = %q", tt.Texts())
 		}
 		if !tt.HasText(mui.EmptySidebarTitle) {

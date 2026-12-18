@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>YouTube Reader — Android Phone M3E Design Board</title>
+<title>folio — Android Phone M3E Design Board</title>
 <style>
   /* ==========================================================================
      1. THEME TOKENS (Exact hex baseline from ui/theme.go -> M3E ColorScheme)
@@ -1162,7 +1162,7 @@
 
 <header class="board-header">
   <div class="board-title-wrap">
-    <h1>YouTube Reader — Android (Phone) M3E Prototype</h1>
+    <h1>folio — Android (Phone) M3E Prototype</h1>
     <p>
       <span class="en">Compact Phone Only (&lt;600dp) · Videos &amp; RSS v1 · Edge-to-Edge · ui/theme.go Token Baseline</span>
       <span class="zh">仅手机单栏形态 (&lt;600dp) · 首版 Videos &amp; RSS · Edge-to-Edge · 复用 ui/theme.go 色板</span>
@@ -1930,7 +1930,7 @@
           <div class="m3e-top-bar"><h3 class="m3e-title-lg">Videos</h3></div>
           <div class="state-center" id="empty-state-body">
             <div style="width:56px;height:56px;border-radius:var(--shape-lg-inc);background:var(--yt-accent-soft);color:var(--yt-accent);display:flex;align-items:center;justify-content:center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/></svg></div>
-            <strong style="font-size:17px"><span class="en">Set up YouTube Reader</span><span class="zh">配置 YouTube Reader</span></strong>
+            <strong style="font-size:17px"><span class="en">Set up folio</span><span class="zh">配置 folio</span></strong>
             <p style="margin:0;font-size:13px;color:var(--yt-muted)"><span class="en">Add a YouTube Data API key in Settings to start following channels.</span><span class="zh">在设置中添加 YouTube Data API key 以开始订阅频道。</span></p>
             <div class="state-actions">
               <button type="button" class="m3e-btn primary"><span class="en">Open Settings…</span><span class="zh">打开设置…</span></button>
@@ -2231,7 +2231,7 @@
 
     // Empty 6-variant switcher
     const emptyVariants = {
-      setup: { label: 'EmptySetup', titleEn: 'Set up YouTube Reader', titleZh: '配置 YouTube Reader', bodyEn: 'Add a YouTube Data API key in Settings to start following channels.', bodyZh: '在设置中添加 YouTube Data API key 以开始订阅频道。', btnEn: 'Open Settings…', btnZh: '打开设置…', cls: 'primary', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/></svg>' },
+      setup: { label: 'EmptySetup', titleEn: 'Set up folio', titleZh: '配置 folio', bodyEn: 'Add a YouTube Data API key in Settings to start following channels.', bodyZh: '在设置中添加 YouTube Data API key 以开始订阅频道。', btnEn: 'Open Settings…', btnZh: '打开设置…', cls: 'primary', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/></svg>' },
       addChannels: { label: 'EmptyAddChannels', titleEn: 'Add your channels', titleZh: '添加你的频道', bodyEn: 'Add a YouTube channel by link or handle to get started.', bodyZh: '通过频道链接或 handle 添加 YouTube 频道以开始使用。', btnEn: 'Add channel…', btnZh: '添加频道…', cls: 'primary', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M4 13h4l2 3h4l2-3h4"/><line x1="12" y1="3" x2="12" y2="11"/><polyline points="8.5 7.5 12 11 15.5 7.5"/></svg>' },
       noVideos: { label: 'EmptyNoVideos', titleEn: 'No videos yet', titleZh: '暂无视频', bodyEn: 'Refresh to check your subscriptions for new videos.', bodyZh: '刷新以检查订阅频道的新视频。', btnEn: 'Refresh now', btnZh: '立即刷新', cls: 'primary', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 8.5l6 3.5-6 3.5z" fill="currentColor" stroke="none"/></svg>' },
       favorites: { label: 'EmptyFavorites', titleEn: 'No favorites yet', titleZh: '暂无收藏', bodyEn: 'Choose Favorite on a video to keep it here.', bodyZh: '在视频上点击收藏即可保留在这里。', btnEn: 'Browse videos', btnZh: '浏览视频', cls: 'tonal', icon: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>' },

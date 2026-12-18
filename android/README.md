@@ -1,6 +1,6 @@
-# YouTube Reader for Android
+# folio for Android
 
-The Android client of YouTube Reader. This directory is its own Gradle build -
+The Android client of folio. This directory is its own Gradle build -
 run every command here, not from the repository root, so the Go/MyGo macOS app
 and this client stay independent.
 

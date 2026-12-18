@@ -26,7 +26,7 @@ var helperPathsFor = func() helperPaths {
 	home, _ := helperHomeDir()
 	exe, err := os.Executable()
 	if err != nil {
-		exe = filepath.Join(home, "Applications", "YouTube Reader.app", "Contents", "MacOS", "YouTube Reader")
+		exe = filepath.Join(home, "Applications", "folio.app", "Contents", "MacOS", "folio")
 	}
 	helper := filepath.Join(filepath.Dir(filepath.Dir(exe)), "Resources", "ytreader-helper")
 	if _, err := os.Stat(helper); err != nil {

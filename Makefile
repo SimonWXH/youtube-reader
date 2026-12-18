@@ -1,11 +1,11 @@
-# Build, test, and package YouTube Reader.
+# Build, test, and package folio.
 #
 # MyGo compiles and initially packages the app bundle with ad-hoc signing.
 # Scripts/sign-app.sh then signs nested binaries first and re-signs the bundle
 # with SIGN_IDENTITY when present in the keychain, falling back to ad-hoc (-).
 # There is no Developer ID, Team ID, notarization, stapler, or Xcode project.
 
-APP_NAME     := YouTube Reader
+APP_NAME     := folio
 SLUG         := youtube-reader
 VERSION      := $(shell sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mygo.json)
 ARCH         ?= arm64

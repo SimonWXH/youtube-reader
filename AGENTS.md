@@ -4,7 +4,7 @@
 
 ## 项目概览
 
-- YouTube Reader 是一个开源的、双平台的 YouTube 订阅阅读器，供个人日常使用：macOS 原生客户端用 Go/MyGo，Android 用原生客户端。
+- folio（原 YouTube Reader）是一个开源的、双平台的订阅阅读器，供个人日常使用：macOS 原生客户端用 Go/MyGo，Android 用原生客户端。
 - 核心模型：本地优先，接 YouTube Data API v3，带频道头像，只处理标准长视频（过滤掉 Shorts），可选接入 RSS 聚合。
 - 所有工作只发生在公开仓库 `SimonWXH/youtube-reader` 内。
 - 默认双平台：每个功能都期望在 macOS 和 Android 上都有，并且数据同步。在计划明确的前提下可以先只上一个平台，但它的数据模型和交互不能挡住另一个平台，也不能挡住后续的同步模型。

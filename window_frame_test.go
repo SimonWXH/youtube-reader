@@ -60,7 +60,7 @@ func TestMainWindowOptionsDefaults(t *testing.T) {
 	if options.X != 0 || options.Y != 0 {
 		t.Fatalf("first launch asks for position (%d, %d); want centered at (0, 0)", options.X, options.Y)
 	}
-	if options.Title != "YouTube Reader" || options.TitleBarStyle != mygo.TitleBarHiddenInset {
+	if options.Title != "folio" || options.TitleBarStyle != mygo.TitleBarHiddenInset {
 		t.Fatalf("window chrome = %q, %v", options.Title, options.TitleBarStyle)
 	}
 }

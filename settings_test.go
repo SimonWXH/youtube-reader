@@ -690,7 +690,7 @@ func TestSettingsNotificationsOfferSystemSettings(t *testing.T) {
 	a := settingsTestApp(t)
 	a.Settings.NotificationPermissionDenied = true
 	_, tt := settingsTester(t, a, settingsNotifications)
-	if !tt.HasText("Notifications are turned off for YouTube Reader in System Settings.") {
+	if !tt.HasText("Notifications are turned off for folio in System Settings.") {
 		t.Fatal("the refused state is not explained")
 	}
 	if err := tt.Click("Open System Settings…"); err != nil {
@@ -1251,7 +1251,7 @@ func TestLaunchReconcileSkipsWithoutAHelperBinary(t *testing.T) {
 	}
 	t.Cleanup(func() { helperLaunchctl = previousLaunchctl })
 
-	bundled := helperPaths{Helper: "/Applications/YouTube Reader.app/Contents/Resources/ytreader-helper", DataDir: t.TempDir()}
+	bundled := helperPaths{Helper: "/Applications/folio.app/Contents/Resources/ytreader-helper", DataDir: t.TempDir()}
 	path := helperLaunchAgentPath()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatalf("create LaunchAgents: %v", err)
