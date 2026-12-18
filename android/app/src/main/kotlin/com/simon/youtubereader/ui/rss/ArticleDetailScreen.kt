@@ -573,7 +573,6 @@ fun ArticleDetailScreen(
                     fontFamily = readingFace,
                 ),
             )
-            )
             if (aiConfigured && aiSettings.autoTranslateTitles &&
                 translatedTitle.isNotBlank() && translatedTitle != article.title
             ) {
@@ -710,7 +709,6 @@ fun ArticleDetailScreen(
                     translationMode = if (aiConfigured) translationMode else TranslationDisplayMode.ORIGINAL,
                     translations = bodyTranslations,
                     fontCss = ArticleFont.css(readingFont),
-                )
                 )
                 AndroidView(
                     factory = { ctx ->
