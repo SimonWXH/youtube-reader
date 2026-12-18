@@ -1,16 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Launcher icon for API 24-25, where adaptive icons do not exist yet: the red
-     tile is drawn into the icon itself. From API 26 the adaptive icon in
-     mipmap-anydpi-v26 takes over. -->
+<!-- Launcher icon for API 24-25, where adaptive icons do not exist yet: the
+     macOS icon's rounded tile, gradient and white ring drawn into the icon
+     itself. From API 26 the adaptive icon in mipmap-anydpi-v26 takes over. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FF0000"
-        android:pathData="M22,4h64a18,18 0 0 1 18,18v64a18,18 0 0 1 -18,18h-64a18,18 0 0 1 -18,-18v-64a18,18 0 0 1 18,-18z" />
+    <path android:pathData="M27.3,4.3h53.4a23,23 0 0 1 23,23v53.4a23,23 0 0 1 -23,23h-53.4a23,23 0 0 1 -23,-23v-53.4a23,23 0 0 1 23,-23z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="108"
+                android:endY="108"
+                android:startColor="#FF4E00"
+                android:endColor="#D10B28" />
+        </aapt:attr>
+    </path>
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M44,36L76,54L44,72Z" />
+        android:fillType="evenOdd"
+        android:pathData="M21,54 A33,33 0 1,0 87,54 A33,33 0 1,0 21,54 Z M32,54 A22,22 0 1,0 76,54 A22,22 0 1,0 32,54 Z" />
 </vector>
