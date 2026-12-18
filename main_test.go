@@ -173,9 +173,10 @@ func unwatchedShape(t *testing.T, tt *ui.Tester) (box, check bool) {
 	return ink(8, 2), ink(8, 8)
 }
 
-// TestToolbarChrome checks the frame the board's A1/A1.1 draws: the 52 pt
-// toolbar with its three 28 pt controls and a title centred on the window,
-// and the 44 pt content strip with its four controls and the Unwatched label.
+// TestToolbarChrome checks the 52 pt toolbar with its sidebar toggle and
+// overflow menu, a title centred on the window, and the 44 pt content strip
+// with its four controls and the Unwatched label. Refresh now sits at the
+// bottom of the navigation rail.
 func TestToolbarChrome(t *testing.T) {
 	for _, size := range [][2]int{{1280, 808}, {960, 640}} {
 		width := float32(size[0])
@@ -190,7 +191,7 @@ func TestToolbarChrome(t *testing.T) {
 		if center := title.X + title.W/2; center < width/2-1 || center > width/2+1 {
 			t.Fatalf("%dx%d: title centre %v, want %v", size[0], size[1], center, width/2)
 		}
-		for _, name := range []string{"Hide Sidebar", "Refresh", "More"} {
+		for _, name := range []string{"Hide Sidebar", "More"} {
 			box := chromeControl(t, tt, name).Bounds
 			if box.W != 28 || box.H != 28 {
 				t.Fatalf("%dx%d: %s is %vx%v, want 28x28", size[0], size[1], name, box.W, box.H)
@@ -585,13 +586,18 @@ func TestToolbarRefreshDimsWhileBusy(t *testing.T) {
 	tt.Frame()
 	refresh := chromeControl(t, tt, "Refreshing")
 	if !refresh.Disabled {
-		t.Fatal("refresh control is not dimmed while a refresh runs")
+		t.Fatal("rail refresh control is not dimmed while a refresh runs")
+	}
+	if refresh.Bounds.W != 36 || refresh.Bounds.H != 36 {
+		t.Fatalf("rail refresh control is %vx%v, want 36x36", refresh.Bounds.W, refresh.Bounds.H)
 	}
 	for _, info := range tt.AccessAll() {
 		if info.Name == "Refresh" {
 			t.Fatal("refresh control still offers its idle label while busy")
 		}
 	}
+	// A disabled control cannot be clicked; if the click lands anywhere, the
+	// refresh still must not start.
 	_ = tt.Click("Refreshing")
 	if !w.app.Busy {
 		t.Fatal("pressing the busy refresh control started another refresh")
@@ -660,26 +666,26 @@ func TestSettingsChangeReenablesRefreshImmediately(t *testing.T) {
 	}
 }
 
-// TestToolbarKeyboardOrder checks the keyboard model: the toolbar is one stop
-// of Tab with the arrows moving between its controls, and the filter strip
-// follows it in reading order.
+// TestToolbarKeyboardOrder checks the keyboard model: Tab enters the rail at
+// its top search control and walks its controls down to the bottom, then
+// reaches the toolbar, where the arrows move between its controls and Tab
+// continues into the content.
 func TestToolbarKeyboardOrder(t *testing.T) {
 	w := chromeWindow(t)
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.UseScreenReader()
 	tt.Frame()
 
-	tt.Key(0, ui.KeyTab)
-	if !tt.Focused("Hide Sidebar") {
-		t.Fatalf("first Tab reached %q", focusedName(tt))
-	}
-	tt.Key(0, ui.KeyRight)
-	if !tt.Focused("Refresh") {
-		t.Fatalf("Right reached %q", focusedName(tt))
+	order := []string{"Search", "Videos", "RSS", "Read Later", "WeChat Notes", "Refresh", "Quick Add", "Settings", "Hide Sidebar"}
+	for i, want := range order {
+		tt.Key(0, ui.KeyTab)
+		if !tt.Focused(want) {
+			t.Fatalf("Tab %d reached %q, want %q", i+1, focusedName(tt), want)
+		}
 	}
 	tt.Key(0, ui.KeyRight)
 	if !tt.Focused("More") {
-		t.Fatalf("Right reached %q", focusedName(tt))
+		t.Fatalf("Right reached %q, want More", focusedName(tt))
 	}
 	tt.Key(0, ui.KeyTab)
 	if !tt.Focused("All videos") {
@@ -763,8 +769,8 @@ func TestHiddenSidebarDetailDragKeepsSidebarWidth(t *testing.T) {
 	if drawer.W != defaultDetailsWidth {
 		t.Fatalf("hidden-sidebar drawer is %v wide, want the stored %v", drawer.W, defaultDetailsWidth)
 	}
-	if want := width; w.contentWidth != want {
-		t.Fatalf("grid pane is %v wide, want the full %v kept beside the floating detail pane", w.contentWidth, want)
+	if want := width - railWidth; w.contentWidth != want {
+		t.Fatalf("grid pane is %v wide, want the full %v pane beside the rail and floating detail pane", w.contentWidth, want)
 	}
 	divider, ok := tt.AccessByRole(ui.RoleSplitter, "")
 	if !ok {

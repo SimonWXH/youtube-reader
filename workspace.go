@@ -334,117 +334,6 @@ func dockMeta(locale, id string) dockItemMeta {
 	return dockItemMeta{Title: id}
 }
 
-// sidebarWorkspaceDock renders the A2 horizontal dock at the top of the sidebar.
-func (w *Window) sidebarWorkspaceDock(c *ui.Context, t mui.Tokens) {
-	order := w.currentWorkspaceOrder()
-	active := w.activeWorkspaceName()
-	locale := c.Locale()
-
-	dock := ui.Row(c.Key("workspace-dock")).Height(54).FillWidth().
-		Padding(4, 6).Gap(4).AlignItems(ui.Center).Background(t.Sidebar).
-		Role(ui.RoleTabList).Label("Workspaces")
-
-	th := c.Theme()
-	if th == nil {
-		th = ui.LightTheme()
-	}
-	tipFill, tipText := th.Inverse, th.InverseText
-	if tipFill == ui.Transparent {
-		tipFill = th.Text
-	}
-	if tipText == ui.Transparent {
-		tipText = th.Background
-	}
-	tipFontSize := th.FontSize
-	if tipFontSize <= 0 {
-		tipFontSize = 13
-	}
-
-	dock.Children(func() {
-		for i, id := range order {
-			i := i
-			id := id
-			meta := dockMeta(locale, id)
-			selected := id == active
-
-			slot := ui.Box(c.Key("dock-item-" + id)).
-				Grow(1).MinWidth(0).Height(46).Radius(mui.RadiusControl).
-				Role(ui.RoleTab).Label(meta.Title).Description(meta.Title).AccessSelected(selected).
-				Cursor(ui.CursorPointer)
-			ui.TooltipBase(c, slot, func(tip ui.Element) {
-				tip.MaxWidth(th.Space(80)).
-					Padding(th.Space(1.25), th.Space(2)).
-					Radius(th.Space(1.25)).
-					Background(tipFill).
-					TextColor(tipText).
-					FontSize(tipFontSize-1).
-					Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)).
-					AttachTo(slot, ui.AnchorBottom, ui.AnchorTop).
-					Margin(th.Space(1.5), 0, 0, 0).
-					Children(func() { ui.Text(c, meta.Title) })
-			})
-
-			slot.Drag(workspaceDockDrag{ID: id, Index: i})
-			if slot.Dragging() {
-				slot.Opacity(0.4)
-			}
-			dragged, over := ui.DragOver[workspaceDockDrag](slot)
-			dropped, isDrop := ui.Drop[workspaceDockDrag](slot)
-
-			insertAfter := false
-			if over || isDrop {
-				if x, _, inside := slot.PointerPosition(); inside {
-					insertAfter = x >= slot.LayoutBounds().W/2
-				}
-			}
-
-			if isDrop && (dragged.ID != "" || dropped.ID != "") {
-				dropID := dragged.ID
-				if dropID == "" {
-					dropID = dropped.ID
-				}
-				to := i
-				if insertAfter {
-					to = i + 1
-				}
-				w.moveWorkspace(dropID, to)
-				c.Invalidate()
-			}
-
-			// The active glyph takes its workspace brand colour while
-			// unselected slots step back to the muted dock colour; a
-			// placeholder workspace follows the same selection rule
-			// and conveys its unbuilt state in its content, not by
-			// dimming its icon. Hover and press draw a 1 pt outline
-			// rather than a plate behind the ink.
-			iconColor := t.WorkspaceIconColor(meta.Icon, selected)
-
-			slot.Draw(func(p *ui.Painter, r ui.Rect) {
-				switch {
-				case slot.Pressed():
-					p.Stroke(r, t.Accent, mui.RadiusControl, 1)
-				case slot.Hovered():
-					p.Stroke(r, t.WorkspaceDockHoverOutline, mui.RadiusControl, 1)
-				}
-
-				if over && dragged.ID != "" && dragged.ID != id {
-					indX := r.X
-					if insertAfter {
-						indX = r.X + r.W - 2
-					}
-					p.Fill(ui.Rect{X: indX, Y: r.Y, W: 2, H: r.H}, t.Accent, 1)
-				}
-
-				mui.WorkspaceIconDraw(p, r, meta.Icon, iconColor)
-			})
-
-			if slot.Clicked() {
-				w.selectWorkspace(id)
-			}
-		}
-	})
-}
-
 // readLaterSidebar renders the placeholder sidebar for Read Later.
 func (w *Window) readLaterSidebar(c *ui.Context, t mui.Tokens) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
@@ -597,6 +486,9 @@ func (w *Window) rssContent(c *ui.Context, t mui.Tokens) {
 	if w.app != nil {
 		articles = w.app.VisibleRSSArticles()
 		feeds = w.app.rssFeedsByID()
+	}
+	if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
+		w.ensureAITitleTranslations(c, rssTitleCandidates(articles, aiAutoTitleLimit))
 	}
 	ui.Column(c).Grow(1).MinWidth(0).Background(t.App).Children(func() {
 		w.rssColumnHeader(c, t)
@@ -764,9 +656,13 @@ func (w *Window) rssContentStrip(c *ui.Context, t mui.Tokens, visibleCount int) 
 
 	strip.Children(func() {
 		if w.app != nil {
-			ui.SearchField(c.Key("rss-search"), &w.app.Search).
+			rssSearch := ui.SearchField(c.Key("rss-search"), &w.app.Search).
 				Width(searchWidth).MinWidth(searchWidth).MaxWidth(searchWidth).Shrink(0).
 				Height(toolbarControl).FontSize(mui.Control.Size).Label(searchLabel)
+			if w.focusSearch {
+				w.focusSearch = false
+				rssSearch.Focus()
+			}
 			if !unreadForced {
 				ui.Checkbox(c.Key("rss-unread"), &w.app.UnreadOnly, unreadLabel).
 					FontSize(mui.Control.Size).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
@@ -914,6 +810,11 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 					titleColor = t.Muted
 				}
 				mui.CardTitle.Apply(ui.Text(c, art.Title)).TextColor(titleColor).MaxLines(2).Wrap()
+				if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
+					if tr := w.aiLookupTranslation(w.aiCurrentPromptHash(), art.Title); tr != "" && tr != art.Title {
+						ui.Text(c, tr).FontSize(11).TextColor(t.Muted).MaxLines(1).Wrap()
+					}
+				}
 
 				// Line 3-4: 2-line plain text snippet
 				snippet := art.Snippet
@@ -1119,28 +1020,6 @@ func rssNoMatchCopy(zh, searchActive, unreadActive bool) (string, string) {
 		return "无匹配文章", "尝试清除搜索词。"
 	}
 	return "No Matching Articles", "Try clearing the search term."
-}
-
-// readLaterMainArea renders the bilingual empty state for Read Later.
-func (w *Window) readLaterMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
-	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
-	title := "Read Later"
-	sentence := "Save articles and videos to read later. This feature will be available in an upcoming update."
-	if zh {
-		title = "稍后读"
-		sentence = "保存文章与视频以便稍后阅读。该功能将在后续版本中推出。"
-	}
-
-	ui.Column(c.Key("read-later-main")).Grow(1).MinWidth(0).Background(t.App).Children(func() {
-		mui.EmptyPane(c, t, mui.EmptySpec{
-			Key: "read-later-empty",
-			Copy: mui.EmptyStateCopy{
-				Symbol:   "bookmark.fill",
-				Title:    title,
-				Sentence: sentence,
-			},
-		})
-	})
 }
 
 // wechatNotesMainArea renders the two-column WeChat Notes view.
@@ -1367,4 +1246,29 @@ func (w *Window) renderWereadRight(c *ui.Context, t mui.Tokens, zh bool, tab str
 			}
 		})
 	}
+}
+
+// rssTitleCandidates picks the articles whose titles are translated
+// automatically: the newest unread articles first, then the newest read ones
+// to fill the limit, so a long list never sends more than aiAutoTitleLimit
+// titles to the provider.
+func rssTitleCandidates(articles []core.RSSArticle, limit int) []aiTitleCandidate {
+	out := make([]aiTitleCandidate, 0, min(len(articles), limit))
+	for _, art := range articles {
+		if !art.Read && strings.TrimSpace(art.Title) != "" {
+			out = append(out, aiTitleCandidate{ID: art.ID, Title: art.Title})
+			if len(out) >= limit {
+				return out
+			}
+		}
+	}
+	for _, art := range articles {
+		if art.Read && strings.TrimSpace(art.Title) != "" {
+			out = append(out, aiTitleCandidate{ID: art.ID, Title: art.Title})
+			if len(out) >= limit {
+				return out
+			}
+		}
+	}
+	return out
 }

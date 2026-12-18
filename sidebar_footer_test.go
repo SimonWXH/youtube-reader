@@ -6,11 +6,10 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
-	mui "github.com/simon/youtube-reader/ui"
 )
 
 // sidebarFooterApp is a window with a handful of ungrouped channels, so the
-// footer sits under real rows.
+// rail sits beside real sidebar rows.
 func sidebarFooterApp(t *testing.T, channels int) (*App, *Window) {
 	t.Helper()
 	a := newTestApp(t, t.TempDir())
@@ -26,118 +25,85 @@ func sidebarFooterApp(t *testing.T, channels int) (*App, *Window) {
 	return a, &Window{app: a, selectedIndex: new(int)}
 }
 
-func TestSidebarFooterSitsBelowTheList(t *testing.T) {
+// Test intent (YOR-86, 竖排导航栏): the quick add control lives at the bottom
+// of the full-height rail with the refresh and Settings controls, and the old
+// sidebar footer bar is gone, so the channel list keeps the full column.
+func TestRailBottomHoldsQuickAddAndSettings(t *testing.T) {
 	for _, size := range []struct{ w, h int }{{minMainWindowWidth, minMainWindowHeight}, {1280, 808}} {
-		for _, channels := range []int{2, 40} {
-			_, w := sidebarFooterApp(t, channels)
-			tt := ui.NewTester(w.shell, size.w, size.h)
-			tt.Frame()
-			tokens := mui.NewTokens(nil, false)
+		_, w := sidebarFooterApp(t, 40)
+		tt := ui.NewTester(w.shell, size.w, size.h)
+		tt.Frame()
 
-			footer, ok := tt.AccessByRole(ui.RoleGroup, "Library actions")
-			if !ok {
-				t.Fatalf("%dx%d/%d channels: the footer bar is not in the frame", size.w, size.h, channels)
-			}
-			if footer.Bounds.H != sidebarFooterHeight {
-				t.Fatalf("%dx%d/%d channels: footer height = %v pt; want %v",
-					size.w, size.h, channels, footer.Bounds.H, sidebarFooterHeight)
-			}
-			if footer.Bounds.X != 0 || footer.Bounds.W != defaultSidebarWidth {
-				t.Fatalf("%dx%d/%d channels: footer at %+v; want the sidebar's width",
-					size.w, size.h, channels, footer.Bounds)
-			}
-			if bottom := footer.Bounds.Y + footer.Bounds.H; bottom != float32(size.h) {
-				t.Fatalf("%dx%d/%d channels: footer bottom = %v; want the window's %d",
-					size.w, size.h, channels, bottom, size.h)
-			}
-
-			plus, ok := tt.AccessByRole(ui.RoleMenuButton, "New group or subscription")
-			if !ok {
-				t.Fatalf("%dx%d/%d channels: the plus button is not in the frame", size.w, size.h, channels)
-			}
-			if plus.Bounds.W != sidebarAddSize || plus.Bounds.H != sidebarAddSize {
-				t.Fatalf("%dx%d/%d channels: plus button = %vx%v; want %vx%v",
-					size.w, size.h, channels, plus.Bounds.W, plus.Bounds.H, sidebarAddSize, sidebarAddSize)
-			}
-			if plus.Bounds.X != sidebarFooterInset {
-				t.Fatalf("%dx%d/%d channels: plus button starts at %v; want the %v inset",
-					size.w, size.h, channels, plus.Bounds.X, sidebarFooterInset)
-			}
-			wantY := footer.Bounds.Y + (sidebarFooterHeight-sidebarAddSize)/2
-			if plus.Bounds.Y != wantY {
-				t.Fatalf("%dx%d/%d channels: plus button at y %v; want it centred at %v",
-					size.w, size.h, channels, plus.Bounds.Y, wantY)
-			}
-
-			// Nothing from the list paints in the footer band: with more rows
-			// than fit, the list is clipped at the bar, so every pixel of the
-			// band is the sidebar surface behind the one plus button.
-			image := tt.Image()
-			for _, x := range []int{60, 140, int(defaultSidebarWidth) - 20} {
-				for y := int(footer.Bounds.Y) + 2; y < int(footer.Bounds.Y+footer.Bounds.H)-1; y++ {
-					r, g, b, _ := image.At(x, y).RGBA()
-					if absDiff(int(r>>8), int(tokens.Sidebar.R)) > 1 ||
-						absDiff(int(g>>8), int(tokens.Sidebar.G)) > 1 ||
-						absDiff(int(b>>8), int(tokens.Sidebar.B)) > 1 {
-						t.Fatalf("%dx%d/%d channels: the list paints at %d,%d in the footer band",
-							size.w, size.h, channels, x, y)
-					}
-				}
-			}
+		add, ok := tt.Access("Quick Add")
+		if !ok {
+			t.Fatalf("%dx%d: Quick Add is not in the frame", size.w, size.h)
+		}
+		if add.Bounds.W != railButton || add.Bounds.H != railButton {
+			t.Fatalf("%dx%d: Quick Add = %vx%v; want %vx%v", size.w, size.h, add.Bounds.W, add.Bounds.H, railButton, railButton)
+		}
+		if add.Bounds.X < 0 || add.Bounds.X+add.Bounds.W > railWidth {
+			t.Fatalf("%dx%d: Quick Add at x %v is outside the %v pt rail", size.w, size.h, add.Bounds.X, railWidth)
+		}
+		if add.Bounds.Y+add.Bounds.H > float32(size.h) {
+			t.Fatalf("%dx%d: Quick Add bottom %v passes the window bottom", size.w, size.h, add.Bounds.Y+add.Bounds.H)
+		}
+		settings, ok := tt.Access("Settings")
+		if !ok {
+			t.Fatalf("%dx%d: Settings is not in the frame", size.w, size.h)
+		}
+		if settings.Bounds.Y <= add.Bounds.Y {
+			t.Fatalf("%dx%d: Settings at y %v should sit below Quick Add at y %v", size.w, size.h, settings.Bounds.Y, add.Bounds.Y)
+		}
+		refresh, ok := tt.Access("Refresh")
+		if !ok {
+			t.Fatalf("%dx%d: Refresh is not in the frame", size.w, size.h)
+		}
+		if refresh.Bounds.Y >= add.Bounds.Y {
+			t.Fatalf("%dx%d: Refresh at y %v should sit above Quick Add at y %v", size.w, size.h, refresh.Bounds.Y, add.Bounds.Y)
+		}
+		if _, ok := tt.AccessByRole(ui.RoleGroup, "Library actions"); ok {
+			t.Fatalf("%dx%d: the old sidebar footer bar is still drawn", size.w, size.h)
 		}
 	}
 }
 
-func TestSidebarFooterKeepsTheUngroupedSectionAboveIt(t *testing.T) {
-	_, w := sidebarFooterApp(t, 2)
-	tt := ui.NewTester(w.shell, minMainWindowWidth, minMainWindowHeight)
-	tt.Frame()
-	footer, ok := tt.AccessByRole(ui.RoleGroup, "Library actions")
-	if !ok {
-		t.Fatal("the footer bar is not in the frame")
-	}
-	header, ok := tt.AccessByRole(ui.RoleHeading, "Ungrouped")
-	if !ok {
-		t.Fatal("the ungrouped section header is not in the frame")
-	}
-	if header.Bounds.Y+header.Bounds.H > footer.Bounds.Y {
-		t.Fatalf("the ungrouped header at %+v runs under the footer at %+v", header.Bounds, footer.Bounds)
-	}
-}
-
-func TestSidebarPlusMenuOffersTwoCommands(t *testing.T) {
+func TestQuickAddMenuOffersTwoCommands(t *testing.T) {
 	for _, locale := range []string{"en", "zh-Hans"} {
 		_, w := sidebarFooterApp(t, 2)
 		tt := ui.NewTester(w.shell, 1280, 808)
 		tt.SetLocale(locale)
 		tt.Frame()
-		if err := tt.Click(newGroupOrSubscriptionLabel(locale)); err != nil {
-			t.Fatalf("%s: click the plus button: %v", locale, err)
+		label := "Quick Add"
+		if localeIsChinese(locale) {
+			label = "快速添加"
+		}
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: click Quick Add: %v", locale, err)
 		}
 		menu := tt.Menu()
 		want := []string{sidebarMenuCopy(locale).newGroup, sidebarMenuCopy(locale).addSubscription}
 		if len(menu) != 2 || menu[0] != want[0] || menu[1] != want[1] {
-			t.Fatalf("%s: plus menu = %q; want %q", locale, menu, want)
+			t.Fatalf("%s: quick add menu = %q; want %q", locale, menu, want)
 		}
 		if !w.sidebarMenuOpen {
-			t.Fatalf("%s: the plus button does not report its menu open", locale)
+			t.Fatalf("%s: the quick add button does not report its menu open", locale)
 		}
 	}
 }
 
-func TestSidebarPlusMenuAddSubscriptionOpensTheDialog(t *testing.T) {
+func TestQuickAddAddSubscriptionOpensTheDialog(t *testing.T) {
 	_, w := sidebarFooterApp(t, 2)
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
-	if err := tt.Click("New group or subscription"); err != nil {
-		t.Fatalf("click the plus button: %v", err)
+	if err := tt.Click("Quick Add"); err != nil {
+		t.Fatalf("click Quick Add: %v", err)
 	}
 	if err := tt.ChooseMenuItem(sidebarMenuCopy("en").addSubscription); err != nil {
 		t.Fatalf("choose Add Subscription…: %v", err)
 	}
 	tt.Frame()
 	if w.sidebarMenuOpen {
-		t.Fatal("the plus button stayed pressed after its menu closed")
+		t.Fatal("the quick add button stayed pressed after its menu closed")
 	}
 	if !w.addDialog.open {
 		t.Fatal("choosing Add Subscription… did not open the dialog")
@@ -150,13 +116,13 @@ func TestSidebarPlusMenuAddSubscriptionOpensTheDialog(t *testing.T) {
 	}
 }
 
-func TestSidebarPlusMenuNewGroupStartsTheInlineRename(t *testing.T) {
+func TestQuickAddNewGroupStartsTheInlineRename(t *testing.T) {
 	a, w := sidebarFooterApp(t, 2)
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	before := len(a.Sync.Groups)
-	if err := tt.Click("New group or subscription"); err != nil {
-		t.Fatalf("click the plus button: %v", err)
+	if err := tt.Click("Quick Add"); err != nil {
+		t.Fatalf("click Quick Add: %v", err)
 	}
 	if err := tt.ChooseMenuItem("New Group"); err != nil {
 		t.Fatalf("choose New Group: %v", err)
@@ -184,12 +150,12 @@ func TestSidebarPlusMenuNewGroupStartsTheInlineRename(t *testing.T) {
 	}
 }
 
-func TestSidebarPlusMenuNewGroupKeepsTheChosenName(t *testing.T) {
+func TestQuickAddNewGroupKeepsTheChosenName(t *testing.T) {
 	a, w := sidebarFooterApp(t, 2)
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
-	if err := tt.Click("New group or subscription"); err != nil {
-		t.Fatalf("click the plus button: %v", err)
+	if err := tt.Click("Quick Add"); err != nil {
+		t.Fatalf("click Quick Add: %v", err)
 	}
 	if err := tt.ChooseMenuItem("New Group"); err != nil {
 		t.Fatalf("choose New Group: %v", err)
@@ -211,4 +177,42 @@ func TestSidebarPlusMenuNewGroupKeepsTheChosenName(t *testing.T) {
 	if !found {
 		t.Fatalf("the new group is not named Studio: %+v", a.Groups)
 	}
+}
+
+// Test intent (YOR-86, 竖排导航栏): the rail quick add follows the active
+// workspace: RSS shows its feed and OPML commands, and Read Later opens the
+// Add link panel instead of a menu.
+func TestQuickAddFollowsTheActiveWorkspace(t *testing.T) {
+	a, w := sidebarFooterApp(t, 1)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.Frame()
+	w.selectWorkspace(WorkspaceRSS)
+	tt.Frame()
+	if err := tt.Click("Quick Add"); err != nil {
+		t.Fatalf("click Quick Add in RSS: %v", err)
+	}
+	menu := tt.Menu()
+	words := rssSidebarMenuCopy("en")
+	want := []string{words.newGroup, words.addSubscription, "-", words.importOPML, words.exportOPML}
+	if len(menu) != len(want) {
+		t.Fatalf("RSS quick add menu = %q; want %q", menu, want)
+	}
+	for i := range want {
+		if menu[i] != want[i] {
+			t.Fatalf("RSS quick add menu = %q; want %q", menu, want)
+		}
+	}
+	tt.CloseMenu()
+	tt.Frame()
+
+	w.selectWorkspace(WorkspaceReadLater)
+	tt.Frame()
+	if err := tt.Click("Quick Add"); err != nil {
+		t.Fatalf("click Quick Add in Read Later: %v", err)
+	}
+	tt.Frame()
+	if !w.addLinkDialog.open {
+		t.Fatal("Quick Add in Read Later did not open the Add link panel")
+	}
+	_ = a
 }

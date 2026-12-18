@@ -615,9 +615,9 @@ func TestDetailPanelFloatsWithMarginsAndClosesOutsideOrEscape(t *testing.T) {
 	if panel.Bounds.X != wantX || panel.Bounds.Y != wantY || panel.Bounds.W != defaultDetailsWidth || panel.Bounds.H != wantH {
 		t.Fatalf("panel at %v; want x=%v y=%v w=%v h=%v", panel.Bounds, wantX, wantY, defaultDetailsWidth, wantH)
 	}
-	row := float32(1280) - w.sidebarWidth - splitDividerWidth()
+	row := float32(1280) - railWidth - w.sidebarWidth - splitDividerWidth()
 	if w.contentWidth != row || w.gridAvailableWidth != row {
-		t.Fatalf("grid is %v/%v wide; want the full %v row beside the floating panel", w.contentWidth, w.gridAvailableWidth, row)
+		t.Fatalf("grid is %v/%v wide; want the full %v row beside the rail and floating panel", w.contentWidth, w.gridAvailableWidth, row)
 	}
 
 	tt.Press(500, 400)

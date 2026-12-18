@@ -196,6 +196,19 @@ type Window struct {
 	// and every retry goes through.
 	rssFullText        rssFullTextStatus
 	rssFullTextFetcher *rssFullTextFetcher
+	// ai holds the reading assistant's this-session cache and request state;
+	// aiMode is what an open article shows of its translation.
+	ai        aiManagerState
+	aiMode    aiTranslationMode
+	railShown bool
+	// focusSearch asks the active workspace's list to take the keyboard focus
+	// in its search field on the next frame; the rail search button sets it.
+	focusSearch bool
+	// readLater holds the saved pages view's search text, loaded bodies and
+	// in-flight fetch state; the Add link panel is the rail quick add's modal.
+	readLater      readLaterUIState
+	readLaterFetch func(ctx context.Context, id string) (core.ReadLaterExtraction, error)
+	addLinkDialog  addLinkDialogState
 	// rssShareMenuOpen is the reader header's share menu's open flag, which the
 	// button owns so its pressed face stays painted while the menu shows.
 	rssShareMenuOpen bool

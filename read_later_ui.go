@@ -1,0 +1,1040 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/sfsymbols"
+	"github.com/egoist/mygo/ui"
+	"github.com/simon/youtube-reader/core"
+	mui "github.com/simon/youtube-reader/ui"
+)
+
+const (
+	readLaterListMinWidth     float32 = 240
+	readLaterListMaxWidth     float32 = 360
+	readLaterReaderMinWidth   float32 = 320
+	readLaterHeaderHeight     float32 = 44
+	readLaterFetchTimeout             = 45 * time.Second
+	readLaterAddLinkWidth     float32 = 420
+	readLaterAddLinkPadding   float32 = 20
+	readLaterFetchPlaceholder         = 3
+)
+
+// readLaterFetchStart and readLaterFetchDeliver are the seams that keep the
+// body fetch off the frame; tests replace both with inline functions so a
+// fetch a frame starts has settled before the call returns.
+var (
+	readLaterFetchStart   = func(job func()) { go job() }
+	readLaterFetchDeliver = mygo.RunOnMain
+)
+
+// readLaterUIState is the saved-pages view's working memory.
+type readLaterUIState struct {
+	search     string
+	scroll     ui.ScrollState
+	bodyScroll ui.ScrollState
+	loaded     map[string]*core.ReadLaterExtraction // per item, succeeded or stored failure
+	fetching   map[string]bool
+	failed     map[string]string // fetch errors and stored extraction failures
+}
+
+// addLinkDialogState is the rail quick add's small "Add link" panel.
+type addLinkDialogState struct {
+	open  bool
+	input string
+	focus bool
+	err   string
+}
+
+func (w *Window) openAddLinkDialog() {
+	if w.activeWorkspaceName() != WorkspaceReadLater {
+		return
+	}
+	d := &w.addLinkDialog
+	d.open = true
+	d.input = ""
+	d.err = ""
+	d.focus = true
+}
+
+func (w *Window) closeAddLinkDialog(c *ui.Context) {
+	w.addLinkDialog.open = false
+	w.addLinkDialog.err = ""
+	if c != nil {
+		c.Invalidate()
+	}
+}
+
+// readLaterListWidthFor gives the saved-pages list its share of the row: a
+// third, kept between 240 and 360 pt, yielding toward 200 pt before the
+// reader's 320 pt floor is crossed, so a narrow window keeps both columns.
+func readLaterListWidthFor(rowWidth float32) float32 {
+	width := clamp(rowWidth*0.32, readLaterListMinWidth, readLaterListMaxWidth)
+	if rowWidth <= 0 {
+		return readLaterListMinWidth
+	}
+	if room := rowWidth - splitDividerWidth() - readLaterReaderMinWidth; width > room {
+		width = room
+	}
+	if width < 200 {
+		width = max(rowWidth-splitDividerWidth()-260, 160)
+	}
+	return max(width, 0)
+}
+
+// readLaterMainArea lays out the two columns of the Read Later workspace: the
+// searchable list on the left and the full reading view on the right.
+func (w *Window) readLaterMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
+	listWidth := readLaterListWidthFor(rowWidth)
+	readerWidth := max(rowWidth-listWidth-splitDividerWidth(), 0)
+	w.contentWidth = listWidth
+	w.gridAvailableWidth = listWidth
+
+	ui.Row(c.Key("read-later-main")).Fill().AlignItems(ui.Stretch).Children(func() {
+		ui.Column(c).Width(listWidth).Shrink(0).MinWidth(0).Children(func() {
+			w.readLaterListColumn(c, t)
+		})
+		divider := ui.Box(c.Key("read-later-divider")).Width(splitDividerWidth()).FillHeight()
+		divider.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(r, t.Border, 0) })
+		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+			w.readLaterReaderColumn(c, t, readerWidth)
+		})
+	})
+}
+
+func (w *Window) filteredReadLaterItems() []core.ReadLaterItem {
+	if w.app == nil {
+		return nil
+	}
+	items := append([]core.ReadLaterItem(nil), w.app.ReadLaterItems...)
+	sort.SliceStable(items, func(i, j int) bool {
+		if items[i].CreatedAt != items[j].CreatedAt {
+			return items[i].CreatedAt > items[j].CreatedAt
+		}
+		return items[i].ID < items[j].ID
+	})
+	q := strings.ToLower(strings.TrimSpace(w.readLater.search))
+	if q == "" {
+		return items
+	}
+	promptHash := w.aiCurrentPromptHash()
+	out := items[:0]
+	for _, item := range items {
+		hay := strings.ToLower(item.Title + " " + readLaterHost(item.URL) + " " + item.URL)
+		if tr := w.aiLookupTranslation(promptHash, item.Title); tr != "" {
+			hay += " " + strings.ToLower(tr)
+		}
+		if strings.Contains(hay, q) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// readLaterListColumn draws the saved pages list: header with count, search
+// field, and rows showing the site icon, title (with translated line when
+// available), host and saved day.
+func (w *Window) readLaterListColumn(c *ui.Context, t mui.Tokens) {
+	zh := localeIsChinese(c.Locale())
+	all := 0
+	if w.app != nil {
+		all = len(w.app.ReadLaterItems)
+	}
+	items := w.filteredReadLaterItems()
+
+	column := ui.Column(c.Key("read-later-list-column")).Fill().Background(t.App)
+	column.Children(func() {
+		header := ui.Row(c.Key("read-later-column-header")).Height(36).Shrink(0).FillWidth().
+			Padding(0, mui.Space(3.5)).AlignItems(ui.Center)
+		header.Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
+		})
+		header.Children(func() {
+			title := "Read Later"
+			if zh {
+				title = "稍后读"
+			}
+			mui.SectionHeader.Apply(ui.Text(c, title)).TextColor(t.Text).SingleLine()
+			ui.Spacer(c)
+			count := fmt.Sprintf("%d article%s", all, plural(all))
+			if zh {
+				count = fmt.Sprintf("%d 篇", all)
+			}
+			mui.Metadata.Apply(ui.Text(c, count)).TextColor(t.Muted).SingleLine()
+		})
+
+		strip := ui.Row(c.Key("read-later-search-strip")).Height(44).Shrink(0).FillWidth().
+			Padding(0, mui.Space(3.5)).AlignItems(ui.Center)
+		strip.Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
+		})
+		strip.Children(func() {
+			label := "Search Read Later"
+			if zh {
+				label = "搜索标题、网站"
+			}
+			field := ui.SearchField(c.Key("read-later-search"), &w.readLater.search).
+				Grow(1).Height(toolbarControl).FontSize(mui.Control.Size).Label(label)
+			if w.focusSearch {
+				w.focusSearch = false
+				field.Focus()
+			}
+		})
+
+		if len(items) == 0 {
+			msg := "No saved pages yet"
+			hint := "Drop a Raindrop CSV or bookmarks HTML file on the window."
+			if zh {
+				msg, hint = "还没有保存的文章", "把 Raindrop 导出的 CSV 或书签 HTML 拖进窗口即可导入。"
+			}
+			if all > 0 {
+				msg, hint = "No matching pages", "Try a different search."
+				if zh {
+					msg, hint = "没有匹配的文章", "换一个搜索词试试。"
+				}
+			}
+			ui.Column(c.Key("read-later-list-empty")).FillWidth().Padding(mui.Space(6), mui.Space(3)).
+				AlignItems(ui.Center).Gap(mui.Space(1.5)).Children(func() {
+				ui.Text(c, msg).FontSize(13).FontWeight(int(mui.Semibold)).TextColor(t.Muted).Wrap()
+				ui.Text(c, hint).FontSize(12).TextColor(t.Muted).Wrap()
+			})
+			return
+		}
+
+		// Titles of the newest pages are translated automatically, capped the
+		// same way as the RSS list so a large saved library never sends every
+		// title to the provider.
+		if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
+			cands := make([]aiTitleCandidate, 0, len(items))
+			for _, item := range items {
+				cands = append(cands, aiTitleCandidate{ID: item.ID, Title: item.Title})
+			}
+			w.ensureAITitleTranslations(c, cands)
+		}
+		promptHash := w.aiCurrentPromptHash()
+
+		scroll := ui.Scroll(c.Key("read-later-list-scroll")).Grow(1).MinHeight(0).Clip().
+			TrackScroll(&w.readLater.scroll).
+			Padding(mui.Space(2), mui.Space(2), mui.Space(3)+mui.ScrollBottomInset, mui.Space(2))
+		scroll.Children(func() {
+			ui.Column(c).FillWidth().Gap(mui.Space(1)).Children(func() {
+				for _, item := range items {
+					w.readLaterItemRow(c, t, item, promptHash)
+				}
+			})
+		})
+	})
+}
+
+func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLaterItem, promptHash string) {
+	zh := localeIsChinese(c.Locale())
+	selected := w.app != nil && w.app.SelectedReadLaterID == item.ID
+	row := ui.ButtonBase(c).Key("read-later-item:"+item.ID).
+		FillWidth().Padding(mui.Space(2), mui.Space(2.25)).Radius(mui.RadiusControl).
+		Cursor(ui.CursorPointer).Transition(mui.Fade).
+		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
+		Role(ui.RoleListItem).Label(item.Title)
+
+	row.ContextMenu(func(m *ui.Menu) {
+		starLabel := "Star"
+		if zh {
+			starLabel = "收藏"
+		}
+		if item.Starred {
+			starLabel = "Unstar"
+			if zh {
+				starLabel = "取消收藏"
+			}
+		}
+		if m.Item(starLabel).Chosen() {
+			if err := w.app.SetReadLaterStarred(item.ID, !item.Starred); err != nil {
+				w.toast(nil, err.Error(), true)
+			}
+			w.invalidateMainWindow()
+		}
+		openLabel := "Open in Browser"
+		if zh {
+			openLabel = "在浏览器中打开"
+		}
+		if m.Item(openLabel).Chosen() {
+			c.OpenURL(item.URL)
+		}
+		m.Separator()
+		delLabel := "Delete"
+		if zh {
+			delLabel = "删除"
+		}
+		if m.Item(delLabel).Chosen() {
+			w.deleteReadLaterItem(c, item.ID)
+		}
+	})
+
+	row.Draw(func(p *ui.Painter, r ui.Rect) {
+		if selected {
+			p.Fill(r, t.AccentSoft, mui.RadiusControl)
+		} else if row.Hovered() || row.Pressed() {
+			p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
+		}
+	})
+
+	host := readLaterHost(item.URL)
+	date := ""
+	if item.CreatedAt > 0 {
+		now := time.Now()
+		if w.app != nil {
+			now = w.app.clockNow()
+		}
+		date = formatArticleDay(time.UnixMilli(item.CreatedAt), now)
+	}
+	translated := w.aiLookupTranslation(promptHash, item.Title)
+
+	row.Children(func() {
+		ui.Row(c).FillWidth().Gap(mui.Space(2)).AlignItems(ui.Start).Children(func() {
+			iconSeed := host
+			if iconSeed == "" {
+				iconSeed = item.Title
+			}
+			iconURL := ""
+			if host != "" {
+				iconURL = "https://" + host + "/favicon.ico"
+			}
+			ui.Column(c).Width(20).Padding(2, 0, 0, 0).Children(func() {
+				mui.FeedIconSeeded(c, t, iconURL, iconSeed, iconSeed, 18)
+			})
+			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+				titleColor := t.Text
+				if selected {
+					titleColor = t.Accent
+				}
+				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(mui.Space(1)).Children(func() {
+					mui.CardTitle.Apply(ui.Text(c, item.Title)).TextColor(titleColor).MaxLines(2).Wrap().Grow(1)
+					if item.Starred {
+						sfsymbols.Symbol(c, "star.fill").Size(11).Color(t.Accent).Element.Role(ui.RoleNone)
+					}
+				})
+				if translated != "" && translated != item.Title {
+					ui.Text(c, translated).FontSize(11).TextColor(t.Muted).MaxLines(1).Wrap()
+				}
+				meta := host
+				if date != "" {
+					if meta != "" {
+						meta += " · "
+					}
+					meta += date
+				}
+				if meta != "" {
+					mui.Metadata.Apply(ui.Text(c, meta)).TextColor(t.Muted).SingleLine()
+				}
+			})
+		})
+	})
+
+	if row.Clicked() {
+		w.selectReadLaterItem(c, item.ID)
+	}
+}
+
+func (w *Window) selectReadLaterItem(c *ui.Context, id string) {
+	if w.app == nil {
+		return
+	}
+	prev := w.app.SelectedReadLaterID
+	w.app.SelectReadLaterItem(id)
+	if prev != id {
+		w.readLater.scroll.X = 0
+		w.readLater.scroll.Y = 0
+		w.readLater.bodyScroll.X = 0
+		w.readLater.bodyScroll.Y = 0
+	}
+	w.ensureReadLaterExtraction(id)
+	w.invalidateMainWindow()
+}
+
+// ensureReadLaterExtraction returns the body for id, loading a stored body
+// first and starting one fetch when there is none. A stored or fetch failure
+// stays until the reader presses Retry, so a broken page never retries on
+// every frame.
+func (w *Window) ensureReadLaterExtraction(id string) *core.ReadLaterExtraction {
+	st := &w.readLater
+	if st.loaded == nil {
+		st.loaded = map[string]*core.ReadLaterExtraction{}
+	}
+	if st.fetching == nil {
+		st.fetching = map[string]bool{}
+	}
+	if st.failed == nil {
+		st.failed = map[string]string{}
+	}
+	if ex, ok := st.loaded[id]; ok {
+		return ex
+	}
+	if st.fetching[id] {
+		return nil
+	}
+	if st.failed[id] != "" {
+		return nil
+	}
+	if w.app != nil {
+		if ex, err := w.app.ReadLaterExtraction(id); err == nil && ex != nil {
+			if ex.Succeeded() {
+				st.loaded[id] = ex
+				return ex
+			}
+			if ex.ErrorKind != "" || ex.RetryAfterAt > 0 {
+				st.loaded[id] = ex
+				return ex
+			}
+		}
+	}
+	w.startReadLaterFetch(id)
+	return nil
+}
+
+func (w *Window) startReadLaterFetch(id string) {
+	st := &w.readLater
+	if st.fetching == nil {
+		st.fetching = map[string]bool{}
+	}
+	if st.fetching[id] {
+		return
+	}
+	fetch := w.readLaterFetch
+	if fetch == nil && w.app != nil {
+		fetch = w.app.FetchReadLaterContent
+	}
+	if fetch == nil {
+		return
+	}
+	st.fetching[id] = true
+	delete(st.loaded, id)
+	delete(st.failed, id)
+	readLaterFetchStart(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), readLaterFetchTimeout)
+		defer cancel()
+		ex, err := fetch(ctx, id)
+		readLaterFetchDeliver(func() { w.applyReadLaterFetch(id, ex, err) })
+	})
+}
+
+func (w *Window) applyReadLaterFetch(id string, ex core.ReadLaterExtraction, err error) {
+	st := &w.readLater
+	if st.loaded == nil {
+		st.loaded = map[string]*core.ReadLaterExtraction{}
+	}
+	if st.fetching == nil {
+		st.fetching = map[string]bool{}
+	}
+	if st.failed == nil {
+		st.failed = map[string]string{}
+	}
+	delete(st.fetching, id)
+	switch {
+	case err != nil:
+		st.failed[id] = err.Error()
+	case !ex.Succeeded():
+		msg := strings.TrimSpace(ex.ErrorKind)
+		if msg == "" {
+			msg = "no readable article body"
+		}
+		st.failed[id] = msg
+	default:
+		copyEx := ex
+		st.loaded[id] = &copyEx
+		delete(st.failed, id)
+		w.backfillReadLaterTitle(id, ex.Title)
+	}
+	w.invalidateMainWindow()
+}
+
+// backfillReadLaterTitle gives an item imported without a real title (a
+// manual link, or an export row with none) the page's own title once the
+// body fetch knows it.
+func (w *Window) backfillReadLaterTitle(id, title string) {
+	if w.app == nil {
+		return
+	}
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return
+	}
+	item := w.app.ReadLaterItemByID(id)
+	if item == nil {
+		return
+	}
+	host := readLaterHost(item.URL)
+	if item.Title != "" && item.Title != host && item.Title != item.URL {
+		return
+	}
+	next := *item
+	next.Title = title
+	next.UpdatedAt = max(next.UpdatedAt, w.app.clockNow().UnixMilli())
+	if err := w.app.Store.SaveReadLaterItem(context.Background(), next); err != nil {
+		return
+	}
+	_ = w.app.ReloadReadLater()
+	w.app.publishReadLaterItem(next)
+}
+
+func (w *Window) retryReadLaterFetch(c *ui.Context, id string) {
+	delete(w.readLater.loaded, id)
+	delete(w.readLater.failed, id)
+	w.startReadLaterFetch(id)
+	if c != nil {
+		c.Invalidate()
+	}
+}
+
+func (w *Window) deleteReadLaterItem(c *ui.Context, id string) {
+	if w.app == nil {
+		return
+	}
+	if err := w.app.DeleteReadLaterItem(id); err != nil {
+		w.toast(c, err.Error(), true)
+		return
+	}
+	if w.readLater.loaded != nil {
+		delete(w.readLater.loaded, id)
+	}
+	if w.readLater.failed != nil {
+		delete(w.readLater.failed, id)
+	}
+	if w.readLater.fetching != nil {
+		delete(w.readLater.fetching, id)
+	}
+	zh := localeIsChinese(frameLocale(c))
+	msg := "Deleted"
+	if zh {
+		msg = "已删除"
+	}
+	w.toast(c, msg, false)
+	w.invalidateMainWindow()
+}
+
+func (w *Window) readLaterReaderColumn(c *ui.Context, t mui.Tokens, readerWidth float32) {
+	if w.app == nil {
+		return
+	}
+	item := w.app.SelectedReadLaterItem()
+	if item == nil {
+		zh := localeIsChinese(c.Locale())
+		title := "Read Later"
+		sentence := "Drop a Raindrop CSV or bookmarks HTML file on the window to import pages, or pick one from the list."
+		if zh {
+			title, sentence = "稍后读", "把 Raindrop 导出的 CSV 或书签 HTML 拖进窗口即可导入，或在左侧选择一篇文章。"
+		}
+		ui.Column(c.Key("read-later-reader")).Fill().Background(t.App).Children(func() {
+			mui.EmptyPane(c, t, mui.EmptySpec{
+				Key: "read-later-empty",
+				Copy: mui.EmptyStateCopy{
+					Symbol:   "bookmark",
+					Title:    title,
+					Sentence: sentence,
+				},
+			})
+		})
+		return
+	}
+	ex := w.ensureReadLaterExtraction(item.ID)
+
+	ui.Column(c.Key("read-later-reader")).Fill().Background(t.App).Children(func() {
+		w.readLaterReaderHeader(c, t, *item, readerWidth)
+		if ex == nil || !ex.Succeeded() {
+			w.readLaterBodyNotice(c, t, *item)
+			return
+		}
+		w.readLaterReaderBody(c, t, *item, *ex, readerWidth)
+	})
+}
+
+func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.ReadLaterItem, readerWidth float32) {
+	zh := localeIsChinese(c.Locale())
+	bar := ui.Row(c.Key("read-later-reader-header")).Height(readLaterHeaderHeight).Shrink(0).FillWidth().
+		Padding(0, mui.Space(3.5)).AlignItems(ui.Center).Gap(mui.Space(1.5)).
+		Role(ui.RoleToolbar).Label("Article actions")
+	bar.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
+	})
+	bar.Children(func() {
+		// Star, open in browser, refetch, delete: borderless 28 pt glyphs in a
+		// quiet pill, matching the RSS reader's header actions.
+		w.readLaterIconButton(c, t, "read-later-star", readLaterCopy(zh).star, readLaterCopy(zh).unstar, starGlyph(item.Starred),
+			readLaterStarColor(t, item.Starred), func() {
+				if err := w.app.SetReadLaterStarred(item.ID, !item.Starred); err != nil {
+					w.toast(c, err.Error(), true)
+				}
+				w.invalidateMainWindow()
+			})
+		w.readLaterIconButton(c, t, "read-later-open", readLaterCopy(zh).open, readLaterCopy(zh).open, "safari", t.Muted, func() {
+			if item.URL != "" {
+				c.OpenURL(item.URL)
+			}
+		})
+		if w.readLater.fetching[item.ID] {
+			ui.Row(c).Size(28, 28).Center().Children(func() {
+				ui.Spinner(c).Size(14, 14).TextColor(t.Muted)
+			})
+		} else {
+			w.readLaterIconButton(c, t, "read-later-refetch", readLaterCopy(zh).refetch, readLaterCopy(zh).refetch, "arrow.clockwise", t.Muted, func() {
+				w.retryReadLaterFetch(c, item.ID)
+			})
+		}
+		w.readLaterIconButton(c, t, "read-later-delete", readLaterCopy(zh).delete, readLaterCopy(zh).delete, "trash", t.Muted, func() {
+			w.deleteReadLaterItem(c, item.ID)
+		})
+		ui.Spacer(c)
+		if readerWidth >= 560 {
+			w.aiModeControl(c, t)
+		}
+		w.rssTextSizeControl(c, t)
+	})
+	if readerWidth < 560 {
+		// On a narrow reader the translation switch gets its own row under
+		// the action bar so nothing overlaps the size control.
+		modeRow := ui.Row(c.Key("read-later-mode-row")).FillWidth().Shrink(0).
+			Justify(ui.End).Padding(mui.Space(1), mui.Space(3.5))
+		modeRow.Children(func() { w.aiModeControl(c, t) })
+	}
+}
+
+func readLaterStarColor(t mui.Tokens, starred bool) ui.Color {
+	if starred {
+		return t.Accent
+	}
+	return t.Muted
+}
+
+func starGlyph(starred bool) string {
+	if starred {
+		return "star.fill"
+	}
+	return "star"
+}
+
+type readLaterHeaderWords struct {
+	star, unstar, open, refetch, delete string
+}
+
+func readLaterCopy(zh bool) readLaterHeaderWords {
+	if zh {
+		return readLaterHeaderWords{star: "收藏", unstar: "取消收藏", open: "在浏览器中打开", refetch: "重新抓取正文", delete: "删除"}
+	}
+	return readLaterHeaderWords{star: "Star", unstar: "Unstar", open: "Open in Browser", refetch: "Refetch", delete: "Delete"}
+}
+
+func (w *Window) readLaterIconButton(c *ui.Context, t mui.Tokens, key, label, tip, glyph string, color ui.Color, onClick func()) ui.Element {
+	btn := ui.ButtonBase(c).Key(key).Size(28, 28).Padding(0).Radius(mui.RadiusControl).
+		Label(label).Tooltip(tip).Cursor(ui.CursorPointer).Transition(mui.Fade).
+		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+	btn.Children(func() {
+		sfsymbols.Symbol(c, glyph).Size(15).Color(color).Element.Role(ui.RoleNone)
+	})
+	btn.Draw(func(p *ui.Painter, r ui.Rect) {
+		if btn.Hovered() || btn.Pressed() {
+			p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
+		}
+	})
+	if btn.Clicked() {
+		onClick()
+	}
+	return btn
+}
+
+// readLaterBodyNotice is the reader's state while the body is on its way or
+// after a fetch failed: a centered message and, for a failure, the retry.
+func (w *Window) readLaterBodyNotice(c *ui.Context, t mui.Tokens, item core.ReadLaterItem) {
+	zh := localeIsChinese(c.Locale())
+	msg := strings.TrimSpace(w.readLater.failed[item.ID])
+	if msg == "" {
+		if ex := w.readLater.loaded[item.ID]; ex != nil && ex.ErrorKind != "" {
+			msg = ex.ErrorKind
+		}
+	}
+	ui.Column(c.Key("read-later-body-notice:" + item.ID)).Grow(1).MinHeight(0).FillWidth().
+		Justify(ui.Center).AlignItems(ui.Center).Gap(mui.Space(3)).Padding(mui.Space(6)).Children(func() {
+		if msg == "" {
+			ui.Spinner(c).Size(18, 18).TextColor(t.Muted)
+			label := "Fetching the article…"
+			if zh {
+				label = "正在获取正文…"
+			}
+			ui.Text(c, label).FontSize(13).TextColor(t.Muted)
+			return
+		}
+		sfsymbols.Symbol(c, "exclamationmark.triangle").Size(26).Color(t.Warning).Element.Role(ui.RoleNone)
+		title := "Couldn't fetch this page"
+		if zh {
+			title = "无法获取这篇的正文"
+		}
+		ui.Text(c, title).FontSize(15).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
+		ui.Text(c, msg).FontSize(12).TextColor(t.Muted).MaxLines(3).Wrap()
+		retry := "Retry"
+		if zh {
+			retry = "重试"
+		}
+		btn := ui.ButtonBase(c.Key("read-later-retry")).Height(30).Padding(0, mui.Space(4)).
+			Radius(mui.RadiusControl).Background(t.Accent).TextColor(t.AccentText).
+			Label(retry).Cursor(ui.CursorPointer).Transition(mui.Fade).
+			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		btn.Children(func() {
+			mui.Control.Apply(ui.Text(c, retry)).TextColor(t.AccentText).SingleLine()
+		})
+		if btn.Clicked() {
+			w.retryReadLaterFetch(c, item.ID)
+		}
+		open := "Open in Browser"
+		if zh {
+			open = "在浏览器中打开"
+		}
+		link := ui.Link(c, open, item.URL).FontSize(12)
+		_ = link
+	})
+}
+
+func readLaterWordCount(ex core.ReadLaterExtraction) int {
+	if ex.WordCount > 0 {
+		return ex.WordCount
+	}
+	return len(strings.Fields(articleBlocksPlainText(ex.Blocks)))
+}
+
+func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.ReadLaterItem, ex core.ReadLaterExtraction, readerWidth float32) {
+	scale := w.readingType()
+	promptHash := w.aiCurrentPromptHash()
+	bodyText := articleBlocksPlainText(ex.Blocks)
+	title := item.Title
+	if strings.TrimSpace(title) == "" && strings.TrimSpace(ex.Title) != "" {
+		title = ex.Title
+	}
+	w.ensureAISummary(c, aiSourceReadLater, item.ID, title, bodyText)
+	w.ensureAIBodyTranslation(c, aiSourceReadLater, item.ID, ex.Blocks)
+	if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
+		w.ensureAITitleTranslations(c, []aiTitleCandidate{{ID: item.ID, Title: item.Title}})
+	}
+	titleTranslation := w.aiLookupTranslation(promptHash, item.Title)
+
+	gutter := rssReaderPadding(readerWidth-rssTickRailWidth, scale.Body.Size)
+	now := time.Now()
+	if w.app != nil {
+		now = w.app.clockNow()
+	}
+
+	zh := localeIsChinese(c.Locale())
+	scroll := ui.Scroll(c.Key("read-later-body:"+item.ID)).Grow(1).MinHeight(0).Clip().
+		TrackScroll(&w.readLater.bodyScroll).
+		Padding(mui.Space(5), gutter, mui.Space(8)+mui.ScrollBottomInset, gutter).
+		Role(ui.RoleGroup).Label("Article body")
+
+	scroll.Children(func() {
+		ui.Column(c.Key("read-later-content:" + item.ID)).FillWidth().Gap(scale.BlockGap).Children(func() {
+			host := readLaterHost(item.URL)
+			if host != "" {
+				mui.Metadata.Apply(ui.Text(c, strings.ToUpper(host))).TextColor(t.Muted).SingleLine()
+			}
+			scale.Title.Apply(ui.Text(c, title)).TextColor(t.Text).Wrap()
+			if titleTranslation != "" && titleTranslation != item.Title {
+				ui.Text(c, titleTranslation).FontSize(15).TextColor(t.Muted).Wrap()
+			}
+			if dek := strings.TrimSpace(ex.Dek); dek != "" {
+				mui.Secondary.Apply(ui.Text(c, dek)).TextColor(t.Muted).Wrap()
+			}
+			metaParts := make([]string, 0, 3)
+			if author := strings.TrimSpace(ex.Author); author != "" {
+				metaParts = append(metaParts, author)
+			}
+			if date := readLaterDisplayDate(ex.DatePublished, now); date != "" {
+				metaParts = append(metaParts, date)
+			} else if item.CreatedAt > 0 {
+				metaParts = append(metaParts, formatArticleDay(time.UnixMilli(item.CreatedAt), now))
+			}
+			if words := readLaterWordCount(ex); words > 0 {
+				minutes := ReadLaterReadingMinutes(words)
+				if zh {
+					metaParts = append(metaParts, fmt.Sprintf("预估 %d 分钟", minutes))
+				} else {
+					metaParts = append(metaParts, fmt.Sprintf("%d min read", minutes))
+				}
+			}
+			if len(metaParts) > 0 {
+				mui.Metadata.Apply(ui.Text(c, strings.Join(metaParts, " · "))).TextColor(t.Muted).Wrap()
+			}
+
+			ui.Column(c).Padding(mui.Space(1), 0, mui.Space(1), 0).Children(func() {
+				w.aiSummaryCard(c, t, aiSourceReadLater, item.ID, title, bodyText)
+			})
+			w.aiTranslateErrorNotice(c, t, aiSourceReadLater, item.ID)
+
+			for i, block := range ex.Blocks {
+				key := "read-later-block:" + item.ID + ":" + strconv.Itoa(i)
+				block := block
+				i := i
+				w.articleBlockWithTranslation(c, t, key, block, scale, promptHash, func() ui.Element {
+					return w.readLaterBlock(c, t, item, block, i, scale, readerWidth)
+				})
+			}
+
+			if strings.TrimSpace(item.URL) != "" {
+				w.readLaterOriginalLink(c, t, item)
+			}
+		})
+	})
+}
+
+func (w *Window) readLaterOriginalLink(c *ui.Context, t mui.Tokens, item core.ReadLaterItem) {
+	zh := localeIsChinese(c.Locale())
+	label := "Read the original"
+	if zh {
+		label = "查看原文"
+	}
+	if host := readLaterHost(item.URL); host != "" {
+		label += " · " + host
+	}
+	row := ui.Row(c.Key("read-later-original-link")).FillWidth().
+		Padding(mui.Space(2), 0, 0, 0).AlignItems(ui.Center)
+	row.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
+	})
+	row.Children(func() {
+		btn := ui.ButtonBase(c.Key("read-later-open-original")).Height(28).Padding(0, mui.Space(2)).
+			Radius(mui.RadiusControl).Label(label).Cursor(ui.CursorPointer).Transition(mui.Fade).
+			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		btn.Draw(func(p *ui.Painter, r ui.Rect) {
+			if btn.Hovered() || btn.Pressed() {
+				p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
+			}
+		})
+		btn.Children(func() {
+			mui.Secondary.Apply(ui.Text(c, label)).TextColor(t.Accent).SingleLine()
+		})
+		if btn.Clicked() && item.URL != "" {
+			c.OpenURL(item.URL)
+		}
+	})
+}
+
+// readLaterBlock renders one extracted block with the reading view's type
+// scale. It mirrors the RSS reader's blocks so a saved page reads the same as
+// an RSS article.
+func (w *Window) readLaterBlock(c *ui.Context, t mui.Tokens, item core.ReadLaterItem, block core.ArticleBlock, index int, scale mui.ArticleType, readerWidth float32) ui.Element {
+	key := "read-later-block:" + item.ID + ":" + strconv.Itoa(index)
+	switch block.Type {
+	case core.BlockHeading:
+		level := block.Level
+		if level < 1 || level > 6 {
+			level = 2
+		}
+		style := scale.HeadingFor(level)
+		return style.Apply(ui.Text(c, block.Text)).TextColor(t.Text).
+			Key(key).FillWidth().Margin(scale.HeadingGap, 0, 0, 0).Wrap()
+	case core.BlockBlockquote:
+		quote := ui.Row(c.Key(key)).FillWidth().Gap(mui.Space(3)).
+			Padding(0, 0, 0, mui.Space(3)).AlignItems(ui.Stretch)
+		quote.Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 3, H: r.H}, t.Accent, 1.5)
+		})
+		quote.Children(func() {
+			scale.Quote.Apply(ui.Text(c, block.Text)).TextColor(t.Muted).Wrap().Grow(1)
+		})
+		return quote
+	case core.BlockCode:
+		code := ui.Column(c.Key(key)).FillWidth().Radius(mui.RadiusNotice).
+			Padding(mui.Space(3), mui.Space(3)).Background(t.SurfaceAlt)
+		code.Children(func() {
+			if lang := strings.TrimSpace(block.Language); lang != "" {
+				mui.Metadata.Apply(ui.Text(c, strings.ToUpper(lang))).TextColor(t.Faint).SingleLine()
+			}
+			scale.Code.Apply(ui.Text(c, strings.TrimSuffix(block.Text, "\n"))).TextColor(t.Text).Wrap()
+		})
+		return code
+	case core.BlockImage:
+		return w.rssImageBlock(c, t, key, block, readerWidth, scale.Body.Size, false)
+	case core.BlockList:
+		return scale.Body.Apply(ui.Text(c, block.Text)).TextColor(t.Text).
+			Key(key).FillWidth().Wrap()
+	default:
+		text := block.Text
+		if strings.TrimSpace(text) == "" {
+			text = core.CleanSnippet("", block.HTML, 0)
+		}
+		return scale.Body.Apply(ui.Text(c, text)).TextColor(t.Text).
+			Key(key).FillWidth().Wrap()
+	}
+}
+
+// readLaterDropOverlay is the translucent scrim and dashed card shown while
+// a file dragged from Finder is over the window.
+func (w *Window) readLaterDropOverlay(c *ui.Context, t mui.Tokens) {
+	zh := localeIsChinese(c.Locale())
+	overlay := ui.Column(c.Key("read-later-drop-overlay")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+		Justify(ui.Center).AlignItems(ui.Center).Background(t.ModalScrim).Role(ui.RoleGroup).Label("Import to Read Later")
+	title, detail, file := "Drop to import into Read Later", "Raindrop CSV exports and bookmarks HTML files both work. Duplicates are skipped; starred and deleted pages are not overwritten.", "CSV / HTML"
+	if zh {
+		title, detail = "松开鼠标，导入到稍后读", "支持 Raindrop 导出的 Articles.csv 与书签 HTML；重复自动跳过，已收藏和已删除的不会被改写。"
+	}
+	overlay.Children(func() {
+		card := ui.Column(c.Key("read-later-drop-card")).Width(380).Padding(mui.Space(5)).Gap(mui.Space(2)).
+			Radius(mui.RadiusNotice).Background(t.Surface).AlignItems(ui.Center).
+			Shadow(0, mui.ElevationModalOffsetY, mui.ElevationModalBlur, mui.ElevationModalSpread, t.ModalShadow)
+		card.Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Stroke(r, t.Accent, mui.RadiusNotice, 1.5)
+		})
+		card.Children(func() {
+			badge := ui.Row(c.Key("read-later-drop-badge")).Height(44).Padding(0, mui.Space(3)).Radius(10).
+				Background(t.AccentSoft).AlignItems(ui.Center).Justify(ui.Center)
+			badge.Children(func() {
+				ui.Text(c, file).FontSize(12).FontWeight(800).TextColor(t.Accent).SingleLine()
+			})
+			ui.Text(c, title).FontSize(15).FontWeight(700).TextColor(t.Text).SingleLine()
+			ui.Text(c, detail).FontSize(12).TextColor(t.Muted).Wrap()
+		})
+	})
+}
+
+// handleDroppedFiles imports every dropped file into Read Later and reports
+// the summed result in a toast, switching to the Read Later workspace so the
+// imported pages are visible.
+func (w *Window) handleDroppedFiles(c *ui.Context, t mui.Tokens, files []string) {
+	zh := localeIsChinese(c.Locale())
+	total := ReadLaterImportSummary{}
+	var lastErr error
+	for _, path := range files {
+		summary, err := w.app.ImportReadLaterFile(path)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		total.Imported += summary.Imported
+		total.Existing += summary.Existing
+		total.Skipped += summary.Skipped
+		total.Format = summary.Format
+		if total.File == "" {
+			total.File = summary.File
+		}
+	}
+	if lastErr != nil {
+		msg := "Import failed: " + lastErr.Error()
+		if zh {
+			msg = "导入失败：" + lastErr.Error()
+		}
+		w.toast(c, msg, true)
+		return
+	}
+	if total.Imported > 0 || total.Existing > 0 {
+		w.selectWorkspace(WorkspaceReadLater)
+	}
+	var msg string
+	if zh {
+		msg = fmt.Sprintf("已导入 %d 篇到稍后读", total.Imported)
+		if total.Existing > 0 {
+			msg += fmt.Sprintf(" · 已存在 %d 篇", total.Existing)
+		}
+		if total.Skipped > 0 {
+			msg += fmt.Sprintf(" · 跳过 %d 行", total.Skipped)
+		}
+	} else {
+		msg = fmt.Sprintf("Imported %d into Read Later", total.Imported)
+		if total.Existing > 0 {
+			msg += fmt.Sprintf(" · %d already saved", total.Existing)
+		}
+		if total.Skipped > 0 {
+			msg += fmt.Sprintf(" · skipped %d rows", total.Skipped)
+		}
+	}
+	w.toast(c, msg, false)
+	w.invalidateMainWindow()
+}
+
+// addLinkModal is the rail quick add's Add link panel in Read Later.
+func (w *Window) addLinkModal(c *ui.Context, t mui.Tokens) {
+	d := &w.addLinkDialog
+	if !d.open {
+		return
+	}
+	zh := localeIsChinese(c.Locale())
+	title := "Add Link to Read Later"
+	if zh {
+		title = "添加链接到稍后读"
+	}
+	open := true
+	panel := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
+		backdrop.Background(t.ModalScrim)
+		panel.Width(readLaterAddLinkWidth).Shrink(0).Padding(readLaterAddLinkPadding).
+			Radius(mui.RadiusWindow).Background(t.Surface).Label(title)
+		panel.Shadow(0, mui.ElevationModalOffsetY, mui.ElevationModalBlur, mui.ElevationModalSpread, t.ModalShadow)
+		panel.Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Stroke(r, t.Border, mui.RadiusWindow, mui.Hairline)
+		})
+		panel.Children(func() {
+			ui.Column(c).FillWidth().Gap(mui.Space(2.5)).Children(func() {
+				mui.SectionHeader.Apply(ui.Text(c, title)).TextColor(t.Text).SingleLine()
+				placeholder, helper := "https://example.com/article", "The page is fetched when you open it; its title and readable text are saved locally."
+				if zh {
+					placeholder, helper = "https://example.com/article", "打开时抓取正文；标题与可读内容保存在本机。"
+				}
+				field := ui.TextInput(c.Key("add-link-input"), &d.input).Height(28).PaddingX(8).
+					Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
+					TextColor(t.Text).Label(placeholder).Placeholder(placeholder).MinWidth(0).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				mui.Control.Apply(field)
+				if d.focus {
+					d.focus = false
+					field.Focus()
+				}
+				field.OnSubmit(func() { w.submitAddLinkDialog(c) })
+				if d.err != "" {
+					w.settingsHelper(c, t, d.err, true)
+				} else {
+					w.settingsHelper(c, t, helper, false)
+				}
+				ui.Row(c).FillWidth().Justify(ui.End).Gap(mui.Space(2)).Children(func() {
+					cancelLabel, addLabel := "Cancel", "Add"
+					if zh {
+						cancelLabel, addLabel = "取消", "添加"
+					}
+					w.settingsButton(c, t, "add-link-cancel", cancelLabel, nil, settingsButtonSecondary, false, "", func() {
+						w.closeAddLinkDialog(c)
+					})
+					w.settingsButton(c, t, "add-link-submit", addLabel, nil, settingsButtonSecondary, true, "", func() {
+						w.submitAddLinkDialog(c)
+					})
+				})
+			})
+		})
+	})
+	panel.OnShortcut(0, ui.KeyEscape, func() { w.closeAddLinkDialog(c) })
+	if panel.Dismissed() {
+		w.closeAddLinkDialog(c)
+	}
+}
+
+func (w *Window) submitAddLinkDialog(c *ui.Context) {
+	d := &w.addLinkDialog
+	if w.app == nil {
+		return
+	}
+	item, err := w.app.AddReadLaterLink(d.input)
+	if err != nil {
+		d.err = err.Error()
+		if c != nil {
+			c.Invalidate()
+		}
+		return
+	}
+	d.open = false
+	d.err = ""
+	zh := localeIsChinese(frameLocale(c))
+	msg := "Saved to Read Later"
+	if zh {
+		msg = "已添加到稍后读"
+	}
+	w.toast(c, msg, false)
+	if item != nil {
+		w.selectReadLaterItem(c, item.ID)
+	}
+	w.invalidateMainWindow()
+}

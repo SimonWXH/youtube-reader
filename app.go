@@ -52,6 +52,16 @@ type App struct {
 	SelectedRSSArticleID string
 	selectedRSSCache     *core.RSSArticle
 
+	// ReadLaterItems holds saved pages' metadata loaded from the local store,
+	// newest first; page bodies load on demand when an item opens.
+	ReadLaterItems      []core.ReadLaterItem
+	SelectedReadLaterID string
+
+	// aiClient is the shared provider client for summaries and translations.
+	// It holds no keys: each request reads the active settings snapshot, so a
+	// test can point it at a local fake server.
+	aiClient *core.AIClient
+
 	// rssUnreadListed is the membership the unread-only article column shows,
 	// and rssUnreadView names the view it was taken for. Reading an article
 	// never rewrites it: the set is rebuilt when the destination or the Unread
@@ -441,6 +451,7 @@ func (a *App) reload() error {
 	}
 	_ = a.ReloadRSS()
 	_ = a.ReloadWeread()
+	_ = a.ReloadReadLater()
 	return nil
 }
 
