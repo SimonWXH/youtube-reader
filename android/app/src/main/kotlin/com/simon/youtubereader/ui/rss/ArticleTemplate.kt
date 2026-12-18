@@ -72,19 +72,29 @@ object ArticleTemplate {
         translationMode: TranslationDisplayMode = TranslationDisplayMode.ORIGINAL,
         translations: Map<String, String> = emptyMap(),
         fontCss: String = ArticleFont.defaultCss(),
+        scriptNonce: String = "",
     ): String {
         val clampedSize = fontSizeSp.coerceIn(MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP)
+        val embedded = embedYouTubeLinks(htmlBody)
+        val annotated = WebHighlighter.stampBlockIndices(embedded)
         val renderedBody = ArticleBlocks.render(
-            sanitizedHtml = embedYouTubeLinks(htmlBody),
+            sanitizedHtml = annotated.html,
             mode = translationMode,
             translations = translations,
         )
+        val cspMeta = if (scriptNonce.isNotBlank()) {
+            """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; media-src https: http:; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; style-src 'unsafe-inline'; font-src https://appassets.androidplatform.net data:; script-src 'nonce-$scriptNonce';">"""
+        } else {
+            ""
+        }
+        val scriptTag = if (scriptNonce.isNotBlank()) WebHighlighter.script(scriptNonce) else ""
         return """
             <!DOCTYPE html>
             <html dir="auto" lang="en">
             <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
+            $cspMeta
             <base href="${escape(baseUrl)}">
             <style>
             ${css(clampedSize, readingWidth, fontCss)}
@@ -94,6 +104,7 @@ object ArticleTemplate {
             <article>
             $renderedBody
             </article>
+            $scriptTag
             </body>
             </html>
         """.trimIndent()
@@ -188,6 +199,31 @@ object ArticleTemplate {
         .embed-wrap iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
         sup, sub { position: relative; top: -0.2rem; }
         .footnote { background: var(--accent-soft); color: var(--accent); padding: 0.05em 0.75em; border-radius: 1em; font-size: 0.8em; line-height: 1em; white-space: nowrap; }
+        mark.folio-hl {
+            background: var(--hl-yellow);
+            color: #1b1c1e;
+            border-radius: 3px;
+            padding: 0.04em 0;
+            transition: outline 0.25s ease;
+        }
+        mark.folio-hl[data-hl-color="blue"] { background: var(--hl-blue); }
+        mark.folio-hl[data-hl-color="green"] { background: var(--hl-green); }
+        mark.folio-hl[data-hl-color="pink"] { background: var(--hl-pink); }
+        mark.folio-hl-flash { outline: 2px solid var(--accent); }
+        .folio-note-badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-inline-start: 4px;
+            padding: 0 5px;
+            border-radius: 999px;
+            font-size: 0.72em;
+            line-height: 1.35;
+            font-weight: 600;
+            background: var(--hl-note-bg);
+            color: var(--hl-note-fg);
+            vertical-align: middle;
+        }
         ::selection { background: var(--accent-soft); }
         /* Colour tokens: the project palette for both appearances. */
         @media (prefers-color-scheme: light) {
@@ -199,6 +235,12 @@ object ArticleTemplate {
                 --accent-soft: #e7f0f8;
                 --surface-alt: #f5f5f3;
                 --border: #d9d9d4;
+                --hl-yellow: #ffe680;
+                --hl-blue: #cde4fb;
+                --hl-green: #cdeed7;
+                --hl-pink: #f9d5e2;
+                --hl-note-bg: #e1ecf7;
+                --hl-note-fg: #1d4f80;
             }
         }
         @media (prefers-color-scheme: dark) {
@@ -210,6 +252,12 @@ object ArticleTemplate {
                 --accent-soft: #26384c;
                 --surface-alt: #2c2e33;
                 --border: #3a3d43;
+                --hl-yellow: #ffe14d;
+                --hl-blue: #7fb1e8;
+                --hl-green: #72d592;
+                --hl-pink: #f291b5;
+                --hl-note-bg: #26384c;
+                --hl-note-fg: #9cc6f4;
             }
         }
     """.trimIndent()

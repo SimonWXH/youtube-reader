@@ -122,7 +122,7 @@ object RssIdentity {
     fun articleId(feedId: String, dedupKey: String): String =
         "art:$feedId:${sha256PrefixHex(dedupKey)}"
 
-    private fun sha256PrefixHex(input: String): String {
+    internal fun sha256PrefixHex(input: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         return buildString(16) {
             for (i in 0 until 8) {

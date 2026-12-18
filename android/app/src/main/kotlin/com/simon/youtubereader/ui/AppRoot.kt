@@ -5,7 +5,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -40,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -54,6 +58,15 @@ import com.simon.youtubereader.data.ChannelHistoryState
 import com.simon.youtubereader.data.ChannelHistoryStore
 import com.simon.youtubereader.data.FeedError
 import com.simon.youtubereader.data.RssCacheSnapshot
+import com.simon.youtubereader.data.RssIdentity
+import com.simon.youtubereader.data.ReadLaterExtraction
+import com.simon.youtubereader.data.ReadLaterHighlight
+import com.simon.youtubereader.data.ReadLaterHighlightRange
+import com.simon.youtubereader.data.ReadLaterIdentity
+import com.simon.youtubereader.data.ReadLaterImport
+import com.simon.youtubereader.data.ReadLaterItem
+import com.simon.youtubereader.data.ReadLaterRepository
+import com.simon.youtubereader.data.ReadLaterSource
 import com.simon.youtubereader.data.RssRepository
 import com.simon.youtubereader.data.FullTextQueue
 import com.simon.youtubereader.data.SyncLoadResult
@@ -73,6 +86,7 @@ import com.simon.youtubereader.data.mergeHistoryVideos
 import com.simon.youtubereader.data.uploadsPlaylistId
 import com.simon.youtubereader.ui.rss.ArticleDetailScreen
 import com.simon.youtubereader.ui.rss.RssScreen
+import com.simon.youtubereader.ui.readlater.ReadLaterScreen
 import com.simon.youtubereader.ui.settings.BottomBarCustomizeScreen
 import com.simon.youtubereader.ui.settings.SettingsScreen
 import com.simon.youtubereader.ui.videos.VIDEO_DEST_ALL
@@ -83,6 +97,8 @@ import com.simon.youtubereader.ui.videos.VideoNavigation
 import com.simon.youtubereader.ui.videos.VideosScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -140,6 +156,7 @@ fun AppRoot(
     var showCustomize by rememberSaveable { mutableStateOf(false) }
     var detailVideoId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailArticleId by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailReadLaterId by rememberSaveable { mutableStateOf<String?>(null) }
     var feedFullTextState by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var status by remember { mutableStateOf(Status.Loading) }
     var snapshot by remember { mutableStateOf<SyncSnapshot?>(null) }
@@ -150,11 +167,18 @@ fun AppRoot(
     var videoDestination by rememberSaveable { mutableStateOf(VIDEO_DEST_ALL) }
     var articleQuery by rememberSaveable { mutableStateOf("") }
     var articleUnreadOnly by rememberSaveable { mutableStateOf(false) }
+    var readLaterQuery by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
+    val resources = LocalResources.current
     val aiCacheStore = remember(context) {
         AiCacheStore(java.io.File(context.applicationContext.filesDir, AiCacheStore.CACHE_FILE_NAME))
     }
     val rssRepository = remember(context, aiCacheStore) { RssRepository(context.applicationContext, aiCacheStore) }
+    val readLaterRepository = remember(context) { ReadLaterRepository(context.applicationContext) }
+    var readLaterExtractions by remember { mutableStateOf<Map<String, ReadLaterExtraction>>(emptyMap()) }
+    var readLaterNotes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var readLaterFetchingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var readLaterRefreshing by remember { mutableStateOf(false) }
     val aiClient = remember { AiClient() }
     val aiSettingsStore = remember(context) { AiSettingsStore(context.applicationContext) }
     var aiSettings by remember { mutableStateOf(aiSettingsStore.load()) }
@@ -212,7 +236,14 @@ fun AppRoot(
             scope = scope,
         )
     }
-    val detailOpen = detailVideoId != null || detailArticleId != null
+    val detailOpen = detailVideoId != null || detailArticleId != null || detailReadLaterId != null
+    val liveReadLaterItems = snapshot?.readLaterItems.orEmpty()
+    val liveReadLaterHighlights = snapshot?.readLaterHighlights.orEmpty().map { hl ->
+        val localNote = readLaterNotes[hl.id].orEmpty()
+        if (localNote.isNotEmpty()) hl.copy(note = localNote) else hl
+    }
+    val readLaterHighlightsByItem = liveReadLaterHighlights.groupBy { it.itemId }
+    val cachedReadLaterIds = readLaterExtractions.filterValues { it.succeeded() }.keys
 
     fun requestTitleTranslations(candidates: List<String>) {
         val cfg = aiSettings
@@ -295,6 +326,8 @@ fun AppRoot(
                 status = Status.Ready
                 reason = null
                 rssCacheOrNull { rssRepository.loadCached(snap.feeds) }?.let { cachedRss = it }
+                readLaterExtractions = readLaterRepository.allExtractions()
+                readLaterNotes = readLaterRepository.localNotes()
                 if (fetchRss && snap.feeds.isNotEmpty()) {
                     scope.launch { refreshRssFeeds(snap.feeds) }
                 }
@@ -321,6 +354,77 @@ fun AppRoot(
         }
     }
 
+    suspend fun fetchReadLaterItem(item: ReadLaterItem, force: Boolean = false) {
+        if (item.id in readLaterFetchingIds) return
+        readLaterFetchingIds = readLaterFetchingIds + item.id
+        try {
+            val extracted = readLaterRepository.fetchAndCache(item, forceRefetch = force)
+            readLaterExtractions = readLaterExtractions + (item.id to extracted)
+        } finally {
+            readLaterFetchingIds = readLaterFetchingIds - item.id
+        }
+    }
+
+    suspend fun fetchMissingReadLaterBodies(items: List<ReadLaterItem>) {
+        if (items.isEmpty()) return
+        readLaterRefreshing = true
+        try {
+            for (item in items) {
+                if (readLaterExtractions[item.id]?.succeeded() == true) continue
+                fetchReadLaterItem(item, force = false)
+            }
+        } finally {
+            readLaterRefreshing = false
+        }
+    }
+
+    val readLaterImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val resolver = context.contentResolver
+                val displayName = runCatching {
+                    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                    }
+                }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+                val text = withContext(Dispatchers.IO) {
+                    runCatching {
+                        resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    }.getOrNull()
+                }
+                if (text == null) {
+                    snackbarHostState.showSnackbar(resources.getString(R.string.read_later_import_failed))
+                    return@launch
+                }
+                val parsed = ReadLaterImport.parse(displayName, text)
+                if (parsed == null) {
+                    snackbarHostState.showSnackbar(resources.getString(R.string.read_later_import_failed))
+                    return@launch
+                }
+                if (parsed.items.isEmpty()) {
+                    snackbarHostState.showSnackbar(resources.getString(R.string.read_later_import_empty))
+                    return@launch
+                }
+                val known = snapshot?.readLaterItemRecords.orEmpty().associateBy { it.id }
+                val result = repository.importReadLaterItems(parsed.items, known)
+                if (result.isSuccess) {
+                    reload()
+                    val count = result.getOrDefault(0)
+                    val message = if (count > 0) {
+                        resources.getQuantityString(R.plurals.read_later_imported, count, count)
+                    } else {
+                        resources.getString(R.string.read_later_import_empty)
+                    }
+                    snackbarHostState.showSnackbar(message)
+                } else {
+                    snackbarHostState.showSnackbar(saveErrorLabel)
+                }
+            }
+        }
+    }
+
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         scope.launch {
             reload()
@@ -336,8 +440,16 @@ fun AppRoot(
         val base = WorkspaceUiState(
             status = status,
             snapshot = current,
-            query = if (target == Destination.Rss) articleQuery else videoQuery,
-            unreadOnly = if (target == Destination.Rss) articleUnreadOnly else videoUnreadOnly,
+            query = when (target) {
+                Destination.Rss -> articleQuery
+                Destination.ReadLater -> readLaterQuery
+                else -> videoQuery
+            },
+            unreadOnly = when (target) {
+                Destination.Rss -> articleUnreadOnly
+                Destination.Videos -> videoUnreadOnly
+                else -> false
+            },
             reason = reason,
             sessionOnlyFolder = sessionOnlyFolder,
             rssFeedsCount = current?.feeds?.size ?: 0,
@@ -371,10 +483,10 @@ fun AppRoot(
             articles = articles,
             videoDestinationEmpty = scope.emptyScope,
         )
-        val (total, matching) = if (target == Destination.Videos) {
-            scope.videos.size to videos.size
-        } else {
-            cachedRss.articles.size to articles.size
+        val (total, matching) = when (target) {
+            Destination.Videos -> scope.videos.size to videos.size
+            Destination.Rss -> cachedRss.articles.size to articles.size
+            else -> 0 to 0
         }
         return if (total > 0 && matching == 0) state.copy(status = Status.FilteredEmpty) else state
     }
@@ -453,6 +565,53 @@ fun AppRoot(
         }
         detailVideoId = null
         detailArticleId = null
+        detailReadLaterId = null
+    }
+
+    fun openReadLaterItem(id: String) {
+        detailArticleId = null
+        detailReadLaterId = id
+        val item = snapshot?.readLaterItems?.firstOrNull { it.id == id } ?: return
+        if (readLaterExtractions[id]?.succeeded() != true) {
+            scope.launch { fetchReadLaterItem(item, force = false) }
+        }
+    }
+
+    fun setReadLaterStar(item: ReadLaterItem, starred: Boolean) {
+        scope.launch {
+            val res = repository.setReadLaterStarred(item, starred)
+            if (res.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+        }
+    }
+
+    fun deleteReadLaterItem(item: ReadLaterItem) {
+        scope.launch {
+            val hlForItem = liveReadLaterHighlights.filter { it.itemId == item.id }
+            val res = repository.deleteReadLaterItem(item, hlForItem.map { it.copy(note = "") })
+            if (res.isSuccess) {
+                for (hl in hlForItem) readLaterRepository.saveLocalNote(hl.id, "")
+                readLaterNotes = readLaterNotes - hlForItem.map { it.id }.toSet()
+                if (detailReadLaterId == item.id) closeArticle()
+                reload()
+                snackbarHostState.showSnackbar(resources.getString(R.string.read_later_delete_done))
+            } else {
+                snackbarHostState.showSnackbar(saveErrorLabel)
+            }
+        }
+    }
+
+    fun addReadLaterLink(rawUrl: String) {
+        scope.launch {
+            val id = ReadLaterIdentity.newItem(rawUrl, "", ReadLaterSource.MANUAL)?.id
+            val existing = snapshot?.readLaterItemRecords?.firstOrNull { it.id == id }
+            val res = repository.addReadLaterLink(rawUrl, existingRecord = existing)
+            if (res.isSuccess) {
+                reload()
+                snackbarHostState.showSnackbar(resources.getString(R.string.read_later_link_added))
+            } else {
+                snackbarHostState.showSnackbar(resources.getString(R.string.read_later_invalid_url))
+            }
+        }
     }
 
     fun closeSettings() {
@@ -729,12 +888,33 @@ fun AppRoot(
                         },
                         onRequestTitleTranslations = { titles -> requestTitleTranslations(titles) },
                     )
-                    Destination.ReadLater -> PlaceholderScreen(
-                        titleRes = R.string.title_read_later,
-                        headingRes = R.string.placeholder_read_later_title,
-                        bodyRes = R.string.placeholder_read_later_body,
-                        icon = Icons.Outlined.BookmarkBorder,
+                    Destination.ReadLater -> ReadLaterScreen(
+                        state = state,
+                        items = liveReadLaterItems,
+                        highlightsByItem = readLaterHighlightsByItem,
+                        cachedItemIds = cachedReadLaterIds,
+                        query = readLaterQuery,
+                        onQueryChange = { readLaterQuery = it },
+                        onOpenItem = { id -> openReadLaterItem(id) },
+                        onToggleStar = { item, starred -> setReadLaterStar(item, starred) },
+                        onDeleteItem = { item -> deleteReadLaterItem(item) },
+                        onAddLink = { rawUrl -> addReadLaterLink(rawUrl) },
+                        onImportFile = { readLaterImportLauncher.launch(arrayOf("*/*")) },
+                        onRefresh = {
+                            scope.launch {
+                                reload()
+                                fetchMissingReadLaterBodies(snapshot?.readLaterItems.orEmpty())
+                            }
+                        },
+                        onChooseFolder = onPickFolder,
                         onOpenSettings = { showSettings = true },
+                        refreshing = readLaterRefreshing,
+                        translatedTitles = if (aiSettings.autoTranslateTitles && aiSettings.isConfigured()) {
+                            translatedTitles
+                        } else {
+                            emptyMap()
+                        },
+                        onRequestTitleTranslations = { titles -> requestTitleTranslations(titles) },
                     )
                     Destination.WeRead -> PlaceholderScreen(
                         titleRes = R.string.title_weread,
@@ -778,10 +958,13 @@ fun AppRoot(
                     .firstOrNull { it.id == detailVideoId }
                 val openArticle = cachedRss.articles.firstOrNull { it.id == detailArticleId }
                     ?: currentSnapshot.articles.firstOrNull { it.id == detailArticleId }
+                val openReadLaterItem = currentSnapshot.readLaterItems
+                    .firstOrNull { it.id == detailReadLaterId }
 
-                LaunchedEffect(currentSnapshot, detailVideoId, detailArticleId) {
+                LaunchedEffect(currentSnapshot, detailVideoId, detailArticleId, detailReadLaterId) {
                     if (detailVideoId != null && openVideo == null) closeArticle()
                     if (detailArticleId != null && openArticle == null) closeArticle()
+                    if (detailReadLaterId != null && openReadLaterItem == null) closeArticle()
                 }
 
                 if (openVideo != null) {
@@ -825,6 +1008,107 @@ fun AppRoot(
                         aiCache = aiCacheStore,
                         translatedTitle = translatedTitles[openArticle.title].orEmpty(),
                         onRequestTitleTranslation = { title -> requestTitleTranslations(listOf(title)) },
+                        isSavedInReadLater = run {
+                            val canonical = RssIdentity.canonicalUrl(openArticle.link)
+                            if (canonical.isEmpty()) false else {
+                                val rec = currentSnapshot.readLaterItemRecords.firstOrNull {
+                                    it.id == ReadLaterIdentity.itemId(canonical)
+                                }
+                                rec != null && !rec.deleted
+                            }
+                        },
+                        onSaveToReadLater = {
+                            scope.launch {
+                                val canonical = RssIdentity.canonicalUrl(openArticle.link)
+                                val existing = if (canonical.isEmpty()) null else {
+                                    currentSnapshot.readLaterItemRecords.firstOrNull {
+                                        it.id == ReadLaterIdentity.itemId(canonical)
+                                    }
+                                }
+                                val res = repository.sendArticleToReadLater(openArticle, existing)
+                                if (res.isSuccess) {
+                                    reload()
+                                    snackbarHostState.showSnackbar(
+                                        resources.getString(R.string.read_later_link_added),
+                                    )
+                                } else {
+                                    snackbarHostState.showSnackbar(saveErrorLabel)
+                                }
+                            }
+                        },
+                    )
+                } else if (openReadLaterItem != null) {
+                    val extraction = readLaterExtractions[openReadLaterItem.id]
+                    val readLaterArticle = ReadLaterRepository.toArticleItem(openReadLaterItem, extraction)
+                    val fetching = openReadLaterItem.id in readLaterFetchingIds
+                    val hlForItem = liveReadLaterHighlights.filter { it.itemId == openReadLaterItem.id }
+                    val readLaterPhase = when {
+                        fetching -> FullTextFetchPhase.FETCHING
+                        extraction?.errorKind?.isNotBlank() == true -> FullTextFetchPhase.FAILED
+                        else -> FullTextFetchPhase.SETTLED
+                    }
+                    ArticleDetailScreen(
+                        article = readLaterArticle,
+                        isRead = false,
+                        isStarred = openReadLaterItem.starred,
+                        snackbarHostState = snackbarHostState,
+                        onBack = { closeArticle() },
+                        onMarkRead = {},
+                        onStar = { starred -> setReadLaterStar(openReadLaterItem, starred) },
+                        onFetchFullText = {
+                            scope.launch { fetchReadLaterItem(openReadLaterItem, force = true) }
+                        },
+                        fullTextPhase = readLaterPhase,
+                        aiSettings = aiSettings,
+                        aiClient = aiClient,
+                        aiCache = aiCacheStore,
+                        translatedTitle = translatedTitles[openReadLaterItem.title].orEmpty(),
+                        onRequestTitleTranslation = { title -> requestTitleTranslations(listOf(title)) },
+                        isReadLater = true,
+                        onDeleteReadLater = { deleteReadLaterItem(openReadLaterItem) },
+                        highlights = hlForItem,
+                        onSaveHighlight = { ranges, quote, color, note ->
+                            scope.launch {
+                                val res = repository.saveReadLaterHighlight(
+                                    itemId = openReadLaterItem.id,
+                                    ranges = ranges,
+                                    quote = quote,
+                                    color = color,
+                                )
+                                val saved = res.getOrNull()
+                                if (saved != null) {
+                                    if (note.isNotBlank()) readLaterRepository.saveLocalNote(saved.id, note)
+                                    reload()
+                                    snackbarHostState.showSnackbar(resources.getString(R.string.highlight_saved))
+                                } else {
+                                    snackbarHostState.showSnackbar(saveErrorLabel)
+                                }
+                            }
+                        },
+                        onUpdateHighlight = { hl, note, color ->
+                            scope.launch {
+                                var ok = true
+                                if (color != hl.color) {
+                                    val res = repository.updateReadLaterHighlightColor(hl.copy(note = ""), color)
+                                    ok = res.isSuccess
+                                }
+                                readLaterRepository.saveLocalNote(hl.id, note)
+                                reload()
+                                if (!ok) snackbarHostState.showSnackbar(saveErrorLabel)
+                            }
+                        },
+                        onDeleteHighlight = { hl ->
+                            scope.launch {
+                                val res = repository.deleteReadLaterHighlight(hl.copy(note = ""))
+                                readLaterRepository.saveLocalNote(hl.id, "")
+                                if (res.isSuccess) {
+                                    reload()
+                                    snackbarHostState.showSnackbar(resources.getString(R.string.highlight_removed))
+                                } else {
+                                    snackbarHostState.showSnackbar(saveErrorLabel)
+                                }
+                            }
+                        },
                     )
                 }
             }

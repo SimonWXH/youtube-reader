@@ -122,6 +122,38 @@ internal class PendingWriteCoordinator(
         return write()
     }
 
+    /** Record one Read Later item, live or tombstoned, then publish. */
+    fun publishReadLaterItem(item: ReadLaterItem): Result<Unit> {
+        store.save(store.load().recordReadLaterItem(item))
+        return write()
+    }
+
+    /** Record multiple Read Later items (e.g. import batch), then publish once. */
+    fun publishReadLaterItems(items: List<ReadLaterItem>): Result<Unit> {
+        if (items.isEmpty()) return Result.success(Unit)
+        var journal = store.load()
+        for (item in items) journal = journal.recordReadLaterItem(item)
+        store.save(journal)
+        return write()
+    }
+
+    /** Record one Read Later highlight, live or tombstoned, then publish. */
+    fun publishReadLaterHighlight(highlight: ReadLaterHighlight): Result<Unit> {
+        store.save(store.load().recordReadLaterHighlight(highlight))
+        return write()
+    }
+
+    /** Record an item deletion alongside all its highlight tombstones in one write. */
+    fun deleteReadLaterItemAndHighlights(
+        item: ReadLaterItem,
+        highlights: List<ReadLaterHighlight>,
+    ): Result<Unit> {
+        var journal = store.load().recordReadLaterItem(item)
+        for (hl in highlights) journal = journal.recordReadLaterHighlight(hl)
+        store.save(journal)
+        return write()
+    }
+
     /**
      * Re-read every sync document, merge the journal and write the result. The
      * journal is read again here so a retry always uses the newest local reads.
@@ -411,6 +443,128 @@ class SyncRepository(private val context: Context) {
         }
         mutex.withLock { coordinator().publishGroups(records) }
     }
+
+    suspend fun addReadLaterLink(
+        rawUrl: String,
+        title: String = "",
+        existingRecord: ReadLaterItem? = null,
+    ): Result<ReadLaterItem> = withContext(Dispatchers.IO) {
+        val now = maxOf(System.currentTimeMillis(), (existingRecord?.updatedAt ?: 0L) + 1L)
+        val built = ReadLaterIdentity.newItem(
+            rawUrl = rawUrl,
+            title = title,
+            source = ReadLaterSource.MANUAL,
+            now = now,
+        ) ?: return@withContext Result.failure(IllegalArgumentException("Enter a valid http or https web address"))
+        val item = if (existingRecord != null) {
+            built.copy(
+                starred = existingRecord.starred,
+                starredAt = existingRecord.starredAt,
+                createdAt = if (existingRecord.createdAt > 0L) existingRecord.createdAt else now,
+                deleted = existingRecord.deleted,
+                deletedAt = existingRecord.deletedAt,
+            )
+        } else {
+            built
+        }
+        mutex.withLock { coordinator().publishReadLaterItem(item) }.map { item }
+    }
+
+    suspend fun sendArticleToReadLater(
+        article: ArticleItem,
+        existingRecord: ReadLaterItem? = null,
+    ): Result<ReadLaterItem> = withContext(Dispatchers.IO) {
+        val now = maxOf(System.currentTimeMillis(), (existingRecord?.updatedAt ?: 0L) + 1L)
+        val built = ReadLaterIdentity.fromRssArticle(article, now = now)
+            ?: return@withContext Result.failure(IllegalArgumentException("Article has no usable link"))
+        val item = if (existingRecord != null) {
+            built.copy(
+                starred = existingRecord.starred,
+                starredAt = existingRecord.starredAt,
+                createdAt = if (existingRecord.createdAt > 0L) existingRecord.createdAt else now,
+                deleted = existingRecord.deleted,
+                deletedAt = existingRecord.deletedAt,
+            )
+        } else {
+            built
+        }
+        mutex.withLock { coordinator().publishReadLaterItem(item) }.map { item }
+    }
+
+    suspend fun importReadLaterItems(
+        imported: List<ReadLaterItem>,
+        knownRecords: Map<String, ReadLaterItem>,
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        val fresh = imported.filter { it.id !in knownRecords }
+        if (fresh.isEmpty()) return@withContext Result.success(0)
+        mutex.withLock { coordinator().publishReadLaterItems(fresh) }.map { fresh.size }
+    }
+
+    suspend fun setReadLaterStarred(item: ReadLaterItem, starred: Boolean): Result<ReadLaterItem> =
+        withContext(Dispatchers.IO) {
+            val now = maxOf(System.currentTimeMillis(), item.updatedAt + 1L)
+            val next = item.applyStar(starred, now)
+            mutex.withLock { coordinator().publishReadLaterItem(next) }.map { next }
+        }
+
+    suspend fun updateReadLaterItemTitle(item: ReadLaterItem, title: String): Result<ReadLaterItem> =
+        withContext(Dispatchers.IO) {
+            val clean = title.trim()
+            if (clean.isEmpty()) return@withContext Result.success(item)
+            val now = maxOf(System.currentTimeMillis(), item.updatedAt + 1L)
+            val next = item.copy(title = clean, updatedAt = now)
+            mutex.withLock { coordinator().publishReadLaterItem(next) }.map { next }
+        }
+
+    suspend fun deleteReadLaterItem(
+        item: ReadLaterItem,
+        liveHighlights: List<ReadLaterHighlight>,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        val now = maxOf(System.currentTimeMillis(), item.updatedAt + 1L)
+        val deletedItem = item.applyDelete(now)
+        val tombstones = liveHighlights.map { it.applyDelete(maxOf(now, it.updatedAt + 1L)) }
+        mutex.withLock { coordinator().deleteReadLaterItemAndHighlights(deletedItem, tombstones) }
+    }
+
+    suspend fun saveReadLaterHighlight(
+        itemId: String,
+        ranges: List<ReadLaterHighlightRange>,
+        quote: String,
+        color: String = ReadLaterHighlight.DEFAULT_COLOR,
+        note: String = "",
+        existingRecord: ReadLaterHighlight? = null,
+    ): Result<ReadLaterHighlight> = withContext(Dispatchers.IO) {
+        val now = maxOf(System.currentTimeMillis(), (existingRecord?.updatedAt ?: 0L) + 1L)
+        val built = ReadLaterIdentity.newHighlight(
+            itemId = itemId,
+            ranges = ranges,
+            quote = quote,
+            color = color,
+            note = note,
+            now = now,
+        ) ?: return@withContext Result.failure(IllegalArgumentException("Select some text to highlight"))
+        val hl = if (existingRecord != null && !existingRecord.deleted && existingRecord.createdAt > 0L) {
+            built.copy(createdAt = existingRecord.createdAt)
+        } else {
+            built
+        }
+        mutex.withLock { coordinator().publishReadLaterHighlight(hl) }.map { hl }
+    }
+
+    suspend fun updateReadLaterHighlightColor(
+        highlight: ReadLaterHighlight,
+        color: String,
+    ): Result<ReadLaterHighlight> = withContext(Dispatchers.IO) {
+        val next = highlight.withColor(color, System.currentTimeMillis())
+        mutex.withLock { coordinator().publishReadLaterHighlight(next) }.map { next }
+    }
+
+    suspend fun deleteReadLaterHighlight(highlight: ReadLaterHighlight): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val now = maxOf(System.currentTimeMillis(), highlight.updatedAt + 1L)
+            val deleted = highlight.applyDelete(now)
+            mutex.withLock { coordinator().publishReadLaterHighlight(deleted) }
+        }
 
     private fun coordinator(): PendingWriteCoordinator {
         val tree = treeUri

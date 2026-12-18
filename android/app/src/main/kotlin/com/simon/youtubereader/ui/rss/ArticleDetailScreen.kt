@@ -4,8 +4,15 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.webkit.JavascriptInterface
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,9 +39,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BookmarkAdded
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
@@ -65,6 +77,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,9 +86,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
-import android.webkit.WebResourceRequest
-import android.webkit.WebViewClient
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -87,7 +102,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import android.webkit.WebView
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.AiCacheStore
 import com.simon.youtubereader.data.AiClient
@@ -97,6 +111,8 @@ import com.simon.youtubereader.data.ArticleBlocks
 import com.simon.youtubereader.data.ArticleContentState
 import com.simon.youtubereader.data.ArticleItem
 import com.simon.youtubereader.data.FullTextFetchPhase
+import com.simon.youtubereader.data.ReadLaterHighlight
+import com.simon.youtubereader.data.ReadLaterHighlightRange
 import com.simon.youtubereader.data.ReadingFontStore
 import com.simon.youtubereader.data.TranslationDisplayMode
 import com.simon.youtubereader.ui.NetworkThumbnail
@@ -104,6 +120,8 @@ import com.simon.youtubereader.ui.readingFontFamily
 import com.simon.youtubereader.ui.relativeTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.util.UUID
 import kotlin.math.roundToInt
 
 /** Space the bottom floating toolbar occupies, shared by the scroll padding and the snackbar. */
@@ -227,14 +245,42 @@ private fun ArticleReaderStatusLine(
 
 /**
  * A WebView that measures to its full content height, so the surrounding
- * scrolling column owns the only scroll. JavaScript stays off, so the height
- * comes from layout alone; ArticleTemplate's reserved image ratios keep that
- * height steady while pictures load, and a picture that fails keeps its
- * reserved box as the placeholder instead of collapsing.
+ * scrolling column owns the only scroll. Only the template's nonce-protected
+ * highlighter and layout-measurement script executes under CSP.
  */
 private class ArticleWebView(context: Context) : WebView(context) {
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         super.onMeasure(widthSpec, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+    }
+}
+
+private class FolioWebBridge(
+    private val onSelection: (String) -> Unit,
+    private val onHighlightTap: (String) -> Unit,
+    private val onLayout: (String) -> Unit,
+) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @JavascriptInterface
+    fun onSelectionChanged(json: String?) {
+        val text = json.orEmpty()
+        mainHandler.post { onSelection(text) }
+    }
+
+    @JavascriptInterface
+    fun onHighlightTapped(id: String?) {
+        val hlId = id.orEmpty()
+        if (hlId.isNotEmpty()) {
+            mainHandler.post { onHighlightTap(hlId) }
+        }
+    }
+
+    @JavascriptInterface
+    fun onLayoutMetrics(json: String?) {
+        val text = json.orEmpty()
+        if (text.isNotEmpty()) {
+            mainHandler.post { onLayout(text) }
+        }
     }
 }
 
@@ -260,6 +306,14 @@ fun ArticleDetailScreen(
     aiCache: AiCacheStore? = null,
     translatedTitle: String = "",
     onRequestTitleTranslation: (String) -> Unit = {},
+    isReadLater: Boolean = false,
+    isSavedInReadLater: Boolean = false,
+    onSaveToReadLater: () -> Unit = {},
+    onDeleteReadLater: () -> Unit = {},
+    highlights: List<ReadLaterHighlight> = emptyList(),
+    onSaveHighlight: (List<ReadLaterHighlightRange>, String, String, String) -> Unit = { _, _, _, _ -> },
+    onUpdateHighlight: (ReadLaterHighlight, String, String) -> Unit = { _, _, _ -> },
+    onDeleteHighlight: (ReadLaterHighlight) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -268,6 +322,16 @@ fun ArticleDetailScreen(
     }
     val readingFont = remember { ReadingFontStore(context).selectedFont() }
     val readingFace = remember(readingFont?.id) { readingFontFamily(readingFont) }
+    val scriptNonce = remember(isReadLater) { if (isReadLater) UUID.randomUUID().toString() else "" }
+    val scrollState = rememberScrollState()
+    val density = LocalDensity.current
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var webViewTopPx by remember { mutableFloatStateOf(0f) }
+    var layoutMetrics by remember { mutableStateOf<WebHighlighter.LayoutMetrics?>(null) }
+    var pendingSelection by remember { mutableStateOf<WebHighlighter.SelectionPayload?>(null) }
+    var showNoteForPending by remember { mutableStateOf(false) }
+    var editingHighlight by remember { mutableStateOf<ReadLaterHighlight?>(null) }
+    var showHighlights by remember { mutableStateOf(false) }
     var showTextSize by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }
@@ -337,6 +401,7 @@ fun ArticleDetailScreen(
         ArticleBodySource.FEED -> ArticleContentState.FEED_CONTENT
         ArticleBodySource.UNAVAILABLE -> ArticleContentState.ERROR
     }
+    val annotatedInfo = remember(renderedHtml) { WebHighlighter.stampBlockIndices(renderedHtml) }
 
     val translatableBlocks = remember(renderedHtml) {
         ArticleBlocks.extractTranslatableTexts(renderedHtml).distinct()
@@ -446,6 +511,25 @@ fun ArticleDetailScreen(
 
     fun openOriginal() = openUrl(article.link)
 
+    fun jumpToBlock(block: Int, highlightId: String?) {
+        val topCss = layoutMetrics?.blockTopsCss?.get(block)
+        val targetY = if (topCss != null) {
+            (webViewTopPx + topCss * density.density - 24f * density.density)
+                .roundToInt()
+                .coerceIn(0, scrollState.maxValue)
+        } else {
+            val ratio = block.toFloat() / annotatedInfo.blockCount.coerceAtLeast(1).toFloat()
+            (ratio * scrollState.maxValue).roundToInt().coerceIn(0, scrollState.maxValue)
+        }
+        scope.launch { scrollState.animateScrollTo(targetY) }
+        if (highlightId != null) {
+            webViewRef?.evaluateJavascript(
+                "window.__folioHighlighter && window.__folioHighlighter.flashHighlight(${JSONObject.quote(highlightId)})",
+                null,
+            )
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = {
@@ -520,88 +604,196 @@ fun ArticleDetailScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
                     }
                 },
+                actions = {
+                    if (highlights.isNotEmpty() || isReadLater) {
+                        val dark = isSystemInDarkTheme()
+                        val badgeContainer = if (dark) Color(0xFF3A2F12) else Color(0xFFFFF3D1)
+                        val badgeContent = if (dark) Color(0xFFFFE14D) else Color(0xFF7B5200)
+                        Surface(
+                            onClick = { showHighlights = true },
+                            shape = CircleShape,
+                            color = badgeContainer,
+                            modifier = Modifier.padding(end = 8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.EditNote,
+                                    contentDescription = stringResource(R.string.read_later_highlights),
+                                    tint = badgeContent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = highlights.size.toString(),
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    color = badgeContent,
+                                )
+                            }
+                        }
+                    }
+                },
             )
         },
     ) { innerPadding ->
-        Box(Modifier.fillMaxSize()) {
-        // Declared before content for focus order, per the FloatingToolbar sample.
-        HorizontalFloatingToolbar(
-            expanded = true,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 16.dp)
-                .zIndex(1f),
-        ) {
-            IconButton(onClick = onMarkRead, enabled = !isRead) {
-                Icon(Icons.Filled.CheckCircle, stringResource(R.string.action_mark_read))
-            }
-            IconButton(onClick = { onStar(!isStarred) }) {
-                Icon(
-                    if (isStarred) Icons.Filled.Star else Icons.Filled.StarBorder,
-                    stringResource(R.string.action_star),
-                )
-            }
-            IconButton(
-                onClick = { openOriginal() },
-                enabled = view.showOriginalLink,
-            ) {
-                Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.action_show_original))
-            }
-            IconButton(
-                onClick = { onFetchFullText(article) },
-                enabled = fullTextPhase != FullTextFetchPhase.FETCHING,
-            ) {
-                when (view.status) {
-                    ArticleReaderStatus.FETCHING -> CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .semantics { contentDescription = fetchingLabel },
-                        strokeWidth = 2.dp,
+        val scrollFraction = if (scrollState.maxValue > 0) {
+            (scrollState.value.toFloat() / scrollState.maxValue.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val totalScrollRangePx = (scrollState.maxValue + 1).toFloat()
+        val outlineTicks = remember(layoutMetrics, annotatedInfo, webViewTopPx, scrollState.maxValue, density) {
+            val headings = layoutMetrics?.headings.orEmpty()
+            if (headings.isNotEmpty()) {
+                headings.map { h ->
+                    val yPx = webViewTopPx + h.topCss * density.density
+                    OutlineTick(
+                        label = h.title,
+                        fraction = (yPx / totalScrollRangePx).coerceIn(0f, 1f),
+                        block = h.block,
                     )
-                    ArticleReaderStatus.FAILED -> Icon(
-                        Icons.Filled.CloudDownload,
-                        contentDescription = stringResource(R.string.full_text_failed),
-                        tint = MaterialTheme.colorScheme.error,
-                    )
-                    ArticleReaderStatus.FETCHED, ArticleReaderStatus.NONE -> Icon(
-                        Icons.Filled.CloudDownload,
-                        contentDescription = stringResource(R.string.action_fetch_full_text),
+                }
+            } else {
+                val totalBlocks = annotatedInfo.blockCount.coerceAtLeast(1)
+                annotatedInfo.headings.map { h ->
+                    OutlineTick(
+                        label = h.title,
+                        fraction = (h.block.toFloat() / totalBlocks.toFloat()).coerceIn(0f, 1f),
+                        block = h.block,
                     )
                 }
             }
-            IconButton(onClick = { showTextSize = true }) {
-                Icon(Icons.Filled.FormatSize, stringResource(R.string.reading_typography))
-            }
-            IconButton(onClick = {
-                val shareText = if (article.link.isNotBlank()) {
-                    "${article.title}\n${article.link}"
+        }
+        val highlightTicks = remember(highlights, layoutMetrics, annotatedInfo, webViewTopPx, scrollState.maxValue, density) {
+            val blockTops = layoutMetrics?.blockTopsCss.orEmpty()
+            val totalBlocks = annotatedInfo.blockCount.coerceAtLeast(1)
+            highlights.mapNotNull { hl ->
+                val block = hl.ranges.firstOrNull()?.block ?: return@mapNotNull null
+                val topCss = blockTops[block]
+                val frac = if (topCss != null && scrollState.maxValue > 0) {
+                    ((webViewTopPx + topCss * density.density) / totalScrollRangePx).coerceIn(0f, 1f)
                 } else {
-                    article.id
+                    (block.toFloat() / totalBlocks.toFloat()).coerceIn(0f, 1f)
                 }
-                val send = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, shareText)
-                }
-                context.startActivity(Intent.createChooser(send, shareLabel))
-            }) {
-                Icon(Icons.Filled.Share, stringResource(R.string.action_share))
-            }
-            IconButton(onClick = { showMore = true }) {
-                Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more))
-            }
-            IconButton(onClick = { showChapters = true }) {
-                Icon(Icons.AutoMirrored.Filled.List, stringResource(R.string.action_chapters))
+                HighlightTick(id = hl.id, block = block, fraction = frac, quote = hl.quote)
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(innerPadding)
-                .padding(horizontal = 20.dp),
-        ) {
+        Box(Modifier.fillMaxSize()) {
+            pendingSelection?.let { sel ->
+                SelectionHighlightPill(
+                    rangeCount = sel.ranges.size,
+                    onHighlight = {
+                        onSaveHighlight(sel.ranges, sel.quote, ReadLaterHighlight.DEFAULT_COLOR, "")
+                        pendingSelection = null
+                        webViewRef?.evaluateJavascript(
+                            "window.__folioHighlighter && window.__folioHighlighter.clearSelection()",
+                            null,
+                        )
+                    },
+                    onAddNote = { showNoteForPending = true },
+                    onCancel = {
+                        pendingSelection = null
+                        webViewRef?.evaluateJavascript(
+                            "window.__folioHighlighter && window.__folioHighlighter.clearSelection()",
+                            null,
+                        )
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 80.dp)
+                        .zIndex(2f),
+                )
+            }
+
+            // Declared before content for focus order, per the FloatingToolbar sample.
+            HorizontalFloatingToolbar(
+                expanded = true,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp)
+                    .zIndex(1f),
+            ) {
+                if (!isReadLater) {
+                    IconButton(onClick = onMarkRead, enabled = !isRead) {
+                        Icon(Icons.Filled.CheckCircle, stringResource(R.string.action_mark_read))
+                    }
+                }
+                IconButton(onClick = { onStar(!isStarred) }) {
+                    Icon(
+                        if (isStarred) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        stringResource(R.string.action_star),
+                    )
+                }
+                if (!isReadLater) {
+                    IconButton(
+                        onClick = onSaveToReadLater,
+                        enabled = view.showOriginalLink && !isSavedInReadLater,
+                    ) {
+                        Icon(
+                            if (isSavedInReadLater) Icons.Filled.BookmarkAdded else Icons.Filled.BookmarkBorder,
+                            stringResource(
+                                if (isSavedInReadLater) R.string.read_later_saved_badge else R.string.action_save_to_read_later,
+                            ),
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = { openOriginal() },
+                        enabled = view.showOriginalLink,
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.action_show_original))
+                    }
+                }
+                IconButton(
+                    onClick = { onFetchFullText(article) },
+                    enabled = fullTextPhase != FullTextFetchPhase.FETCHING,
+                ) {
+                    when (view.status) {
+                        ArticleReaderStatus.FETCHING -> CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .semantics { contentDescription = fetchingLabel },
+                            strokeWidth = 2.dp,
+                        )
+                        ArticleReaderStatus.FAILED -> Icon(
+                            Icons.Filled.CloudDownload,
+                            contentDescription = stringResource(R.string.full_text_failed),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                        ArticleReaderStatus.FETCHED, ArticleReaderStatus.NONE -> Icon(
+                            Icons.Filled.CloudDownload,
+                            contentDescription = stringResource(R.string.action_fetch_full_text),
+                        )
+                    }
+                }
+                if (isReadLater || highlights.isNotEmpty()) {
+                    IconButton(onClick = { showHighlights = true }) {
+                        Icon(Icons.Filled.EditNote, stringResource(R.string.read_later_highlights))
+                    }
+                }
+                IconButton(onClick = { showTextSize = true }) {
+                    Icon(Icons.Filled.FormatSize, stringResource(R.string.reading_typography))
+                }
+                IconButton(onClick = { showMore = true }) {
+                    Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more))
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(innerPadding)
+                    .padding(horizontal = 24.dp),
+            ) {
             Spacer(Modifier.height(12.dp))
             Text(
                 article.title,
@@ -746,27 +938,60 @@ fun ArticleDetailScreen(
                     translationMode = if (aiConfigured) translationMode else TranslationDisplayMode.ORIGINAL,
                     translations = bodyTranslations,
                     fontCss = ArticleFont.css(readingFont),
+                    scriptNonce = scriptNonce,
                 )
+                val highlightsJson = remember(highlights) { WebHighlighter.encodeHighlightsJson(highlights) }
+                LaunchedEffect(highlightsJson, webViewRef) {
+                    webViewRef?.evaluateJavascript(
+                        "window.__folioHighlighter && window.__folioHighlighter.applyHighlights(${JSONObject.quote(highlightsJson)})",
+                        null,
+                    )
+                }
                 AndroidView(
                     factory = { ctx ->
                         ArticleWebView(ctx).apply {
-                            // Article markup is sanitised and must never run code:
-                            // JavaScript stays off, and a failed picture keeps the
-                            // reserved box ArticleTemplate gives every image.
-                            settings.javaScriptEnabled = false
+                            settings.javaScriptEnabled = scriptNonce.isNotBlank()
                             settings.domStorageEnabled = false
                             settings.loadWithOverviewMode = true
                             settings.useWideViewPort = true
                             setBackgroundColor(0)
+                            if (scriptNonce.isNotBlank()) {
+                                addJavascriptInterface(
+                                    FolioWebBridge(
+                                        onSelection = { raw ->
+                                            pendingSelection = WebHighlighter.parseSelectionJson(raw)
+                                        },
+                                        onHighlightTap = { hlId ->
+                                            editingHighlight = highlights.firstOrNull { it.id == hlId }
+                                        },
+                                        onLayout = { raw ->
+                                            layoutMetrics = WebHighlighter.parseLayoutMetricsJson(raw)
+                                        },
+                                    ),
+                                    "FolioBridge",
+                                )
+                            }
                             webViewClient = object : WebViewClient() {
                                 override fun shouldInterceptRequest(
                                     view: WebView,
                                     request: WebResourceRequest,
                                 ) = ArticleFont.intercept(ctx, request.url?.toString().orEmpty())
+
+                                override fun onPageFinished(view: WebView, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    val latestJson = view.getTag(R.id.webview_highlights_tag) as? String ?: highlightsJson
+                                    view.evaluateJavascript(
+                                        "window.__folioHighlighter && window.__folioHighlighter.applyHighlights(${JSONObject.quote(latestJson)})",
+                                        null,
+                                    )
+                                }
                             }
+                            webViewRef = this
                         }
                     },
                     update = { wv ->
+                        webViewRef = wv
+                        wv.setTag(R.id.webview_highlights_tag, highlightsJson)
                         val key = html
                         if (wv.tag != key) {
                             wv.tag = key
@@ -775,7 +1000,10 @@ fun ArticleDetailScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .wrapContentHeight(),
+                        .wrapContentHeight()
+                        .onGloballyPositioned { coords ->
+                            webViewTopPx = coords.positionInParent().y
+                        },
                 )
             }
             if (view.showOriginalLink) {
@@ -795,9 +1023,83 @@ fun ArticleDetailScreen(
                     Text(stringResource(R.string.action_show_original))
                 }
             }
-            Spacer(Modifier.height(FloatingToolbarSpace))
+            Spacer(Modifier.height(FloatingToolbarSpace + 40.dp))
+        }
+
+        if (contentState != ArticleContentState.ERROR && scrollState.maxValue > 0) {
+            ReadingTickRails(
+                scrollFraction = scrollFraction,
+                isScrolling = scrollState.isScrollInProgress,
+                outlineTicks = outlineTicks,
+                highlightTicks = highlightTicks,
+                onJumpToFraction = { frac ->
+                    val targetY = (frac * scrollState.maxValue).roundToInt().coerceIn(0, scrollState.maxValue)
+                    scope.launch { scrollState.animateScrollTo(targetY) }
+                },
+                onJumpToBlock = { block, hlId -> jumpToBlock(block, hlId) },
+                leftLabel = stringResource(R.string.tick_rail_outline),
+                rightLabel = stringResource(R.string.tick_rail_progress),
+                modifier = Modifier
+                    .padding(top = innerPadding.calculateTopPadding())
+                    .zIndex(1f),
+            )
         }
         }
+    }
+
+    if (showHighlights) {
+        HighlightsBottomSheet(
+            highlights = highlights,
+            onDismiss = { showHighlights = false },
+            onJumpToHighlight = { hl ->
+                showHighlights = false
+                val block = hl.ranges.firstOrNull()?.block ?: 0
+                jumpToBlock(block, hl.id)
+            },
+            onEditNote = { hl ->
+                showHighlights = false
+                editingHighlight = hl
+            },
+            onDeleteHighlight = { hl -> onDeleteHighlight(hl) },
+        )
+    }
+
+    if (showNoteForPending && pendingSelection != null) {
+        val sel = pendingSelection!!
+        HighlightNoteDialog(
+            quote = sel.quote,
+            initialNote = "",
+            initialColor = ReadLaterHighlight.DEFAULT_COLOR,
+            isExisting = false,
+            onDismiss = { showNoteForPending = false },
+            onSave = { note, color ->
+                onSaveHighlight(sel.ranges, sel.quote, color, note)
+                showNoteForPending = false
+                pendingSelection = null
+                webViewRef?.evaluateJavascript(
+                    "window.__folioHighlighter && window.__folioHighlighter.clearSelection()",
+                    null,
+                )
+            },
+        )
+    }
+
+    editingHighlight?.let { hl ->
+        HighlightNoteDialog(
+            quote = hl.quote,
+            initialNote = hl.note,
+            initialColor = hl.color,
+            isExisting = true,
+            onDismiss = { editingHighlight = null },
+            onSave = { note, color ->
+                onUpdateHighlight(hl, note, color)
+                editingHighlight = null
+            },
+            onDelete = {
+                onDeleteHighlight(hl)
+                editingHighlight = null
+            },
+        )
     }
 
     if (showTextSize) {
@@ -909,17 +1211,29 @@ fun ArticleDetailScreen(
             Column(Modifier.fillMaxWidth().padding(24.dp)) {
                 Text(stringResource(R.string.action_chapters), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(12.dp))
-                val headings = Regex("<h[1-3][^>]*>(.*?)</h[1-3]>", RegexOption.IGNORE_CASE)
-                    .findAll(renderedHtml)
-                    .map { it.groupValues[1].replace(Regex("<[^>]+>"), "").trim() }
-                    .filter { it.isNotBlank() }
-                    .toList()
+                val headings = remember(renderedHtml) {
+                    WebHighlighter.stampBlockIndices(renderedHtml).headings
+                }
                 if (headings.isEmpty()) {
                     Text(stringResource(R.string.original_unavailable))
                 } else {
                     headings.forEach { h ->
-                        TextButton(onClick = { showChapters = false }, modifier = Modifier.fillMaxWidth()) {
-                            Text(h, modifier = Modifier.fillMaxWidth())
+                        TextButton(
+                            onClick = {
+                                showChapters = false
+                                val topCss = layoutMetrics?.blockTopsCss?.get(h.block)
+                                val targetY = if (topCss != null) {
+                                    (webViewTopPx + topCss * density.density - 24f * density.density)
+                                        .roundToInt()
+                                        .coerceIn(0, scrollState.maxValue)
+                                } else {
+                                    0
+                                }
+                                scope.launch { scrollState.animateScrollTo(targetY) }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(h.title, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -952,6 +1266,121 @@ fun ArticleDetailScreen(
                             stringResource(
                                 if (preferFeedText) R.string.action_show_full_text else R.string.action_show_feed_text,
                             ),
+                        )
+                    }
+                }
+                androidx.compose.material3.ListItem(
+                    onClick = {
+                        showMore = false
+                        showChapters = true
+                    },
+                    leadingContent = {
+                        Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(24.dp))
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                ) {
+                    Text(stringResource(R.string.action_chapters))
+                }
+                androidx.compose.material3.ListItem(
+                    onClick = {
+                        showMore = false
+                        showHighlights = true
+                    },
+                    leadingContent = {
+                        Icon(Icons.Filled.EditNote, null, Modifier.size(24.dp))
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                ) {
+                    Text(stringResource(R.string.highlight_list_title, highlights.size))
+                }
+                if (view.showOriginalLink) {
+                    androidx.compose.material3.ListItem(
+                        onClick = {
+                            showMore = false
+                            openOriginal()
+                        },
+                        leadingContent = {
+                            Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(24.dp))
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                    ) {
+                        Text(stringResource(R.string.action_show_original))
+                    }
+                }
+                androidx.compose.material3.ListItem(
+                    onClick = {
+                        showMore = false
+                        val shareText = if (article.link.isNotBlank()) {
+                            "${article.title}\n${article.link}"
+                        } else {
+                            article.id
+                        }
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, shareText)
+                        }
+                        context.startActivity(Intent.createChooser(send, shareLabel))
+                    },
+                    leadingContent = {
+                        Icon(Icons.Filled.Share, null, Modifier.size(24.dp))
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                ) {
+                    Text(stringResource(R.string.action_share))
+                }
+                if (!isReadLater && view.showOriginalLink) {
+                    androidx.compose.material3.ListItem(
+                        onClick = {
+                            showMore = false
+                            onSaveToReadLater()
+                        },
+                        leadingContent = {
+                            Icon(
+                                if (isSavedInReadLater) Icons.Filled.BookmarkAdded else Icons.Filled.BookmarkBorder,
+                                null,
+                                Modifier.size(24.dp),
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                    ) {
+                        Text(
+                            stringResource(
+                                if (isSavedInReadLater) R.string.read_later_saved_badge else R.string.action_save_to_read_later,
+                            ),
+                        )
+                    }
+                }
+                if (isReadLater) {
+                    androidx.compose.material3.ListItem(
+                        onClick = {
+                            showMore = false
+                            onDeleteReadLater()
+                        },
+                        leadingContent = {
+                            Icon(
+                                Icons.Filled.Delete,
+                                null,
+                                Modifier.size(24.dp),
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.read_later_delete),
+                            color = MaterialTheme.colorScheme.error,
                         )
                     }
                 }

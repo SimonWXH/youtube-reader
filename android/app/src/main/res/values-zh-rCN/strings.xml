@@ -239,4 +239,61 @@
     <string name="settings_ai_auto_titles_helper">默认仅限最近 25 篇未读文章与当前打开文章的标题。</string>
     <string name="settings_ai_auto_body">打开文章时自动翻译正文</string>
     <string name="settings_ai_auto_body_helper">按段落本地缓存，支持原文、双语或纯译文切换。</string>
+
+    <!-- 稍后读 -->
+    <string name="empty_setup_body_read_later">选择存放 youtube-reader-sync.json 的文件夹，这个共享文件承载稍后读页面与划线。</string>
+    <string name="empty_read_later_title">暂未保存任何页面</string>
+    <string name="empty_read_later_body">添加链接或从 RSS 文章转存，即可在这里稍后阅读。</string>
+    <string name="empty_filtered_read_later_title">无匹配的稍后读页面</string>
+    <string name="empty_filtered_read_later_body">清除搜索或筛选条件即可查看全部稍后读页面。</string>
+    <string name="read_later_add_link">添加链接</string>
+    <string name="read_later_add_link_title">添加链接到稍后读</string>
+    <string name="read_later_add_link_helper">粘贴文章或页面链接即可保存。</string>
+    <string name="read_later_invalid_url">请输入有效的 http 或 https 网址。</string>
+    <string name="read_later_import_button">导入文件</string>
+    <string name="read_later_search_hint">搜索标题、网站或链接</string>
+    <string name="read_later_source_raindrop">Raindrop</string>
+    <string name="read_later_source_rss">RSS</string>
+    <string name="read_later_source_manual">手动</string>
+    <string name="read_later_unstar">取消星标</string>
+    <string name="read_later_delete">删除</string>
+    <string name="read_later_cached_offline">已缓存正文</string>
+    <string name="read_later_highlights">划线</string>
+    <string name="read_later_saved_badge">已保存</string>
+    <string name="action_save_to_read_later">保存到稍后读</string>
+    <string name="read_later_highlights_count">%1$d 划线</string>
+    <plurals name="read_later_notes_count">
+        <item quantity="one">%1$d 笔记</item>
+        <item quantity="other">%1$d 笔记</item>
+    </plurals>
+    <string name="read_later_link_added">已保存到稍后读</string>
+    <plurals name="read_later_imported">
+        <item quantity="one">已导入 %1$d 条稍后读</item>
+        <item quantity="other">已导入 %1$d 条稍后读</item>
+    </plurals>
+    <string name="read_later_import_empty">该文件中没有可导入的稍后读页面</string>
+    <string name="read_later_delete_done">已从稍后读删除</string>
+    <string name="read_later_import_failed">无法读取该文件</string>
+    <string name="tick_rail_outline">文章大纲</string>
+    <string name="tick_rail_progress">进度与划线</string>
+
+    <!-- 划线与笔记 -->
+    <plurals name="highlight_selected_count">
+        <item quantity="one">已选 %1$d 段</item>
+        <item quantity="other">已选 %1$d 段</item>
+    </plurals>
+    <string name="highlight_add_note">记笔记</string>
+    <string name="highlight_edit_note">编辑笔记</string>
+    <string name="highlight_save">划线</string>
+    <string name="highlight_delete">删除</string>
+    <string name="highlight_list_title">划线与笔记（%1$d）</string>
+    <string name="highlight_synced_badge">已同步</string>
+    <string name="highlight_empty_body">在正文中选择文字并划线，即可保留在这里。</string>
+    <string name="highlight_marked_passage">已划线段落</string>
+    <string name="highlight_block_label">第 %1$d 块</string>
+    <string name="highlight_jump">跳转</string>
+    <string name="highlight_color_label">颜色</string>
+    <string name="highlight_note_hint">写点笔记（可选）</string>
+    <string name="highlight_saved">已保存划线</string>
+    <string name="highlight_removed">已移除划线</string>
 </resources>

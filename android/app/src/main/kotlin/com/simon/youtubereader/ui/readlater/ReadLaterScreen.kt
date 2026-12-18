@@ -1,0 +1,773 @@
+package com.simon.youtubereader.ui.readlater
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.simon.youtubereader.R
+import com.simon.youtubereader.data.AiReadingDefaults
+import com.simon.youtubereader.data.ReadLaterHighlight
+import com.simon.youtubereader.data.ReadLaterIdentity
+import com.simon.youtubereader.data.ReadLaterItem
+import com.simon.youtubereader.data.ReadLaterSource
+import com.simon.youtubereader.ui.LocalExtendedColors
+import com.simon.youtubereader.ui.StatePane
+import com.simon.youtubereader.ui.Status
+import com.simon.youtubereader.ui.WorkspaceUiState
+import com.simon.youtubereader.ui.pressFeedback
+import com.simon.youtubereader.ui.relativeTime
+import com.simon.youtubereader.ui.rss.FeedIcon
+import androidx.compose.ui.graphics.Color
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+internal enum class ReadLaterFilter {
+    ALL,
+    STARRED,
+    RAINDROP,
+    RSS,
+    MANUAL,
+    HIGHLIGHTED,
+}
+
+internal object ReadLaterListUi {
+    fun filterItems(
+        items: List<ReadLaterItem>,
+        highlightsByItem: Map<String, List<ReadLaterHighlight>>,
+        filter: ReadLaterFilter,
+        query: String,
+        translatedTitles: Map<String, String>,
+    ): List<ReadLaterItem> {
+        val q = query.trim().lowercase()
+        return items.filter { item ->
+            val matchesFilter = when (filter) {
+                ReadLaterFilter.ALL -> true
+                ReadLaterFilter.STARRED -> item.starred
+                ReadLaterFilter.RAINDROP -> item.source == ReadLaterSource.RAINDROP
+                ReadLaterFilter.RSS -> item.source == ReadLaterSource.RSS
+                ReadLaterFilter.MANUAL -> item.source == ReadLaterSource.MANUAL
+                ReadLaterFilter.HIGHLIGHTED -> !highlightsByItem[item.id].isNullOrEmpty()
+            }
+            if (!matchesFilter) return@filter false
+            if (q.isEmpty()) return@filter true
+            val host = ReadLaterIdentity.hostOf(item.url)
+            val tr = translatedTitles[item.title].orEmpty()
+            item.title.lowercase().contains(q) ||
+                item.url.lowercase().contains(q) ||
+                host.contains(q) ||
+                tr.lowercase().contains(q)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ReadLaterScreen(
+    state: WorkspaceUiState,
+    items: List<ReadLaterItem>,
+    highlightsByItem: Map<String, List<ReadLaterHighlight>>,
+    cachedItemIds: Set<String>,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onOpenItem: (String) -> Unit,
+    onToggleStar: (ReadLaterItem, Boolean) -> Unit,
+    onDeleteItem: (ReadLaterItem) -> Unit,
+    onAddLink: (String) -> Unit,
+    onImportFile: () -> Unit,
+    onRefresh: () -> Unit,
+    onChooseFolder: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    refreshing: Boolean = false,
+    translatedTitles: Map<String, String> = emptyMap(),
+    onRequestTitleTranslations: (List<String>) -> Unit = {},
+) {
+    val context = LocalContext.current
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val listState = rememberLazyListState()
+    var filter by rememberSaveable { mutableStateOf(ReadLaterFilter.ALL) }
+    var showAddSheet by remember { mutableStateOf(false) }
+    var linkInput by remember { mutableStateOf("") }
+    var linkError by remember { mutableStateOf("") }
+
+    val starredCount = remember(items) { items.count { it.starred } }
+    val raindropCount = remember(items) { items.count { it.source == ReadLaterSource.RAINDROP } }
+    val rssCount = remember(items) { items.count { it.source == ReadLaterSource.RSS } }
+    val manualCount = remember(items) { items.count { it.source == ReadLaterSource.MANUAL } }
+    val highlightedCount = remember(items, highlightsByItem) {
+        items.count { !highlightsByItem[it.id].isNullOrEmpty() }
+    }
+
+    val visibleItems = remember(items, highlightsByItem, filter, query, translatedTitles) {
+        ReadLaterListUi.filterItems(items, highlightsByItem, filter, query, translatedTitles)
+    }
+
+    LaunchedEffect(visibleItems) {
+        val candidates = visibleItems.asSequence()
+            .map { it.title }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(AiReadingDefaults.AI_AUTO_TITLE_LIMIT)
+            .toList()
+        if (candidates.isNotEmpty()) {
+            onRequestTitleTranslations(candidates)
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(stringResource(R.string.title_read_later)) },
+            actions = {
+                IconButton(onClick = {
+                    linkInput = ""
+                    linkError = ""
+                    showAddSheet = true
+                }) {
+                    Icon(Icons.Filled.Add, stringResource(R.string.read_later_add_link))
+                }
+                IconButton(onClick = onRefresh, enabled = !refreshing) {
+                    Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
+                }
+            },
+            scrollBehavior = scrollBehavior,
+        )
+
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "rl-filter-all") {
+                FilterChip(
+                    selected = filter == ReadLaterFilter.ALL,
+                    onClick = { filter = ReadLaterFilter.ALL },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            "${stringResource(R.string.filter_all)} ${items.size}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        )
+                    },
+                    modifier = Modifier.height(48.dp),
+                )
+            }
+            item(key = "rl-filter-starred") {
+                FilterChip(
+                    selected = filter == ReadLaterFilter.STARRED,
+                    onClick = {
+                        filter = if (filter == ReadLaterFilter.STARRED) ReadLaterFilter.ALL else ReadLaterFilter.STARRED
+                    },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            "${stringResource(R.string.smart_feed_starred)} $starredCount",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        )
+                    },
+                    modifier = Modifier.height(48.dp),
+                )
+            }
+            if (raindropCount > 0) {
+                item(key = "rl-filter-raindrop") {
+                    FilterChip(
+                        selected = filter == ReadLaterFilter.RAINDROP,
+                        onClick = {
+                            filter = if (filter == ReadLaterFilter.RAINDROP) ReadLaterFilter.ALL else ReadLaterFilter.RAINDROP
+                        },
+                        shape = CircleShape,
+                        label = {
+                            Text(
+                                "${stringResource(R.string.read_later_source_raindrop)} $raindropCount",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            )
+                        },
+                        modifier = Modifier.height(48.dp),
+                    )
+                }
+            }
+            if (rssCount > 0) {
+                item(key = "rl-filter-rss") {
+                    FilterChip(
+                        selected = filter == ReadLaterFilter.RSS,
+                        onClick = {
+                            filter = if (filter == ReadLaterFilter.RSS) ReadLaterFilter.ALL else ReadLaterFilter.RSS
+                        },
+                        shape = CircleShape,
+                        label = {
+                            Text(
+                                "${stringResource(R.string.read_later_source_rss)} $rssCount",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            )
+                        },
+                        modifier = Modifier.height(48.dp),
+                    )
+                }
+            }
+            if (manualCount > 0) {
+                item(key = "rl-filter-manual") {
+                    FilterChip(
+                        selected = filter == ReadLaterFilter.MANUAL,
+                        onClick = {
+                            filter = if (filter == ReadLaterFilter.MANUAL) ReadLaterFilter.ALL else ReadLaterFilter.MANUAL
+                        },
+                        shape = CircleShape,
+                        label = {
+                            Text(
+                                "${stringResource(R.string.read_later_source_manual)} $manualCount",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            )
+                        },
+                        modifier = Modifier.height(48.dp),
+                    )
+                }
+            }
+            if (highlightedCount > 0) {
+                item(key = "rl-filter-hl") {
+                    FilterChip(
+                        selected = filter == ReadLaterFilter.HIGHLIGHTED,
+                        onClick = {
+                            filter = if (filter == ReadLaterFilter.HIGHLIGHTED) ReadLaterFilter.ALL else ReadLaterFilter.HIGHLIGHTED
+                        },
+                        shape = CircleShape,
+                        label = {
+                            Text(
+                                "${stringResource(R.string.read_later_highlights)} $highlightedCount",
+                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            )
+                        },
+                        modifier = Modifier.height(48.dp),
+                    )
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = { Text(stringResource(R.string.read_later_search_hint)) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
+                    }
+                }
+            } else {
+                null
+            },
+            shape = CircleShape,
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+
+        when (state.status) {
+            Status.Loading -> StatePane(
+                icon = { CircularProgressIndicator() },
+                title = stringResource(R.string.loading_articles),
+                body = "",
+            )
+            Status.Offline -> StatePane(
+                icon = { Icon(Icons.Filled.BookmarkBorder, null, Modifier.size(32.dp)) },
+                title = stringResource(R.string.offline_title),
+                body = stringResource(
+                    if (state.sessionOnlyFolder) R.string.offline_body_session else R.string.offline_body,
+                ),
+                primaryLabel = stringResource(R.string.action_choose_folder),
+                onPrimary = onChooseFolder,
+            )
+            Status.Error -> StatePane(
+                icon = { Icon(Icons.Filled.BookmarkBorder, null, Modifier.size(32.dp)) },
+                title = stringResource(R.string.error_sync_title),
+                body = stringResource(R.string.error_sync_body),
+                reason = state.reason,
+                primaryLabel = stringResource(R.string.action_retry),
+                onPrimary = onRefresh,
+            )
+            Status.EmptySetup -> StatePane(
+                icon = { Icon(Icons.Filled.BookmarkBorder, null, Modifier.size(32.dp)) },
+                title = stringResource(R.string.empty_setup_title),
+                body = stringResource(R.string.empty_setup_body_read_later),
+                primaryLabel = stringResource(R.string.action_choose_folder),
+                onPrimary = onChooseFolder,
+            )
+            Status.Ready, Status.FilteredEmpty -> PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (items.isEmpty()) {
+                    StatePane(
+                        icon = { Icon(Icons.Filled.BookmarkBorder, null, Modifier.size(32.dp)) },
+                        title = stringResource(R.string.empty_read_later_title),
+                        body = stringResource(R.string.empty_read_later_body),
+                        primaryLabel = stringResource(R.string.read_later_add_link),
+                        onPrimary = {
+                            linkInput = ""
+                            linkError = ""
+                            showAddSheet = true
+                        },
+                    )
+                } else if (visibleItems.isEmpty()) {
+                    StatePane(
+                        icon = { Icon(Icons.Filled.BookmarkBorder, null, Modifier.size(32.dp)) },
+                        title = stringResource(R.string.empty_filtered_read_later_title),
+                        body = stringResource(R.string.empty_filtered_read_later_body),
+                        primaryLabel = stringResource(R.string.clear_filters),
+                        onPrimary = {
+                            filter = ReadLaterFilter.ALL
+                            onQueryChange("")
+                        },
+                    )
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(scrollBehavior.nestedScrollConnection),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(items = visibleItems, key = { it.id }) { item ->
+                            val itemHighlights = highlightsByItem[item.id].orEmpty()
+                            ReadLaterItemCard(
+                                item = item,
+                                highlightCount = itemHighlights.size,
+                                noteCount = itemHighlights.count { it.note.isNotBlank() },
+                                cachedOffline = cachedItemIds.contains(item.id),
+                                translatedTitle = translatedTitles[item.title].orEmpty(),
+                                onClick = { onOpenItem(item.id) },
+                                onToggleStar = { onToggleStar(item, !item.starred) },
+                                onOpenInBrowser = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(item.url))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                },
+                                onDelete = { onDeleteItem(item) },
+                            )
+                        }
+                        item { Spacer(Modifier.height(16.dp)) }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddSheet) {
+        val invalidUrlLabel = stringResource(R.string.read_later_invalid_url)
+        ModalBottomSheet(onDismissRequest = { showAddSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    stringResource(R.string.read_later_add_link_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                OutlinedTextField(
+                    value = linkInput,
+                    onValueChange = {
+                        linkInput = it
+                        linkError = ""
+                    },
+                    placeholder = { Text("https://example.com/article") },
+                    isError = linkError.isNotEmpty(),
+                    supportingText = {
+                        Text(
+                            if (linkError.isNotEmpty()) linkError
+                            else stringResource(R.string.read_later_add_link_helper),
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            showAddSheet = false
+                            onImportFile()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                    ) {
+                        Icon(Icons.Filled.UploadFile, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            stringResource(R.string.read_later_import_button),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val built = ReadLaterIdentity.newItem(
+                                rawUrl = linkInput,
+                                title = "",
+                                source = ReadLaterSource.MANUAL,
+                            )
+                            if (built == null) {
+                                linkError = invalidUrlLabel
+                            } else {
+                                showAddSheet = false
+                                onAddLink(linkInput.trim())
+                            }
+                        },
+                        enabled = linkInput.isNotBlank(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.rss_add_feed))
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun sourceBadgeColors(source: ReadLaterSource): Pair<Color, Color> {
+    val dark = isSystemInDarkTheme()
+    return when (source) {
+        ReadLaterSource.RAINDROP -> if (dark) {
+            Color(0xFF1E3A5F) to Color(0xFF9CC6F4)
+        } else {
+            Color(0xFFDCEBFF) to Color(0xFF1D4F80)
+        }
+        ReadLaterSource.RSS -> if (dark) {
+            Color(0xFF1F3A2A) to Color(0xFF8ADBA8)
+        } else {
+            Color(0xFFDDF3E4) to Color(0xFF1F6B3A)
+        }
+        ReadLaterSource.MANUAL -> MaterialTheme.colorScheme.surfaceContainerHighest to
+            MaterialTheme.colorScheme.onSurfaceVariant
+    }
+}
+
+@Composable
+private fun ReadLaterItemCard(
+    item: ReadLaterItem,
+    highlightCount: Int,
+    noteCount: Int,
+    cachedOffline: Boolean,
+    translatedTitle: String,
+    onClick: () -> Unit,
+    onToggleStar: () -> Unit,
+    onOpenInBrowser: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    var menuOpen by remember { mutableStateOf(false) }
+    val host = ReadLaterIdentity.hostOf(item.url).ifEmpty { item.url }
+    val faviconUrl = if (ReadLaterIdentity.hostOf(item.url).isNotEmpty()) {
+        "https://${ReadLaterIdentity.hostOf(item.url)}/favicon.ico"
+    } else {
+        ""
+    }
+    val sourceLabel = when (item.source) {
+        ReadLaterSource.RAINDROP -> stringResource(R.string.read_later_source_raindrop)
+        ReadLaterSource.RSS -> stringResource(R.string.read_later_source_rss)
+        ReadLaterSource.MANUAL -> stringResource(R.string.read_later_source_manual)
+    }
+    val createdIso = remember(item.createdAt) {
+        if (item.createdAt <= 0L) "" else SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }.format(Date(item.createdAt))
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .pressFeedback(interactionSource),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = onClick,
+                )
+                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FeedIcon(
+                        avatarUrl = faviconUrl,
+                        seed = host,
+                        title = host,
+                        size = 18.dp,
+                    )
+                    Text(
+                        text = host,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (createdIso.isNotBlank()) {
+                        Text(
+                            text = "·",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = relativeTime(createdIso),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            softWrap = false,
+                        )
+                    }
+                    val (sourceContainer, sourceContent) = sourceBadgeColors(item.source)
+                    Surface(
+                        shape = CircleShape,
+                        color = sourceContainer,
+                    ) {
+                        Text(
+                            text = sourceLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = sourceContent,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            maxLines = 1,
+                        )
+                    }
+                    if (highlightCount > 0) {
+                        val dark = isSystemInDarkTheme()
+                        val hlContainer = if (dark) Color(0xFF3A2F12) else Color(0xFFFFF3D1)
+                        val hlContent = if (dark) Color(0xFFFFE14D) else Color(0xFF7B5200)
+                        Surface(
+                            shape = CircleShape,
+                            color = hlContainer,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.EditNote,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(12.dp),
+                                    tint = hlContent,
+                                )
+                                Text(
+                                    text = if (noteCount > 0) {
+                                        pluralStringResource(R.plurals.read_later_notes_count, noteCount, noteCount)
+                                    } else {
+                                        stringResource(R.string.read_later_highlights_count, highlightCount)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = hlContent,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = onToggleStar,
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Icon(
+                        imageVector = if (item.starred) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        contentDescription = stringResource(R.string.action_star),
+                        tint = if (item.starred) {
+                            LocalExtendedColors.current.warning
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Box {
+                    IconButton(
+                        onClick = { menuOpen = true },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = stringResource(R.string.action_more),
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    stringResource(
+                                        if (item.starred) R.string.read_later_unstar else R.string.action_star,
+                                    ),
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    if (item.starred) Icons.Filled.StarBorder else Icons.Filled.Star,
+                                    null,
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onToggleStar()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.action_show_original)) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
+                            onClick = {
+                                menuOpen = false
+                                onOpenInBrowser()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.read_later_delete)) },
+                            leadingIcon = { Icon(Icons.Filled.Delete, null) },
+                            onClick = {
+                                menuOpen = false
+                                onDelete()
+                            },
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = item.title.ifBlank { host },
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        lineBreak = LineBreak.Paragraph,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (translatedTitle.isNotBlank() && translatedTitle != item.title) {
+                    Text(
+                        text = translatedTitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                val subtitle = if (cachedOffline) {
+                    "${item.url.removePrefix("https://").removePrefix("http://")} · ${stringResource(R.string.read_later_cached_offline)}"
+                } else {
+                    item.url.removePrefix("https://").removePrefix("http://")
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
