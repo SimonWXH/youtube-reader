@@ -76,6 +76,7 @@ class YouTubeRefreshWorker(
                 publishedAt = v.publishedAt,
                 duration = v.duration,
                 description = v.description,
+                isBackfilled = v.isBackfilled,
             )
         }
         videosToCacheAfterRefresh(fetched, videoStore.load(), failedChannelIds, errors.isNotEmpty())

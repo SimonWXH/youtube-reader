@@ -44,6 +44,7 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.reorderable)
 
     testImplementation(libs.junit)
     // Local JVM tests do not get a real implementation of Android's org.json

@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -24,14 +25,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.outlined.Article
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ShortNavigationBar
-import androidx.compose.material3.ShortNavigationBarItem
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +45,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.ArticleItem
+import com.simon.youtubereader.data.ChannelHistoryState
+import com.simon.youtubereader.data.ChannelHistoryStore
 import com.simon.youtubereader.data.FeedError
 import com.simon.youtubereader.data.RssCacheSnapshot
 import com.simon.youtubereader.data.RssRepository
@@ -60,11 +57,21 @@ import com.simon.youtubereader.data.SyncRepository
 import com.simon.youtubereader.data.SyncSnapshot
 import com.simon.youtubereader.data.FullTextFetchPhase
 import com.simon.youtubereader.data.VideoItem
+import com.simon.youtubereader.data.YouTubeChannel
+import com.simon.youtubereader.data.YouTubeClient
+import com.simon.youtubereader.data.YouTubeException
+import com.simon.youtubereader.data.YouTubeSettingsStore
 import com.simon.youtubereader.data.YouTubeVideoStore
+import com.simon.youtubereader.data.backfillChannel
+import com.simon.youtubereader.data.isQuotaPaused
+import com.simon.youtubereader.data.mergeHistoryVideos
+import com.simon.youtubereader.data.uploadsPlaylistId
 import com.simon.youtubereader.ui.rss.ArticleDetailScreen
 import com.simon.youtubereader.ui.rss.RssScreen
+import com.simon.youtubereader.ui.settings.BottomBarCustomizeScreen
 import com.simon.youtubereader.ui.settings.SettingsScreen
 import com.simon.youtubereader.ui.videos.VIDEO_DEST_ALL
+import com.simon.youtubereader.ui.videos.ChannelHistoryUi
 import com.simon.youtubereader.ui.videos.VideoDetailScreen
 import com.simon.youtubereader.ui.videos.VideoDetailUi
 import com.simon.youtubereader.ui.videos.VideoNavigation
@@ -76,7 +83,26 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
-enum class Destination { Videos, Rss, Settings }
+enum class Destination { Videos, Rss, ReadLater, WeRead }
+
+private fun MainTab.toDestination(): Destination = when (this) {
+    MainTab.Videos -> Destination.Videos
+    MainTab.Rss -> Destination.Rss
+    MainTab.ReadLater -> Destination.ReadLater
+    MainTab.WeRead -> Destination.WeRead
+}
+
+private fun Destination.toTab(): MainTab = when (this) {
+    Destination.Videos -> MainTab.Videos
+    Destination.Rss -> MainTab.Rss
+    Destination.ReadLater -> MainTab.ReadLater
+    Destination.WeRead -> MainTab.WeRead
+}
+
+private data class ChannelBackfillUi(
+    val loading: Boolean = false,
+    val error: String? = null,
+)
 
 enum class Status { Loading, Ready, EmptySetup, FilteredEmpty, Error, Offline }
 
@@ -105,6 +131,8 @@ fun AppRoot(
     onPickFolder: () -> Unit,
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.Videos) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showCustomize by rememberSaveable { mutableStateOf(false) }
     var detailVideoId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailArticleId by rememberSaveable { mutableStateOf<String?>(null) }
     var feedFullTextState by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
@@ -122,6 +150,12 @@ fun AppRoot(
     val youTubeVideoStore = remember(context) {
         YouTubeVideoStore(java.io.File(context.applicationContext.filesDir, YouTubeVideoStore.CACHE_FILE_NAME))
     }
+    val bottomBarStore = remember(context) { BottomBarStore(context.applicationContext) }
+    val historyStore = remember(context) { ChannelHistoryStore(context.applicationContext) }
+    val streamSettingsStore = remember(context) { YouTubeSettingsStore(context.applicationContext) }
+    var bottomBarConfig by remember { mutableStateOf(bottomBarStore.load()) }
+    var historyByChannel by remember { mutableStateOf<Map<String, ChannelHistoryState>>(emptyMap()) }
+    var backfillUi by remember { mutableStateOf<Map<String, ChannelBackfillUi>>(emptyMap()) }
     var streamVideos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
     var cachedRss by remember { mutableStateOf(RssCacheSnapshot(emptyList(), emptyList())) }
     var rssRefreshing by remember { mutableStateOf(false) }
@@ -136,6 +170,12 @@ fun AppRoot(
     val linkCopiedLabel = stringResource(R.string.link_copied)
     val favoriteSavedLabel = stringResource(R.string.favorite_saved)
     val favoriteRemovedLabel = stringResource(R.string.favorite_removed)
+    val historyNeedKeyLabel = stringResource(R.string.history_need_api_key)
+    val historyQuotaLabel = stringResource(R.string.history_error_quota)
+    val historyNoUploadsLabel = stringResource(R.string.history_error_no_uploads)
+    val historyErrorTitleLabel = stringResource(R.string.history_error_title)
+    val historyNetworkLabel = stringResource(R.string.history_error_network)
+    val historyEmptyPageLabel = stringResource(R.string.history_empty_page)
     val articleById = remember { mutableMapOf<String, ArticleItem?>() }
     var fullTextQueueTick by remember { mutableIntStateOf(0) }
     val fullTextQueue: FullTextQueue = remember(scope, rssRepository) {
@@ -192,6 +232,7 @@ fun AppRoot(
                 }
                 snapshot = snap
                 streamVideos = youTubeVideoStore.load()
+                historyByChannel = snap.channels.associate { it.id to historyStore.load(it.id) }
                 status = Status.Ready
                 reason = null
                 rssCacheOrNull { rssRepository.loadCached(snap.feeds) }?.let { cachedRss = it }
@@ -231,13 +272,13 @@ fun AppRoot(
         }
     }
 
-    fun workspaceState(): WorkspaceUiState {
+    fun workspaceState(target: Destination = destination): WorkspaceUiState {
         val current = snapshot
         val base = WorkspaceUiState(
             status = status,
             snapshot = current,
-            query = if (destination == Destination.Rss) articleQuery else videoQuery,
-            unreadOnly = if (destination == Destination.Rss) articleUnreadOnly else videoUnreadOnly,
+            query = if (target == Destination.Rss) articleQuery else videoQuery,
+            unreadOnly = if (target == Destination.Rss) articleUnreadOnly else videoUnreadOnly,
             reason = reason,
             sessionOnlyFolder = sessionOnlyFolder,
             rssFeedsCount = current?.feeds?.size ?: 0,
@@ -271,7 +312,7 @@ fun AppRoot(
             articles = articles,
             videoDestinationEmpty = scope.emptyScope,
         )
-        val (total, matching) = if (destination == Destination.Videos) {
+        val (total, matching) = if (target == Destination.Videos) {
             scope.videos.size to videos.size
         } else {
             cachedRss.articles.size to articles.size
@@ -355,6 +396,124 @@ fun AppRoot(
         detailArticleId = null
     }
 
+    fun closeSettings() {
+        showSettings = false
+        if (!bottomBarConfig.isVisible(destination.toTab())) {
+            destination = bottomBarConfig.visibleTabs.first().toDestination()
+        }
+    }
+
+    fun channelHistoryUi(channelId: String): ChannelHistoryUi {
+        val saved = historyByChannel[channelId] ?: historyStore.load(channelId)
+        val ui = backfillUi[channelId] ?: ChannelBackfillUi()
+        return ChannelHistoryUi(
+            started = saved.started,
+            complete = saved.complete,
+            loading = ui.loading,
+            error = ui.error,
+        )
+    }
+
+    fun loadChannelHistory(channelId: String) {
+        val saved = historyByChannel[channelId] ?: historyStore.load(channelId)
+        val ui = backfillUi[channelId] ?: ChannelBackfillUi()
+        if (ui.loading || saved.complete) return
+        val settings = streamSettingsStore.load()
+        if (settings.apiKey.isBlank()) {
+            backfillUi = backfillUi + (channelId to ChannelBackfillUi(
+                error = historyNeedKeyLabel,
+            ))
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (isQuotaPaused(now, settings.quotaPausedUntil)) {
+            backfillUi = backfillUi + (channelId to ChannelBackfillUi(
+                error = historyQuotaLabel,
+            ))
+            return
+        }
+        val channelInfo = snapshot?.channels?.firstOrNull { it.id == channelId }
+        val uploads = uploadsPlaylistId(channelId)
+        if (channelInfo == null || uploads.isBlank()) {
+            backfillUi = backfillUi + (channelId to ChannelBackfillUi(
+                error = historyNoUploadsLabel,
+            ))
+            return
+        }
+        backfillUi = backfillUi + (channelId to ChannelBackfillUi(loading = true))
+        scope.launch {
+            try {
+                val client = YouTubeClient(settings.apiKey)
+                val channel = YouTubeChannel(
+                    id = channelInfo.id,
+                    title = channelInfo.title,
+                    avatarUrl = channelInfo.avatarUrl,
+                    uploadsPlaylistId = uploads,
+                    updatedAt = now,
+                )
+                val (videos, nextToken) = backfillChannel(client, channel, saved.nextPageToken)
+                val fetched = videos.map { v ->
+                    VideoItem(
+                        id = v.id,
+                        title = v.title,
+                        channelId = channel.id,
+                        channelTitle = channel.title,
+                        thumbnailUrl = v.thumbnailUrl,
+                        publishedAt = v.publishedAt,
+                        duration = v.duration,
+                        description = v.description,
+                        isBackfilled = true,
+                    )
+                }
+                if (fetched.isNotEmpty()) {
+                    val kept = youTubeVideoStore.replace(
+                        mergeHistoryVideos(youTubeVideoStore.load(), fetched),
+                    )
+                    streamVideos = kept
+                }
+                val nextState = ChannelHistoryState(
+                    started = true,
+                    complete = nextToken.isBlank(),
+                    nextPageToken = nextToken,
+                )
+                historyStore.save(channelId, nextState)
+                historyByChannel = historyByChannel + (channelId to nextState)
+                val note = if (videos.isEmpty() && nextToken.isNotBlank()) {
+                    historyEmptyPageLabel
+                } else {
+                    null
+                }
+                backfillUi = backfillUi + (channelId to ChannelBackfillUi(loading = false, error = note))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: YouTubeException) {
+                val message = e.message.orEmpty()
+                val quota = message.contains("quota", ignoreCase = true)
+                if (quota) {
+                    streamSettingsStore.save(
+                        settings.copy(quotaPausedUntil = System.currentTimeMillis() + 24L * 3600_000L),
+                    )
+                }
+                val note = when {
+                    quota -> historyQuotaLabel
+                    message.contains("no uploads playlist", ignoreCase = true) ->
+                        historyNoUploadsLabel
+                    else -> historyErrorTitleLabel
+                }
+                backfillUi = backfillUi + (channelId to ChannelBackfillUi(loading = false, error = note))
+            } catch (_: Exception) {
+                backfillUi = backfillUi + (channelId to ChannelBackfillUi(
+                    loading = false,
+                    error = historyNetworkLabel,
+                ))
+            }
+        }
+    }
+
+    BackHandler(enabled = !detailOpen && (showCustomize || showSettings)) {
+        if (showCustomize) showCustomize = false else closeSettings()
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets.systemBars
@@ -362,148 +521,154 @@ fun AppRoot(
             .union(WindowInsets.ime),
         snackbarHost = { if (!detailOpen) SnackbarHost(snackbarHostState) },
         bottomBar = {
-            if (!detailOpen) {
-                ShortNavigationBar {
-                    ShortNavigationBarItem(
-                        selected = destination == Destination.Videos,
-                        onClick = { destination = Destination.Videos },
-                        icon = {
-                            Icon(
-                                if (destination == Destination.Videos) Icons.Filled.PlayCircle else Icons.Outlined.PlayCircle,
-                                contentDescription = null,
-                            )
-                        },
-                        label = { Text(stringResource(R.string.nav_videos)) },
-                    )
-                    ShortNavigationBarItem(
-                        selected = destination == Destination.Rss,
-                        onClick = { destination = Destination.Rss },
-                        icon = {
-                            Icon(
-                                if (destination == Destination.Rss) Icons.AutoMirrored.Filled.Article else Icons.AutoMirrored.Outlined.Article,
-                                contentDescription = null,
-                            )
-                        },
-                        label = { Text(stringResource(R.string.nav_rss)) },
-                    )
-                    ShortNavigationBarItem(
-                        selected = destination == Destination.Settings,
-                        onClick = { destination = Destination.Settings },
-                        icon = {
-                            Icon(
-                                if (destination == Destination.Settings) Icons.Filled.Settings else Icons.Outlined.Settings,
-                                contentDescription = null,
-                            )
-                        },
-                        label = { Text(stringResource(R.string.nav_settings)) },
-                    )
-                }
+            if (!detailOpen && !showSettings && !showCustomize) {
+                FloatingBottomBar(
+                    tabs = bottomBarConfig.visibleTabs,
+                    selected = destination.toTab(),
+                    onSelect = { destination = it.toDestination() },
+                )
             }
         },
     ) { innerPadding ->
-        val state = workspaceState()
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            when (destination) {
-                Destination.Videos -> VideosScreen(
-                    state = state,
-                    videoDestination = videoDestination,
-                    onSelectDestination = { videoDestination = it },
-                    onOpenChannel = {
-                        videoDestination = VideoNavigation.channelDestination(it)
-                        videoQuery = ""
+            when {
+                showCustomize -> BottomBarCustomizeScreen(
+                    config = bottomBarConfig,
+                    onConfigChange = { updated ->
+                        bottomBarConfig = updated
+                        bottomBarStore.save(updated)
                     },
-                    onOpenVideo = {
-                        detailArticleId?.let { id ->
-                            fullTextQueue.cancel(id)
-                            fullTextQueueTick++
-                        }
-                        detailArticleId = null
-                        detailVideoId = it
-                    },
-                    onChooseFolder = onPickFolder,
-                    onRefresh = { scope.launch { reload() } },
-                    onQueryChange = { videoQuery = it },
-                    onUnreadOnlyChange = { videoUnreadOnly = it },
-                    onClearFilters = { videoQuery = ""; videoUnreadOnly = false },
+                    onBack = { showCustomize = false },
                 )
-                Destination.Rss -> RssScreen(
-                    state = state,
-                    onToggleFeedFullText = { feedId, enabled ->
-                        feedFullTextState = feedFullTextState + (feedId to enabled)
-                        scope.launch { rssRepository.setFullTextEnabled(feedId, enabled) }
-                    },
-                    feedFullTextEnabled = { feedId -> feedFullTextState.getOrElse(feedId) { true } },
-                    onOpenArticle = { id ->
-                        detailArticleId?.takeIf { it != id }?.let { previousId ->
-                            fullTextQueue.cancel(previousId)
-                            fullTextQueueTick++
-                        }
-                        detailArticleId = id
-                        articleById[id] = cachedRss.articles.firstOrNull { it.id == id }
-                            ?: snapshot?.articles?.firstOrNull { it.id == id }
-                        if (snapshot?.readArticleIds?.contains(id) != true) {
-                            markArticleRead(id, confirm = false)
-                        }
-                        val article = articleById[id]
-                        if (article != null && feedFullTextState.getOrElse(article.feedId) { true }) {
-                            if (article.renderedSource != "extracted") {
-                                fullTextQueue.request(article.id, manual = false)
-                                fullTextQueueTick++
-                            }
-                        }
-                    },
-                    onChooseFolder = onPickFolder,
-                    onRefresh = { scope.launch { reload(fetchRss = true) } },
-                    onQueryChange = { articleQuery = it },
-                    onUnreadOnlyChange = { articleUnreadOnly = it },
-                    onClearFilters = { articleQuery = ""; articleUnreadOnly = false },
-                    onMarkArticlesRead = { ids -> markArticlesRead(ids) },
-                    onSubscribeFeed = { url ->
-                        scope.launch {
-                            val result = repository.subscribeFeed(url, title = url)
-                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
-                        }
-                    },
-                    onUnsubscribeFeed = { feed ->
-                        scope.launch {
-                            val result = repository.unsubscribeFeed(feed)
-                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
-                        }
-                    },
-                    onCreateGroup = { name ->
-                        scope.launch {
-                            val result = repository.createGroup(name)
-                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
-                        }
-                    },
-                    onDeleteGroup = { group ->
-                        scope.launch {
-                            val result = repository.deleteGroup(group)
-                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
-                        }
-                    },
-                    onRenameFeed = { feed, title ->
-                        scope.launch {
-                            val result = repository.subscribeFeed(feed.feedUrl, title)
-                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
-                        }
-                    },
-                    onMoveFeedToGroup = { feedId, fromGroupId, toGroupId ->
-                        scope.launch {
-                            val groups = snapshot?.rssGroups.orEmpty()
-                            val from = groups.firstOrNull { it.id == fromGroupId }
-                            val to = groups.firstOrNull { it.id == toGroupId }
-                            val result = repository.moveFeedToGroup(feedId, from, to)
-                            if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
-                        }
-                    },
-                )
-                Destination.Settings -> SettingsScreen(
+                showSettings -> SettingsScreen(
                     repository = repository,
                     versionLabel = versionLabel,
                     onPickFolder = onPickFolder,
                     onRecreate = onRecreate,
+                    onOpenCustomizeBottomBar = { showCustomize = true },
+                    onBack = { closeSettings() },
                 )
+                else -> ExpressiveAnimatedContent(
+                    targetState = destination,
+                    modifier = Modifier.fillMaxSize(),
+                    label = "primary-destination",
+                ) { target ->
+                    val state = workspaceState(target)
+                    when (target) {
+                    Destination.Videos -> VideosScreen(
+                        state = state,
+                        videoDestination = videoDestination,
+                        onSelectDestination = { videoDestination = it },
+                        onOpenChannel = {
+                            videoDestination = VideoNavigation.channelDestination(it)
+                            videoQuery = ""
+                        },
+                        onOpenVideo = {
+                            detailArticleId?.let { id ->
+                                fullTextQueue.cancel(id)
+                                fullTextQueueTick++
+                            }
+                            detailArticleId = null
+                            detailVideoId = it
+                        },
+                        onChooseFolder = onPickFolder,
+                        onRefresh = { scope.launch { reload() } },
+                        onQueryChange = { videoQuery = it },
+                        onUnreadOnlyChange = { videoUnreadOnly = it },
+                        onClearFilters = { videoQuery = ""; videoUnreadOnly = false },
+                        onOpenSettings = { showSettings = true },
+                        channelHistory = { channelId -> channelHistoryUi(channelId) },
+                        onLoadHistory = { channelId -> loadChannelHistory(channelId) },
+                    )
+                    Destination.Rss -> RssScreen(
+                        state = state,
+                        onToggleFeedFullText = { feedId, enabled ->
+                            feedFullTextState = feedFullTextState + (feedId to enabled)
+                            scope.launch { rssRepository.setFullTextEnabled(feedId, enabled) }
+                        },
+                        feedFullTextEnabled = { feedId -> feedFullTextState.getOrElse(feedId) { true } },
+                        onOpenArticle = { id ->
+                            detailArticleId?.takeIf { it != id }?.let { previousId ->
+                                fullTextQueue.cancel(previousId)
+                                fullTextQueueTick++
+                            }
+                            detailArticleId = id
+                            articleById[id] = cachedRss.articles.firstOrNull { it.id == id }
+                                ?: snapshot?.articles?.firstOrNull { it.id == id }
+                            if (snapshot?.readArticleIds?.contains(id) != true) {
+                                markArticleRead(id, confirm = false)
+                            }
+                            val article = articleById[id]
+                            if (article != null && feedFullTextState.getOrElse(article.feedId) { true }) {
+                                if (article.renderedSource != "extracted") {
+                                    fullTextQueue.request(article.id, manual = false)
+                                    fullTextQueueTick++
+                                }
+                            }
+                        },
+                        onChooseFolder = onPickFolder,
+                        onRefresh = { scope.launch { reload(fetchRss = true) } },
+                        onQueryChange = { articleQuery = it },
+                        onUnreadOnlyChange = { articleUnreadOnly = it },
+                        onClearFilters = { articleQuery = ""; articleUnreadOnly = false },
+                        onMarkArticlesRead = { ids -> markArticlesRead(ids) },
+                        onSubscribeFeed = { url ->
+                            scope.launch {
+                                val result = repository.subscribeFeed(url, title = url)
+                                if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                            }
+                        },
+                        onUnsubscribeFeed = { feed ->
+                            scope.launch {
+                                val result = repository.unsubscribeFeed(feed)
+                                if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                            }
+                        },
+                        onCreateGroup = { name ->
+                            scope.launch {
+                                val result = repository.createGroup(name)
+                                if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                            }
+                        },
+                        onDeleteGroup = { group ->
+                            scope.launch {
+                                val result = repository.deleteGroup(group)
+                                if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                            }
+                        },
+                        onRenameFeed = { feed, title ->
+                            scope.launch {
+                                val result = repository.subscribeFeed(feed.feedUrl, title)
+                                if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                            }
+                        },
+                        onMoveFeedToGroup = { feedId, fromGroupId, toGroupId ->
+                            scope.launch {
+                                val groups = snapshot?.rssGroups.orEmpty()
+                                val from = groups.firstOrNull { it.id == fromGroupId }
+                                val to = groups.firstOrNull { it.id == toGroupId }
+                                val result = repository.moveFeedToGroup(feedId, from, to)
+                                if (result.isSuccess) reload() else snackbarHostState.showSnackbar(saveErrorLabel)
+                            }
+                        },
+                        onOpenSettings = { showSettings = true },
+                    )
+                    Destination.ReadLater -> PlaceholderScreen(
+                        titleRes = R.string.title_read_later,
+                        headingRes = R.string.placeholder_read_later_title,
+                        bodyRes = R.string.placeholder_read_later_body,
+                        icon = Icons.Outlined.BookmarkBorder,
+                        onOpenSettings = { showSettings = true },
+                    )
+                    Destination.WeRead -> PlaceholderScreen(
+                        titleRes = R.string.title_weread,
+                        headingRes = R.string.placeholder_weread_title,
+                        bodyRes = R.string.placeholder_weread_body,
+                        icon = Icons.AutoMirrored.Outlined.MenuBook,
+                        onOpenSettings = { showSettings = true },
+                    )
+                    }
+                }
             }
         }
     }

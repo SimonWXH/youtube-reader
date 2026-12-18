@@ -5,10 +5,18 @@
     <!-- Navigation -->
     <string name="nav_videos">视频</string>
     <string name="nav_rss">RSS</string>
+    <string name="nav_read_later">稍后读</string>
+    <string name="nav_weread">微信读书</string>
     <string name="nav_settings">设置</string>
     <string name="title_videos">视频</string>
     <string name="title_rss">RSS</string>
+    <string name="title_read_later">稍后读</string>
+    <string name="title_weread">微信读书</string>
     <string name="title_settings">设置</string>
+    <string name="placeholder_read_later_title">稍后读即将上线</string>
+    <string name="placeholder_read_later_body">稍后读内容将在后续版本中接入。</string>
+    <string name="placeholder_weread_title">微信读书即将上线</string>
+    <string name="placeholder_weread_body">微信读书页面将在后续版本中提供。</string>
 
     <!-- Search and filters -->
     <string name="search_hint">搜索</string>
@@ -33,6 +41,21 @@
     <string name="empty_favorites_body">在视频上点击收藏即可保留在这里。</string>
     <string name="empty_channel_videos_title">此视图暂无视频</string>
     <string name="empty_channel_videos_body">请选择其他分组或频道，或清除筛选。</string>
+    <string name="empty_channel_history_title">该频道近期无更新</string>
+    <string name="empty_channel_history_body">这个频道最近没有上传。可以载入它的历史视频，查看更早的内容。</string>
+    <string name="empty_channel_history_body_done">该频道没有更早的视频了。刷新可查看新的上传。</string>
+    <string name="action_load_history">立即抓取历史视频</string>
+    <string name="action_load_more_history">载入更早视频 (50 条)</string>
+    <string name="history_loading">正在抓取历史视频…</string>
+    <string name="history_loaded">已载入全部历史视频</string>
+    <string name="history_hint">载入 50 条更早的视频，消耗 2 个配额单位</string>
+    <string name="history_error_title">无法载入历史视频</string>
+    <string name="history_error_quota">YouTube API 配额已用尽，暂停结束后再试。</string>
+    <string name="history_error_no_uploads">该频道没有可读取的上传。</string>
+    <string name="history_error_network">请检查网络后重试。</string>
+    <string name="history_empty_page">这一页没有长视频，可以继续载入更早的内容。</string>
+    <string name="history_need_api_key">请先在设置中添加 YouTube API 密钥，再载入更早的视频。</string>
+    <string name="action_open_settings">打开设置</string>
     <string name="empty_rss_feeds_title">暂无 RSS 订阅</string>
     <string name="empty_rss_feeds_body">在 Mac 上订阅 RSS 源后，即可在这里阅读。</string>
     <string name="empty_rss_title">暂无文章</string>
@@ -124,11 +147,13 @@
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
-    <string name="settings_placeholders">后续版本推出</string>
-    <string name="settings_read_later">稍后读</string>
-    <string name="settings_wechat_notes">微信读书笔记</string>
-    <string name="settings_placeholder_body">此工作区在当前版本为占位。</string>
     <string name="settings_device_id">设备 ID</string>
+    <string name="settings_bottom_bar">底栏</string>
+    <string name="bottom_bar_customize">自定义底栏</string>
+    <string name="bottom_bar_customize_hint">点按标签可显示或隐藏。长按并拖动可调整顺序。</string>
+    <string name="bottom_bar_keep_one">至少保留一个可见标签。</string>
+    <string name="bottom_bar_shown">显示</string>
+    <string name="bottom_bar_hidden">隐藏</string>
     <string name="sync_folder_selected">同步文件夹已选择</string>
     <string name="sync_folder_not_selected">尚未选择同步文件夹</string>
 

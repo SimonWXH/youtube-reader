@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -228,10 +229,15 @@ internal fun rememberNetworkBitmap(url: String): State<android.graphics.Bitmap?>
 
 /** A circular channel avatar with an initial fallback when the URL is absent or fails. */
 @Composable
-fun ChannelAvatar(url: String, name: String, modifier: Modifier = Modifier) {
+fun ChannelAvatar(
+    url: String,
+    name: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+) {
     val bitmap by rememberNetworkBitmap(url)
     Surface(
-        modifier = modifier.size(40.dp),
+        modifier = modifier.size(size),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = contentColorFor(MaterialTheme.colorScheme.secondaryContainer),
@@ -246,7 +252,14 @@ fun ChannelAvatar(url: String, name: String, modifier: Modifier = Modifier) {
             )
         } else {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(name.trim().take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    name.trim().take(1).uppercase(),
+                    style = if (size < 28.dp) {
+                        MaterialTheme.typography.labelSmall
+                    } else {
+                        MaterialTheme.typography.titleMedium
+                    },
+                )
             }
         }
     }

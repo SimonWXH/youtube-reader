@@ -125,4 +125,18 @@ class VideoListUiTest {
         assertTrue(staleGroup.emptyScope)
         assertTrue(staleChannel.emptyScope)
     }
+
+    @Test
+    fun emptyStateFollowsDestinationKind() {
+        assertEquals(
+            VideoEmptyState.ChannelHistory,
+            VideoNavigation.emptyState(VideoNavigation.channelDestination("UC-2")),
+        )
+        assertEquals(VideoEmptyState.Favorites, VideoNavigation.emptyState(VIDEO_DEST_FAVORITES))
+        assertEquals(VideoEmptyState.View, VideoNavigation.emptyState(VIDEO_DEST_ALL))
+        assertEquals(
+            VideoEmptyState.View,
+            VideoNavigation.emptyState(VideoNavigation.groupDestination("group-1")),
+        )
+    }
 }

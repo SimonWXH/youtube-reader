@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,8 +17,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Check
@@ -25,6 +29,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -79,9 +84,11 @@ fun VideosScreen(
     onUnreadOnlyChange: (Boolean) -> Unit,
     onClearFilters: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSettings: () -> Unit = {},
+    channelHistory: (String) -> ChannelHistoryUi = { ChannelHistoryUi() },
+    onLoadHistory: (String) -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
-    val listState = rememberLazyListState()
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     val snapshot = state.snapshot
     val readIds = snapshot?.readVideoIds.orEmpty()
@@ -105,6 +112,9 @@ fun VideosScreen(
                 }
                 IconButton(onClick = onRefresh) {
                     Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
                 }
             },
             scrollBehavior = scrollBehavior,
@@ -177,9 +187,15 @@ fun VideosScreen(
                 onPrimary = onChooseFolder,
             )
             Status.Ready -> {
+                val selectedChannelId = VideoNavigation.channelIdOf(videoDestination)
+                val emptyState = VideoNavigation.emptyState(videoDestination)
                 if (videos.isEmpty()) {
                     when {
-                        state.videoDestinationEmpty && videoDestination == VIDEO_DEST_FAVORITES -> StatePane(
+                        state.videoDestinationEmpty && emptyState == VideoEmptyState.ChannelHistory -> QuietChannelEmpty(
+                            history = channelHistory(selectedChannelId.orEmpty()),
+                            onLoad = { selectedChannelId?.let(onLoadHistory) },
+                        )
+                        state.videoDestinationEmpty && emptyState == VideoEmptyState.Favorites -> StatePane(
                             icon = { Icon(Icons.Filled.FavoriteBorder, null, Modifier.size(32.dp)) },
                             title = stringResource(R.string.empty_favorites_title),
                             body = stringResource(R.string.empty_favorites_body),
@@ -200,14 +216,17 @@ fun VideosScreen(
                         )
                     }
                 } else {
-                    LazyColumn(
-                        state = listState,
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(2),
                         modifier = Modifier
                             .fillMaxSize()
                             .nestedScroll(scrollBehavior.nestedScrollConnection),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(items = videos, key = { it.id }) { video ->
+                        items(count = videos.size, key = { index -> videos[index].id }) { index ->
+                            val video = videos[index]
                             VideoCard(
                                 video = video,
                                 avatarUrl = channels.firstOrNull { it.id == video.channelId }?.avatarUrl.orEmpty(),
@@ -216,7 +235,15 @@ fun VideosScreen(
                                 onOpenChannel = { onOpenChannel(video.channelId) },
                             )
                         }
-                        item { Spacer(Modifier.height(16.dp)) }
+                        if (selectedChannelId != null) {
+                            item(key = "channel-history", span = { GridItemSpan(maxLineSpan) }) {
+                                ChannelHistoryControl(
+                                    history = channelHistory(selectedChannelId),
+                                    onLoad = { onLoadHistory(selectedChannelId) },
+                                    modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -368,51 +395,55 @@ private fun VideoCard(
     onOpenChannel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
+    OutlinedCard(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
         Box {
             NetworkThumbnail(video.thumbnailUrl)
             if (video.duration.isNotBlank()) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(8.dp),
+                        .padding(6.dp),
                     color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.75f),
-                    shape = MaterialTheme.shapes.extraSmall,
+                    shape = RoundedCornerShape(6.dp),
                 ) {
                     Text(
                         formatDuration(video.duration),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                     )
                 }
             }
         }
-        Column(Modifier.padding(16.dp)) {
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Text(
                 video.title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleSmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.heightIn(min = 40.dp),
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ChannelAvatar(
                     url = avatarUrl,
                     name = video.channelTitle,
+                    size = 20.dp,
                     modifier = Modifier.clickable(onClick = onOpenChannel),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(5.dp))
                 ReadDot(read = read)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(4.dp))
                 Text(
                     video.channelTitle,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -420,11 +451,12 @@ private fun VideoCard(
                         .weight(1f)
                         .clickable(onClick = onOpenChannel),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(4.dp))
                 Text(
                     relativeTime(video.publishedAt),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
         }

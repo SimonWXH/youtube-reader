@@ -1,5 +1,6 @@
 package com.simon.youtubereader.ui.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -8,7 +9,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
@@ -39,6 +45,8 @@ fun SettingsScreen(
     versionLabel: String,
     onPickFolder: () -> Unit,
     onRecreate: () -> Unit,
+    onOpenCustomizeBottomBar: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -48,7 +56,14 @@ fun SettingsScreen(
     val theme = repository.darkMode
 
     Column(modifier = modifier.fillMaxSize()) {
-        TopAppBar(title = { Text(stringResource(R.string.title_settings)) })
+        TopAppBar(
+            title = { Text(stringResource(R.string.title_settings)) },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
+                }
+            },
+        )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(0.dp),
@@ -162,16 +177,16 @@ fun SettingsScreen(
                 HorizontalDivider()
             }
             item {
-                SectionTitle(stringResource(R.string.settings_placeholders))
+                SectionTitle(stringResource(R.string.settings_bottom_bar))
                 ListItem(
-                    headlineContent = { Text(stringResource(R.string.settings_read_later)) },
-                    supportingContent = { Text(stringResource(R.string.settings_placeholder_body)) },
-                    modifier = Modifier.fillMaxWidth().height(72.dp),
-                )
-                ListItem(
-                    headlineContent = { Text(stringResource(R.string.settings_wechat_notes)) },
-                    supportingContent = { Text(stringResource(R.string.settings_placeholder_body)) },
-                    modifier = Modifier.fillMaxWidth().height(72.dp),
+                    headlineContent = { Text(stringResource(R.string.bottom_bar_customize)) },
+                    trailingContent = {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(72.dp)
+                        .clickable(onClick = onOpenCustomizeBottomBar),
                 )
                 HorizontalDivider()
             }

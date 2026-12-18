@@ -3,7 +3,7 @@
 This document is the platform-independent behavioral specification for the native Android client (`Kotlin + Jetpack Compose`). It is derived directly from the macOS Go/MyGo implementation in `core/` and the root application files.
 
 > **Scope & Design Boundary**
-> - **v1 Workspaces**: `Videos` and `RSS` only (`Read Later` and `WeChat Notes` are excluded).
+> - **Workspaces**: `Videos` and `RSS` are functional; `Read Later` (`稍后读`) and `WeRead` (`微信读书`) are placeholder destinations in the phase-one four-tab floating bottom bar (real layouts arrive in later phases).
 > - **v1 Form Factor**: Phone only.
 > - **v1 Sync**: Both platforms share only `youtube-reader-sync.json` via a user-selected SAF directory on Android.
 > - **No Visual Spec**: Visual tokens, M3E styling, spacing, and component appearance are out of scope here.
@@ -63,10 +63,12 @@ This document is the platform-independent behavioral specification for the nativ
 
 ## 3. Channel History Backfill
 
+- [x] **Page size & cost (Android phase one)**: `YouTubeRefresh.backfillChannel` fetches 1 page of `BACKFILL_PAGE_SIZE` (50) uploads with no 30-day cutoff and filters Shorts. The uploads playlist is derived from the channel id (`UC…` -> `UU…`, `uploadsPlaylistId`), so one page costs 2 quota units; the channel video page exposes it from the empty-state art card and under the last grid row, disables the control while loading, shows inline errors, and persists the per-channel cursor in `ChannelHistoryStore` (`channel_history` SharedPreferences).
 - [ ] **Page size & cost**: `BackfillChannel` (`core/backfill.go:56-99`) fetches 1 page of `PlaylistPageSize` (50) uploads with no 30-day cutoff (`core/youtube.go:359-371`). Costs 2 quota units (`playlistItems.list` + `videos.list`), or 3 if `channel.UploadedAt == ""` (`TestBackfillChannelResolvesAnUnknownUploadsPlaylist`).
 - [ ] **Shorts exclusion**: Backfilled pages discard `IsShort == true` videos (`core/backfill.go:90-98`, `TestBackfillChannelKeepsOnlyLongVideos`).
 - [ ] **Cursor persistence**: `channels.next_page_token` in SQLite (`core/store.go:179-207`, `TestBackfillCursorRoundTrip`). `BackfillCursor{Started: true, Token: ""}` marks the channel exhausted (`ErrBackfillExhausted`, `core/backfill.go:15-30`).
 - [ ] **Commit-before-cursor idempotency**: `LoadEarlierVideos` commits `result.Videos` via `CommitRefresh` **before** updating `SetBackfillCursor` (`backfill.go:83-88`). If hydration or DB commit fails, the cursor is not advanced so retry re-reads the same page without duplicating rows or altering read/favorite state (`core/backfill.go:50-52`, `TestBackfillChannelFailsWithoutLosingThePage`).
+- [x] **Retention exemption (Android phase one)**: Backfilled `VideoItem` rows carry `isBackfilled = true`, persisted in `youtube_videos.json`; `videosToCacheAfterRefresh` keeps cached backfilled rows on every successful or partial refresh, and `selectCachedVideos` keeps up to `DEFAULT_MAX_VIDEOS` recent plus up to `DEFAULT_MAX_VIDEOS` backfilled rows (bounded at twice the cap).
 - [ ] **Retention exemption**: Backfilled videos are marked `IsBackfilled = true` (`core/backfill.go:84`), which is preserved across `CommitRefresh` (`core/store.go:278`, `TestRefreshCommitKeepsABackfilledVideoMarked`) and exempt from both the 30h window and 400-video cap in `ApplyRetention` (`core/core.go:619,628`, `TestBackfilledVideosSurviveRetention`).
 - [ ] **Concurrency & duplicate-click guard**: `startBackfill` ignores triggers when another backfill is in flight (`BackfillBusy != ""`), offline, `refreshBlocked`, or `cursor.Complete()` (`backfill.go:108-125`).
 - [ ] **Empty non-terminal page feedback**: If a page returns 0 long videos (all Shorts) and `!result.Complete()`, show a transient toast (`mui.ChannelHistoryCopy(locale).EmptyPage`, `backfill.go:157-159`).
