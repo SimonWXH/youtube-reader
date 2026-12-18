@@ -154,7 +154,10 @@
     <string name="settings_reading_font_current">当前：%1$s</string>
     <string name="settings_font_import">导入字体文件夹…</string>
     <string name="settings_font_helper">选择一个装着 .ttf 或 .otf 字体文件的文件夹；导入后会复制到应用里保存，之后不需要保留文件夹权限。</string>
-    <string name="settings_font_imported">已导入 %1$d 个字体（跳过 %2$d 个）</string>
+    <plurals name="settings_font_imported">
+        <item quantity="one">已导入 %1$d 个字体（跳过 %2$d 个）</item>
+        <item quantity="other">已导入 %1$d 个字体（跳过 %2$d 个）</item>
+    </plurals>
     <string name="settings_font_import_none">这个文件夹里没有 .ttf 或 .otf 字体文件。</string>
     <string name="settings_font_import_skipped">没有导入字体（跳过 %1$d 个）</string>
     <string name="settings_device_id">设备 ID</string>

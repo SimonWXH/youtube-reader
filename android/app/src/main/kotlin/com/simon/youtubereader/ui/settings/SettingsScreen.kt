@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -259,7 +260,12 @@ fun SettingsScreen(
                             status.imported == 0 ->
                                 stringResource(R.string.settings_font_import_skipped, status.skipped)
                             else ->
-                                stringResource(R.string.settings_font_imported, status.imported, status.skipped)
+                                pluralStringResource(
+                                    R.plurals.settings_font_imported,
+                                    status.imported,
+                                    status.imported,
+                                    status.skipped,
+                                )
                         }
                         Text(
                             message,
