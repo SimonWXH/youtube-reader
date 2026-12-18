@@ -1,21 +1,10 @@
 package com.simon.youtubereader.ui.rss
 
+import com.simon.youtubereader.data.ArticleBlocks
 import com.simon.youtubereader.data.ArticleHtmlSanitizer
+import com.simon.youtubereader.data.TranslationDisplayMode
 
 /**
- * Builds the full HTML document the article WebView renders. Numbers follow
- * report section 5: 36 em reading column, 18 sp default body, 1.6 line height,
- * the H1-H6 scale at 2 / 1.5 / 1.17 / 1 / 0.83 / 0.67 em (the article
- * stylesheet's ratios, shared with the macOS reader), 3 px blockquote border
- * / 15 px indent, monospace code at 1 em and 0.9375 em with 3 px radius,
- * tables with 1 px cell borders and 8x11 padding (horizontally scrollable),
- * figures and 0.85 em captions, horizontal rules, footnote pills, image
- * aspect-ratio reservation (the declared width/height ratio when known,
- * a 16 / 9 placeholder box until a picture without dimensions reports its
- * own), full-width privacy-enhanced YouTube embeds in a 16 / 9 wrapper,
- * and heights capped at 560 px (the macOS reader's inline picture maximum)
- * so an outsized image cannot push the article into an endless scroll.
- * Images are block-level so the reserved box holds even when loading fails.
  * Colour comes from CSS custom properties defined for both colour schemes
  * out of the project colour tokens, so no element carries a scheme-specific
  * colour of its own. The base element keeps the article's own address so an
@@ -24,10 +13,35 @@ import com.simon.youtubereader.data.ArticleHtmlSanitizer
  * then LXGW WenKai, Sarasa UI SC and the system fallback, or an imported font
  * picked in Settings ahead of them.
  */
+enum class ReadingWidth(val maxEm: Int, val horizontalPaddingPx: Int) {
+    NARROW(maxEm = 28, horizontalPaddingPx = 28),
+    MEDIUM(maxEm = 36, horizontalPaddingPx = 16),
+    WIDE(maxEm = 48, horizontalPaddingPx = 6),
+    ;
+
+    companion object {
+        fun fromIndex(index: Int): ReadingWidth = entries[index.coerceIn(0, entries.lastIndex)]
+    }
+}
+
+/**
+ * Builds the full HTML document rendered by the article WebView.
+ *
+ * Uses WebView-native CSS text justification (`text-align: justify`,
+ * `text-justify: auto`, `-webkit-hyphens: auto`, `line-break: strict`)
+ * with tuned CJK paragraph spacing, configurable font size (`12..26sp`),
+ * configurable reading width (`Narrow` / `Medium` / `Wide`), bundled Geist /
+ * imported reading font stack (`--reading-font`), and paragraph-level
+ * bilingual / translated-only rendering.
+ */
 object ArticleTemplate {
 
-    /** Five user-selectable body sizes in sp, default index 2 = 18 sp. */
+    /** Five reference body sizes in sp, default index 2 = 18 sp. */
     val TEXT_SIZES_SP = intArrayOf(14, 16, 18, 20, 22)
+
+    const val MIN_FONT_SIZE_SP = 12
+    const val MAX_FONT_SIZE_SP = 26
+    const val DEFAULT_FONT_SIZE_SP = 18
 
     private val YOUTUBE_LINK = Regex(
         """<a\b[^>]*href="([^"]+)"[^>]*>.*?</a>""",
@@ -41,49 +55,99 @@ object ArticleTemplate {
         fontCss: String = ArticleFont.defaultCss(),
     ): String {
         val size = TEXT_SIZES_SP[textSizeIndex.coerceIn(0, TEXT_SIZES_SP.lastIndex)]
+        return document(
+            htmlBody = htmlBody,
+            baseUrl = baseUrl,
+            fontSizeSp = size,
+            readingWidth = ReadingWidth.MEDIUM,
+            fontCss = fontCss,
+        )
+    }
+
+    fun document(
+        htmlBody: String,
+        baseUrl: String,
+        fontSizeSp: Int = DEFAULT_FONT_SIZE_SP,
+        readingWidth: ReadingWidth = ReadingWidth.MEDIUM,
+        translationMode: TranslationDisplayMode = TranslationDisplayMode.ORIGINAL,
+        translations: Map<String, String> = emptyMap(),
+        fontCss: String = ArticleFont.defaultCss(),
+    ): String {
+        val clampedSize = fontSizeSp.coerceIn(MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP)
+        val renderedBody = ArticleBlocks.render(
+            sanitizedHtml = embedYouTubeLinks(htmlBody),
+            mode = translationMode,
+            translations = translations,
+        )
         return """
             <!DOCTYPE html>
-            <html dir="auto">
+            <html dir="auto" lang="en">
             <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <base href="${escape(baseUrl)}">
             <style>
-            ${css(size, fontCss)}
+            ${css(clampedSize, readingWidth, fontCss)}
             </style>
             </head>
             <body class="articleBody">
             <article>
-            ${embedYouTubeLinks(htmlBody)}
+            $renderedBody
             </article>
             </body>
             </html>
         """.trimIndent()
     }
 
-    private fun css(size: Int, fontCss: String): String = """
+    private fun css(size: Int, readingWidth: ReadingWidth, fontCss: String): String = """
         $fontCss
         :root { color-scheme: light dark; }
         html, body { margin: 0; padding: 0; }
         html { background: var(--bg); }
         body {
             font-family: var(--reading-font);
-            font-size: ${size}sp;
+            font-size: ${size}px;
             line-height: 1.6;
-            max-width: 36em;
-            margin: 20px auto 64px;
-            padding: 0 20px;
-            word-break: break-word;
+            max-width: ${readingWidth.maxEm}em;
+            margin: 16px auto 64px;
+            padding: 0 ${readingWidth.horizontalPaddingPx}px;
+            overflow-wrap: break-word;
+            word-break: normal;
             color: var(--text);
             background: var(--bg);
         }
-        h1 { font-size: 2em; line-height: 1.15; font-weight: 700; margin: 1.2em 0 0.4em; }
-        h2 { font-size: 1.5em; line-height: 1.2; font-weight: 700; margin: 1.1em 0 0.35em; }
-        h3 { font-size: 1.17em; line-height: 1.25; font-weight: 700; margin: 1em 0 0.3em; }
-        h4 { font-size: 1em; line-height: 1.3; font-weight: 700; margin: 0.9em 0 0.25em; }
-        h5 { font-size: max(0.83em, 11px); line-height: 1.35; font-weight: 700; margin: 0.85em 0 0.2em; }
-        h6 { font-size: max(0.67em, 11px); line-height: 1.4; font-weight: 700; margin: 0.8em 0 0.2em; text-transform: uppercase; letter-spacing: 0.05em; }
-        p { margin: 0 0 1em; }
+        h1 { font-size: 2em; line-height: 1.15; font-weight: 700; margin: 1.2em 0 0.45em; text-align: start; }
+        h2 { font-size: 1.5em; line-height: 1.2; font-weight: 700; margin: 1.15em 0 0.4em; text-align: start; }
+        h3 { font-size: 1.17em; line-height: 1.25; font-weight: 700; margin: 1.05em 0 0.35em; text-align: start; }
+        h4 { font-size: 1em; line-height: 1.3; font-weight: 700; margin: 0.95em 0 0.3em; text-align: start; }
+        h5 { font-size: max(0.83em, 11px); line-height: 1.35; font-weight: 700; margin: 0.85em 0 0.25em; text-align: start; }
+        h6 { font-size: max(0.67em, 11px); line-height: 1.4; font-weight: 700; margin: 0.8em 0 0.25em; text-transform: uppercase; letter-spacing: 0.05em; text-align: start; }
+        p, li, blockquote {
+            text-align: justify;
+            text-justify: auto;
+            -webkit-text-align-last: left;
+            text-align-last: left;
+            -webkit-hyphens: auto;
+            hyphens: auto;
+            line-break: strict;
+            overflow-wrap: break-word;
+        }
+        p { margin: 0 0 1.1em; line-height: 1.65; }
+        ul, ol { margin: 0 0 1.1em; padding-inline-start: 1.35em; }
+        li { margin: 0 0 0.45em; line-height: 1.65; }
+        .ai-translation {
+            margin: -0.45em 0 1.2em;
+            padding-inline-start: 12px;
+            border-inline-start: 2.5px solid var(--accent);
+            color: var(--text);
+        }
+        .ai-translation p {
+            margin: 0;
+            line-height: 1.7;
+        }
+        .ai-translation-only {
+            line-height: 1.7;
+        }
         a { color: var(--accent); text-decoration: none; }
         a:hover { text-decoration: underline; }
         blockquote {
@@ -94,7 +158,7 @@ object ArticleTemplate {
         }
         code, pre { font-family: ui-monospace, Menlo, Courier, monospace; }
         code { font-size: 1em; hyphens: none; padding: 1px 2px; border-radius: 3px; background: var(--surface-alt); color: var(--text); }
-        pre { font-size: 1em; line-height: 1.4286em; border-radius: 3px; overflow: auto; padding: 10px; background: var(--surface-alt); color: var(--text); }
+        pre { font-size: 1em; line-height: 1.4286em; border-radius: 3px; overflow: auto; padding: 10px; background: var(--surface-alt); color: var(--text); text-align: left; }
         pre code { font-size: 0.9375em; letter-spacing: -0.027em; padding: 0; background: transparent; }
         table { border-collapse: collapse; width: 100%; }
         .table-scroll { overflow-x: auto; margin: 1em 0; }

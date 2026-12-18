@@ -14,27 +14,31 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,8 +46,13 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
+import com.simon.youtubereader.data.AiProviderId
+import com.simon.youtubereader.data.AiReadingDefaults
+import com.simon.youtubereader.data.AiSettings
+import com.simon.youtubereader.data.AiSettingsStore
 import com.simon.youtubereader.data.ReadingFontStore
 import com.simon.youtubereader.data.SyncRepository
 import com.simon.youtubereader.data.YouTubeSettingsStore
@@ -62,10 +71,20 @@ fun SettingsScreen(
     onOpenCustomizeBottomBar: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onAiSettingsChanged: (AiSettings) -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val streamStore = remember(context) { YouTubeSettingsStore(context.applicationContext) }
     var streamSettings by remember { mutableStateOf(streamStore.load()) }
+    val aiStore = remember(context) { AiSettingsStore(context.applicationContext) }
+    var aiSettings by remember { mutableStateOf(aiStore.load()) }
+    var showOpenCodeKey by remember { mutableStateOf(false) }
+    var showDeepSeekKey by remember { mutableStateOf(false) }
+    var promptDraft by remember {
+        mutableStateOf(
+            aiSettings.translationPrompt.trim().ifEmpty { AiReadingDefaults.DEFAULT_TRANSLATION_PROMPT },
+        )
+    }
     val language = repository.language
     val theme = repository.darkMode
     val scope = rememberCoroutineScope()
@@ -88,6 +107,12 @@ fun SettingsScreen(
                 fontImportStatus = FontImportSummary(result.imported, result.skipped)
             }
         }
+    }
+
+    fun updateAi(updated: AiSettings) {
+        aiSettings = updated
+        aiStore.save(updated)
+        onAiSettingsChanged(updated)
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -152,6 +177,111 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                HorizontalDivider()
+            }
+            item {
+                SectionTitle(stringResource(R.string.settings_ai_section))
+                SettingsChoice(
+                    label = stringResource(R.string.settings_ai_provider),
+                    options = listOf(
+                        AiProviderId.OPENCODE_GO.wireName to stringResource(R.string.settings_ai_opencode_go),
+                        AiProviderId.DEEPSEEK.wireName to stringResource(R.string.settings_ai_deepseek),
+                    ),
+                    selected = aiSettings.provider.wireName,
+                    onSelect = { wire ->
+                        updateAi(aiSettings.copy(provider = AiProviderId.fromWireName(wire)))
+                    },
+                )
+                HorizontalDivider()
+            }
+            item {
+                AiKeyRow(
+                    title = stringResource(R.string.settings_ai_opencode_key),
+                    value = aiSettings.openCodeGoApiKey,
+                    active = aiSettings.provider == AiProviderId.OPENCODE_GO,
+                    revealed = showOpenCodeKey,
+                    onToggleReveal = { showOpenCodeKey = !showOpenCodeKey },
+                    onValueChange = { updateAi(aiSettings.copy(openCodeGoApiKey = it)) },
+                )
+                HorizontalDivider()
+            }
+            item {
+                AiKeyRow(
+                    title = stringResource(R.string.settings_ai_deepseek_key),
+                    value = aiSettings.deepSeekApiKey,
+                    active = aiSettings.provider == AiProviderId.DEEPSEEK,
+                    revealed = showDeepSeekKey,
+                    onToggleReveal = { showDeepSeekKey = !showDeepSeekKey },
+                    onValueChange = { updateAi(aiSettings.copy(deepSeekApiKey = it)) },
+                )
+                HorizontalDivider()
+            }
+            item {
+                SectionTitle(stringResource(R.string.settings_ai_translation_section))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(stringResource(R.string.settings_ai_prompt), style = MaterialTheme.typography.bodyLarge)
+                        if (aiSettings.translationPrompt.trim().isNotEmpty()) {
+                            TextButton(
+                                onClick = {
+                                    promptDraft = AiReadingDefaults.DEFAULT_TRANSLATION_PROMPT
+                                    updateAi(aiSettings.copy(translationPrompt = ""))
+                                },
+                                modifier = Modifier.height(48.dp),
+                            ) {
+                                Text(stringResource(R.string.settings_ai_prompt_reset))
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = promptDraft,
+                        onValueChange = { next ->
+                            promptDraft = next
+                            val trimmed = next.trim()
+                            val stored = if (trimmed == AiReadingDefaults.DEFAULT_TRANSLATION_PROMPT.trim()) {
+                                ""
+                            } else {
+                                next
+                            }
+                            updateAi(aiSettings.copy(translationPrompt = stored))
+                        },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_ai_prompt_helper),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                HorizontalDivider()
+            }
+            item {
+                AiSwitchRow(
+                    title = stringResource(R.string.settings_ai_auto_titles),
+                    subtitle = stringResource(R.string.settings_ai_auto_titles_helper),
+                    checked = aiSettings.autoTranslateTitles,
+                    onCheckedChange = { updateAi(aiSettings.copy(autoTranslateTitles = it)) },
+                )
+                HorizontalDivider()
+            }
+            item {
+                AiSwitchRow(
+                    title = stringResource(R.string.settings_ai_auto_body),
+                    subtitle = stringResource(R.string.settings_ai_auto_body_helper),
+                    checked = aiSettings.autoTranslateBody,
+                    onCheckedChange = { updateAi(aiSettings.copy(autoTranslateBody = it)) },
+                )
                 HorizontalDivider()
             }
             item {
@@ -377,4 +507,91 @@ private fun SettingsChoice(
             }
         }
     }
+}
+
+@Composable
+private fun AiKeyRow(
+    title: String,
+    value: String,
+    active: Boolean,
+    revealed: Boolean,
+    onToggleReveal: () -> Unit,
+    onValueChange: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (active) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_ai_key_active),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(stringResource(R.string.settings_ai_key_hint)) },
+            visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = onToggleReveal) {
+                    Icon(
+                        imageVector = if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = stringResource(
+                            if (revealed) R.string.settings_ai_key_hide else R.string.settings_ai_key_reveal,
+                        ),
+                    )
+                }
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = if (value.isBlank()) {
+                stringResource(R.string.settings_ai_key_missing)
+            } else {
+                stringResource(R.string.settings_ai_key_helper)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun AiSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(subtitle) },
+        trailingContent = {
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+            )
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) },
+    )
 }

@@ -44,6 +44,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.simon.youtubereader.R
+import com.simon.youtubereader.data.AiCacheStore
+import com.simon.youtubereader.data.AiClient
+import com.simon.youtubereader.data.AiReadingDefaults
+import com.simon.youtubereader.data.AiSettings
+import com.simon.youtubereader.data.AiSettingsStore
 import com.simon.youtubereader.data.ArticleItem
 import com.simon.youtubereader.data.ChannelHistoryState
 import com.simon.youtubereader.data.ChannelHistoryStore
@@ -146,7 +151,16 @@ fun AppRoot(
     var articleQuery by rememberSaveable { mutableStateOf("") }
     var articleUnreadOnly by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
-    val rssRepository = remember(context) { RssRepository(context.applicationContext) }
+    val aiCacheStore = remember(context) {
+        AiCacheStore(java.io.File(context.applicationContext.filesDir, AiCacheStore.CACHE_FILE_NAME))
+    }
+    val rssRepository = remember(context, aiCacheStore) { RssRepository(context.applicationContext, aiCacheStore) }
+    val aiClient = remember { AiClient() }
+    val aiSettingsStore = remember(context) { AiSettingsStore(context.applicationContext) }
+    var aiSettings by remember { mutableStateOf(aiSettingsStore.load()) }
+    var translatedTitles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val titleTranslationInFlight = remember { mutableSetOf<String>() }
+    val titleTranslationFailed = remember { mutableSetOf<String>() }
     val youTubeVideoStore = remember(context) {
         YouTubeVideoStore(java.io.File(context.applicationContext.filesDir, YouTubeVideoStore.CACHE_FILE_NAME))
     }
@@ -199,6 +213,51 @@ fun AppRoot(
         )
     }
     val detailOpen = detailVideoId != null || detailArticleId != null
+
+    fun requestTitleTranslations(candidates: List<String>) {
+        val cfg = aiSettings
+        if (!cfg.autoTranslateTitles || !cfg.isConfigured() || candidates.isEmpty()) return
+        val capped = candidates.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            .take(AiReadingDefaults.AI_AUTO_TITLE_LIMIT).toList()
+        if (capped.isEmpty()) return
+        val promptHash = AiReadingDefaults.translationPromptHash(cfg.translationPrompt)
+        scope.launch {
+            val cached = aiCacheStore.getTranslations(promptHash, capped)
+            if (cached.isNotEmpty()) {
+                val updates = LinkedHashMap<String, String>(translatedTitles)
+                for ((idx, tr) in cached) {
+                    updates[capped[idx]] = tr
+                }
+                translatedTitles = updates
+            }
+            val missing = capped.filter { title ->
+                val cacheKey = "$promptHash\u0000$title"
+                !translatedTitles.containsKey(title) &&
+                    !titleTranslationInFlight.contains(cacheKey) &&
+                    !titleTranslationFailed.contains(cacheKey)
+            }
+            if (missing.isEmpty()) return@launch
+            val keys = missing.map { "$promptHash\u0000$it" }
+            titleTranslationInFlight.addAll(keys)
+            try {
+                val out = aiClient.translateTexts(cfg, aiCacheStore, missing)
+                if (AiReadingDefaults.translationPromptHash(aiSettings.translationPrompt) == promptHash) {
+                    val updates = LinkedHashMap<String, String>(translatedTitles)
+                    for (i in missing.indices) {
+                        val tr = out.getOrNull(i).orEmpty()
+                        if (tr.isNotBlank()) updates[missing[i]] = tr
+                    }
+                    translatedTitles = updates
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                titleTranslationFailed.addAll(keys)
+            } finally {
+                titleTranslationInFlight.removeAll(keys.toSet())
+            }
+        }
+    }
 
     suspend fun rssCacheOrNull(block: suspend () -> RssCacheSnapshot): RssCacheSnapshot? =
         try {
@@ -547,6 +606,17 @@ fun AppRoot(
                     onRecreate = onRecreate,
                     onOpenCustomizeBottomBar = { showCustomize = true },
                     onBack = { closeSettings() },
+                    onAiSettingsChanged = { updated ->
+                        val prevHash = AiReadingDefaults.translationPromptHash(aiSettings.translationPrompt)
+                        val nextHash = AiReadingDefaults.translationPromptHash(updated.translationPrompt)
+                        val providerChanged = updated.provider != aiSettings.provider ||
+                            updated.apiKeyFor() != aiSettings.apiKeyFor()
+                        aiSettings = updated
+                        if (prevHash != nextHash || providerChanged) {
+                            translatedTitles = emptyMap()
+                            titleTranslationFailed.clear()
+                        }
+                    },
                 )
                 else -> ExpressiveAnimatedContent(
                     targetState = destination,
@@ -652,6 +722,12 @@ fun AppRoot(
                             }
                         },
                         onOpenSettings = { showSettings = true },
+                        translatedTitles = if (aiSettings.autoTranslateTitles && aiSettings.isConfigured()) {
+                            translatedTitles
+                        } else {
+                            emptyMap()
+                        },
+                        onRequestTitleTranslations = { titles -> requestTitleTranslations(titles) },
                     )
                     Destination.ReadLater -> PlaceholderScreen(
                         titleRes = R.string.title_read_later,
@@ -744,6 +820,11 @@ fun AppRoot(
                             fullTextQueue.request(art.id, manual = true)
                             fullTextQueueTick++
                         },
+                        aiSettings = aiSettings,
+                        aiClient = aiClient,
+                        aiCache = aiCacheStore,
+                        translatedTitle = translatedTitles[openArticle.title].orEmpty(),
+                        onRequestTitleTranslation = { title -> requestTitleTranslations(listOf(title)) },
                     )
                 }
             }

@@ -12,14 +12,21 @@ class RssRepository internal constructor(
     private val store: RssLocalStore,
     private val fetcher: RssFetcher,
     private val pageFetcher: ArticlePageFetcher = ArticlePageFetcher(),
+    private val aiCache: AiCacheStore? = null,
 ) {
-    constructor(context: Context) : this(
+    constructor(context: Context, aiCache: AiCacheStore? = null) : this(
         store = RssLocalStore(File(context.filesDir, RssLocalStore.CACHE_FILE_NAME)),
         fetcher = RssFetcher(),
+        aiCache = aiCache,
     )
 
-    suspend fun loadCached(feeds: List<SyncedFeed>): RssCacheSnapshot =
-        store.loadSnapshot(feeds)
+    suspend fun loadCached(feeds: List<SyncedFeed>): RssCacheSnapshot {
+        val snap = store.loadSnapshot(feeds)
+        if (feeds.isNotEmpty()) {
+            aiCache?.retainSummaries("rss", snap.articles.mapTo(HashSet()) { it.id })
+        }
+        return snap
+    }
 
     /**
      * Fetches the article's own link, extracts the full text locally and
@@ -58,12 +65,15 @@ class RssRepository internal constructor(
                 async {
                     semaphore.withPermit {
                         val (etag, lastModified) = store.headersFor(feed.id)
-                        feed.id to fetcher.fetchFeed(feed, etag, lastModified)
+                        val existingAvatar = store.avatarUrlFor(feed.id)
+                        feed.id to fetcher.fetchFeed(feed, etag, lastModified, existingAvatar)
                     }
                 }
             }.awaitAll().toMap()
         }
-        return store.applyOutcomes(feeds, outcomes)
+        val snap = store.applyOutcomes(feeds, outcomes)
+        aiCache?.retainSummaries("rss", snap.articles.mapTo(HashSet()) { it.id })
+        return snap
     }
 
     companion object {

@@ -1,8 +1,13 @@
 package com.simon.youtubereader.ui.rss
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,22 +17,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -35,7 +43,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -48,6 +55,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,20 +63,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
+import com.simon.youtubereader.data.AiReadingDefaults
 import com.simon.youtubereader.data.ArticleItem
 import com.simon.youtubereader.data.FeedError
-import com.simon.youtubereader.ui.ReadDot
+import com.simon.youtubereader.ui.LocalExtendedColors
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
 import com.simon.youtubereader.ui.WorkspaceUiState
+import com.simon.youtubereader.ui.pressFeedback
 import com.simon.youtubereader.ui.relativeTime
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,6 +105,8 @@ fun RssScreen(
     onRenameFeed: (com.simon.youtubereader.data.SyncedFeed, String) -> Unit = { _, _ -> },
     onMoveFeedToGroup: (String, String?, String?) -> Unit = { _, _, _ -> },
     onOpenSettings: () -> Unit = {},
+    translatedTitles: Map<String, String> = emptyMap(),
+    onRequestTitleTranslations: (List<String>) -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
@@ -116,11 +131,40 @@ fun RssScreen(
     val starredCount = smartIds.starred.size
     var smartFilter by rememberSaveable { mutableStateOf(SmartFeeds.NONE) }
     val visibleArticles = SmartFeeds.filter(groupedArticles, smartFilter, smartIds)
+    val bulkIds = smartIds.forFilter(smartFilter)
+
+    LaunchedEffect(visibleArticles, readIds) {
+        val unreadCandidates = visibleArticles
+            .asSequence()
+            .filter { !readIds.contains(it.id) && it.title.isNotBlank() }
+            .map { it.title }
+            .distinct()
+            .take(AiReadingDefaults.AI_AUTO_TITLE_LIMIT)
+            .toList()
+        val candidates = unreadCandidates.ifEmpty {
+            visibleArticles
+                .asSequence()
+                .filter { it.title.isNotBlank() }
+                .map { it.title }
+                .distinct()
+                .take(AiReadingDefaults.AI_AUTO_TITLE_LIMIT)
+                .toList()
+        }
+        if (candidates.isNotEmpty()) {
+            onRequestTitleTranslations(candidates)
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.title_rss)) },
             actions = {
+                IconButton(
+                    onClick = { onMarkArticlesRead(bulkIds) },
+                    enabled = bulkIds.isNotEmpty(),
+                ) {
+                    Icon(Icons.Filled.DoneAll, stringResource(R.string.action_mark_all_read))
+                }
                 IconButton(onClick = onRefresh, enabled = !state.rssRefreshing) {
                     Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
                 }
@@ -136,102 +180,121 @@ fun RssScreen(
             },
             scrollBehavior = scrollBehavior,
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SmartFeedCard(
-                count = todayCount,
-                label = stringResource(R.string.smart_feed_today),
-                selected = smartFilter == 1,
-                onClick = { smartFilter = if (smartFilter == 1) 0 else 1 },
-                modifier = Modifier.weight(1f),
-            )
-            SmartFeedCard(
-                count = allUnreadCount,
-                label = stringResource(R.string.smart_feed_all_unread),
-                selected = smartFilter == 2,
-                onClick = { smartFilter = if (smartFilter == 2) 0 else 2 },
-                modifier = Modifier.weight(1f),
-            )
-            SmartFeedCard(
-                count = starredCount,
-                label = stringResource(R.string.smart_feed_starred),
-                selected = smartFilter == 3,
-                onClick = { smartFilter = if (smartFilter == 3) 0 else 3 },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val bulkIds = smartIds.forFilter(smartFilter)
-            TextButton(
-                onClick = { onMarkArticlesRead(bulkIds) },
-                enabled = bulkIds.isNotEmpty(),
-                modifier = Modifier.height(48.dp),
-            ) {
-                Text(stringResource(R.string.action_mark_all_read))
-            }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = state.unreadOnly,
-                onClick = { onUnreadOnlyChange(true) },
-                label = { Text(stringResource(R.string.filter_unread)) },
-                modifier = Modifier.height(48.dp),
-            )
-            FilterChip(
-                selected = !state.unreadOnly,
-                onClick = { onUnreadOnlyChange(false) },
-                label = { Text(stringResource(R.string.filter_all)) },
-                modifier = Modifier.height(48.dp),
-            )
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = onQueryChange,
-                placeholder = { Text(stringResource(R.string.search_hint)) },
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(56.dp),
-            )
-        }
 
-        if (groups.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                androidx.compose.foundation.lazy.LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(items = listOf(null) + groups, key = { it?.id ?: "all" }) { group ->
-                        val id = group?.id.orEmpty()
-                        FilterChip(
-                            selected = activeGroupFilter == id,
-                            onClick = { groupFilter = id },
-                            label = { Text(group?.name ?: stringResource(R.string.filter_all)) },
-                            modifier = Modifier.height(48.dp),
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item(key = "filter-all") {
+                FilterChip(
+                    selected = smartFilter == SmartFeeds.NONE && !state.unreadOnly && activeGroupFilter.isEmpty(),
+                    onClick = {
+                        smartFilter = SmartFeeds.NONE
+                        groupFilter = ""
+                        onUnreadOnlyChange(false)
+                    },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            "${stringResource(R.string.filter_all)} ${groupedArticles.size}",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         )
-                    }
+                    },
+                    modifier = Modifier.height(48.dp),
+                )
+            }
+            item(key = "filter-today") {
+                FilterChip(
+                    selected = smartFilter == SmartFeeds.TODAY,
+                    onClick = {
+                        smartFilter = if (smartFilter == SmartFeeds.TODAY) SmartFeeds.NONE else SmartFeeds.TODAY
+                        onUnreadOnlyChange(false)
+                    },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            "${stringResource(R.string.smart_feed_today)} $todayCount",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        )
+                    },
+                    modifier = Modifier.height(48.dp),
+                )
+            }
+            item(key = "filter-unread") {
+                FilterChip(
+                    selected = smartFilter == SmartFeeds.ALL_UNREAD || (smartFilter == SmartFeeds.NONE && state.unreadOnly),
+                    onClick = {
+                        if (smartFilter == SmartFeeds.ALL_UNREAD || state.unreadOnly) {
+                            smartFilter = SmartFeeds.NONE
+                            onUnreadOnlyChange(false)
+                        } else {
+                            smartFilter = SmartFeeds.ALL_UNREAD
+                            onUnreadOnlyChange(false)
+                        }
+                    },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            "${stringResource(R.string.filter_unread)} $allUnreadCount",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        )
+                    },
+                    modifier = Modifier.height(48.dp),
+                )
+            }
+            item(key = "filter-starred") {
+                FilterChip(
+                    selected = smartFilter == SmartFeeds.STARRED,
+                    onClick = {
+                        smartFilter = if (smartFilter == SmartFeeds.STARRED) SmartFeeds.NONE else SmartFeeds.STARRED
+                        onUnreadOnlyChange(false)
+                    },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            "${stringResource(R.string.smart_feed_starred)} $starredCount",
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        )
+                    },
+                    modifier = Modifier.height(48.dp),
+                )
+            }
+            if (groups.isNotEmpty()) {
+                items(items = groups, key = { "group-${it.id}" }) { group ->
+                    FilterChip(
+                        selected = activeGroupFilter == group.id,
+                        onClick = {
+                            groupFilter = if (activeGroupFilter == group.id) "" else group.id
+                        },
+                        shape = CircleShape,
+                        label = { Text(group.name) },
+                        modifier = Modifier.height(48.dp),
+                    )
                 }
             }
         }
+
+        OutlinedTextField(
+            value = state.query,
+            onValueChange = onQueryChange,
+            placeholder = { Text(stringResource(R.string.rss_search_hint)) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = if (state.query.isNotEmpty()) {
+                {
+                    IconButton(onClick = { onQueryChange("") }) {
+                        Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
+                    }
+                }
+            } else {
+                null
+            },
+            shape = CircleShape,
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+        )
 
         when (state.status) {
             Status.Loading -> StatePane(
@@ -325,13 +388,32 @@ fun RssScreen(
                             onPrimary = onRefresh,
                         )
                     }
+                } else if (visibleArticles.isEmpty()) {
+                    val unreadOnlyView = smartFilter == SmartFeeds.ALL_UNREAD ||
+                        (smartFilter == SmartFeeds.NONE && state.unreadOnly)
+                    StatePane(
+                        icon = { Icon(Icons.AutoMirrored.Filled.Article, null, Modifier.size(32.dp)) },
+                        title = stringResource(
+                            if (unreadOnlyView) R.string.empty_unread_rss_title else R.string.empty_filtered_rss_title,
+                        ),
+                        body = stringResource(
+                            if (unreadOnlyView) R.string.empty_unread_rss_body else R.string.empty_filtered_rss_body,
+                        ),
+                        primaryLabel = stringResource(R.string.show_all_articles),
+                        onPrimary = {
+                            smartFilter = SmartFeeds.NONE
+                            groupFilter = ""
+                            onClearFilters()
+                        },
+                    )
                 } else {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
                             .fillMaxSize()
                             .nestedScroll(scrollBehavior.nestedScrollConnection),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (state.rssFeedErrors.isNotEmpty()) {
                             item(key = "rss-feed-errors") {
@@ -346,6 +428,8 @@ fun RssScreen(
                             ArticleRow(
                                 article = article,
                                 read = readIds.contains(article.id),
+                                starred = starredIds.contains(article.id),
+                                translatedTitle = translatedTitles[article.title].orEmpty(),
                                 onClick = { onOpenArticle(article.id) },
                             )
                         }
@@ -526,36 +610,6 @@ fun RssScreen(
     }
 }
 
-@Composable
-private fun SmartFeedCard(
-    count: Int,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        onClick = onClick,
-        modifier = modifier.height(64.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
-            },
-        ),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(8.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(text = count.toString(), style = MaterialTheme.typography.titleLarge)
-            Text(text = label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
 private fun feedErrorLine(error: FeedError, unsupportedFormatLabel: String): String =
     "${error.feedTitle}: " + if (error.unsupportedFormat) unsupportedFormatLabel else error.message
 
@@ -607,57 +661,137 @@ private fun FeedErrorsBanner(
 }
 
 @Composable
-private fun ArticleRow(article: ArticleItem, read: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    ListItem(
-        onClick = onClick,
-        leadingContent = {
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                modifier = Modifier.size(24.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Text(
-                        (article.sourceTitle.take(1).ifBlank { "R" }).uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    )
-                }
-            }
-        },
-        trailingContent = { ReadDot(read = read) },
+private fun ArticleRow(
+    article: ArticleItem,
+    read: Boolean,
+    starred: Boolean,
+    translatedTitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val sourceName = article.sourceTitle.ifBlank { stringResource(R.string.source_label) }
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp),
+            .pressFeedback(interactionSource),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                article.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = onClick,
+                )
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                FeedIcon(
+                    avatarUrl = article.feedAvatarUrl,
+                    seed = article.feedId,
+                    title = sourceName,
+                    size = 18.dp,
+                )
                 Text(
-                    article.sourceTitle.ifBlank { stringResource(R.string.source_label) },
+                    text = sourceName,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 if (article.publishedAt.isNotBlank()) {
-                    Spacer(Modifier.width(8.dp))
                     Text(
-                        relativeTime(article.publishedAt),
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "·",
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = relativeTime(article.publishedAt),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        softWrap = false,
                         maxLines = 1,
                     )
                 }
+                Spacer(Modifier.weight(1f))
+                if (starred) {
+                    Icon(
+                        imageVector = Icons.Filled.Star,
+                        contentDescription = stringResource(R.string.smart_feed_starred),
+                        tint = LocalExtendedColors.current.warning,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                if (!read) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = article.title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = if (read) FontWeight.Normal else FontWeight.SemiBold,
+                            lineBreak = LineBreak.Paragraph,
+                        ),
+                        color = if (read) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (translatedTitle.isNotBlank() && translatedTitle != article.title) {
+                        Text(
+                            text = translatedTitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (article.summary.isNotBlank()) {
+                        Text(
+                            text = article.summary,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                ArticleThumbnail(
+                    heroImageUrl = article.heroImageUrl,
+                    feedAvatarUrl = article.feedAvatarUrl,
+                    feedSeed = article.feedId,
+                    feedTitle = sourceName,
+                    size = 72.dp,
+                )
             }
         }
     }

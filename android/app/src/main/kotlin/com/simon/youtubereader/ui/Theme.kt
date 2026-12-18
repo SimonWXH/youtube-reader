@@ -32,9 +32,45 @@ data class QuietArtColors(
 )
 
 @Immutable
+data class AiColors(
+    val gradientStart: Color,
+    val gradientEnd: Color,
+    val sparkInk: Color,
+)
+
+@Immutable
 data class ExtendedColors(
     val quietArt: QuietArtColors,
+    val ai: AiColors,
+    val warning: Color,
+    val feedPalette: List<Color>,
+    val feedInk: Color,
 )
+
+val LightAiColors = AiColors(
+    gradientStart = Color(0xFF7C5CFF),
+    gradientEnd = Color(0xFFF07FB5),
+    sparkInk = Color(0xFF8A63FF),
+)
+
+val DarkAiColors = AiColors(
+    gradientStart = Color(0xFF7C5CFF),
+    gradientEnd = Color(0xFFF07FB5),
+    sparkInk = Color(0xFFA78BFA),
+)
+
+val FeedGeometricPalette = listOf(
+    Color(0xFFD95D4F),
+    Color(0xFF2A9D8F),
+    Color(0xFF3D7EA6),
+    Color(0xFF7E64C4),
+    Color(0xFFC95B83),
+    Color(0xFF4E8F55),
+    Color(0xFFD9882F),
+    Color(0xFF3C8D9E),
+)
+
+val FeedGeometricInk = Color(0xFFFDF8EC).copy(alpha = 0.94f)
 
 val LightQuietArtColors = QuietArtColors(
     card = Color(0xFFF7F4EE),
@@ -63,7 +99,13 @@ val DarkQuietArtColors = QuietArtColors(
 )
 
 val LocalExtendedColors = staticCompositionLocalOf {
-    ExtendedColors(quietArt = LightQuietArtColors)
+    ExtendedColors(
+        quietArt = LightQuietArtColors,
+        ai = LightAiColors,
+        warning = Color(0xFF8A6224),
+        feedPalette = FeedGeometricPalette,
+        feedInk = FeedGeometricInk,
+    )
 }
 
 /**
@@ -82,6 +124,10 @@ fun YouTubeReaderTheme(
 ) {
     val extended = ExtendedColors(
         quietArt = if (darkTheme) DarkQuietArtColors else LightQuietArtColors,
+        ai = if (darkTheme) DarkAiColors else LightAiColors,
+        warning = if (darkTheme) Color(0xFFD4AB6A) else Color(0xFF8A6224),
+        feedPalette = FeedGeometricPalette,
+        feedInk = FeedGeometricInk,
     )
     CompositionLocalProvider(LocalExtendedColors provides extended) {
         MaterialExpressiveTheme(

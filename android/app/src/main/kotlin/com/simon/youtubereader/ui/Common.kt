@@ -188,30 +188,38 @@ private object ThumbnailCache {
     private val bitmaps = object : android.util.LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
     }
+    private val failed = android.util.LruCache<String, Boolean>(256)
 
     fun get(url: String): android.graphics.Bitmap? = bitmaps.get(url)
 
+    fun isFailed(url: String): Boolean = failed.get(url) == true
+
     fun put(url: String, bitmap: android.graphics.Bitmap) {
         bitmaps.put(url, bitmap)
+    }
+
+    fun markFailed(url: String) {
+        failed.put(url, true)
     }
 }
 
 /** Decode a remote image once per URL, shared by thumbnails and channel avatars. */
 @Composable
 internal fun rememberNetworkBitmap(url: String): State<android.graphics.Bitmap?> =
-    produceState<android.graphics.Bitmap?>(initialValue = null, url) {
+    produceState<android.graphics.Bitmap?>(initialValue = ThumbnailCache.get(url), url) {
         val cached = ThumbnailCache.get(url)
         if (cached != null) {
             value = cached
             return@produceState
         }
         value = null
-        if (url.isBlank()) return@produceState
-        value = withContext(Dispatchers.IO) {
+        if (url.isBlank() || ThumbnailCache.isFailed(url)) return@produceState
+        val loaded = withContext(Dispatchers.IO) {
             val connection = try {
                 (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 4000
                     readTimeout = 4000
+                    setRequestProperty("User-Agent", "YouTubeReader-Android")
                 }
             } catch (_: Exception) {
                 null
@@ -224,7 +232,13 @@ internal fun rememberNetworkBitmap(url: String): State<android.graphics.Bitmap?>
             } finally {
                 connection.disconnect()
             }
-        }?.also { ThumbnailCache.put(url, it) }
+        }
+        if (loaded != null) {
+            ThumbnailCache.put(url, loaded)
+        } else {
+            ThumbnailCache.markFailed(url)
+        }
+        value = loaded
     }
 
 /** A circular channel avatar with an initial fallback when the URL is absent or fails. */

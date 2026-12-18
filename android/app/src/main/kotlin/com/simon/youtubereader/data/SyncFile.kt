@@ -133,6 +133,8 @@ data class ArticleItem(
     val feedBaseUrl: String = "",
     /** The owning feed asked for reader view on open (transient, derived from [SyncedFeed]). */
     val extractOnOpen: Boolean = false,
+    /** Cached website favicon URL for the owning feed (local cache only, never synced). */
+    val feedAvatarUrl: String = "",
 )
 
 /** Everything the UI needs, read from one sync file. */
