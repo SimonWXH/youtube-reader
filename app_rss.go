@@ -225,6 +225,16 @@ func (a *App) HasRSSFeed(feedID string) bool {
 	return false
 }
 
+// rssFeedsByID returns each loaded RSS feed keyed by its ID, so list and
+// reader rows can draw the feed's icon and display name in one lookup.
+func (a *App) rssFeedsByID() map[string]core.RSSFeed {
+	feeds := make(map[string]core.RSSFeed, len(a.RSSFeeds))
+	for _, f := range a.RSSFeeds {
+		feeds[f.ID] = f
+	}
+	return feeds
+}
+
 // RSSFeedByID returns the feed matching feedID, or an empty RSSFeed if not found.
 func (a *App) RSSFeedByID(feedID string) core.RSSFeed {
 	for _, f := range a.RSSFeeds {

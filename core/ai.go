@@ -1,0 +1,385 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// AIProviderID names one of the two AI sources the app talks to. Both are
+// OpenAI-compatible chat completion services; only their base URL, key and
+// extra headers differ.
+type AIProviderID string
+
+const (
+	AIProviderOpenCodeGo AIProviderID = "opencode-go"
+	AIProviderDeepSeek   AIProviderID = "deepseek"
+)
+
+const (
+	// OpenCode Go and the pay-as-you-go Console don't share a base URL; a Go
+	// subscription key is only accepted under the /go prefix. Its OpenAI
+	// compatible Chat Completions endpoint translates every Go text model.
+	opencodeGoBaseURL = "https://opencode.ai/inference/go"
+	opencodeGoPath    = "/openai/v1/chat/completions"
+	// DeepSeek's OpenAI-compatible endpoint lives at the API root.
+	deepSeekBaseURL = "https://api.deepseek.com"
+	deepSeekPath    = "/chat/completions"
+
+	defaultOpenCodeGoModel = "kimi-k3"
+	defaultDeepSeekModel   = "deepseek-chat"
+)
+
+// AISettings is the local AI provider configuration. It lives in settings.json
+// beside the YouTube API key and is never part of the synced file, logs or
+// fixtures.
+type AISettings struct {
+	Provider         string `json:"provider,omitempty"`
+	OpenCodeGoAPIKey string `json:"openCodeGoApiKey,omitempty"`
+	DeepSeekAPIKey   string `json:"deepSeekApiKey,omitempty"`
+}
+
+// ActiveProvider returns the provider a request goes to. An unset or unknown
+// value falls back to OpenCode Go, the first source offered in Settings.
+func (s AISettings) ActiveProvider() AIProviderID {
+	switch AIProviderID(s.Provider) {
+	case AIProviderDeepSeek:
+		return AIProviderDeepSeek
+	default:
+		return AIProviderOpenCodeGo
+	}
+}
+
+// EffectiveProvider returns req's provider when it names one, otherwise the
+// configured active provider. An empty explicit provider follows the setting.
+func (s AISettings) EffectiveProvider(explicit AIProviderID) AIProviderID {
+	if explicit != "" {
+		return explicit
+	}
+	return s.ActiveProvider()
+}
+
+// APIKeyFor returns the configured key for provider, trimmed; empty means the
+// provider has not been configured yet.
+func (s AISettings) APIKeyFor(provider AIProviderID) string {
+	switch provider {
+	case AIProviderDeepSeek:
+		return strings.TrimSpace(s.DeepSeekAPIKey)
+	case AIProviderOpenCodeGo:
+		return strings.TrimSpace(s.OpenCodeGoAPIKey)
+	default:
+		return ""
+	}
+}
+
+// Configured reports whether provider has a key stored.
+func (s AISettings) Configured(provider AIProviderID) bool {
+	return s.APIKeyFor(provider) != ""
+}
+
+// ErrAIMissingAPIKey is returned when the selected provider has no key. It
+// names the provider only, never a key value.
+var ErrAIMissingAPIKey = errors.New("AI provider API key is missing")
+
+// ErrAIUnknownProvider is returned for a provider this build does not know.
+var ErrAIUnknownProvider = errors.New("unknown AI provider")
+
+// AIMessage is one chat turn in a request.
+type AIMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+// AIChatRequest is the provider-neutral chat request. Provider empty follows
+// the active provider in settings; Model empty uses the provider's default.
+type AIChatRequest struct {
+	Provider    AIProviderID `json:"-"`
+	Model       string       `json:"model,omitempty"`
+	Messages    []AIMessage  `json:"messages"`
+	Temperature *float64     `json:"temperature,omitempty"`
+	MaxTokens   int          `json:"max_tokens,omitempty"`
+	SessionID   string       `json:"-"`
+}
+
+// AIUsage is the token usage the providers report.
+type AIUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
+}
+
+// AIChatResponse is the normalized answer from either provider.
+type AIChatResponse struct {
+	Provider     AIProviderID
+	Model        string
+	Content      string
+	FinishReason string
+	Usage        AIUsage
+}
+
+// AIClient sends chat requests to OpenCode Go or DeepSeek. It holds no keys:
+// each call reads the key from the AISettings handed to it, so switching the
+// active provider takes effect on the next request without rebuilding clients.
+type AIClient struct {
+	client         *http.Client
+	openCodeGoBase string
+	deepSeekBase   string
+	newSessionID   func() string
+}
+
+// AIClientOption configures an AIClient.
+type AIClientOption func(*AIClient)
+
+// WithAIHTTPClient sets the HTTP client used for AI requests.
+func WithAIHTTPClient(client *http.Client) AIClientOption {
+	return func(c *AIClient) {
+		if client != nil {
+			c.client = client
+		}
+	}
+}
+
+// WithAIEndpoint overrides a provider's base URL. It exists for alternate
+// deployments and local test servers; the request path for the provider is
+// appended to the base.
+func WithAIEndpoint(provider AIProviderID, baseURL string) AIClientOption {
+	return func(c *AIClient) {
+		baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+		if baseURL == "" {
+			return
+		}
+		switch provider {
+		case AIProviderOpenCodeGo:
+			c.openCodeGoBase = baseURL
+		case AIProviderDeepSeek:
+			c.deepSeekBase = baseURL
+		}
+	}
+}
+
+// WithAISessionID sets the session ID generator, used for OpenCode Go's
+// required x-opencode-session header.
+func WithAISessionID(fn func() string) AIClientOption {
+	return func(c *AIClient) {
+		if fn != nil {
+			c.newSessionID = fn
+		}
+	}
+}
+
+// NewAIClient creates a client with sensible network defaults.
+func NewAIClient(opts ...AIClientOption) *AIClient {
+	c := &AIClient{
+		client:         &http.Client{Timeout: 60 * time.Second},
+		openCodeGoBase: opencodeGoBaseURL,
+		deepSeekBase:   deepSeekBaseURL,
+		newSessionID:   randomAISessionID,
+	}
+	for _, opt := range opts {
+		opt(c)
+	}
+	return c
+}
+
+func randomAISessionID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("ses_%d", time.Now().UnixNano())
+	}
+	return "ses_" + hex.EncodeToString(b[:])
+}
+
+// DefaultAIModel returns the model id used when a request names none.
+func DefaultAIModel(provider AIProviderID) string {
+	switch provider {
+	case AIProviderDeepSeek:
+		return defaultDeepSeekModel
+	default:
+		return defaultOpenCodeGoModel
+	}
+}
+
+// AIProviderName returns the provider's display name.
+func AIProviderName(provider AIProviderID) string {
+	switch provider {
+	case AIProviderDeepSeek:
+		return "DeepSeek"
+	default:
+		return "OpenCode Go"
+	}
+}
+
+func (c *AIClient) baseURL(provider AIProviderID) (string, string, error) {
+	switch provider {
+	case AIProviderOpenCodeGo:
+		return c.openCodeGoBase, opencodeGoPath, nil
+	case AIProviderDeepSeek:
+		return c.deepSeekBase, deepSeekPath, nil
+	default:
+		return "", "", ErrAIUnknownProvider
+	}
+}
+
+type aiChatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
+type aiChatBody struct {
+	Model       string          `json:"model"`
+	Messages    []aiChatMessage `json:"messages"`
+	Stream      bool            `json:"stream"`
+	Temperature *float64        `json:"temperature,omitempty"`
+	MaxTokens   int             `json:"max_tokens,omitempty"`
+}
+
+type aiChatResponseBody struct {
+	Model   string `json:"model"`
+	Choices []struct {
+		Message struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"message"`
+		FinishReason string `json:"finish_reason"`
+	} `json:"choices"`
+	Usage AIUsage `json:"usage"`
+	Error *struct {
+		Message string `json:"message"`
+		Type    string `json:"type"`
+		Code    any    `json:"code"`
+	} `json:"error"`
+}
+
+// Chat sends a chat completion request to the configured or requested provider
+// and normalizes its answer. Errors never include the API key.
+func (c *AIClient) Chat(ctx context.Context, settings AISettings, req AIChatRequest) (*AIChatResponse, error) {
+	if c == nil {
+		c = NewAIClient()
+	}
+	provider := settings.EffectiveProvider(req.Provider)
+	base, path, err := c.baseURL(provider)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q", ErrAIUnknownProvider, req.Provider)
+	}
+	key := settings.APIKeyFor(provider)
+	if key == "" {
+		return nil, fmt.Errorf("%w: %s", ErrAIMissingAPIKey, AIProviderName(provider))
+	}
+	if len(req.Messages) == 0 {
+		return nil, errors.New("AI request has no messages")
+	}
+
+	model := strings.TrimSpace(req.Model)
+	if model == "" {
+		model = DefaultAIModel(provider)
+	}
+	body := aiChatBody{
+		Model:       model,
+		Stream:      false,
+		Temperature: req.Temperature,
+		MaxTokens:   req.MaxTokens,
+	}
+	for _, m := range req.Messages {
+		role := strings.TrimSpace(m.Role)
+		if role == "" {
+			role = "user"
+		}
+		body.Messages = append(body.Messages, aiChatMessage{Role: role, Content: m.Content})
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return nil, fmt.Errorf("encode AI request: %w", err)
+	}
+
+	endpoint := strings.TrimRight(base, "/") + path
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return nil, fmt.Errorf("build AI request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+key)
+	if provider == AIProviderOpenCodeGo {
+		session := strings.TrimSpace(req.SessionID)
+		if session == "" && c.newSessionID != nil {
+			session = c.newSessionID()
+		}
+		if session != "" {
+			// Go subscription requests require a stable session header; Chat
+			// Completions have no per-request session field, so it travels here.
+			httpReq.Header.Set("x-opencode-session", session)
+		}
+	}
+
+	client := c.client
+	if client == nil {
+		client = &http.Client{Timeout: 60 * time.Second}
+	}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("%s request failed: %s", AIProviderName(provider), redactAIKey(err.Error(), key))
+	}
+	defer resp.Body.Close()
+
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+	if readErr != nil {
+		return nil, fmt.Errorf("read %s response: %s", AIProviderName(provider), redactAIKey(readErr.Error(), key))
+	}
+
+	var parsed aiChatResponseBody
+	parseErr := json.Unmarshal(raw, &parsed)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		message := ""
+		if parseErr == nil && parsed.Error != nil {
+			message = strings.TrimSpace(parsed.Error.Message)
+		}
+		if message == "" {
+			message = strings.TrimSpace(string(raw))
+		}
+		if len(message) > 400 {
+			message = message[:400]
+		}
+		if message == "" {
+			message = http.StatusText(resp.StatusCode)
+		}
+		return nil, fmt.Errorf("%s returned HTTP %d: %s", AIProviderName(provider), resp.StatusCode, redactAIKey(message, key))
+	}
+	if parseErr != nil {
+		return nil, fmt.Errorf("decode %s response: %s", AIProviderName(provider), redactAIKey(parseErr.Error(), key))
+	}
+	if parsed.Error != nil && parsed.Error.Message != "" {
+		return nil, fmt.Errorf("%s error: %s", AIProviderName(provider), redactAIKey(parsed.Error.Message, key))
+	}
+	if len(parsed.Choices) == 0 {
+		return nil, fmt.Errorf("%s returned no choices", AIProviderName(provider))
+	}
+	choice := parsed.Choices[0]
+	answeredModel := parsed.Model
+	if answeredModel == "" {
+		answeredModel = model
+	}
+	return &AIChatResponse{
+		Provider:     provider,
+		Model:        answeredModel,
+		Content:      choice.Message.Content,
+		FinishReason: choice.FinishReason,
+		Usage:        parsed.Usage,
+	}, nil
+}
+
+// redactAIKey removes a key value from any text that could reach a log or the
+// interface. Provider error bodies occasionally echo the rejected credential.
+func redactAIKey(text, key string) string {
+	if key == "" {
+		return text
+	}
+	return strings.ReplaceAll(text, key, "[redacted]")
+}

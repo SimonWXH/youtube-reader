@@ -553,6 +553,7 @@ func (w *Window) renderRSSFeedRow(c *ui.Context, t mui.Tokens, f core.RSSFeed, g
 			Label:        f.DisplayName(),
 			Feed:         true,
 			Avatar:       f.AvatarURL,
+			AvatarSeed:   f.ID,
 			Count:        countStr,
 			Selected:     w.app != nil && w.app.Selected == "feed:"+f.ID,
 			Error:        hasError,

@@ -593,15 +593,15 @@ var rssListKeyStep = mui.Space(2)
 // rssContent renders Column 2: the RSS middle timeline and search filter bar.
 func (w *Window) rssContent(c *ui.Context, t mui.Tokens) {
 	var articles []core.RSSArticle
-	var feedTitles map[string]string
+	var feeds map[string]core.RSSFeed
 	if w.app != nil {
 		articles = w.app.VisibleRSSArticles()
-		feedTitles = w.app.feedTitlesByID()
+		feeds = w.app.rssFeedsByID()
 	}
 	ui.Column(c).Grow(1).MinWidth(0).Background(t.App).Children(func() {
 		w.rssColumnHeader(c, t)
 		w.rssContentStrip(c, t, len(articles))
-		w.rssArticlesArea(c, t, articles, feedTitles)
+		w.rssArticlesArea(c, t, articles, feeds)
 	})
 }
 
@@ -778,7 +778,7 @@ func (w *Window) rssContentStrip(c *ui.Context, t mui.Tokens, visibleCount int) 
 }
 
 // rssArticlesArea renders the virtualized scrollable list of article item rows or the empty state.
-func (w *Window) rssArticlesArea(c *ui.Context, t mui.Tokens, articles []core.RSSArticle, feedTitles map[string]string) {
+func (w *Window) rssArticlesArea(c *ui.Context, t mui.Tokens, articles []core.RSSArticle, feeds map[string]core.RSSFeed) {
 	revealID := w.rssRevealSelection
 	w.rssRevealSelection = ""
 	if len(articles) == 0 {
@@ -801,7 +801,7 @@ func (w *Window) rssArticlesArea(c *ui.Context, t mui.Tokens, articles []core.RS
 	scroll := ui.List(c.Key("rss-articles-scroll"), listState, len(articles), func(i int) {
 		art := articles[i]
 		isSelected := w.app.SelectedRSSArticleID == art.ID
-		w.rssArticleItemRow(c, t, art, isSelected, feedTitles, false)
+		w.rssArticleItemRow(c, t, art, isSelected, feeds, false)
 	}).Grow(1).MinHeight(0).Clip().
 		TrackScroll(w.workspaceRSSArticlesScroll()).
 		Padding(mui.Space(2), mui.Space(3), mui.Space(3)+mui.ScrollBottomInset, mui.Space(3)).
@@ -817,7 +817,7 @@ func (w *Window) rssArticlesArea(c *ui.Context, t mui.Tokens, articles []core.RS
 }
 
 // rssArticleItemRow renders one NetNewsWire-style article card in the middle column.
-func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArticle, isSelected bool, feedTitles map[string]string, reveal bool) {
+func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArticle, isSelected bool, feeds map[string]core.RSSFeed, reveal bool) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 	row := ui.ButtonBase(c).Key("rss-article:"+art.ID).
 		FillWidth().Padding(mui.Space(2), mui.Space(2.5)).
@@ -872,11 +872,17 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 				}
 			})
 
+			feed := feeds[art.FeedID]
+			feedName := feed.DisplayName()
+			if feedName == "" {
+				feedName = art.FeedID
+			}
+
 			// Text column: Source+Date, Title, Snippet
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				// Line 1: Source Name (muted gray) + Published Date
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					sourceName := feedTitles[art.FeedID]
+					sourceName := feed.DisplayName()
 					if sourceName == "" {
 						sourceName = art.Author
 					}
@@ -922,6 +928,9 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 					mui.Secondary.Apply(ui.Text(c, snippet)).TextColor(snippetColor).MaxLines(2).Wrap()
 				}
 			})
+
+			// The article picture trails the row, after the text column.
+			mui.ArticleThumbnail(c, t, art.HeroImage, feed.AvatarURL, feed.ID, feedName, art.Title, mui.ArticleThumbnailWidth, mui.ArticleThumbnailHeight)
 		})
 	})
 

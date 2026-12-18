@@ -695,17 +695,19 @@ func rssHeaderActionsLabel(zh bool) string {
 	return "Article actions"
 }
 
-// rssReaderHeader is the fixed article header: its source and date, its title,
-// its author, the text size control, and the action group - the read toggle,
-// the star, the original/full-text toggle, share, open in browser, and the
-// full-text fetch that reads as Refetch, Fetching… or Retry full text as the
-// fetch moves on.
+// rssReaderHeader is the fixed article header: the action group and size
+// control on its first rows, its title, then the metadata line beneath the
+// title in the order feed icon, feed name, author, relative time.
 func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticle) {
-	feedName := art.FeedID
+	feed := core.RSSFeed{ID: art.FeedID}
 	if w.app != nil {
-		if title := w.app.FeedTitle(art.FeedID); title != "" {
-			feedName = title
+		if found := w.app.RSSFeedByID(art.FeedID); found.ID != "" {
+			feed = found
 		}
+	}
+	feedName := feed.DisplayName()
+	if feedName == "" {
+		feedName = art.FeedID
 	}
 
 	gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickRailWidth, w.readingType().Body.Size)
@@ -714,29 +716,16 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	if w.app != nil {
 		now = w.app.clockNow()
 	}
-	date := rssReaderDate(art.PublishedAt, now)
+	relative := core.RelativeDateIn(c.Locale(), art.PublishedAt, now)
+	if relative == "" {
+		relative = rssReaderDate(art.PublishedAt, now)
+	}
+	author := strings.TrimSpace(art.Author)
+	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 	rowGap := mui.Space(2)
 	pillWidth := rssHeaderActionsWidth()
 	sizeWidth := rssTextSizeControlWidth(c)
-	sourceWidth := rssHeaderSourceWidth(c, feedName, date)
 	sizeOnFirstRow := pillWidth+2*rowGap+sizeWidth <= content
-	sourceOnFirstRow := sourceWidth > 0 && pillWidth+2*rowGap+sourceWidth <= content &&
-		(!sizeOnFirstRow || pillWidth+3*rowGap+sourceWidth+sizeWidth <= content)
-	actions := func() {
-		w.rssHeaderActions(c, t, art)
-	}
-	source := func() {
-		if feedName != "" {
-			mui.Metadata.Apply(ui.Text(c, feedName)).TextColor(t.Accent).SingleLine().
-				Shrink(1).MinWidth(min(rssHeaderFeedMin, rssTextWidth(c, mui.Metadata, feedName)))
-		}
-		if date != "" {
-			if feedName != "" {
-				mui.Metadata.Apply(ui.Text(c, "·")).TextColor(t.Faint).Shrink(0)
-			}
-			mui.Metadata.Apply(ui.Text(c, date)).TextColor(t.Muted).SingleLine().Shrink(0)
-		}
-	}
 
 	head := ui.Column(c.Key("rss-reader-header")).Shrink(0).FillWidth().
 		Padding(mui.Space(3), rssTickRailWidth+gutter, mui.Space(3), gutter).Gap(mui.Space(1)).
@@ -746,10 +735,7 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	})
 	head.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(rowGap).Children(func() {
-			actions()
-			if sourceOnFirstRow {
-				source()
-			}
+			w.rssHeaderActions(c, t, art)
 			ui.Spacer(c)
 			if sizeOnFirstRow {
 				w.rssTextSizeControl(c, t)
@@ -757,21 +743,32 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 		})
 		if !sizeOnFirstRow {
 			// A reader too narrow for the pill and the size control together
-			// keeps the pill leading the first row and gives the size control
-			// its own trailing-aligned row beneath it.
+			// gives the size control its own trailing-aligned row beneath it.
 			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
 				w.rssTextSizeControl(c, t)
 			})
 		}
-		if !sourceOnFirstRow {
-			// A narrow reader gives the source its own row, so the feed name
-			// keeps its room and nothing leaves the pane.
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(rowGap).Children(source)
-		}
 		w.readingType().Title.Apply(ui.Text(c, art.Title)).TextColor(t.Text).MaxLines(3).Wrap()
-		if author := strings.TrimSpace(art.Author); author != "" {
-			mui.Secondary.Apply(ui.Text(c, author)).TextColor(t.Muted).SingleLine()
-		}
+		ui.Row(c).Key("rss-reader-meta:" + art.ID).FillWidth().AlignItems(ui.Center).
+			Gap(mui.Space(2)).Wrap().Children(func() {
+			// The order is deliberate: feed icon, feed name, author, relative
+			// time. Empty parts drop out with their separator.
+			feedIconLabel := "Feed icon"
+			if zh {
+				feedIconLabel = "频道图标"
+			}
+			mui.FeedIconSeededAccessible(c, t, feed.AvatarURL, feed.ID, feedName, feedIconLabel, 16)
+			mui.Metadata.Apply(ui.Text(c, feedName)).TextColor(t.Accent).SingleLine().
+				Shrink(1).MinWidth(min(rssHeaderFeedMin, rssTextWidth(c, mui.Metadata, feedName)))
+			if author != "" {
+				mui.Metadata.Apply(ui.Text(c, "·")).TextColor(t.Faint).Shrink(0)
+				mui.Metadata.Apply(ui.Text(c, author)).TextColor(t.Muted).SingleLine().Shrink(1)
+			}
+			if relative != "" {
+				mui.Metadata.Apply(ui.Text(c, "·")).TextColor(t.Faint).Shrink(0)
+				mui.Metadata.Apply(ui.Text(c, relative)).TextColor(t.Muted).SingleLine().Shrink(0)
+			}
+		})
 	})
 }
 
@@ -843,29 +840,6 @@ func (w *Window) rssTextSizeControl(c *ui.Context, t mui.Tokens) {
 	if track.Changed() {
 		w.setRSSReadingSize(mui.ArticleSizes[selected])
 	}
-}
-
-// rssHeaderSourceWidth is the width the feed name, its separator and the day
-// stamp need, including the gaps between them.
-func rssHeaderSourceWidth(c *ui.Context, feedName, date string) float32 {
-	width := float32(0)
-	children := 0
-	if feedName != "" {
-		width += min(rssHeaderFeedMin, rssTextWidth(c, mui.Metadata, feedName))
-		children++
-	}
-	if date != "" {
-		width += rssTextWidth(c, mui.Metadata, date)
-		children++
-		if feedName != "" {
-			width += rssTextWidth(c, mui.Metadata, "·")
-			children++
-		}
-	}
-	if children > 1 {
-		width += float32(children-1) * mui.Space(2)
-	}
-	return width
 }
 
 // rssHeaderActionsWidth is the action pill's own width: its border and

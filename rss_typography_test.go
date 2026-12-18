@@ -315,10 +315,9 @@ func TestRSSReaderBodyRhythm(t *testing.T) {
 
 // TestRSSHeaderSizeControlFitsTheReader checks the control never leaves the
 // header's content box: the size control trails the action pill on its row
-// when both fit, a reader too narrow for them moves the control to its own
-// trailing row, and a reader too narrow for the feed name as well gives the
-// source the row after, each segment inside the reader and the track's inset,
-// and the feed name never squeezed below its minimum.
+// when both fit, and a reader too narrow for them moves the control to its
+// own trailing row. The title sits above the metadata line, whose order is
+// feed icon, feed name, author and relative time.
 func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -326,13 +325,12 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 		sidebar   float32
 		list      float32
 		reader    float32
-		inline    bool
 		sizeBelow bool
 	}{
-		{name: "default window", width: 1280, sidebar: defaultSidebarWidth, list: defaultRSSListWidth, reader: 618, inline: true},
-		{name: "widest reader", width: 1280, sidebar: minSidebarWidth, list: minRSSListWidth, reader: 798, inline: true},
-		{name: "band under an inline row", width: 1250, sidebar: maxSidebarWidth, list: maxRSSListWidth, reader: 448, inline: false},
-		{name: "minimum window", width: 960, sidebar: maxSidebarWidth, list: maxRSSListWidth, reader: rssReaderMinWidth, inline: false, sizeBelow: true},
+		{name: "default window", width: 1280, sidebar: defaultSidebarWidth, list: defaultRSSListWidth, reader: 618},
+		{name: "widest reader", width: 1280, sidebar: minSidebarWidth, list: minRSSListWidth, reader: 798},
+		{name: "band under an inline row", width: 1250, sidebar: maxSidebarWidth, list: maxRSSListWidth, reader: 448},
+		{name: "minimum window", width: 960, sidebar: maxSidebarWidth, list: maxRSSListWidth, reader: rssReaderMinWidth, sizeBelow: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, w := rssReaderTestApp(t)
@@ -387,22 +385,55 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 					t.Fatalf("segment %d at %v leaves the header %v", i, box, header.Bounds)
 				}
 			}
+
+			title, ok := rssHeaderNode(t, tt, header.Bounds, "The Quiet Return of the Open Feed")
+			if !ok {
+				t.Fatal("the header draws no title")
+			}
+			icon, ok := rssHeaderNode(t, tt, header.Bounds, "Feed icon")
+			if !ok {
+				t.Fatal("the header draws no feed icon")
+			}
 			feed, ok := rssHeaderNode(t, tt, header.Bounds, "The Long Read")
 			if !ok {
 				t.Fatal("the header draws no feed name")
 			}
-			if sharesRow := feed.Y < actions.Y+actions.H; sharesRow != tc.inline {
-				t.Fatalf("the feed name at %v shares the pill's row = %v, want %v", feed, sharesRow, tc.inline)
+			author, ok := rssHeaderNode(t, tt, header.Bounds, "Ada Lovelace")
+			if !ok {
+				t.Fatal("the header draws no author")
+			}
+			relative, ok := rssHeaderNode(t, tt, header.Bounds, "8d ago")
+			if !ok {
+				t.Fatal("the header draws no relative time")
+			}
+			// The title leads; the metadata line sits under it, starting with
+			// the feed icon and reading icon -> feed name -> author -> time.
+			for _, box := range []ui.Rect{icon, feed, author, relative} {
+				if box.Y < title.Y {
+					t.Fatalf("metadata %v sits above the title %v", box, title)
+				}
+				if box.X < contentLeft || box.X+box.W > contentRight {
+					t.Fatalf("metadata %v overhangs the header's content box %v..%v", box, contentLeft, contentRight)
+				}
+			}
+			order := []ui.Rect{icon, feed, author, relative}
+			for i := 1; i < len(order); i++ {
+				prev, cur := order[i-1], order[i]
+				if cur.Y > prev.Y+prev.H {
+					continue // wrapped to the next metadata line, still in order
+				}
+				if cur.X < prev.X+prev.W {
+					t.Fatalf("metadata item %d at %v precedes item %d at %v", i, cur, i-1, prev)
+				}
 			}
 			rssHeaderFeedBox(t, tt, header.Bounds)
 		})
 	}
 
-	t.Run("every row keeps the feed name's room", func(t *testing.T) {
+	t.Run("every row fits its controls and keeps the metadata order", func(t *testing.T) {
 		_, w := rssReaderTestApp(t)
 		// Hold the header in its fetching face for every width.
 		w.rssFullText = rssFullTextStatus{articleID: "art-reader", phase: rssFullTextFetching}
-		inlineRows, widths := 0, 0
 		for width := 1100; width <= 1200; width += 2 {
 			tt := ui.NewTester(w.view, width, 808)
 			tt.Frame()
@@ -423,13 +454,6 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 			if got := rssHeaderAction(t, tt, "Fetching…").Bounds; got.Y < actions.Y || got.Y+got.H > actions.Y+actions.H {
 				t.Fatalf("%d pt: the fetching action %v does not sit inside the pill %v", width, got, actions)
 			}
-			feed, ok := rssHeaderNode(t, tt, header.Bounds, "The Long Read")
-			if !ok {
-				t.Fatalf("%d pt: the header draws no feed name", width)
-			}
-			if feed.Y < actions.Y+actions.H {
-				inlineRows++
-			}
 			gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickRailWidth, w.readingType().Body.Size)
 			contentLeft := header.Bounds.X + gutter
 			contentRight := header.Bounds.X + header.Bounds.W - rssTickRailWidth - gutter
@@ -448,11 +472,16 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 						width, i, box, contentLeft, contentRight)
 				}
 			}
+			for name, want := range map[string]string{
+				"Feed icon": "Feed icon", "The Long Read": "The Long Read",
+				"Ada Lovelace": "Ada Lovelace", "8d ago": "8d ago",
+			} {
+				box, ok := rssHeaderNode(t, tt, header.Bounds, name)
+				if !ok || box.W <= 0 {
+					t.Fatalf("%d pt: the header draws no %q", width, want)
+				}
+			}
 			rssHeaderFeedBox(t, tt, header.Bounds)
-			widths++
-		}
-		if inlineRows == 0 || inlineRows == widths {
-			t.Fatalf("%d of %d rows were inline, want both layouts across the band", inlineRows, widths)
 		}
 	})
 }
@@ -492,8 +521,8 @@ func TestRSSHeaderShortFeedTitleDrawsSnug(t *testing.T) {
 		t.Fatalf("the separator sits %v pt after the short feed name, want the row's %v pt gap", gap, mui.Space(2))
 	}
 
-	// A width that just fits the short source beside the pill keeps it there
-	// instead of reserving the long name's readable floor.
+	// A narrow reader keeps the short metadata line beneath the title rather
+	// than reserving the long name's readable floor.
 	narrow := ui.NewTester(w.view, 1100, 808)
 	narrow.Frame()
 	openRSSReaderTickArticle(t, narrow)
@@ -505,9 +534,15 @@ func TestRSSHeaderShortFeedTitleDrawsSnug(t *testing.T) {
 	if !ok {
 		t.Fatalf("the narrow header draws no short feed name: %v", narrow.Texts())
 	}
-	narrowActions := rssHeaderActionsArea(t, narrow)
-	if narrowTitle.Y >= narrowActions.Y+narrowActions.H {
-		t.Fatalf("the short feed name at %v was pushed to its own row although it fits beside the pill %v", narrowTitle, narrowActions)
+	narrowArticleTitle, ok := rssHeaderNode(t, narrow, narrowHeader.Bounds, "The Quiet Return of the Open Feed")
+	if !ok {
+		t.Fatal("the narrow header draws no article title")
+	}
+	if narrowTitle.Y < narrowArticleTitle.Y {
+		t.Fatalf("the short feed name at %v sits above the title %v", narrowTitle, narrowArticleTitle)
+	}
+	if narrowTitle.W >= 56 {
+		t.Fatalf("the narrow header's short feed name is %v wide, want its own text width", narrowTitle.W)
 	}
 }
 

@@ -232,8 +232,15 @@ func TestFetchFeedDefaultDoesNotRequestArticlePages(t *testing.T) {
 	if res.ItemsSaved != 1 {
 		t.Fatalf("expected 1 item saved, got %d", res.ItemsSaved)
 	}
-	if len(requested) != 1 || requested[0] != feed.FeedURL {
-		t.Fatalf("feed refresh must only request the feed itself, requested %v", requested)
+	if len(requested) == 0 || requested[0] != feed.FeedURL {
+		t.Fatalf("feed refresh must request the feed itself first, requested %v", requested)
+	}
+	// The only extra requests a feed refresh may make are the site's icon
+	// discovery (its page and /favicon.ico); it must never fetch article pages.
+	for _, requestedURL := range requested[1:] {
+		if strings.Contains(requestedURL, "/blog/go1.24") {
+			t.Fatalf("feed refresh requested an article page %q: %v", requestedURL, requested)
+		}
 	}
 
 	articles, _ := store.ListRSSArticles(ctx, RSSArticleFilter{FeedID: feed.ID})

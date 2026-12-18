@@ -58,7 +58,7 @@ func TestFitPaneAtRest(t *testing.T) {
 		if sidebar != defaultSidebarWidth {
 			t.Fatalf("sidebar = %v; want %v", sidebar, defaultSidebarWidth)
 		}
-		if got := detailWidthForRoom(defaultDetailsWidth, 1280-minSidebarWidth-splitDividerWidth()); got != defaultDetailsWidth {
+		if got := detailWidthForRoom(defaultDetailsWidth, 1280); got != defaultDetailsWidth {
 			t.Fatalf("details = %v; want %v", got, defaultDetailsWidth)
 		}
 	})
@@ -67,7 +67,7 @@ func TestFitPaneAtRest(t *testing.T) {
 		if got := boundedSidebarWidth(300, 0, 1280); got != 300 {
 			t.Fatalf("sidebar = %v; want 300", got)
 		}
-		if got := detailWidthForRoom(460, 1280-minSidebarWidth-splitDividerWidth()); got != 460 {
+		if got := detailWidthForRoom(460, 1280); got != 460 {
 			t.Fatalf("details = %v; want 460", got)
 		}
 	})
@@ -76,21 +76,22 @@ func TestFitPaneAtRest(t *testing.T) {
 		if got := boundedSidebarWidth(10000, 0, 1280); got != maxSidebarWidth {
 			t.Fatalf("sidebar = %v; want %v", got, maxSidebarWidth)
 		}
-		if got := detailWidthForRoom(600, 1280-minSidebarWidth-splitDividerWidth()); got != maxDetailsWidth {
+		if got := detailWidthForRoom(600, 1280); got != maxDetailsWidth {
 			t.Fatalf("details = %v; want the %v maximum", got, maxDetailsWidth)
 		}
 	})
 
-	t.Run("leaves the grid its minimum", func(t *testing.T) {
-		// 960 with the widest pane the sidebar squeeze allows: sidebar 220,
-		// pane 418, grid 320.
-		details := detailWidthForRoom(maxDetailsWidth, 960-minSidebarWidth-splitDividerWidth())
+	t.Run("floating panel keeps margins and the grid its row", func(t *testing.T) {
+		details := detailWidthForRoom(maxDetailsWidth, 960)
 		sidebar := boundedSidebarWidth(maxSidebarWidth, details, 960)
-		if sidebar != minSidebarWidth || details != 418 {
-			t.Fatalf("panes = %v, %v; want %v, 418", sidebar, details, minSidebarWidth)
+		if sidebar != maxSidebarWidth || details != maxDetailsWidth {
+			t.Fatalf("panes = %v, %v; want %v, %v", sidebar, details, maxSidebarWidth, maxDetailsWidth)
 		}
-		if grid := 960 - sidebar - 2*splitDividerWidth() - details; grid != minGridWidth {
-			t.Fatalf("grid = %v; want %v", grid, minGridWidth)
+		if grid := 960 - sidebar - splitDividerWidth(); grid < minGridWidth {
+			t.Fatalf("grid = %v; want at least %v", grid, minGridWidth)
+		}
+		if details > 960-2*detailEdgeMargin {
+			t.Fatalf("panel %v overflows the 960 window's margins", details)
 		}
 	})
 
@@ -116,39 +117,40 @@ func TestBoundedSidebarWidth(t *testing.T) {
 	if got := boundedSidebarWidth(919, 0, 960); got != maxSidebarWidth {
 		t.Fatalf("boundedSidebarWidth(919) = %v, want %v", got, maxSidebarWidth)
 	}
-	// The pane on screen, not the open flag, decides the squeeze: the
-	// sidebar gives up exactly the room the grid needs beyond its minimum.
-	if got := boundedSidebarWidth(maxSidebarWidth, defaultDetailsWidth, 960); got != 298 {
-		t.Fatalf("boundedSidebarWidth(480, 340) = %v, want 298", got)
+	// The floating detail panel overlays the window instead of taking a
+	// column, so the sidebar keeps its widest choice while the panel is open.
+	if got := boundedSidebarWidth(maxSidebarWidth, defaultDetailsWidth, 960); got != maxSidebarWidth {
+		t.Fatalf("boundedSidebarWidth(320, 340, 960) = %v, want %v", got, maxSidebarWidth)
 	}
-	// Squeezing stops at the sidebar's own minimum; the grid then yields.
-	if got := boundedSidebarWidth(maxSidebarWidth, maxDetailsWidth, 960); got != minSidebarWidth {
-		t.Fatalf("boundedSidebarWidth(480, 480) = %v, want %v", got, minSidebarWidth)
+	// A narrow window still squeezes the sidebar to keep the grid's minimum.
+	if got := boundedSidebarWidth(maxSidebarWidth, .0, 600); got != 278 {
+		t.Fatalf("boundedSidebarWidth(320, 0, 600) = %v, want 278", got)
+	}
+	if got := boundedSidebarWidth(40, 0, 300); got != minSidebarWidth {
+		t.Fatalf("boundedSidebarWidth(40, 0, 300) = %v, want %v", got, minSidebarWidth)
 	}
 }
 
-// TestPaneLayoutTracksTheShownWidth walks the open/close animation: the
-// sidebar must move by exactly the pane unless the grid or the sidebar is at
-// its minimum, so no frame is a hard cut and no frame takes the grid below
-// its minimum while the panes still fit.
-func TestPaneLayoutTracksTheShownWidth(t *testing.T) {
+// TestFloatingPaneLayoutLeavesTheRowAlone checks the floating panel's
+// invariant: its slide never resizes the sidebar or grid, the sidebar keeps
+// its width unless the window itself is too narrow for the grid minimum, and
+// the panel always fits inside the window's margins.
+func TestFloatingPaneLayoutLeavesTheRowAlone(t *testing.T) {
 	const total float32 = 960
 	for _, pref := range []float32{minSidebarWidth, defaultSidebarWidth, maxSidebarWidth} {
 		for _, want := range []float32{minDetailsWidth, defaultDetailsWidth, maxDetailsWidth} {
-			rest := detailWidthForRoom(want, total-minSidebarWidth-splitDividerWidth())
-			prev := boundedSidebarWidth(pref, 0, total)
-			for shown := float32(0.5); shown <= rest; shown += 0.5 {
-				sidebar := boundedSidebarWidth(pref, shown, total)
-				if sidebar > prev+0.01 {
-					t.Fatalf("pref %v want %v: sidebar grew from %v to %v at shown %v", pref, want, prev, sidebar, shown)
+			fitted := detailWidthForRoom(want, total)
+			if fitted > total-2*detailEdgeMargin {
+				t.Fatalf("want %v: fitted %v overflows the window margins", want, fitted)
+			}
+			sidebar := boundedSidebarWidth(pref, 0, total)
+			if grid := total - sidebar - splitDividerWidth(); grid < minGridWidth-0.01 {
+				t.Fatalf("pref %v want %v: grid %v below %v", pref, want, grid, minGridWidth)
+			}
+			for progress := float32(0); progress <= 1; progress += 0.05 {
+				if got := boundedSidebarWidth(pref, fitted*progress, total); got != sidebar {
+					t.Fatalf("pref %v want %v: sidebar moved to %v at progress %v; want %v", pref, want, got, progress, sidebar)
 				}
-				if prev-sidebar > 0.51 {
-					t.Fatalf("pref %v want %v: sidebar jumped from %v to %v at shown %v", pref, want, prev, sidebar, shown)
-				}
-				if grid := total - sidebar - 2*splitDividerWidth() - shown; grid < minGridWidth-0.01 {
-					t.Fatalf("pref %v want %v: grid %v below %v at shown %v", pref, want, grid, minGridWidth, shown)
-				}
-				prev = sidebar
 			}
 		}
 	}
@@ -209,21 +211,19 @@ func TestDetailDividerKeys(t *testing.T) {
 }
 
 func TestDetailWidthForRoom(t *testing.T) {
-	// 1280: sidebar 260 + 1 pt divider leaves 1019; the pane may use 480
-	// and still leave the grid its 320 minimum.
-	if got := detailWidthForRoom(480, 1019); got != 480 {
-		t.Fatalf("detailWidthForRoom(480, 1019) = %v, want 480", got)
+	// The floating panel keeps a 12 pt margin on both sides: at 1280 the
+	// 480 pt maximum fits, while at 440 the available width leaves 416.
+	if got := detailWidthForRoom(480, 1280); got != 480 {
+		t.Fatalf("detailWidthForRoom(480, 1280) = %v, want 480", got)
 	}
-	// 960 at the 220 pt sidebar minimum leaves 739: at most 418 for the
-	// pane before the grid drops below 320.
-	if got := detailWidthForRoom(480, 739); got != 418 {
-		t.Fatalf("detailWidthForRoom(480, 739) = %v, want 418", got)
+	if got := detailWidthForRoom(480, 440); got != 416 {
+		t.Fatalf("detailWidthForRoom(480, 440) = %v, want 416", got)
 	}
-	if got := detailWidthForRoom(280, 739); got != minDetailsWidth {
-		t.Fatalf("detailWidthForRoom(280, 739) = %v, want %v", got, minDetailsWidth)
+	if got := detailWidthForRoom(280, 440); got != minDetailsWidth {
+		t.Fatalf("detailWidthForRoom(280, 440) = %v, want %v", got, minDetailsWidth)
 	}
-	if got := detailWidthForRoom(100, 739); got != minDetailsWidth {
-		t.Fatalf("detailWidthForRoom(100, 739) = %v, want %v", got, minDetailsWidth)
+	if got := detailWidthForRoom(100, 440); got != minDetailsWidth {
+		t.Fatalf("detailWidthForRoom(100, 440) = %v, want %v", got, minDetailsWidth)
 	}
 }
 
@@ -853,23 +853,18 @@ func TestGridScrollbarTrailingEdge(t *testing.T) {
 			t.Fatalf("%d columns moved the scrollbar to %d..%d; want %d..%d", columns, left, right, trackLeft, trackRightX)
 		}
 	}
-	// The bar follows the centre pane when the detail pane opens: it keeps
-	// its width, moves left with the pane, and still leaves the 8 pt clearance
-	// from the trailing card at its new edge. The card's right edge comes from
-	// the rendered step, as before, but using the open pane's column count.
+	// The detail panel floats over the grid without changing its width, so
+	// the grid keeps its full pane: the first row's cards stay where they
+	// were and the grid width is unchanged. (The panel's shadow lies over the
+	// trailing scrollbar, so the pixel-colour probe above no longer applies.)
+	gridWidth := w.gridAvailableWidth
 	a.Settings.MaxGridColumns = defaultMaxGridColumns
 	tt.Frame()
 	a.SelectedVideoID = "video-0"
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
-	// Put the pointer inside the narrower centre pane so its bar paints.
-	tt.Move(400, 300)
-	openLeft, openRight := trackXs()
-	if openRight-openLeft != 12 {
-		t.Fatalf("with the detail open the bar is %d pt wide; want 12", openRight-openLeft)
-	}
-	if want := float32(openRight); want >= float32(trackRightX) {
-		t.Fatalf("with the detail open the bar ends at %d; want it left of %d", openRight, trackRightX)
+	if w.gridAvailableWidth != gridWidth {
+		t.Fatalf("with the detail open the grid width changed from %v to %v; want the floating panel to leave it alone", gridWidth, w.gridAvailableWidth)
 	}
 	openFirst, ok := tt.Find("Video 0")
 	if !ok {
@@ -879,9 +874,7 @@ func TestGridScrollbarTrailingEdge(t *testing.T) {
 	if !ok {
 		t.Fatalf("with the detail open the last card of the first row is missing: %q", tt.Texts())
 	}
-	openStep := (openLast.X - openFirst.X) / float32(defaultMaxGridColumns-1)
-	openCardRight := openLast.X - 8 + openStep - 8
-	if gap := float32(openLeft) - openCardRight; abs(gap-gridScrollbarGap) > 3 {
-		t.Fatalf("with the detail open the last card ends at %v and the bar starts at %d: gap %v; want %v", openCardRight, openLeft, gap, gridScrollbarGap)
+	if openFirst.X != first.X || openLast.X != last.X {
+		t.Fatalf("with the detail open the first row moved from %v/%v to %v/%v", first.X, last.X, openFirst.X, openLast.X)
 	}
 }

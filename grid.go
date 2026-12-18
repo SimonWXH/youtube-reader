@@ -121,7 +121,11 @@ func (w *Window) gridArea(c *ui.Context, t mui.Tokens) {
 			Padding(gridDecorInset, gridScrollbarReserve, gridDecorInset, gridDecorInset).
 			ScrollbarInsets(0, 0, gridBottomInset, 0).FocusRing(false)
 		w.trackGridFocus(c, grid, focusIndex, lastIndex)
-		if grid.Changed() {
+		// A press outside the floating panel closes it; the release that
+		// lands on a card while the panel slides out must not reopen it for
+		// that card.
+		closing := !w.detail.openState && w.detail.progress > 0
+		if grid.Changed() && !closing {
 			if w.grid.Selected != nil && *w.grid.Selected < len(videos) {
 				w.app.SelectedVideoID = videos[*w.grid.Selected].ID
 			}

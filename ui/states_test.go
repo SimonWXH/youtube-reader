@@ -417,3 +417,61 @@ func TestStateComponentScreenshots(t *testing.T) {
 		}
 	}
 }
+
+// The quiet channel empty state is a playful illustration card rather than a
+// bare symbol: it keeps the title, sentence and backfill action, draws in a
+// light and a dark palette, and the action still runs.
+func TestQuietChannelEmptyPaneDrawsIllustrationCard(t *testing.T) {
+	copy := CopyForEmpty(EmptyChannel)
+	clicked := false
+	spec := EmptySpec{Key: "empty-quiet", Copy: copy, Art: EmptyArtQuietChannel, OnAction: func() { clicked = true }}
+	tt := ui.NewTester(func(c *ui.Context) {
+		EmptyPane(c, statesTestTokens(c), spec)
+	}, 720, 520)
+	tt.Frame()
+
+	if !tt.HasText(copy.Title) || !tt.HasText(copy.Sentence) || !tt.HasText(copy.Action) {
+		t.Fatalf("quiet channel card texts = %q, want %q, %q and %q", tt.Texts(), copy.Title, copy.Sentence, copy.Action)
+	}
+	button, ok := tt.AccessByRole(ui.RoleButton, copy.Action)
+	if !ok {
+		t.Fatalf("no %q action in %q", copy.Action, tt.Texts())
+	}
+	if button.Bounds.H != Space(7) {
+		t.Fatalf("backfill action height = %v, want the 28 pt primary action", button.Bounds.H)
+	}
+	light := tt.Image()
+	tt.SetDark(true)
+	tt.Frame()
+	dark := tt.Image()
+	if dark.Bounds() != light.Bounds() {
+		t.Fatalf("dark frame size %v differs from light %v", dark.Bounds(), light.Bounds())
+	}
+	lightCard := quietArtColors(false).card
+	cardPixels := 0
+	diff := 0
+	for y := 0; y < light.Bounds().Dy(); y++ {
+		for x := 0; x < light.Bounds().Dx(); x++ {
+			lr, lg, lb, _ := light.At(x, y).RGBA()
+			dr, dg, db, _ := dark.At(x, y).RGBA()
+			if uint8(lr>>8) == lightCard.R && uint8(lg>>8) == lightCard.G && uint8(lb>>8) == lightCard.B {
+				cardPixels++
+			}
+			if lr != dr || lg != dg || lb != db {
+				diff++
+			}
+		}
+	}
+	if cardPixels < 20000 {
+		t.Fatalf("illustration card background covers only %d pixels; want the rounded card behind the drawing", cardPixels)
+	}
+	if diff < 1000 {
+		t.Fatalf("light and dark illustration cards differ in only %d pixels; want two distinct palettes", diff)
+	}
+	if err := tt.Click(copy.Action); err != nil {
+		t.Fatalf("click %q: %v", copy.Action, err)
+	}
+	if !clicked {
+		t.Fatalf("%q did not run its action", copy.Action)
+	}
+}

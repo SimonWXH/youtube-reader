@@ -17,6 +17,32 @@ import (
 // spacing step, so it lives beside the divider rather than in the token layer.
 const detailsDividerGrip float32 = 9
 
+// The floating detail panel keeps a 12 pt breathing margin from the right,
+// top and bottom edges of the content area, and slides in from beyond the
+// right edge over the grid. The opening curve overshoots its target by 8%
+// (easeOutBack with c=1.5) before settling, the jelly bounce the redesign
+// asks for.
+const (
+	detailEdgeMargin    float32 = 12
+	detailSlideGap      float32 = 8
+	detailOpenDuration          = 420 * time.Millisecond
+	detailCloseDuration         = 220 * time.Millisecond
+)
+
+// detailJellyEase is easeOutBack with c=1.5: it reaches its target at k=0.6,
+// overshoots to 1.08, and settles at 1 at k=1.
+func detailJellyEase(k float32) float32 {
+	if k <= 0 {
+		return 0
+	}
+	if k >= 1 {
+		return 1
+	}
+	const c float32 = 1.5
+	u := k - 1
+	return 1 + (c+1)*u*u*u + c*u*u
+}
+
 // detailKeyStep is the pane width an arrow key asks for: the board's 8 pt.
 var detailKeyStep = mui.Space(2)
 
@@ -31,8 +57,10 @@ type detailState struct {
 	openState bool
 	from      float32
 	shown     float32
+	progress  float32
 	start     time.Time
 	animating bool
+	takeFocus bool
 
 	dragging  bool
 	overshoot float32
@@ -142,10 +170,11 @@ func detailsWidthForKey(width float32, key ui.Key) (float32, bool) {
 	return width, false
 }
 
-// detailWidthForRoom is the width the layout can show: the pane may use
-// up to 480 pt but never take the grid below its minimum.
-func detailWidthForRoom(width, rowWidth float32) float32 {
-	room := rowWidth - splitDividerWidth() - minGridWidth
+// detailWidthForRoom is the width the floating panel can show inside the
+// available content width: up to 480 pt, shrinking with the window so the
+// panel keeps its 12 pt margins and never overflows.
+func detailWidthForRoom(width, available float32) float32 {
+	room := available - 2*detailEdgeMargin
 	if room < minDetailsWidth {
 		room = minDetailsWidth
 	}
@@ -196,14 +225,14 @@ func (w *Window) view(c *ui.Context) {
 	}
 	d.content = content
 
-	fitted := detailWidthForRoom(d.width, w.detailFitWidth(c))
+	fitted := detailWidthForRoom(d.width, total)
 	shown := w.advanceDetails(c, open, fitted)
-	// The RSS workspace's reader is adaptive, so the sidebar yields to its
-	// article list and the reader's minimum instead of to a fixed pane width.
+	// The detail panel now floats over the grid, so it takes no width from
+	// the sidebar or the content. The RSS workspace's reader remains adaptive.
 	if w.activeWorkspaceName() == WorkspaceRSS {
 		w.sidebarWidth = boundedRSSSidebarWidth(settings.SidebarWidth, total)
 	} else {
-		w.sidebarWidth = boundedSidebarWidth(settings.SidebarWidth, shown, total)
+		w.sidebarWidth = boundedSidebarWidth(settings.SidebarWidth, 0, total)
 	}
 	sidebar := w.sidebarWidth
 	d.shown = shown
@@ -218,7 +247,7 @@ func (w *Window) view(c *ui.Context) {
 			ui.Column(c).Width(sidebar).Shrink(0).Clip().Children(func() {
 				w.sidebar(c, tokens)
 			})
-			line = w.sidebarDivider(c, tokens, sidebar, shown, total)
+			line = w.sidebarDivider(c, tokens, sidebar, 0, total)
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Clip().Children(func() {
 			w.mainArea(c, tokens, shown, layoutSidebar)
@@ -227,6 +256,9 @@ func (w *Window) view(c *ui.Context) {
 			w.sidebarDividerGrip(c, tokens, line, sidebar, shown, total)
 		}
 	})
+	if d.progress > 0 || open {
+		w.detailOverlay(c, tokens, d.progress, shown, total)
+	}
 
 	if d.returnFocus {
 		d.returnFocus = false
@@ -235,16 +267,17 @@ func (w *Window) view(c *ui.Context) {
 		}
 		w.grid.Focus(c)
 	}
-	if !open && shown == 0 {
+	if !open && !d.animating && d.progress <= 0 {
 		d.videoID, d.video, d.hasVideo, d.more = "", core.Video{}, false, false
 		d.errID, d.errDismissed = "", false
 	}
 }
 
-// mainArea lays the grid and the detail pane in the same row, so the pane
-// is in flow: the grid gives up exactly the pane's width plus the 1 pt
-// divider, and re-columns every frame of the animation.
+// mainArea lays out the active workspace in the row beside the sidebar. The
+// video grid keeps the whole row: the floating detail panel overlays it
+// instead of taking a column, so the grid never re-columns for the panel.
 func (w *Window) mainArea(c *ui.Context, t mui.Tokens, shown, sidebar float32) {
+	w.contentPane = ui.Element{}
 	rowWidth := windowWidth(c) - sidebar
 	if !w.sidebarHidden {
 		rowWidth -= splitDividerWidth()
@@ -262,69 +295,74 @@ func (w *Window) mainArea(c *ui.Context, t mui.Tokens, shown, sidebar float32) {
 		return
 	}
 
-	if shown <= 0 {
-		w.contentWidth = max(rowWidth, 0)
-		w.gridAvailableWidth = w.contentWidth
-		w.content(c, t)
-		return
-	}
-	w.contentWidth = max(rowWidth-shown-splitDividerWidth(), 0)
+	// The grid keeps the whole row: the detail panel floats above it from
+	// the right instead of taking a column out of the layout.
+	w.contentWidth = max(rowWidth, 0)
 	w.gridAvailableWidth = w.contentWidth
-
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-			w.content(c, t)
-		})
-		line := w.detailsDivider(c, t)
-		ui.Column(c).Width(max(shown, 0)).Shrink(0).Children(func() {
-			w.drawer(c, t)
-		})
-		w.detailsDividerGrip(c, line, w.contentWidth)
+	w.contentPane = ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+		w.content(c, t)
 	})
 }
 
-// advanceDetails drives the board's 240 ms layout-width transition. Only the
-// open and close transitions animate: a drag or a key snaps, a resize in
-// flight retargets the transition, and Reduce Motion goes straight to the
+// advanceDetails drives the panel's slide progress: 0 is off the right edge
+// and 1 is at rest. Opening uses the 420 ms jelly curve that overshoots to
+// 1.08 before settling; closing uses the 220 ms ease-out. The width itself
+// changes only when fitted to the window. Reduce Motion goes straight to the
 // target.
 func (w *Window) advanceDetails(c *ui.Context, open bool, fitted float32) float32 {
 	d := &w.detail
 	target := float32(0)
 	if open {
-		target = fitted
+		target = 1
 	}
 	if !d.started {
 		d.started = true
 		d.openState = open
-		d.shown = target
+		d.progress = target
+		d.shown = fitted
+		if open {
+			d.takeFocus = true
+		}
 		return d.shown
 	}
+	d.shown = fitted
 	if open != d.openState {
 		d.openState = open
-		d.from = d.shown
+		d.from = d.progress
 		d.start = c.Now()
 		d.animating = true
 		d.overshoot = 0
+		if open {
+			d.takeFocus = true
+		}
 	}
 	if !d.animating {
-		d.shown = target
+		d.progress = target
 		return d.shown
 	}
 	if c.Preferences().ReduceMotion {
 		d.animating = false
-		d.shown = target
+		d.progress = target
 		return d.shown
 	}
-	k := float32(c.Now().Sub(d.start)) / float32(mui.MotionLayout)
+	duration := detailCloseDuration
+	if open {
+		duration = detailOpenDuration
+	}
+	k := float32(c.Now().Sub(d.start)) / float32(duration)
 	if k >= 1 {
 		d.animating = false
-		d.shown = target
+		d.progress = target
 		return d.shown
 	}
 	if k < 0 {
 		k = 0
 	}
-	d.shown = d.from + (target-d.from)*mui.Ease(k)
+	if open {
+		d.progress = d.from + (1-d.from)*detailJellyEase(k)
+	} else {
+		d.progress = d.from * (1 - mui.Ease(k))
+	}
 	c.AnimationFrame()
 	return d.shown
 }
@@ -337,11 +375,12 @@ const sidebarDividerGrip float32 = 6
 var sidebarKeyStep = mui.Space(2.5)
 
 // sidebarDivider is the 1 pt line between the navigation column and the
-// content. A press focuses it and the arrows step it. The squeeze from the
-// open detail pane bounds the drag, but never the stored width: the drag
-// keeps its own overshoot past the bound and writes only widths the user can
-// see. The drag handle is committed after the content column so its whole
-// area, on either side of the line, receives the pointer.
+// content. A press focuses it and the arrows step it. The floating detail
+// panel takes no room from the sidebar, so only the window's room for the
+// grid's minimum bounds the drag; the stored width is kept while it is
+// squeezed, and the drag writes only widths the user can see. The drag handle
+// is committed after the content column so its whole area, on either side of
+// the line, receives the pointer.
 func (w *Window) sidebarDivider(c *ui.Context, t mui.Tokens, shown, detailShown, total float32) ui.Element {
 	line := ui.Box(c).Key("sidebar-divider").Width(splitDividerWidth()).FillHeight().
 		Focusable().Role(ui.RoleSplitter).Label(detailCopy(c.Locale()).resizeSidebar).
@@ -415,21 +454,66 @@ func (w *Window) setSidebarWidth(width, detailShown, total float32) {
 	w.persistSidebarWidth(next)
 }
 
-// detailsDivider is the 1 pt separator. Its focusable line sits between
-// the grid and the pane in tree order, so Tab goes grid then divider then
-// pane. The drag handle is committed after the pane, over both sides of the
-// seam, so its whole 9 pt area receives the pointer.
-func (w *Window) detailsDivider(c *ui.Context, t mui.Tokens) ui.Element {
+// detailOverlay draws the floating detail panel over the content: the panel
+// sliding in from beyond the right edge with the jelly overshoot, its resize
+// grip, and the outside-press dismissal. It stays non-modal so the toolbar,
+// sidebar and filter strip keep working while the panel is open; a press
+// anywhere outside the panel or its seam closes it.
+func (w *Window) detailOverlay(c *ui.Context, t mui.Tokens, progress, width, total float32) {
 	d := &w.detail
-	line := ui.Box(c).Key("details-divider").Width(splitDividerWidth()).FillHeight().
-		Background(t.Border).Focusable().Role(ui.RoleSplitter).Label(detailCopy(c.Locale()).resizeDetails).
+	words := detailCopy(c.Locale())
+	ui.Overlay(c, func() {
+		travel := width + detailEdgeMargin + detailSlideGap
+		offset := (1 - progress) * travel
+		panel := ui.Column(c.Key("details-panel")).Absolute().
+			Right(detailEdgeMargin).Top(toolbarHeight+detailEdgeMargin).Bottom(detailEdgeMargin).Width(width).
+			Background(t.Surface).Radius(mui.RadiusWindow).Border(mui.Hairline, t.Border).
+			Shadow(0, mui.ElevationOffsetY, mui.ElevationBlur, mui.ElevationSpread, t.Shadow).
+			Clip().Translate(offset, 0).Bind(&d.pane).
+			Role(ui.RoleDialog).Label(words.videoDetails).
+			OnShortcut(0, ui.KeyEscape, func() {
+				w.closeDetails(c)
+			})
+		panel.Children(func() {
+			w.detailHeader(c, t)
+			switch {
+			case d.errID != "":
+				w.detailError(c, t)
+			case d.hasVideo:
+				w.detailVideo(c, t, d.video)
+			}
+		})
+
+		line := w.detailsSplitter(c, t, width, total)
+		grip := w.detailsSplitterGrip(c, t, line, width, total)
+
+		// A press on the grid closes the panel; presses on the toolbar,
+		// sidebar and filter strip keep their own action, and a press on the
+		// seam beside the panel resizes instead of dismissing.
+		onSeam := line.PressedInside() || grip.PressedInside()
+		onContent := w.contentPane.PressedInside()
+		if (onContent && !onSeam && panel.PressedOutside()) || panel.OverlayShortcut(0, ui.KeyEscape) {
+			w.closeDetails(c)
+		}
+	})
+}
+
+// detailsSplitter is the focusable 1 pt seam just left of the floating panel.
+// Arrow keys resize the panel, Home and End go to its bounds, and Escape
+// closes it. Its grip, committed after it, carries the drag and the pointer.
+func (w *Window) detailsSplitter(c *ui.Context, t mui.Tokens, width, total float32) ui.Element {
+	d := &w.detail
+	seam := total - detailEdgeMargin - width - splitDividerWidth()
+	line := ui.Box(c).Key("details-divider").Absolute().Top(toolbarHeight+detailEdgeMargin).Bottom(detailEdgeMargin).
+		Left(seam).Width(splitDividerWidth()).
+		Focusable().Role(ui.RoleSplitter).Label(detailCopy(c.Locale()).resizeDetails).
 		Range(float64(minDetailsWidth), float64(maxDetailsWidth), float64(d.shown)).
 		Step(float64(detailKeyStep)).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 		OnShortcut(0, ui.KeyEscape, func() {
 			w.closeDetails(c)
 		})
-	settled := detailWidthForRoom(d.width, w.detailFitWidth(c))
-	room := detailWidthForRoom(maxDetailsWidth, w.detailFitWidth(c))
+	settled := detailWidthForRoom(d.width, total)
+	room := detailWidthForRoom(maxDetailsWidth, total)
 	for _, key := range []ui.Key{ui.KeyLeft, ui.KeyRight, ui.KeyHome, ui.KeyEnd} {
 		next, ok := detailsWidthForKey(settled, key)
 		if !ok || !line.Shortcut(0, key) {
@@ -443,12 +527,14 @@ func (w *Window) detailsDivider(c *ui.Context, t mui.Tokens) ui.Element {
 	return line
 }
 
-// detailsDividerGrip carries the drag, the col-resize cursor and the
-// double-click reset for the line.
-func (w *Window) detailsDividerGrip(c *ui.Context, line ui.Element, lineX float32) {
+// detailsSplitterGrip carries the drag, the col-resize cursor and the
+// double-click reset for the panel's left seam.
+func (w *Window) detailsSplitterGrip(c *ui.Context, t mui.Tokens, line ui.Element, width, total float32) ui.Element {
 	d := &w.detail
-	handle := ui.Box(c).Absolute().Top(0).FillHeight().Width(detailsDividerGrip).
-		Left(lineX - (detailsDividerGrip-splitDividerWidth())/2).Cursor(ui.CursorResizeEW)
+	seam := total - detailEdgeMargin - width - splitDividerWidth()
+	handle := ui.Box(c).Key("details-divider-grip").Absolute().Top(toolbarHeight + detailEdgeMargin).Bottom(detailEdgeMargin).
+		Left(seam - (detailsDividerGrip-splitDividerWidth())/2).Width(detailsDividerGrip).
+		Cursor(ui.CursorResizeEW)
 	dx, _, held := handle.Dragged()
 	if held {
 		line.Focus()
@@ -457,7 +543,7 @@ func (w *Window) detailsDividerGrip(c *ui.Context, line ui.Element, lineX float3
 			d.overshoot = 0
 		}
 		if dx != 0 {
-			w.dragDetails(dx, w.detailFitWidth(c))
+			w.dragDetails(dx, total)
 		}
 	} else if d.dragging {
 		d.dragging = false
@@ -466,22 +552,25 @@ func (w *Window) detailsDividerGrip(c *ui.Context, line ui.Element, lineX float3
 	if handle.DoubleClicked() {
 		w.setDetailsWidth(defaultDetailsWidth, true)
 	}
+	handle.Draw(func(p *ui.Painter, r ui.Rect) {
+		if handle.Hovered() || d.dragging {
+			x := r.X + (detailsDividerGrip-splitDividerWidth())/2
+			p.Fill(ui.Rect{X: x, Y: r.Y, W: splitDividerWidth(), H: r.H}, t.Accent, 0)
+		}
+	})
+	return handle
 }
 
-// detailFitWidth is the room the grid and pane share at the pane's widest: a
-// visible sidebar reserves only its minimum, so the pane may use what a
-// divider drag could give it, while a folded sidebar reserves nothing.
+// detailFitWidth is the width the floating panel fits inside: the whole
+// window, since it overlays the sidebar and grid alike and keeps its own
+// margins inside that width.
 func (w *Window) detailFitWidth(c *ui.Context) float32 {
-	total := windowWidth(c)
-	if w.sidebarHidden {
-		return total
-	}
-	return total - minSidebarWidth - splitDividerWidth()
+	return windowWidth(c)
 }
 
-// dragDetails moves the divider by dx DIPs, keeping the pointer on it
-// rather than burning the overshoot when it goes past a bound. The sidebar
-// yields to its minimum first, so the pane may use all the room that leaves.
+// dragDetails moves the panel seam by dx DIPs, keeping the pointer on it
+// rather than burning the overshoot when it goes past a bound. The floating
+// panel may use the room the window leaves inside its margins.
 func (w *Window) dragDetails(dx, rowWidth float32) {
 	d := &w.detail
 	room := detailWidthForRoom(maxDetailsWidth, rowWidth)
@@ -545,23 +634,6 @@ func (w *Window) closeDetails(c *ui.Context) {
 	d.returnFocus = true
 }
 
-func (w *Window) drawer(c *ui.Context, t mui.Tokens) {
-	d := &w.detail
-	pane := ui.Column(c).Fill().Background(t.App).Clip().Bind(&d.pane).
-		Role(ui.RoleGroup).Label(detailCopy(c.Locale()).videoDetails).OnShortcut(0, ui.KeyEscape, func() {
-		w.closeDetails(c)
-	})
-	pane.Children(func() {
-		w.detailHeader(c, t)
-		switch {
-		case d.errID != "":
-			w.detailError(c, t)
-		case d.hasVideo:
-			w.detailVideo(c, t, d.video)
-		}
-	})
-}
-
 func (w *Window) detailHeader(c *ui.Context, t mui.Tokens) {
 	head := ui.Row(c).Height(mui.Space(10)).Shrink(0).Padding(0, mui.Space(3), 0, mui.Space(4)).
 		Gap(mui.Space(2)).AlignItems(ui.Center)
@@ -575,6 +647,10 @@ func (w *Window) detailHeader(c *ui.Context, t mui.Tokens) {
 			TextColor(t.Muted).Cursor(ui.CursorPointer).Transition(mui.Fade).
 			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 			Role(ui.RoleButton).Label(detailCopy(c.Locale()).closeDetails).Tooltip(detailCopy(c.Locale()).closeDetails).Bind(&w.detail.close)
+		if w.detail.takeFocus {
+			close.AutoFocus()
+			w.detail.takeFocus = false
+		}
 		close.Children(func() {
 			sfsymbols.Symbol(c, "xmark").Size(mui.Space(4)).Color(t.Muted).Element.Role(ui.RoleNone)
 		})
@@ -878,9 +954,10 @@ func youtubeWatchURL(id string) string {
 	return "https://www.youtube.com/watch?v=" + id
 }
 
-// sidebarRoom is the widest the sidebar may be in the active workspace: a
-// video pane's width bounds it, while the RSS reader is adaptive, so that page
-// reserves the article list's and the reader's minimums instead.
+// sidebarRoom is the widest the sidebar may be in the active workspace: the
+// grid's minimum bounds it on the video pages, while the RSS reader is
+// adaptive, so that page reserves the article list's and the reader's minimums
+// instead.
 func (w *Window) sidebarRoom(shown, total float32) float32 {
 	if w.activeWorkspaceName() == WorkspaceRSS {
 		limit := maxSidebarWidth
@@ -892,18 +969,15 @@ func (w *Window) sidebarRoom(shown, total float32) float32 {
 	return boundedSidebarWidth(maxSidebarWidth, shown, total)
 }
 
-// boundedSidebarWidth fits the sidebar beside the pane width that is
-// actually on screen, so the squeeze tracks the open/close animation and the
-// divider drag instead of the flag. The grid keeps its minimum while there is
-// room to give, and the sidebar never goes below its own minimum.
-func boundedSidebarWidth(width, shown, total float32) float32 {
+// boundedSidebarWidth fits the sidebar inside the window while leaving the
+// grid its minimum. The detail panel floats over the content and takes no
+// room, so the second argument is kept only for the existing call sites. The
+// sidebar never goes below its own minimum.
+func boundedSidebarWidth(width, _ float32, total float32) float32 {
 	width = clampSidebarWidth(width)
 	limit := maxSidebarWidth
 	if total > 0 {
 		room := total - 2*splitDividerWidth() - minGridWidth
-		if shown > 0 {
-			room -= shown
-		}
 		limit = min(limit, room)
 	}
 	limit = max(limit, minSidebarWidth)
