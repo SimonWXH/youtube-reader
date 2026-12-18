@@ -153,6 +153,14 @@ data class SyncSnapshot(
     val favoriteVideoIds: Set<String> = emptySet(),
     /** Live RSS groups, ordered as the macOS sidebar shows them. */
     val rssGroups: List<SyncedRssGroup> = emptyList(),
+    /** Live Read Later items, newest saved first. */
+    val readLaterItems: List<ReadLaterItem> = emptyList(),
+    /** Live Read Later highlights across saved pages, oldest first. */
+    val readLaterHighlights: List<ReadLaterHighlight> = emptyList(),
+    /** All Read Later item records including tombstones. */
+    val readLaterItemRecords: List<ReadLaterItem> = emptyList(),
+    /** All Read Later highlight records including tombstones. */
+    val readLaterHighlightRecords: List<ReadLaterHighlight> = emptyList(),
 )
 
 /**
@@ -252,6 +260,16 @@ class SyncFile internal constructor(private val root: JSONObject) {
             ) to readTime(articleReads?.optJSONObject(id))
         }
 
+        val readLaterObj = root.optJSONObject(KEY_READ_LATER)
+        val readLaterItemRecords = parseReadLaterItems(readLaterObj?.optJSONObject(KEY_RL_ITEMS))
+        val readLaterHighlightRecords = parseReadLaterHighlights(readLaterObj?.optJSONObject(KEY_RL_HIGHLIGHTS))
+        val liveReadLaterItems = readLaterItemRecords
+            .filter { !it.deleted }
+            .sortedWith(compareByDescending<ReadLaterItem> { it.updatedAt }.thenBy { it.id })
+        val liveReadLaterHighlights = readLaterHighlightRecords
+            .filter { !it.deleted }
+            .sortedWith(compareBy<ReadLaterHighlight> { it.createdAt }.thenBy { it.id })
+
         return SyncSnapshot(
             videos = videos.sortedByDescending { it.publishedAt },
             articles = articles
@@ -266,6 +284,10 @@ class SyncFile internal constructor(private val root: JSONObject) {
             groups = parseGroups(groupsObject),
             favoriteVideoIds = favorites?.keys()?.asSequence()?.toSet().orEmpty(),
             rssGroups = liveGroups,
+            readLaterItems = liveReadLaterItems,
+            readLaterHighlights = liveReadLaterHighlights,
+            readLaterItemRecords = readLaterItemRecords,
+            readLaterHighlightRecords = readLaterHighlightRecords,
         )
     }
 
@@ -287,6 +309,17 @@ class SyncFile internal constructor(private val root: JSONObject) {
             val otherRssUpdated = optLong(otherRss, KEY_UPDATED_AT)
             if (otherRssUpdated > optLong(rss, KEY_UPDATED_AT)) {
                 rss.put(KEY_UPDATED_AT, otherRssUpdated)
+            }
+        }
+        val otherReadLater = other.root.optJSONObject(KEY_READ_LATER)
+        if (otherReadLater != null) {
+            val rl = ensureObject(root, KEY_READ_LATER)
+            if (rl.optInt("schemaVersion", 0) == 0) rl.put("schemaVersion", 1)
+            mergeReadLaterItems(rl, otherReadLater.optJSONObject(KEY_RL_ITEMS))
+            mergeReadLaterHighlights(rl, otherReadLater.optJSONObject(KEY_RL_HIGHLIGHTS))
+            val otherRlUpdated = optLong(otherReadLater, KEY_UPDATED_AT)
+            if (otherRlUpdated > optLong(rl, KEY_UPDATED_AT)) {
+                rl.put(KEY_UPDATED_AT, otherRlUpdated)
             }
         }
         val otherUpdated = other.updatedAt()
@@ -449,6 +482,34 @@ class SyncFile internal constructor(private val root: JSONObject) {
         return true
     }
 
+    /** Publish one Read Later item into `readLater.items` using Go `PublishItem` LWW/tombstone rules. */
+    fun publishReadLaterItem(item: ReadLaterItem): Boolean {
+        if (item.id.isEmpty() || item.url.isEmpty()) return false
+        val rl = ensureObject(root, KEY_READ_LATER)
+        if (rl.optInt("schemaVersion", 0) == 0) rl.put("schemaVersion", 1)
+        val items = ensureObject(rl, KEY_RL_ITEMS)
+        val current = items.optJSONObject(item.id)?.let { ReadLaterItem.fromJson(item.id, it) }
+        if (current != null && !ReadLaterIdentity.itemWins(item, current)) return false
+        items.put(item.id, item.toJson())
+        if (optLong(rl, KEY_UPDATED_AT) < item.updatedAt) rl.put(KEY_UPDATED_AT, item.updatedAt)
+        if (optLong(root, KEY_UPDATED_AT) < item.updatedAt) root.put(KEY_UPDATED_AT, item.updatedAt)
+        return true
+    }
+
+    /** Publish one Read Later highlight into `readLater.highlights` using Go `PublishHighlight` rules. */
+    fun publishReadLaterHighlight(highlight: ReadLaterHighlight): Boolean {
+        if (highlight.id.isEmpty() || highlight.itemId.isEmpty() || highlight.ranges.isEmpty()) return false
+        val rl = ensureObject(root, KEY_READ_LATER)
+        if (rl.optInt("schemaVersion", 0) == 0) rl.put("schemaVersion", 1)
+        val highlights = ensureObject(rl, KEY_RL_HIGHLIGHTS)
+        val current = highlights.optJSONObject(highlight.id)?.let { ReadLaterHighlight.fromJson(highlight.id, it) }
+        if (current != null && !ReadLaterIdentity.highlightWins(highlight, current)) return false
+        highlights.put(highlight.id, highlight.toJson())
+        if (optLong(rl, KEY_UPDATED_AT) < highlight.updatedAt) rl.put(KEY_UPDATED_AT, highlight.updatedAt)
+        if (optLong(root, KEY_UPDATED_AT) < highlight.updatedAt) root.put(KEY_UPDATED_AT, highlight.updatedAt)
+        return true
+    }
+
     /** Stamp writer identity and timestamps, exactly as the macOS save path does. */
     fun prepareForWrite(deviceId: String, now: Long) {
         root.put(KEY_DEVICE_ID, deviceId)
@@ -457,6 +518,10 @@ class SyncFile internal constructor(private val root: JSONObject) {
         if (rss.optInt("schemaVersion", 0) == 0) rss.put("schemaVersion", 1)
         rss.put("deviceId", deviceId)
         if (optLong(rss, KEY_UPDATED_AT) < now) rss.put(KEY_UPDATED_AT, now)
+        root.optJSONObject(KEY_READ_LATER)?.let { rl ->
+            if (rl.optInt("schemaVersion", 0) == 0) rl.put("schemaVersion", 1)
+            if (optLong(rl, KEY_UPDATED_AT) < now) rl.put(KEY_UPDATED_AT, now)
+        }
     }
 
     fun toJson(): String = root.toString()
@@ -472,9 +537,58 @@ class SyncFile internal constructor(private val root: JSONObject) {
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_RSS_FEEDS = "feeds"
         private const val KEY_RSS_FAVORITES = "favorites"
+        private const val KEY_READ_LATER = "readLater"
+        private const val KEY_RL_ITEMS = "items"
+        private const val KEY_RL_HIGHLIGHTS = "highlights"
         private val RSS_RECORD_MAPS = listOf(KEY_RSS_FEEDS, "groups", KEY_RSS_FAVORITES, "notes")
 
         fun parse(text: String): SyncFile = SyncFile(JSONObject(text))
+
+        private fun parseReadLaterItems(objectOrNull: JSONObject?): List<ReadLaterItem> {
+            if (objectOrNull == null) return emptyList()
+            val out = ArrayList<ReadLaterItem>()
+            for (key in objectOrNull.keys()) {
+                val obj = objectOrNull.optJSONObject(key) ?: continue
+                ReadLaterItem.fromJson(key, obj)?.let { out += it }
+            }
+            return out
+        }
+
+        private fun parseReadLaterHighlights(objectOrNull: JSONObject?): List<ReadLaterHighlight> {
+            if (objectOrNull == null) return emptyList()
+            val out = ArrayList<ReadLaterHighlight>()
+            for (key in objectOrNull.keys()) {
+                val obj = objectOrNull.optJSONObject(key) ?: continue
+                ReadLaterHighlight.fromJson(key, obj)?.let { out += it }
+            }
+            return out
+        }
+
+        private fun mergeReadLaterItems(targetParent: JSONObject, incoming: JSONObject?) {
+            if (incoming == null) return
+            val target = ensureObject(targetParent, KEY_RL_ITEMS)
+            for (id in incoming.keys()) {
+                val obj = incoming.optJSONObject(id) ?: continue
+                val inc = ReadLaterItem.fromJson(id, obj) ?: continue
+                val cur = target.optJSONObject(id)?.let { ReadLaterItem.fromJson(id, it) }
+                if (cur == null || ReadLaterIdentity.itemWins(inc, cur)) {
+                    target.put(id, obj)
+                }
+            }
+        }
+
+        private fun mergeReadLaterHighlights(targetParent: JSONObject, incoming: JSONObject?) {
+            if (incoming == null) return
+            val target = ensureObject(targetParent, KEY_RL_HIGHLIGHTS)
+            for (id in incoming.keys()) {
+                val obj = incoming.optJSONObject(id) ?: continue
+                val inc = ReadLaterHighlight.fromJson(id, obj) ?: continue
+                val cur = target.optJSONObject(id)?.let { ReadLaterHighlight.fromJson(id, it) }
+                if (cur == null || ReadLaterIdentity.highlightWins(inc, cur)) {
+                    target.put(id, obj)
+                }
+            }
+        }
 
         private fun parseChannels(objectOrNull: JSONObject?): List<ChannelInfo> {
             if (objectOrNull == null) return emptyList()
@@ -687,9 +801,13 @@ internal data class PendingReads(
     val feeds: Map<String, SyncedFeedRecord> = emptyMap(),
     val favorites: Map<String, PendingFavorite> = emptyMap(),
     val groups: Map<String, SyncedRssGroup> = emptyMap(),
+    val readLaterItems: Map<String, ReadLaterItem> = emptyMap(),
+    val readLaterHighlights: Map<String, ReadLaterHighlight> = emptyMap(),
 ) {
     fun isEmpty(): Boolean =
-        videos.isEmpty() && articles.isEmpty() && stars.isEmpty() && feeds.isEmpty() && favorites.isEmpty() && groups.isEmpty()
+        videos.isEmpty() && articles.isEmpty() && stars.isEmpty() && feeds.isEmpty() &&
+            favorites.isEmpty() && groups.isEmpty() &&
+            readLaterItems.isEmpty() && readLaterHighlights.isEmpty()
 
     fun recordVideo(videoId: String, at: Long): PendingReads =
         copy(videos = videos + (videoId to maxOf(videos[videoId] ?: 0L, at)))
@@ -717,6 +835,24 @@ internal data class PendingReads(
     fun recordGroup(record: SyncedRssGroup): PendingReads =
         copy(groups = groups + (record.id to record))
 
+    fun recordReadLaterItem(item: ReadLaterItem): PendingReads {
+        val existing = readLaterItems[item.id]
+        return if (existing == null || ReadLaterIdentity.itemWins(item, existing)) {
+            copy(readLaterItems = readLaterItems + (item.id to item))
+        } else {
+            this
+        }
+    }
+
+    fun recordReadLaterHighlight(highlight: ReadLaterHighlight): PendingReads {
+        val existing = readLaterHighlights[highlight.id]
+        return if (existing == null || ReadLaterIdentity.highlightWins(highlight, existing)) {
+            copy(readLaterHighlights = readLaterHighlights + (highlight.id to highlight))
+        } else {
+            this
+        }
+    }
+
     /** Replay every pending change into a file freshly read from the sync directory. */
     fun applyTo(file: SyncFile, deviceId: String) {
         videos.forEach { (id, at) -> file.markVideoRead(id, deviceId, at) }
@@ -725,6 +861,8 @@ internal data class PendingReads(
         feeds.values.forEach { file.publishFeedRecord(it) }
         favorites.values.forEach { file.setVideoFavorite(it.video, it.favorite, it.at) }
         groups.values.forEach { file.publishGroupRecord(it) }
+        readLaterItems.values.forEach { file.publishReadLaterItem(it) }
+        readLaterHighlights.values.forEach { file.publishReadLaterHighlight(it) }
     }
 
     fun toJson(): String {
@@ -775,6 +913,10 @@ internal data class PendingReads(
                     .put("deletedAt", record.deletedAt),
             )
         }
+        val rlItemsObj = JSONObject()
+        readLaterItems.forEach { (id, item) -> rlItemsObj.put(id, item.toJson()) }
+        val rlHighlightsObj = JSONObject()
+        readLaterHighlights.forEach { (id, hl) -> rlHighlightsObj.put(id, hl.toJson()) }
         return JSONObject()
             .put(KEY_VIDEOS, videoStamps)
             .put(KEY_ARTICLES, articleStamps)
@@ -782,6 +924,8 @@ internal data class PendingReads(
             .put(KEY_FEEDS, feedRecords)
             .put(KEY_FAVORITES, favoriteStamps)
             .put(KEY_GROUPS, groupRecords)
+            .put(KEY_RL_ITEMS, rlItemsObj)
+            .put(KEY_RL_HIGHLIGHTS, rlHighlightsObj)
             .toString()
     }
 
@@ -792,6 +936,8 @@ internal data class PendingReads(
         private const val KEY_FEEDS = "feeds"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_GROUPS = "groups"
+        private const val KEY_RL_ITEMS = "readLaterItems"
+        private const val KEY_RL_HIGHLIGHTS = "readLaterHighlights"
 
         fun fromJson(text: String?): PendingReads {
             if (text.isNullOrEmpty()) return PendingReads()
@@ -804,10 +950,32 @@ internal data class PendingReads(
                     feeds = feedsOf(root.optJSONObject(KEY_FEEDS)),
                     favorites = favoritesOf(root.optJSONObject(KEY_FAVORITES)),
                     groups = groupsOf(root.optJSONObject(KEY_GROUPS)),
+                    readLaterItems = rlItemsOf(root.optJSONObject(KEY_RL_ITEMS)),
+                    readLaterHighlights = rlHighlightsOf(root.optJSONObject(KEY_RL_HIGHLIGHTS)),
                 )
             } catch (_: Exception) {
                 PendingReads()
             }
+        }
+
+        private fun rlItemsOf(objectOrNull: JSONObject?): Map<String, ReadLaterItem> {
+            if (objectOrNull == null) return emptyMap()
+            val out = mutableMapOf<String, ReadLaterItem>()
+            for (id in objectOrNull.keys()) {
+                val obj = objectOrNull.optJSONObject(id) ?: continue
+                ReadLaterItem.fromJson(id, obj)?.let { out[it.id] = it }
+            }
+            return out
+        }
+
+        private fun rlHighlightsOf(objectOrNull: JSONObject?): Map<String, ReadLaterHighlight> {
+            if (objectOrNull == null) return emptyMap()
+            val out = mutableMapOf<String, ReadLaterHighlight>()
+            for (id in objectOrNull.keys()) {
+                val obj = objectOrNull.optJSONObject(id) ?: continue
+                ReadLaterHighlight.fromJson(id, obj)?.let { out[it.id] = it }
+            }
+            return out
         }
 
         private fun videoJson(video: VideoItem): JSONObject = JSONObject()

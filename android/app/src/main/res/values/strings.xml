@@ -239,4 +239,61 @@
     <string name="settings_ai_auto_titles_helper">Translates the 25 newest unread articles and the open article title.</string>
     <string name="settings_ai_auto_body">Translate body on open</string>
     <string name="settings_ai_auto_body_helper">Caches per paragraph locally; toggle Original, Bilingual, or Translation.</string>
+
+    <!-- Read Later -->
+    <string name="empty_setup_body_read_later">Choose the folder that holds youtube-reader-sync.json, your shared file for saved pages and highlights.</string>
+    <string name="empty_read_later_title">Nothing saved yet</string>
+    <string name="empty_read_later_body">Add a link, or send an article from RSS, to read it later.</string>
+    <string name="empty_filtered_read_later_title">No matching saved pages</string>
+    <string name="empty_filtered_read_later_body">Clear the search or filters to see every saved page.</string>
+    <string name="read_later_add_link">Add link</string>
+    <string name="read_later_add_link_title">Add a link to Read Later</string>
+    <string name="read_later_add_link_helper">Paste an article or page URL to save it here.</string>
+    <string name="read_later_invalid_url">Enter a valid http or https web address.</string>
+    <string name="read_later_import_button">Import file</string>
+    <string name="read_later_search_hint">Search titles, sites, or URLs</string>
+    <string name="read_later_source_raindrop">Raindrop</string>
+    <string name="read_later_source_rss">RSS</string>
+    <string name="read_later_source_manual">Manual</string>
+    <string name="read_later_unstar">Unstar</string>
+    <string name="read_later_delete">Delete</string>
+    <string name="read_later_cached_offline">Cached offline</string>
+    <string name="read_later_highlights">Highlights</string>
+    <string name="read_later_saved_badge">Saved</string>
+    <string name="action_save_to_read_later">Save to Read Later</string>
+    <string name="read_later_highlights_count">%1$d</string>
+    <plurals name="read_later_notes_count">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
+    <string name="read_later_link_added">Saved to Read Later</string>
+    <plurals name="read_later_imported">
+        <item quantity="one">Imported %1$d saved page</item>
+        <item quantity="other">Imported %1$d saved pages</item>
+    </plurals>
+    <string name="read_later_import_empty">No saved pages found in that file</string>
+    <string name="read_later_delete_done">Removed from Read Later</string>
+    <string name="read_later_import_failed">Could not read that file</string>
+    <string name="tick_rail_outline">Article outline</string>
+    <string name="tick_rail_progress">Progress and highlights</string>
+
+    <!-- Highlights and notes -->
+    <plurals name="highlight_selected_count">
+        <item quantity="one">%1$d paragraph selected</item>
+        <item quantity="other">%1$d paragraphs selected</item>
+    </plurals>
+    <string name="highlight_add_note">Add note</string>
+    <string name="highlight_edit_note">Edit note</string>
+    <string name="highlight_save">Highlight</string>
+    <string name="highlight_delete">Delete</string>
+    <string name="highlight_list_title">Highlights &amp; Notes (%1$d)</string>
+    <string name="highlight_synced_badge">Synced</string>
+    <string name="highlight_empty_body">Select text in the article and highlight it to keep it here.</string>
+    <string name="highlight_marked_passage">Highlighted passage</string>
+    <string name="highlight_block_label">Block %1$d</string>
+    <string name="highlight_jump">Jump</string>
+    <string name="highlight_color_label">Color</string>
+    <string name="highlight_note_hint">Write a note (optional)</string>
+    <string name="highlight_saved">Highlight saved</string>
+    <string name="highlight_removed">Highlight removed</string>
 </resources>
