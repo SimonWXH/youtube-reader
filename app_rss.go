@@ -1237,8 +1237,16 @@ func (a *App) ReloadWeread() error {
 		return err
 	}
 	a.WereadBooks = books
-	if a.WereadTab == "" {
-		a.WereadTab = "shelf"
+	switch a.WereadTab {
+	case "today", "review", "shelf", "stats":
+	default:
+		a.WereadTab = "today"
+	}
+	if a.WereadDetailTab == "" {
+		a.WereadDetailTab = "highlights"
+	}
+	if a.WereadStatsRange == "" {
+		a.WereadStatsRange = "month"
 	}
 	if a.WereadSelectedBookID == "" && len(books) > 0 {
 		a.WereadSelectedBookID = books[0].BookID
@@ -1253,6 +1261,26 @@ func (a *App) ReloadWeread() error {
 	}
 	if !found && len(books) > 0 {
 		a.WereadSelectedBookID = books[0].BookID
+	}
+	a.WereadLoggedIn = strings.TrimSpace(a.Store.GetWereadCookie(ctx)) != ""
+	if days, err := a.Store.ListWereadReadingDays(ctx, ""); err == nil {
+		a.WereadReadDays = days
+	} else {
+		a.WereadReadDays = nil
+	}
+	if allNotes, err := a.Store.ListWereadNotes(ctx, "", ""); err == nil {
+		a.WereadAllNotes = allNotes
+	} else {
+		a.WereadAllNotes = nil
+	}
+	if a.WereadSelectedBookID != "" {
+		if popular, err := a.Store.ListWereadPopularHighlights(ctx, a.WereadSelectedBookID); err == nil {
+			a.WereadPopularHighlights = popular
+		} else {
+			a.WereadPopularHighlights = nil
+		}
+	} else {
+		a.WereadPopularHighlights = nil
 	}
 	// last synced
 	if raw := a.Store.Meta(ctx, "weread_last_synced_at"); raw != "" {

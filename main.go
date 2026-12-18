@@ -106,6 +106,28 @@ func realMain() {
 	// The socket is up before the first frame so a helper run that starts
 	// while the app is launching still hands its notifications over.
 	go serveNotificationDeliveries(app, window)
+	// The Firefox extension posts pages to this loopback channel; saving runs
+	// on the main loop so the new item and every reload share the UI's store.
+	if receiver, err := startReadLaterReceiver(func(rawURL, title string) (core.ReadLaterItem, error) {
+		var item core.ReadLaterItem
+		var addErr error
+		done := make(chan struct{})
+		mygo.RunOnMain(func() {
+			defer close(done)
+			saved, err := app.AddReadLaterLinkFromExtension(rawURL, title)
+			if err == nil {
+				item = *saved
+				window.invalidateMainWindow()
+			}
+			addErr = err
+		})
+		<-done
+		return item, addErr
+	}, ""); err != nil {
+		log.Printf("read later receiver: %v", err)
+	} else {
+		defer receiver.Close()
+	}
 	if err := app.DrainQueuedSyncWrites(); err != nil {
 		log.Printf("sync queue: %v", err)
 	}
@@ -209,6 +231,17 @@ type Window struct {
 	readLater      readLaterUIState
 	readLaterFetch func(ctx context.Context, id string) (core.ReadLaterExtraction, error)
 	addLinkDialog  addLinkDialogState
+
+	// WeRead workspace UI state: the cookie login panel, the review search
+	// and calendar selection, and the old-quote rotation counter.
+	wereadCookieInput    string
+	wereadLoginOpen      bool
+	wereadLoginErr       string
+	wereadCookieFocus    bool
+	wereadReviewSearch   string
+	wereadRecallOffset   int
+	wereadPopularLoading bool
+	wereadPopularErr     string
 	// rssShareMenuOpen is the reader header's share menu's open flag, which the
 	// button owns so its pressed face stays painted while the menu shows.
 	rssShareMenuOpen bool

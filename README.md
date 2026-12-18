@@ -111,3 +111,9 @@ mygo-automation screenshot /tmp/ytreader.png
 ```
 
 The `e2e` build also honours `YTREADER_APPEARANCE=light` or `dark` so both appearances can be captured on a machine whose system appearance is one of them. The override lives only in the build-tagged `e2e.go`; release builds never compile it.
+
+## Read Later highlights, Firefox extension and WeRead (2026-12-18)
+
+- Read Later reader draws a left outline rail (all heading levels, hover preview, click to jump) and a right highlight rail in bright yellow. Selecting text across paragraphs offers a floating Save highlight action; highlights store rune ranges per block so they stay aligned when the reading font size changes, and sync as `readLater.highlights` records (with tombstones) beside the saved page metadata.
+- The macOS app listens on `127.0.0.1:17832` for the Firefox extension under `extensions/firefox-read-later/` (POST `/read-later` with `{url, title}`). Package with `./Scripts/package-firefox-extension.sh`; sign for permanent installation with Mozilla's free unlisted channel using `./Scripts/sign-firefox-extension.sh` and your own AMO API key in `WEB_EXT_API_KEY` / `WEB_EXT_API_SECRET`.
+- WeRead now supports web-cookie sign-in (Cookie stored only in the local SQLite store), with four tabs: Today, Review, Shelf (with book detail and popular highlights) and Stats (reading time, daily bars, top books and category preference built from `/web/book/readinfo` daily data). Existing official gateway parsing stays in place.

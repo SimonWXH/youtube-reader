@@ -42,6 +42,36 @@ type readLaterUIState struct {
 	loaded     map[string]*core.ReadLaterExtraction // per item, succeeded or stored failure
 	fetching   map[string]bool
 	failed     map[string]string // fetch errors and stored extraction failures
+
+	// The reading stage's laid-out geometry: the body viewport and each
+	// block's bounds from the last frame, which both tick rails map against.
+	viewport ui.Rect
+	blocks   []ui.Rect
+
+	// Left outline rail state (one mark per heading, like the RSS rail).
+	outlineRail       ui.Rect
+	outlineTickHeight float32
+	outlineTickCount  int
+	outlineHover      int
+	outlineActive     int
+	outlineJump       int
+	outlineJumping    bool
+
+	// Right highlight rail state (anchors laid out over the document).
+	highlightRail    ui.Rect
+	highlightHover   int
+	highlightCount   int
+	highlightAnchors []readLaterHighlightAnchor
+
+	// Selection waiting to become a highlight: ranges in the saved page's
+	// block text, the quoted words, and the item they belong to.
+	pendingItem        string
+	pendingRanges      []core.ReadLaterHighlightRange
+	pendingQuote       string
+	dismissedSelection string
+
+	// Highlights panel open state.
+	highlightsOpen bool
 }
 
 // addLinkDialogState is the rail quick add's small "Add link" panel.
@@ -351,6 +381,15 @@ func (w *Window) selectReadLaterItem(c *ui.Context, id string) {
 		w.readLater.scroll.Y = 0
 		w.readLater.bodyScroll.X = 0
 		w.readLater.bodyScroll.Y = 0
+		w.readLater.blocks = nil
+		w.readLater.viewport = ui.Rect{}
+		w.readLater.pendingItem = ""
+		w.readLater.pendingRanges = nil
+		w.readLater.pendingQuote = ""
+		w.readLater.dismissedSelection = ""
+		w.readLater.highlightsOpen = false
+		w.readLater.outlineHover = -1
+		w.readLater.highlightHover = -1
 	}
 	w.ensureReadLaterExtraction(id)
 	w.invalidateMainWindow()
@@ -584,6 +623,14 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 				w.retryReadLaterFetch(c, item.ID)
 			})
 		}
+		highlights := w.app.ReadLaterHighlightsFor(item.ID)
+		if len(highlights) > 0 {
+			label := fmt.Sprintf("%s (%d)", readLaterCopy(zh).highlights, len(highlights))
+			w.readLaterIconButton(c, t, "read-later-highlights", readLaterCopy(zh).highlights, label, "highlighter", t.Accent, func() {
+				w.readLater.highlightsOpen = !w.readLater.highlightsOpen
+				w.invalidateMainWindow()
+			})
+		}
 		w.readLaterIconButton(c, t, "read-later-delete", readLaterCopy(zh).delete, readLaterCopy(zh).delete, "trash", t.Muted, func() {
 			w.deleteReadLaterItem(c, item.ID)
 		})
@@ -617,14 +664,14 @@ func starGlyph(starred bool) string {
 }
 
 type readLaterHeaderWords struct {
-	star, unstar, open, refetch, delete string
+	star, unstar, open, refetch, delete, highlights string
 }
 
 func readLaterCopy(zh bool) readLaterHeaderWords {
 	if zh {
-		return readLaterHeaderWords{star: "收藏", unstar: "取消收藏", open: "在浏览器中打开", refetch: "重新抓取正文", delete: "删除"}
+		return readLaterHeaderWords{star: "收藏", unstar: "取消收藏", open: "在浏览器中打开", refetch: "重新抓取正文", delete: "删除", highlights: "高亮"}
 	}
-	return readLaterHeaderWords{star: "Star", unstar: "Unstar", open: "Open in Browser", refetch: "Refetch", delete: "Delete"}
+	return readLaterHeaderWords{star: "Star", unstar: "Unstar", open: "Open in Browser", refetch: "Refetch", delete: "Delete", highlights: "Highlights"}
 }
 
 func (w *Window) readLaterIconButton(c *ui.Context, t mui.Tokens, key, label, tip, glyph string, color ui.Color, onClick func()) ui.Element {
@@ -704,6 +751,7 @@ func readLaterWordCount(ex core.ReadLaterExtraction) int {
 }
 
 func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.ReadLaterItem, ex core.ReadLaterExtraction, readerWidth float32) {
+	st := &w.readLater
 	scale := w.readingType()
 	promptHash := w.aiCurrentPromptHash()
 	bodyText := articleBlocksPlainText(ex.Blocks)
@@ -718,70 +766,105 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 	}
 	titleTranslation := w.aiLookupTranslation(promptHash, item.Title)
 
-	gutter := rssReaderPadding(readerWidth-rssTickRailWidth, scale.Body.Size)
+	gutter := rssReaderPadding(readerWidth-2*readLaterRailWidth, scale.Body.Size)
+	imageWidth := max(readerWidth-readLaterRailWidth, readLaterRailWidth)
 	now := time.Now()
 	if w.app != nil {
 		now = w.app.clockNow()
 	}
+	highlights := w.app.ReadLaterHighlightsFor(item.ID)
+	bounds := make([]ui.Rect, len(ex.Blocks))
+	idToBlock := make(map[uint64]int, len(ex.Blocks))
 
 	zh := localeIsChinese(c.Locale())
-	scroll := ui.Scroll(c.Key("read-later-body:"+item.ID)).Grow(1).MinHeight(0).Clip().
-		TrackScroll(&w.readLater.bodyScroll).
-		Padding(mui.Space(5), gutter, mui.Space(8)+mui.ScrollBottomInset, gutter).
-		Role(ui.RoleGroup).Label("Article body")
+	stage := ui.Row(c.Key("read-later-stage:" + item.ID)).Grow(1).MinHeight(0).FillWidth().AlignItems(ui.Stretch)
+	stage.Children(func() {
+		bodyColumn := ui.Column(c.Key("read-later-body-column:" + item.ID)).Grow(1).MinWidth(0).MinHeight(0).Clip()
+		bodyColumn.Children(func() {
+			scope := ui.Column(c.Key("read-later-selectable:" + item.ID)).Fill().MinWidth(0).MinHeight(0).Clip().Selectable()
+			scope.Children(func() {
+				scroll := ui.Scroll(c.Key("read-later-body:"+item.ID)).Grow(1).MinHeight(0).Clip().
+					TrackScroll(&st.bodyScroll).
+					Padding(mui.Space(5), gutter+readLaterRailWidth, mui.Space(8)+mui.ScrollBottomInset, gutter).
+					Role(ui.RoleGroup).Label("Article body")
+				scroll.Children(func() {
+					ui.Column(c.Key("read-later-content:" + item.ID)).FillWidth().Gap(scale.BlockGap).Children(func() {
+						host := readLaterHost(item.URL)
+						if host != "" {
+							mui.Metadata.Apply(ui.Text(c, strings.ToUpper(host))).TextColor(t.Muted).SingleLine()
+						}
+						scale.Title.Apply(ui.Text(c, title)).TextColor(t.Text).Wrap()
+						if titleTranslation != "" && titleTranslation != item.Title {
+							ui.Text(c, titleTranslation).FontSize(15).TextColor(t.Muted).Wrap()
+						}
+						if dek := strings.TrimSpace(ex.Dek); dek != "" {
+							mui.Secondary.Apply(ui.Text(c, dek)).TextColor(t.Muted).Wrap()
+						}
+						metaParts := make([]string, 0, 3)
+						if author := strings.TrimSpace(ex.Author); author != "" {
+							metaParts = append(metaParts, author)
+						}
+						if date := readLaterDisplayDate(ex.DatePublished, now); date != "" {
+							metaParts = append(metaParts, date)
+						} else if item.CreatedAt > 0 {
+							metaParts = append(metaParts, formatArticleDay(time.UnixMilli(item.CreatedAt), now))
+						}
+						if words := readLaterWordCount(ex); words > 0 {
+							minutes := ReadLaterReadingMinutes(words)
+							if zh {
+								metaParts = append(metaParts, fmt.Sprintf("预估 %d 分钟", minutes))
+							} else {
+								metaParts = append(metaParts, fmt.Sprintf("%d min read", minutes))
+							}
+						}
+						if len(metaParts) > 0 {
+							mui.Metadata.Apply(ui.Text(c, strings.Join(metaParts, " · "))).TextColor(t.Muted).Wrap()
+						}
 
-	scroll.Children(func() {
-		ui.Column(c.Key("read-later-content:" + item.ID)).FillWidth().Gap(scale.BlockGap).Children(func() {
-			host := readLaterHost(item.URL)
-			if host != "" {
-				mui.Metadata.Apply(ui.Text(c, strings.ToUpper(host))).TextColor(t.Muted).SingleLine()
-			}
-			scale.Title.Apply(ui.Text(c, title)).TextColor(t.Text).Wrap()
-			if titleTranslation != "" && titleTranslation != item.Title {
-				ui.Text(c, titleTranslation).FontSize(15).TextColor(t.Muted).Wrap()
-			}
-			if dek := strings.TrimSpace(ex.Dek); dek != "" {
-				mui.Secondary.Apply(ui.Text(c, dek)).TextColor(t.Muted).Wrap()
-			}
-			metaParts := make([]string, 0, 3)
-			if author := strings.TrimSpace(ex.Author); author != "" {
-				metaParts = append(metaParts, author)
-			}
-			if date := readLaterDisplayDate(ex.DatePublished, now); date != "" {
-				metaParts = append(metaParts, date)
-			} else if item.CreatedAt > 0 {
-				metaParts = append(metaParts, formatArticleDay(time.UnixMilli(item.CreatedAt), now))
-			}
-			if words := readLaterWordCount(ex); words > 0 {
-				minutes := ReadLaterReadingMinutes(words)
-				if zh {
-					metaParts = append(metaParts, fmt.Sprintf("预估 %d 分钟", minutes))
-				} else {
-					metaParts = append(metaParts, fmt.Sprintf("%d min read", minutes))
-				}
-			}
-			if len(metaParts) > 0 {
-				mui.Metadata.Apply(ui.Text(c, strings.Join(metaParts, " · "))).TextColor(t.Muted).Wrap()
-			}
+						ui.Column(c).Padding(mui.Space(1), 0, mui.Space(1), 0).Children(func() {
+							w.aiSummaryCard(c, t, aiSourceReadLater, item.ID, title, bodyText)
+						})
+						w.aiTranslateErrorNotice(c, t, aiSourceReadLater, item.ID)
 
-			ui.Column(c).Padding(mui.Space(1), 0, mui.Space(1), 0).Children(func() {
-				w.aiSummaryCard(c, t, aiSourceReadLater, item.ID, title, bodyText)
-			})
-			w.aiTranslateErrorNotice(c, t, aiSourceReadLater, item.ID)
+						for i, block := range ex.Blocks {
+							key := "read-later-block:" + item.ID + ":" + strconv.Itoa(i)
+							i := i
+							block := block
+							ranges := readLaterBlockRanges(highlights, i, readLaterBlockText(block))
+							var textID uint64
+							wrapped := w.articleBlockWithTranslation(c, t, key, block, scale, promptHash, func() ui.Element {
+								var el ui.Element
+								el, textID = w.readLaterBlock(c, t, item, block, i, scale, imageWidth, ranges)
+								return el
+							})
+							bounds[i] = wrapped.LayoutBounds()
+							if textID != 0 {
+								idToBlock[textID] = i
+							}
+						}
 
-			for i, block := range ex.Blocks {
-				key := "read-later-block:" + item.ID + ":" + strconv.Itoa(i)
-				block := block
-				i := i
-				w.articleBlockWithTranslation(c, t, key, block, scale, promptHash, func() ui.Element {
-					return w.readLaterBlock(c, t, item, block, i, scale, readerWidth)
+						if strings.TrimSpace(item.URL) != "" {
+							w.readLaterOriginalLink(c, t, item)
+						}
+					})
 				})
-			}
-
-			if strings.TrimSpace(item.URL) != "" {
-				w.readLaterOriginalLink(c, t, item)
-			}
+				st.viewport = scroll.LayoutBounds()
+				st.blocks = bounds
+			})
+			// The selection scope is read after its paragraphs are built so
+			// the frame that draws a fresh drag already offers to save it.
+			w.captureReadLaterSelection(item.ID, scope.SelectedTexts(), idToBlock)
+			w.readLaterOutlineRail(c, t, item, ex.Blocks)
 		})
+		// The right rail is built after the body so its geometry reads this
+		// frame's block bounds rather than the previous frame's.
+		w.readLaterHighlightRail(c, t, item, ex.Blocks, highlights)
+		if st.pendingItem == item.ID && len(st.pendingRanges) > 0 {
+			w.readLaterSelectionPill(c, t, item, readerWidth)
+		}
+		if st.highlightsOpen {
+			w.readLaterHighlightsPanel(c, t, item, highlights, readerWidth)
+		}
 	})
 }
 
@@ -819,9 +902,22 @@ func (w *Window) readLaterOriginalLink(c *ui.Context, t mui.Tokens, item core.Re
 
 // readLaterBlock renders one extracted block with the reading view's type
 // scale. It mirrors the RSS reader's blocks so a saved page reads the same as
-// an RSS article.
-func (w *Window) readLaterBlock(c *ui.Context, t mui.Tokens, item core.ReadLaterItem, block core.ArticleBlock, index int, scale mui.ArticleType, readerWidth float32) ui.Element {
+// an RSS article. The second return value is the selectable text element's
+// id, which maps a drag selection back to this block's index; an image has
+// none. Highlight ranges paint as span backgrounds over that same text.
+func (w *Window) readLaterBlock(c *ui.Context, t mui.Tokens, item core.ReadLaterItem, block core.ArticleBlock, index int, scale mui.ArticleType, readerWidth float32, ranges []core.ReadLaterHighlightRange) (ui.Element, uint64) {
 	key := "read-later-block:" + item.ID + ":" + strconv.Itoa(index)
+	text := readLaterBlockText(block)
+	fill := readLaterHighlightFill(t)
+	renderText := func(style mui.TextStyle, color ui.Color, href string) (ui.Element, uint64) {
+		if len(ranges) == 0 {
+			el := style.Apply(ui.Text(c, text)).TextColor(color).Key(href).Wrap()
+			return el, el.ID()
+		}
+		el := style.Apply(ui.RichText(c, readLaterHighlightSpans(text, ranges, fill)...)).
+			TextColor(color).Key(href).Wrap()
+		return el, el.ID()
+	}
 	switch block.Type {
 	case core.BlockHeading:
 		level := block.Level
@@ -829,40 +925,42 @@ func (w *Window) readLaterBlock(c *ui.Context, t mui.Tokens, item core.ReadLater
 			level = 2
 		}
 		style := scale.HeadingFor(level)
-		return style.Apply(ui.Text(c, block.Text)).TextColor(t.Text).
-			Key(key).FillWidth().Margin(scale.HeadingGap, 0, 0, 0).Wrap()
+		el, id := renderText(style, t.Text, key)
+		return el.FillWidth().Margin(scale.HeadingGap, 0, 0, 0), id
 	case core.BlockBlockquote:
+		var id uint64
 		quote := ui.Row(c.Key(key)).FillWidth().Gap(mui.Space(3)).
 			Padding(0, 0, 0, mui.Space(3)).AlignItems(ui.Stretch)
 		quote.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 3, H: r.H}, t.Accent, 1.5)
 		})
 		quote.Children(func() {
-			scale.Quote.Apply(ui.Text(c, block.Text)).TextColor(t.Muted).Wrap().Grow(1)
+			el, textID := renderText(scale.Quote, t.Muted, key+":text")
+			el.Grow(1)
+			id = textID
 		})
-		return quote
+		return quote, id
 	case core.BlockCode:
+		var id uint64
 		code := ui.Column(c.Key(key)).FillWidth().Radius(mui.RadiusNotice).
 			Padding(mui.Space(3), mui.Space(3)).Background(t.SurfaceAlt)
 		code.Children(func() {
 			if lang := strings.TrimSpace(block.Language); lang != "" {
 				mui.Metadata.Apply(ui.Text(c, strings.ToUpper(lang))).TextColor(t.Faint).SingleLine()
 			}
-			scale.Code.Apply(ui.Text(c, strings.TrimSuffix(block.Text, "\n"))).TextColor(t.Text).Wrap()
+			el, textID := renderText(scale.Code, t.Text, key+":text")
+			el.FillWidth()
+			id = textID
 		})
-		return code
+		return code, id
 	case core.BlockImage:
-		return w.rssImageBlock(c, t, key, block, readerWidth, scale.Body.Size, false)
+		return w.rssImageBlock(c, t, key, block, readerWidth, scale.Body.Size, false), 0
 	case core.BlockList:
-		return scale.Body.Apply(ui.Text(c, block.Text)).TextColor(t.Text).
-			Key(key).FillWidth().Wrap()
+		el, id := renderText(scale.Body, t.Text, key)
+		return el.FillWidth(), id
 	default:
-		text := block.Text
-		if strings.TrimSpace(text) == "" {
-			text = core.CleanSnippet("", block.HTML, 0)
-		}
-		return scale.Body.Apply(ui.Text(c, text)).TextColor(t.Text).
-			Key(key).FillWidth().Wrap()
+		el, id := renderText(scale.Body, t.Text, key)
+		return el.FillWidth(), id
 	}
 }
 

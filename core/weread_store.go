@@ -20,23 +20,30 @@ func (s *Store) SaveWereadBooks(ctx context.Context, books []WereadBook) error {
 		stmts = append(stmts, sqlite.Statement{
 			SQL: `INSERT INTO weread_books(
 				id, book_id, title, author, cover_url, reading_progress, marked_status,
-				note_count, review_count, bookmark_count, sort_value, updated_at
-			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+				note_count, review_count, bookmark_count, sort_value, updated_at,
+				category, reading_time, total_read_day, finished, last_read_date
+			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(id) DO UPDATE SET
 				book_id=excluded.book_id,
 				title=COALESCE(NULLIF(excluded.title, ''), weread_books.title),
 				author=COALESCE(NULLIF(excluded.author, ''), weread_books.author),
 				cover_url=COALESCE(NULLIF(excluded.cover_url, ''), weread_books.cover_url),
-				reading_progress=excluded.reading_progress,
-				marked_status=excluded.marked_status,
+				reading_progress=MAX(weread_books.reading_progress, excluded.reading_progress),
+				marked_status=MAX(weread_books.marked_status, excluded.marked_status),
 				note_count=excluded.note_count,
 				review_count=excluded.review_count,
 				bookmark_count=excluded.bookmark_count,
-				sort_value=excluded.sort_value,
-				updated_at=MAX(weread_books.updated_at, excluded.updated_at)`,
+				sort_value=MAX(weread_books.sort_value, excluded.sort_value),
+				updated_at=MAX(weread_books.updated_at, excluded.updated_at),
+				category=COALESCE(NULLIF(excluded.category, ''), weread_books.category),
+				reading_time=MAX(weread_books.reading_time, excluded.reading_time),
+				total_read_day=MAX(weread_books.total_read_day, excluded.total_read_day),
+				finished=MAX(weread_books.finished, excluded.finished),
+				last_read_date=MAX(weread_books.last_read_date, excluded.last_read_date)`,
 			Args: []any{
 				b.ID, b.BookID, b.Title, b.Author, b.CoverURL, b.ReadingProgress,
 				b.MarkedStatus, b.NoteCount, b.ReviewCount, b.BookmarkCount, b.Sort, b.UpdatedAt,
+				b.Category, b.ReadingTime, b.TotalReadDay, boolInt(b.Finished), b.LastReadDate,
 			},
 		})
 	}
@@ -90,7 +97,8 @@ func (s *Store) SaveWereadNotes(ctx context.Context, notes []WereadNote) error {
 func (s *Store) ListWereadBooks(ctx context.Context) ([]WereadBook, error) {
 	rows, err := s.db.Query(ctx, `SELECT id, book_id, title, author, cover_url,
 		reading_progress, marked_status, note_count, review_count, bookmark_count,
-		sort_value, updated_at FROM weread_books ORDER BY sort_value DESC, id ASC`)
+		sort_value, updated_at, category, reading_time, total_read_day, finished,
+		last_read_date FROM weread_books ORDER BY sort_value DESC, id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -109,6 +117,11 @@ func (s *Store) ListWereadBooks(ctx context.Context) ([]WereadBook, error) {
 		b.BookmarkCount, _ = intFromAny(r[9])
 		b.Sort, _ = int64FromAny(r[10])
 		b.UpdatedAt, _ = int64FromAny(r[11])
+		b.Category, _ = r[12].(string)
+		b.ReadingTime, _ = int64FromAny(r[13])
+		b.TotalReadDay, _ = intFromAny(r[14])
+		b.Finished = intFromAnyBool(r[15])
+		b.LastReadDate, _ = int64FromAny(r[16])
 		out = append(out, b)
 	}
 	return out, nil
