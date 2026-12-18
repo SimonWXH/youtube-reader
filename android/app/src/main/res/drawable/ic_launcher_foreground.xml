@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Foreground layer of the adaptive icon: one white play glyph inside the
-     66dp safe zone, so no launcher mask clips it. -->
+<!-- Foreground layer of the adaptive icon: the macOS icon's white ring,
+     centred in the 66dp safe zone of the 108dp canvas. The outer radius is
+     24dp and the inner radius 16dp, scaled from the macOS icon's 0.305 and
+     0.204 of its tile into the 72dp visible viewport. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -8,5 +10,6 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M42,36L82,54L42,72Z" />
+        android:fillType="evenOdd"
+        android:pathData="M30,54 A24,24 0 1,0 78,54 A24,24 0 1,0 30,54 Z M38,54 A16,16 0 1,0 70,54 A16,16 0 1,0 38,54 Z" />
 </vector>

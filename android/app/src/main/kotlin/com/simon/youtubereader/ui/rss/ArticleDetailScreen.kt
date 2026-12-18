@@ -67,7 +67,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import com.simon.youtubereader.data.ArticleContentState
 import com.simon.youtubereader.data.FullTextFetchPhase
 import com.simon.youtubereader.ui.rss.ArticleTemplate
@@ -82,7 +84,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.ArticleItem
+import com.simon.youtubereader.data.ReadingFontStore
 import com.simon.youtubereader.ui.NetworkThumbnail
+import com.simon.youtubereader.ui.readingFontFamily
 import com.simon.youtubereader.ui.relativeTime
 import kotlinx.coroutines.launch
 
@@ -235,6 +239,8 @@ fun ArticleDetailScreen(
     val readerPrefs = remember {
         context.getSharedPreferences("reader", android.content.Context.MODE_PRIVATE)
     }
+    val readingFont = remember { ReadingFontStore(context).selectedFont() }
+    val readingFace = remember(readingFont?.id) { readingFontFamily(readingFont) }
     var showTextSize by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }
@@ -410,7 +416,7 @@ fun ArticleDetailScreen(
             Spacer(Modifier.height(8.dp))
             Text(
                 article.title,
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = readingFace),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -437,7 +443,12 @@ fun ArticleDetailScreen(
             if (contentState == ArticleContentState.ERROR) {
                 Text(stringResource(R.string.original_unavailable), style = bodyStyle)
             } else {
-                val html = ArticleTemplate.document(renderedHtml, baseUrl, templateIndex)
+                val html = ArticleTemplate.document(
+                    renderedHtml,
+                    baseUrl,
+                    templateIndex,
+                    ArticleFont.css(readingFont),
+                )
                 AndroidView(
                     factory = { ctx ->
                         ArticleWebView(ctx).apply {
@@ -449,6 +460,12 @@ fun ArticleDetailScreen(
                             settings.loadWithOverviewMode = true
                             settings.useWideViewPort = true
                             setBackgroundColor(0)
+                            webViewClient = object : WebViewClient() {
+                                override fun shouldInterceptRequest(
+                                    view: WebView,
+                                    request: WebResourceRequest,
+                                ) = ArticleFont.intercept(ctx, request.url?.toString().orEmpty())
+                            }
                         }
                     },
                     update = { wv ->

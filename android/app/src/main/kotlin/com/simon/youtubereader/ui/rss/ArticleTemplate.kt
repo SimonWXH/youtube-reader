@@ -19,7 +19,10 @@ import com.simon.youtubereader.data.ArticleHtmlSanitizer
  * Colour comes from CSS custom properties defined for both colour schemes
  * out of the project colour tokens, so no element carries a scheme-specific
  * colour of its own. The base element keeps the article's own address so an
- * embed's Referer stays with the article.
+ * embed's Referer stays with the article. Reading text takes its family from
+ * the --reading-font variable ArticleFont declares: bundled Geist for Latin,
+ * then LXGW WenKai, Sarasa UI SC and the system fallback, or an imported font
+ * picked in Settings ahead of them.
  */
 object ArticleTemplate {
 
@@ -31,7 +34,12 @@ object ArticleTemplate {
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
     )
 
-    fun document(htmlBody: String, baseUrl: String, textSizeIndex: Int): String {
+    fun document(
+        htmlBody: String,
+        baseUrl: String,
+        textSizeIndex: Int,
+        fontCss: String = ArticleFont.defaultCss(),
+    ): String {
         val size = TEXT_SIZES_SP[textSizeIndex.coerceIn(0, TEXT_SIZES_SP.lastIndex)]
         return """
             <!DOCTYPE html>
@@ -41,7 +49,7 @@ object ArticleTemplate {
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <base href="${escape(baseUrl)}">
             <style>
-            ${css(size)}
+            ${css(size, fontCss)}
             </style>
             </head>
             <body class="articleBody">
@@ -53,12 +61,13 @@ object ArticleTemplate {
         """.trimIndent()
     }
 
-    private fun css(size: Int): String = """
+    private fun css(size: Int, fontCss: String): String = """
+        $fontCss
         :root { color-scheme: light dark; }
         html, body { margin: 0; padding: 0; }
         html { background: var(--bg); }
         body {
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+            font-family: var(--reading-font);
             font-size: ${size}sp;
             line-height: 1.6;
             max-width: 36em;

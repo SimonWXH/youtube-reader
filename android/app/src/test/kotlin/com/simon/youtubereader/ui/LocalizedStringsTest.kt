@@ -9,7 +9,7 @@ class LocalizedStringsTest {
 
     private fun values(path: String): Map<String, String> {
         val text = File(path).readText()
-        val pattern = Regex("""<string\s+name="([^"]+)"\s*>(.*?)</string>""", RegexOption.DOT_MATCHES_ALL)
+        val pattern = Regex("""<(?:string|plurals)\s+name="([^"]+)"\s*>(.*?)</(?:string|plurals)>""", RegexOption.DOT_MATCHES_ALL)
         return pattern.findAll(text).associate { it.groupValues[1] to it.groupValues[2].trim() }
     }
 
@@ -62,6 +62,16 @@ class LocalizedStringsTest {
             "bottom_bar_keep_one",
             "bottom_bar_shown",
             "bottom_bar_hidden",
+            "settings_reading",
+            "settings_reading_font",
+            "settings_reading_font_default",
+            "settings_reading_font_builtin",
+            "settings_reading_font_current",
+            "settings_font_import",
+            "settings_font_helper",
+            "settings_font_imported",
+            "settings_font_import_none",
+            "settings_font_import_skipped",
         )
 
         newKeys.forEach { key ->

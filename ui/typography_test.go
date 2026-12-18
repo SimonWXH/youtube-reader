@@ -63,8 +63,8 @@ func TestArticleTypeLadder(t *testing.T) {
 				if want.got.Size != want.size {
 					t.Fatalf("%s = %v pt, want %v", want.name, want.got.Size, want.size)
 				}
-				if want.got.Weight != Semibold || want.got.Family != "" || want.got.Tracking != 0 {
-					t.Fatalf("%s: %v/%q/%.2f, want the system face, Semibold, no tracking",
+				if want.got.Weight != Semibold || want.got.Family != DefaultReadingFont || want.got.Tracking != 0 {
+					t.Fatalf("%s: %v/%q/%.2f, want the default reading face, Semibold, no tracking",
 						want.name, want.got.Weight, want.got.Family, want.got.Tracking)
 				}
 				if want.got.LineHeight < want.got.Size {
@@ -85,7 +85,7 @@ func TestArticleTypeLadder(t *testing.T) {
 				t.Fatalf("%s: the sixth level draws at %v pt, under the 11 pt floor", tc.name, scale.Heading6.Size)
 			}
 			// Body and quote take the step itself on its 1.6 leading.
-			wantBody := TextStyle{Size: tc.body, LineHeight: roundHalf(tc.body * 1.6), Weight: Regular}
+			wantBody := TextStyle{Family: DefaultReadingFont, Size: tc.body, LineHeight: roundHalf(tc.body * 1.6), Weight: Regular}
 			if scale.Body != wantBody {
 				t.Fatalf("%s: body = %+v, want %+v", tc.name, scale.Body, wantBody)
 			}
