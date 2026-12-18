@@ -59,7 +59,8 @@ type SidebarRow struct {
 	Symbol         string // SF Symbol name for the leading navigation glyph
 	Channel        bool   // show a channel avatar instead of a glyph
 	Feed           bool   // show a subscription feed's rounded-square icon instead of a glyph
-	Avatar         string // the channel's or feed's picture URL; empty draws a monogram
+	Avatar         string // the channel's or feed's picture URL; empty draws a fallback
+	AvatarSeed     string // stable feed ID for the generated geometric icon; empty falls back to Label
 	Fold           bool   // this row folds the rows below it
 	Expanded       bool   // the fold is open, so the chevron points down
 	Selected       bool
@@ -254,7 +255,7 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 			case r.Channel:
 				ChannelAvatar(c, tokens, r.Avatar, r.Label, SidebarChannelAvatar)
 			case r.Feed:
-				FeedIcon(c, tokens, r.Avatar, r.Label, SidebarFeedIcon)
+				FeedIconSeeded(c, tokens, r.Avatar, r.AvatarSeed, r.Label, SidebarFeedIcon)
 			case r.Symbol != "":
 				sfsymbols.Symbol(c, r.Symbol).Size(16).Color(tokens.Accent).Element.Role(ui.RoleNone)
 			}
@@ -308,7 +309,7 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 			ChannelAvatar(c, tokens, r.Avatar, r.Label, SidebarChannelAvatar)
 			Control.Apply(ui.Text(c, r.Label)).FontSize(13).SingleLine().Grow(1)
 		case r.Feed:
-			FeedIcon(c, tokens, r.Avatar, r.Label, SidebarFeedIcon)
+			FeedIconSeeded(c, tokens, r.Avatar, r.AvatarSeed, r.Label, SidebarFeedIcon)
 			Control.Apply(ui.Text(c, r.Label)).FontSize(13).SingleLine().Grow(1)
 		case r.Symbol != "":
 			sfsymbols.Symbol(c, r.Symbol).Size(16).Color(tokens.Accent).Element.Role(ui.RoleNone)

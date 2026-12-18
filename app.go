@@ -270,6 +270,7 @@ func defaultSettings() core.Settings {
 		ExpandedGroups:     map[string]bool{},
 		WorkspaceOrder:     append([]string(nil), DefaultWorkspaceOrder...),
 		ActiveWorkspace:    WorkspaceVideos,
+		AI:                 core.AISettings{Provider: string(core.AIProviderOpenCodeGo)},
 	}
 }
 

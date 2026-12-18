@@ -1007,16 +1007,16 @@ func TestRSSReaderViewRendersArticle(t *testing.T) {
 		t.Fatalf("SelectedRSSArticleID = %q, want art-reader", a.SelectedRSSArticleID)
 	}
 	for _, want := range []string{
-		"The Long Read", // feed source
-		"Ada Lovelace",  // author
-		rssReaderDate("2026-11-23T08:00:00Z", rssReaderTestNow), // the article's day
-		"The Quiet Return of the Open Feed",                     // title
-		"The quiet return of the open feed",                     // heading block
-		"Why the old protocol still fits",                       // sub-heading block
-		"A reader is a promise that the words arrive",           // quote block
-		"type Feed struct",                                      // code block
-		"Conditional requests cost nothing",                     // list block
-		"Read the original article",                             // permanent way out
+		"The Long Read",                               // feed source
+		"Ada Lovelace",                                // author
+		"8d ago",                                      // relative time against the fixed test clock
+		"The Quiet Return of the Open Feed",           // title
+		"The quiet return of the open feed",           // heading block
+		"Why the old protocol still fits",             // sub-heading block
+		"A reader is a promise that the words arrive", // quote block
+		"type Feed struct",                            // code block
+		"Conditional requests cost nothing",           // list block
+		"Read the original article",                   // permanent way out
 		"feeds.example.com",
 	} {
 		if !tt.HasText(want) {

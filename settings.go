@@ -37,6 +37,7 @@ const (
 	settingsLabelColumn  float32 = 140
 	settingsControlH     float32 = 28
 	settingsAPIKeyWidth  float32 = 240
+	settingsAIKeyWidth   float32 = 204
 	settingsPopupWidth   float32 = 160
 	settingsSegmentH     float32 = 22
 	settingsStepperValue float32 = 40
@@ -68,16 +69,17 @@ var (
 	settingsIconPlus   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>`))
 )
 
-// settingsPane is one of the window's three panes.
+// settingsPane is one of the window's four panes.
 type settingsPane int
 
 const (
 	settingsGeneral settingsPane = iota
 	settingsBackups
 	settingsNotifications
+	settingsAI
 )
 
-var settingsPaneNames = [...]string{"General", "Backups", "Notifications"}
+var settingsPaneNames = [...]string{"General", "Backups", "Notifications", "AI"}
 
 // title is the pane's name, which the window title follows.
 func (p settingsPane) title() string {
@@ -96,6 +98,8 @@ func (p settingsPane) titleIn(locale string) string {
 			return "备份"
 		case settingsNotifications:
 			return "通知"
+		case settingsAI:
+			return "AI"
 		default:
 			return "通用"
 		}
@@ -126,6 +130,9 @@ type settingsWindow struct {
 	pane settingsPane
 	// revealAPIKey shows the API key in its field. It is never persisted.
 	revealAPIKey bool
+	// revealAIKeys remembers which AI provider keys are shown in clear. It is
+	// never persisted.
+	revealAIKeys map[core.AIProviderID]bool
 }
 
 // refreshChoices are the refresh intervals the popup offers, in minutes. Zero
@@ -325,6 +332,8 @@ type settingsWords struct {
 	restoreFavoritesTitle, favoritesBackupFilter, restoreFailed                  string
 	noNewerFavorites, restoredFmt                                                string
 	notificationsDenied, openSystemSettings, helperPrefix                        string
+	aiProvider, aiProviderHelper, aiActiveBadge                                  string
+	aiKeyHelper, aiKeyMissing, revealAIKey, hideAIKey                            string
 }
 
 // settingsCopy returns the Settings window's words in locale.
@@ -356,6 +365,9 @@ func settingsCopy(locale string) settingsWords {
 			restoreFavoritesTitle: "恢复收藏", favoritesBackupFilter: "收藏备份",
 			restoreFailed: "恢复失败：", noNewerFavorites: "没有更新的收藏可恢复", restoredFmt: "已恢复 %d 个收藏",
 			notificationsDenied: "已在系统设置中关闭 YouTube Reader 的通知。", openSystemSettings: "打开系统设置…", helperPrefix: "助手：",
+			aiProvider: "当前 AI 来源", aiProviderHelper: "所有 AI 请求都发往选中的来源。", aiActiveBadge: "使用中",
+			aiKeyHelper: "仅保存在这台 Mac 上，不会同步或写入日志。", aiKeyMissing: "尚未填写 API 密钥。",
+			revealAIKey: "显示 AI 密钥", hideAIKey: "隐藏 AI 密钥",
 		}
 	}
 	return settingsWords{
@@ -384,6 +396,9 @@ func settingsCopy(locale string) settingsWords {
 		restoreFavoritesTitle: "Restore favorites", favoritesBackupFilter: "Favorites backup",
 		restoreFailed: "Restore failed: ", noNewerFavorites: "No newer favorites to restore", restoredFmt: "Restored %d favorite%s",
 		notificationsDenied: "Notifications are turned off for YouTube Reader in System Settings.", openSystemSettings: "Open System Settings…", helperPrefix: "Helper: ",
+		aiProvider: "Active AI provider", aiProviderHelper: "Every AI request goes to the selected source.", aiActiveBadge: "Active",
+		aiKeyHelper: "Stored on this Mac only. Never synced or logged.", aiKeyMissing: "No API key saved yet.",
+		revealAIKey: "Reveal AI key", hideAIKey: "Hide AI key",
 	}
 }
 
@@ -529,15 +544,17 @@ func (w *Window) settingsView(c *ui.Context) {
 		w.settingsTitleBar(c, tokens)
 		w.settingsPaneBar(c, tokens)
 		ui.Scroll(c).Grow(1).Children(func() {
-			// The body's bottom inset is small: the board's three panes fit
-			// 368 pt almost exactly, and a pane that overflows, as a long
-			// channel list does, still scrolls under it.
+			// The body's bottom inset is small: the shorter panes fit 368 pt
+			// almost exactly, and a pane that overflows, as the AI pane or a
+			// long channel list does, still scrolls under it.
 			ui.Column(c).FillWidth().Padding(mui.Space(4), mui.Space(5), mui.Space(2)).Gap(mui.Space(3)).Children(func() {
 				switch w.settingsWindow.pane {
 				case settingsBackups:
 					w.backupsPane(c, tokens, settings)
 				case settingsNotifications:
 					w.notificationsPane(c, tokens, settings)
+				case settingsAI:
+					w.aiPane(c, tokens, settings)
 				default:
 					w.generalPane(c, tokens, settings)
 				}
@@ -816,6 +833,119 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 			w.settingsHelper(c, t, words.subscriptionsHelper, false)
 		})
 	})
+}
+
+// aiPane holds the two AI sources: the active-provider switch and each
+// provider's API key. Keys stay in settings.json on this Mac, beside the
+// YouTube key, and are never copied into the sync file.
+func (w *Window) aiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
+	words := settingsCopy(c.Locale())
+	active := settings.AI.ActiveProvider()
+	providers := []core.AIProviderID{core.AIProviderOpenCodeGo, core.AIProviderDeepSeek}
+	selected := 0
+	if active == core.AIProviderDeepSeek {
+		selected = 1
+	}
+
+	w.settingsRow(c, t, words.aiProvider, func() {
+		parts := ui.SegmentedBase(c.Key("settings-ai-provider"), &selected, len(providers))
+		track := parts.Track.Height(settingsControlH).Shrink(0).Padding(settingsSegmentInset).Gap(settingsSegmentGap).
+			Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+			AlignItems(ui.Center).Label(words.aiProvider)
+		track.Children(func() {
+			for i, provider := range providers {
+				name := core.AIProviderName(provider)
+				segment := parts.Segment(i).Height(settingsSegmentH).Padding(0, settingsSegmentPadX).
+					Radius(settingsSegmentRadius).Center().FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				if i == selected {
+					segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
+					segment.Children(func() {
+						mui.Secondary.Apply(ui.Text(c, name)).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
+					})
+					continue
+				}
+				segment.Background(t.SurfaceAlt)
+				segment.Children(func() {
+					mui.Secondary.Apply(ui.Text(c, name)).TextColor(t.Muted).SingleLine()
+				})
+			}
+		})
+		if track.Changed() {
+			next := providers[selected]
+			w.saveSettings(func(s *core.Settings) bool {
+				if s.AI.Provider == string(next) {
+					return false
+				}
+				s.AI.Provider = string(next)
+				return true
+			})
+		}
+		w.settingsHelper(c, t, words.aiProviderHelper, false)
+	})
+
+	w.settingsDivider(c, t)
+
+	for _, provider := range providers {
+		provider := provider
+		keyPtr := &settings.AI.OpenCodeGoAPIKey
+		if provider == core.AIProviderDeepSeek {
+			keyPtr = &settings.AI.DeepSeekAPIKey
+		}
+		key := *keyPtr
+		activeNow := provider == active
+		w.settingsRow(c, t, core.AIProviderName(provider), func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+				field := ui.TextInput(c.Key("settings-ai-key:"+string(provider)), &key).
+					Width(settingsAIKeyWidth).Height(settingsControlH).PaddingX(mui.Space(2)).
+					Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
+					TextColor(t.Text).Label(core.AIProviderName(provider) + " " + words.apiKey).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				mui.Control.Apply(field)
+				if !w.settingsWindow.revealAIKeys[provider] {
+					field.Password()
+				}
+				if field.Changed() {
+					trimmed := strings.TrimSpace(key)
+					w.saveSettings(func(s *core.Settings) bool {
+						target := &s.AI.OpenCodeGoAPIKey
+						if provider == core.AIProviderDeepSeek {
+							target = &s.AI.DeepSeekAPIKey
+						}
+						if strings.TrimSpace(*target) == trimmed {
+							return false
+						}
+						*target = trimmed
+						return true
+					})
+				}
+				revealed := w.settingsWindow.revealAIKeys[provider]
+				revealLabel, revealGlyph := words.revealAIKey, settingsIconEye
+				if revealed {
+					revealLabel, revealGlyph = words.hideAIKey, settingsIconEyeOff
+				}
+				keyID := string(provider)
+				accessibleReveal := revealLabel + " · " + core.AIProviderName(provider)
+				w.settingsButton(c, t, "settings-ai-reveal:"+keyID, "", revealGlyph, settingsButtonSecondary, true, accessibleReveal, func() {
+					if w.settingsWindow.revealAIKeys == nil {
+						w.settingsWindow.revealAIKeys = map[core.AIProviderID]bool{}
+					}
+					w.settingsWindow.revealAIKeys[provider] = !revealed
+					w.refreshSettingsWindow()
+				})
+				if activeNow {
+					ui.Row(c).Height(20).Padding(0, mui.Space(2)).Radius(mui.RadiusCheck).Shrink(0).
+						AlignItems(ui.Center).Background(t.AccentSoft).Children(func() {
+						mui.Helper.Apply(ui.Text(c, words.aiActiveBadge)).TextColor(t.Accent).SingleLine()
+					})
+				}
+			})
+			if strings.TrimSpace(key) == "" {
+				w.settingsHelper(c, t, words.aiKeyMissing, false)
+				return
+			}
+			w.settingsHelper(c, t, words.aiKeyHelper, false)
+		})
+	}
 }
 
 // backupsPane holds the favorites backup file, its export and import, the

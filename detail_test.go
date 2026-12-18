@@ -82,8 +82,11 @@ func TestDescriptionMoreTracksRenderedLines(t *testing.T) {
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	tt.Frame()
-	if w.detail.shown <= 0 || w.detail.shown >= defaultDetailsWidth-0.5 {
-		t.Fatalf("pane width %v is not mid-animation", w.detail.shown)
+	if w.detail.progress <= 0 || w.detail.progress >= 1 {
+		t.Fatalf("pane slide %v is not mid-animation", w.detail.progress)
+	}
+	if w.detail.shown != defaultDetailsWidth {
+		t.Fatalf("pane width %v changed during the slide; want %v", w.detail.shown, defaultDetailsWidth)
 	}
 	if n := countText(tt, "More"); n != 0 {
 		t.Fatalf("the opening pane offered More %d times for six rendered lines; want none", n)
@@ -108,46 +111,47 @@ func TestDescriptionMoreTracksRenderedLines(t *testing.T) {
 	}
 }
 
-// The More disclosure measures the pane width the user actually sees: a folded
-// sidebar gives the pane the whole window, so a description the six-line clamp
-// fits there must not offer a disclosure that reveals nothing.
-func TestDescriptionMoreUsesTheFoldedSidebarPaneWidth(t *testing.T) {
-	const window float32 = 960
+// The More disclosure measures the width the floating panel is fitted to:
+// when the window is too narrow for the 480 pt maximum, a description that
+// fits the clamp at the full width must still offer More at the fitted one.
+func TestDescriptionMoreUsesTheFittedPaneWidth(t *testing.T) {
+	const window float32 = 440
+	fitted := detailWidthForRoom(maxDetailsWidth, window)
 	inner := maxDetailsWidth - 2*mui.Space(4)
-	squeezed := max(0, detailWidthForRoom(maxDetailsWidth, window-minSidebarWidth-splitDividerWidth())-2*mui.Space(4))
+	narrow := fitted - 2*mui.Space(4)
 	font := ui.Font{Family: mui.SFFont, Size: mui.Body.Size, Weight: int(mui.Body.Weight)}
 	words := strings.Fields(strings.Repeat("the quick brown fox jumps over a lazy dog while reading the list ", 200))
 	var desc string
 	for n := 1; n <= len(words); n++ {
 		text := strings.Join(words[:n], " ")
 		lines := len(ui.ShapeText(text, font, inner).Lines())
-		if lines == 6 && len(ui.ShapeText(text, font, squeezed).Lines()) > 6 {
+		if lines == 6 && len(ui.ShapeText(text, font, narrow).Lines()) > 6 {
 			desc = text
 			break
 		}
 	}
 	if desc == "" {
-		t.Fatalf("no paragraph fits six lines at %v but overflows at %v", inner, squeezed)
+		t.Fatalf("no paragraph fits six lines at %v but overflows at %v", inner, narrow)
 	}
 
-	video := core.Video{ID: "v-folded", Title: "Folded sidebar", Description: desc}
+	video := core.Video{ID: "v-folded", Title: "Narrow window", Description: desc}
 	a := detailTestApp(t, []core.Video{video}, "")
 	defer a.Close()
 	a.Settings.DetailsWidth = maxDetailsWidth
 
 	w := &Window{app: a, selectedIndex: new(int), sidebarHidden: true}
-	tt := ui.NewTester(w.view, 960, 640)
+	tt := ui.NewTester(w.view, int(window), 640)
 	tt.Frame()
 	a.SelectedVideoID = video.ID
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
 
-	if w.detail.shown != maxDetailsWidth {
-		t.Fatalf("pane shows %v; want the stored %v with the sidebar folded", w.detail.shown, maxDetailsWidth)
+	if w.detail.shown != fitted {
+		t.Fatalf("pane shows %v; want the fitted %v", w.detail.shown, fitted)
 	}
-	if n := countText(tt, "More"); n != 0 {
-		t.Fatalf("a description that fits the folded pane offered More %d times", n)
+	if n := countText(tt, "More"); n == 0 {
+		t.Fatalf("a description that hides lines at the fitted %v width offered no More", fitted)
 	}
 }
 
@@ -213,9 +217,9 @@ func TestDetailErrorStaysThroughTheCloseAnimation(t *testing.T) {
 	}
 }
 
-// At the minimum window with the widest requested pane, the divider shows less
-// than the request; a press toward the free side must still move it, while a
-// press toward the blocked side keeps the stored width.
+// The panel floats over the grid, so at the minimum window its 480 pt
+// request fits inside the window's 12 pt margins: Left at the maximum keeps
+// the stored request, while Right narrows it and leaves the grid its full row.
 func TestSqueezedDetailDividerKeyMovesThePane(t *testing.T) {
 	video := core.Video{ID: "v-1", Title: "Video"}
 	a := detailTestApp(t, []core.Video{video}, video.ID)
@@ -226,7 +230,10 @@ func TestSqueezedDetailDividerKeyMovesThePane(t *testing.T) {
 	tt := ui.NewTester(w.view, 960, 640)
 	tt.Frame()
 
-	settled := detailWidthForRoom(maxDetailsWidth, 960-minSidebarWidth-splitDividerWidth())
+	settled := detailWidthForRoom(maxDetailsWidth, 960)
+	if settled != maxDetailsWidth {
+		t.Fatalf("fitted width %v; want %v", settled, maxDetailsWidth)
+	}
 	if w.detail.shown != settled {
 		t.Fatalf("pane shows %v; want the room's %v", w.detail.shown, settled)
 	}
@@ -234,40 +241,43 @@ func TestSqueezedDetailDividerKeyMovesThePane(t *testing.T) {
 		t.Fatalf("pane stores %v; want %v", w.detail.width, maxDetailsWidth)
 	}
 
-	x := 960 - w.detail.shown - splitDividerWidth()
+	x := 960 - detailEdgeMargin - w.detail.shown - splitDividerWidth()
 	tt.Press(x, 300)
 	tt.Release(x, 300)
 	tt.Key(0, ui.KeyLeft)
 	tt.Frame()
 
 	if w.detail.width != maxDetailsWidth {
-		t.Fatalf("Left at the squeezed max stored %v; want the request %v", w.detail.width, maxDetailsWidth)
+		t.Fatalf("Left at the maximum stored %v; want the request %v", w.detail.width, maxDetailsWidth)
 	}
 	if w.detail.shown != settled {
-		t.Fatalf("Left at the squeezed max moved the pane to %v; want %v", w.detail.shown, settled)
+		t.Fatalf("Left at the maximum moved the pane to %v; want %v", w.detail.shown, settled)
 	}
 	if got := a.Settings.DetailsWidth; got != maxDetailsWidth {
-		t.Fatalf("Left at the squeezed max persisted %v; want %v", got, maxDetailsWidth)
+		t.Fatalf("Left at the maximum persisted %v; want %v", got, maxDetailsWidth)
 	}
 
 	tt.Key(0, ui.KeyRight)
 	tt.Frame()
-	if row := float32(960) - w.sidebarWidth - splitDividerWidth(); abs(w.contentWidth+w.detail.shown+splitDividerWidth()-row) > 0.01 {
-		t.Fatalf("grid %v and pane %v do not share the %v row in the key's frame", w.contentWidth, w.detail.shown, row)
+	row := float32(960) - w.sidebarWidth - splitDividerWidth()
+	if abs(w.contentWidth-row) > 0.01 {
+		t.Fatalf("floating pane shrank the grid to %v; want the full %v row", w.contentWidth, row)
 	}
 	tt.Frame()
 
-	if w.detail.shown >= settled {
-		t.Fatalf("one Right press left the pane at %v; want it narrower than %v", w.detail.shown, settled)
-	}
-	if want := settled - detailKeyStep; w.detail.width != want {
+	want := settled - detailKeyStep
+	if w.detail.width != want {
 		t.Fatalf("pane stores %v after Right; want %v", w.detail.width, want)
+	}
+	if w.detail.shown != want {
+		t.Fatalf("pane shows %v after Right; want %v", w.detail.shown, want)
 	}
 }
 
 // Each divider's declared grip must take a press on both sides of its 1 pt
 // line, not only exactly on the seam: the pane-facing half used to belong to
-// the pane committed after it.
+// the pane committed after it. While the detail panel is open its scrim owns
+// the window, so the sidebar seam is tested after closing the panel.
 func TestDividersTakePressesOnBothSidesOfTheSeam(t *testing.T) {
 	video := core.Video{ID: "v-1", Title: "Video"}
 	a := detailTestApp(t, []core.Video{video}, video.ID)
@@ -277,7 +287,7 @@ func TestDividersTakePressesOnBothSidesOfTheSeam(t *testing.T) {
 	tt := ui.NewTester(w.view, 1280, 840)
 	tt.Frame()
 
-	seam := 1280 - w.detail.shown - splitDividerWidth()
+	seam := 1280 - detailEdgeMargin - w.detail.shown - splitDividerWidth()
 	tt.Press(seam+3, 300)
 	tt.Move(seam+3-detailKeyStep, 300)
 	tt.Release(seam+3-detailKeyStep, 300)
@@ -286,7 +296,7 @@ func TestDividersTakePressesOnBothSidesOfTheSeam(t *testing.T) {
 		t.Fatalf("a press 3 pt right of the seam stored %v; want %v", w.detail.width, want)
 	}
 
-	seam = 1280 - w.detail.shown - splitDividerWidth()
+	seam = 1280 - detailEdgeMargin - w.detail.shown - splitDividerWidth()
 	tt.Press(seam-3, 300)
 	tt.Move(seam-3+detailKeyStep, 300)
 	tt.Release(seam-3+detailKeyStep, 300)
@@ -294,6 +304,11 @@ func TestDividersTakePressesOnBothSidesOfTheSeam(t *testing.T) {
 	if w.detail.width != want {
 		t.Fatalf("a press 3 pt left of the seam stored %v; want %v", w.detail.width, want)
 	}
+
+	a.SelectedVideoID = ""
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
 
 	sidebarSeam := w.sidebarWidth
 	tt.Press(sidebarSeam+2, 300)
@@ -334,17 +349,17 @@ func TestDetailDividerKeyStepsFromTheSettledWidth(t *testing.T) {
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	tt.Frame()
-	if w.detail.shown <= 0 || w.detail.shown >= defaultDetailsWidth-0.5 {
-		t.Fatalf("pane width %v is not mid-animation", w.detail.shown)
+	if w.detail.progress <= 0 || w.detail.progress >= 1 {
+		t.Fatalf("pane slide %v is not mid-animation", w.detail.progress)
 	}
 
-	x := 1280 - w.detail.shown - splitDividerWidth()
+	x := 1280 - detailEdgeMargin - w.detail.shown - splitDividerWidth()
 	tt.Press(x, 300)
 	tt.Release(x, 300)
 	tt.Key(0, ui.KeyLeft)
 	tt.Frame()
-	if row := float32(1280) - w.sidebarWidth - splitDividerWidth(); abs(w.contentWidth+w.detail.shown+splitDividerWidth()-row) > 0.01 {
-		t.Fatalf("grid %v and pane %v do not share the %v row in the key's frame", w.contentWidth, w.detail.shown, row)
+	if row := float32(1280) - w.sidebarWidth - splitDividerWidth(); abs(w.contentWidth-row) > 0.01 {
+		t.Fatalf("grid %v no longer fills the %v row while the floating pane resizes", w.contentWidth, row)
 	}
 	tt.Frame()
 
@@ -400,11 +415,11 @@ func TestDetailDragStepsFromTheSettledWidth(t *testing.T) {
 	tt.Frame()
 	tt.Advance(60 * time.Millisecond)
 	tt.Frame()
-	if w.detail.shown <= 0 || w.detail.shown >= defaultDetailsWidth-0.5 {
-		t.Fatalf("pane width %v is not mid-animation", w.detail.shown)
+	if w.detail.progress <= 0 || w.detail.progress >= 1 {
+		t.Fatalf("pane slide %v is not mid-animation", w.detail.progress)
 	}
 
-	x := 1280 - w.detail.shown - splitDividerWidth()
+	x := 1280 - detailEdgeMargin - w.detail.shown - splitDividerWidth()
 	tt.Press(x, 300)
 	tt.Move(x-8, 300)
 	tt.Release(x-8, 300)
@@ -535,11 +550,10 @@ func TestDetailScrollStartsAtTheTopForANewVideo(t *testing.T) {
 	}
 }
 
-// The open pane squeezes the sidebar, but the squeeze never rewrites the
-// stored width: a drag with no room changes nothing, and one that moves
-// stores exactly the width on screen, so closing the pane keeps the user's
-// last choice.
-func TestSidebarDragKeepsTheRequestedWidthWhenSqueezed(t *testing.T) {
+// The floating detail panel takes no room from the sidebar, so the sidebar
+// keeps the user's widest choice while the panel is open; a drag after the
+// panel closes still stores the width on screen.
+func TestSidebarKeepsRequestedWidthWithFloatingPane(t *testing.T) {
 	a := newTestApp(t, t.TempDir())
 	defer a.Close()
 	a.Selected = "all"
@@ -552,60 +566,182 @@ func TestSidebarDragKeepsTheRequestedWidthWhenSqueezed(t *testing.T) {
 	tt := ui.NewTester(w.view, 960, 640)
 	tt.Frame()
 
-	shown := detailWidthForRoom(defaultDetailsWidth, 960-minSidebarWidth-splitDividerWidth())
-	visible := boundedSidebarWidth(maxSidebarWidth, shown, 960)
-	if visible != 298 {
-		t.Fatalf("the room leaves %v for the sidebar; want 298", visible)
+	if w.sidebarWidth != maxSidebarWidth {
+		t.Fatalf("sidebar shows %v; want the stored %v beside the floating pane", w.sidebarWidth, maxSidebarWidth)
 	}
-	if w.sidebarWidth != visible {
-		t.Fatalf("sidebar shows %v; want the room's %v", w.sidebarWidth, visible)
+	if row := float32(960) - maxSidebarWidth - splitDividerWidth(); abs(w.gridAvailableWidth-row) > 0.01 {
+		t.Fatalf("grid gets %v; want the full %v row", w.gridAvailableWidth, row)
 	}
-
-	x := visible
-	tt.Press(x, 320)
-	for i := float32(1); i <= 3; i++ {
-		tt.Move(x+i*10, 320)
-		if w.sidebarWidth != visible {
-			t.Fatalf("the blocked drag resized the sidebar to %v; want %v", w.sidebarWidth, visible)
-		}
-		if w.gridAvailableWidth < minGridWidth-0.01 {
-			t.Fatalf("grid %v fell below its %v minimum during the blocked drag", w.gridAvailableWidth, minGridWidth)
-		}
-	}
-	tt.Release(x+30, 320)
 	if got := a.Settings.SidebarWidth; got != maxSidebarWidth {
-		t.Fatalf("the blocked drag stored %v; want the requested %v", got, maxSidebarWidth)
+		t.Fatalf("opening the pane rewrote the stored sidebar %v; want %v", got, maxSidebarWidth)
 	}
-
-	// The blocked travel is kept: coming back 10 pt still leaves the pointer
-	// right of the divider, so the divider has not moved yet.
-	tt.Press(x, 320)
-	tt.Move(x+30, 320)
-	tt.Move(x+20, 320)
-	if w.sidebarWidth != visible {
-		t.Fatalf("the divider moved to %v while the pointer was still right of it; want %v", w.sidebarWidth, visible)
-	}
-	tt.Release(x+20, 320)
-
-	tt.Press(x, 320)
-	tt.Move(x-10, 320)
-	moved := visible - 10
-	if w.sidebarWidth != moved {
-		t.Fatalf("the first narrow step left the sidebar at %v; want %v", w.sidebarWidth, moved)
-	}
-	if w.gridAvailableWidth < minGridWidth-0.01 {
-		t.Fatalf("grid %v fell below its %v minimum during the narrowing drag", w.gridAvailableWidth, minGridWidth)
-	}
-	if got := a.Settings.SidebarWidth; got != moved {
-		t.Fatalf("the narrowing drag stored %v; want the visible %v", got, moved)
-	}
-	tt.Release(x-10, 320)
 
 	a.SelectedVideoID = ""
 	tt.Frame()
 	tt.Advance(300 * time.Millisecond)
 	tt.Frame()
+
+	x := w.sidebarWidth
+	tt.Press(x, 320)
+	tt.Move(x-10, 320)
+	tt.Release(x-10, 320)
+	moved := maxSidebarWidth - 10
 	if w.sidebarWidth != moved {
-		t.Fatalf("sidebar reopened at %v; want the chosen %v", w.sidebarWidth, moved)
+		t.Fatalf("sidebar drag left it at %v; want %v", w.sidebarWidth, moved)
+	}
+	if got := a.Settings.SidebarWidth; got != moved {
+		t.Fatalf("sidebar drag stored %v; want the visible %v", got, moved)
+	}
+}
+
+// The detail panel floats over the grid with 12 pt margins on the right,
+// top and bottom instead of taking a column, closes on an outside press on
+// the grid or Escape, and hands the keyboard back to the grid.
+func TestDetailPanelFloatsWithMarginsAndClosesOutsideOrEscape(t *testing.T) {
+	w := chromeWindow(t)
+	w.app.SelectedVideoID = "v1"
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.Frame()
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+
+	panel, ok := tt.AccessByRole(ui.RoleDialog, "Video details")
+	if !ok {
+		t.Fatalf("no floating detail panel: %v", tt.Texts())
+	}
+	wantX := float32(1280) - detailEdgeMargin - defaultDetailsWidth
+	wantY := float32(toolbarHeight + detailEdgeMargin)
+	wantH := float32(808) - wantY - detailEdgeMargin
+	if panel.Bounds.X != wantX || panel.Bounds.Y != wantY || panel.Bounds.W != defaultDetailsWidth || panel.Bounds.H != wantH {
+		t.Fatalf("panel at %v; want x=%v y=%v w=%v h=%v", panel.Bounds, wantX, wantY, defaultDetailsWidth, wantH)
+	}
+	row := float32(1280) - w.sidebarWidth - splitDividerWidth()
+	if w.contentWidth != row || w.gridAvailableWidth != row {
+		t.Fatalf("grid is %v/%v wide; want the full %v row beside the floating panel", w.contentWidth, w.gridAvailableWidth, row)
+	}
+
+	tt.Press(500, 400)
+	tt.Release(500, 400)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if w.app.SelectedVideoID != "" {
+		t.Fatalf("outside press left selection %q; want the panel closed", w.app.SelectedVideoID)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleDialog, "Video details"); ok {
+		t.Fatal("the floating panel stayed after an outside press")
+	}
+	if !w.grid.Focused(w.frame) {
+		t.Fatal("closing the panel did not return the keyboard focus to the grid")
+	}
+
+	w.app.SelectedVideoID = "v1"
+	tt.Frame()
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if w.app.SelectedVideoID != "" {
+		t.Fatalf("Escape left selection %q; want the panel closed", w.app.SelectedVideoID)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleDialog, "Video details"); ok {
+		t.Fatal("Escape left the floating panel open")
+	}
+}
+
+// The opening slide uses the jelly curve: it overshoots the rest position by
+// about 8% and then settles at the 12 pt margin, while Reduce Motion lands
+// at the rest position in the first frame.
+func TestDetailPanelJellyOvershootsThenSettles(t *testing.T) {
+	video := core.Video{ID: "v-1", Title: "Video"}
+	a := detailTestApp(t, []core.Video{video}, "")
+	defer a.Close()
+	w := &Window{app: a, selectedIndex: new(int)}
+	tt := ui.NewTester(w.view, 1280, 840)
+	tt.Frame()
+
+	a.SelectedVideoID = video.ID
+	tt.Frame()
+	restX := float32(1280) - detailEdgeMargin - defaultDetailsWidth
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	if w.detail.progress <= 1.04 {
+		t.Fatalf("opening slide at 250 ms is %v; want the jelly overshoot past 1", w.detail.progress)
+	}
+	panel, ok := tt.AccessByRole(ui.RoleDialog, "Video details")
+	if !ok {
+		t.Fatal("no detail panel mid-slide")
+	}
+	if panel.Bounds.X >= restX {
+		t.Fatalf("panel at %v mid-slide; want it overshot left of its rest %v", panel.Bounds.X, restX)
+	}
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	if w.detail.progress != 1 {
+		t.Fatalf("settled progress = %v; want 1", w.detail.progress)
+	}
+	panel, ok = tt.AccessByRole(ui.RoleDialog, "Video details")
+	if !ok {
+		t.Fatal("no settled detail panel")
+	}
+	if panel.Bounds.X != restX {
+		t.Fatalf("settled panel at %v; want rest x %v", panel.Bounds.X, restX)
+	}
+
+	rm := detailTestApp(t, []core.Video{video}, "")
+	defer rm.Close()
+	rw := &Window{app: rm, selectedIndex: new(int)}
+	rtt := ui.NewTesterWith(rw.view, 1280, 840, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	rtt.Frame()
+	rm.SelectedVideoID = video.ID
+	rtt.Frame()
+	if rw.detail.progress != 1 || rw.detail.animating {
+		t.Fatalf("Reduce Motion progress=%v animating=%v; want an immediate rest frame", rw.detail.progress, rw.detail.animating)
+	}
+	rpanel, ok := rtt.AccessByRole(ui.RoleDialog, "Video details")
+	if !ok {
+		t.Fatal("Reduce Motion drew no detail panel")
+	}
+	if rpanel.Bounds.X != restX {
+		t.Fatalf("Reduce Motion panel at %v; want rest x %v", rpanel.Bounds.X, restX)
+	}
+}
+
+// The floating panel shrinks with the window so its 12 pt margins hold and it
+// never grows past its 480 pt maximum or below its 280 pt minimum.
+func TestDetailPanelFitsResizedWindow(t *testing.T) {
+	video := core.Video{ID: "v-1", Title: "Video"}
+	a := detailTestApp(t, []core.Video{video}, "")
+	defer a.Close()
+	a.Settings.DetailsWidth = maxDetailsWidth
+	w := &Window{app: a, selectedIndex: new(int)}
+	tt := ui.NewTester(w.view, 1280, 840)
+	tt.Frame()
+	a.SelectedVideoID = video.ID
+	tt.Frame()
+	tt.Advance(500 * time.Millisecond)
+	tt.Frame()
+
+	panel, ok := tt.AccessByRole(ui.RoleDialog, "Video details")
+	if !ok || panel.Bounds.W != maxDetailsWidth {
+		t.Fatalf("wide panel = %v, want width %v", panel.Bounds, maxDetailsWidth)
+	}
+	tt.SetSize(440, 640)
+	tt.Frame()
+	panel, ok = tt.AccessByRole(ui.RoleDialog, "Video details")
+	if !ok {
+		t.Fatal("resized window lost the detail panel")
+	}
+	wantW := float32(440) - 2*detailEdgeMargin
+	if panel.Bounds.W != wantW {
+		t.Fatalf("resized panel width = %v; want %v", panel.Bounds.W, wantW)
+	}
+	if panel.Bounds.X != detailEdgeMargin || panel.Bounds.X+panel.Bounds.W != 440-detailEdgeMargin {
+		t.Fatalf("resized panel x=%v w=%v; want %v pt margins", panel.Bounds.X, panel.Bounds.W, detailEdgeMargin)
+	}
+	if panel.Bounds.Y != toolbarHeight+detailEdgeMargin || panel.Bounds.Y+panel.Bounds.H != 640-detailEdgeMargin {
+		t.Fatalf("resized panel y=%v h=%v; want %v pt top/bottom margins", panel.Bounds.Y, panel.Bounds.H, detailEdgeMargin)
 	}
 }

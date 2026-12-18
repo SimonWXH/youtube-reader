@@ -68,8 +68,10 @@ func TestRSSReaderActionGroupIsSixIcons(t *testing.T) {
 	if last.X+last.W > area.X+area.W+0.5 {
 		t.Fatalf("the last action at %v runs past the pill %v", last, area)
 	}
-	// The pill leads the reader's first row, before the feed name, and stands
-	// whole inside the header.
+	// The pill leads the reader's first row and stands whole inside the
+	// header. The feed name now leads the metadata row below the title, not
+	// the action row: it sits under the pill and starts at the header's
+	// leading edge.
 	header, ok := tt.AccessByRole(ui.RoleGroup, "Article header")
 	if !ok {
 		t.Fatal("the reader header has no accessible group")
@@ -79,10 +81,13 @@ func TestRSSReaderActionGroupIsSixIcons(t *testing.T) {
 	}
 	feed, ok := rssHeaderNode(t, tt, header.Bounds, "The Long Read")
 	if !ok {
-		t.Fatal("the header draws no feed name beside the pill")
+		t.Fatal("the header draws no feed name in its metadata row")
 	}
-	if feed.X <= area.X+area.W {
-		t.Fatalf("the feed name at %v does not follow the action pill %v", feed, area)
+	if feed.Y <= area.Y+area.H {
+		t.Fatalf("the feed name at %v still sits on the action row; want it below the title", feed)
+	}
+	if feed.X <= header.Bounds.X || feed.X >= area.X+area.W {
+		t.Fatalf("the feed name at %v does not lead the metadata row inside %v", feed, header.Bounds)
 	}
 
 	// Every control but the read box, which states the read the article already

@@ -13,8 +13,10 @@ import (
 //
 // The rules the components keep:
 //   - An empty pane is a 32 pt SF Symbol, a 15 pt Semibold title, one 13 pt
-//     secondary sentence, and one 28 pt primary action. No illustration and no
-//     sample cards.
+//     secondary sentence, and one 28 pt primary action. The quiet channel
+//     pane (a channel with no recent uploads) replaces the symbol with one
+//     light or dark illustration card holding the same title, sentence and
+//     backfill action; every other state stays symbol-only.
 //   - A sidebar with no channels says "No channels yet" and offers "Add
 //     channel..."; it is never blank. The detail pane is absent until a video
 //     is selected, so it never shows a blank or fallback column.
@@ -159,8 +161,9 @@ func EmptyVariantFor(in PaneInput) EmptyVariant {
 	}
 }
 
-// EmptyStateCopy is one empty state's words. Symbol is the SF Symbol name the
-// state draws at 32 pt; Action is the 28 pt primary button's label, or empty
+// EmptyStateCopy is one empty state's words. Symbol is the SF Symbol name a
+// symbol-only state draws at 32 pt (the quiet channel card draws its
+// illustration instead); Action is the 28 pt primary button's label, or empty
 // for a state that has no next step.
 type EmptyStateCopy struct {
 	Symbol   string
@@ -376,8 +379,11 @@ func StateCopy() []string {
 // never retypes them; OnAction is the 28 pt primary action, or nil for a state
 // that has no next step.
 type EmptySpec struct {
-	Key            string
-	Copy           EmptyStateCopy
+	Key  string
+	Copy EmptyStateCopy
+	// Art picks an illustration card instead of the plain symbol pane;
+	// EmptyArtNone keeps the symbol-only state.
+	Art            EmptyArt
 	ActionDisabled bool
 	ActionTooltip  string
 	// Reason is the failure the pane's own action reported, redacted and
@@ -387,9 +393,24 @@ type EmptySpec struct {
 	OnAction func()
 }
 
+// EmptyArt names an empty state's illustration, if any.
+type EmptyArt uint8
+
+const (
+	// EmptyArtNone is the plain symbol state.
+	EmptyArtNone EmptyArt = iota
+	// EmptyArtQuietChannel is the playful card for a channel with no recent
+	// uploads: a small resting character and the backfill action below it.
+	EmptyArtQuietChannel
+)
+
 // EmptyPane draws an empty state in the pane it belongs to: one symbol, one
-// title, one sentence, one action, centered in a 320 pt measure.
+// title, one sentence, one action, centered in a 320 pt measure. An Art state
+// draws its illustration card instead.
 func EmptyPane(c *ui.Context, tokens Tokens, spec EmptySpec) ui.Element {
+	if spec.Art != EmptyArtNone {
+		return emptyArtCard(c, tokens, spec)
+	}
 	return statePane(c, tokens, statePaneSpec{
 		Key:            spec.Key,
 		Symbol:         spec.Copy.Symbol,
@@ -402,6 +423,126 @@ func EmptyPane(c *ui.Context, tokens Tokens, spec EmptySpec) ui.Element {
 		ActionTooltip:  spec.ActionTooltip,
 		OnAction:       spec.OnAction,
 	})
+}
+
+// quietArtPalette is the light or dark ink set for the quiet channel card.
+type quietArtPalette struct {
+	card, border, ink, soft, surface ui.Color
+	yellow, green, coral, blue, deep ui.Color
+}
+
+func quietArtColors(dark bool) quietArtPalette {
+	if dark {
+		return quietArtPalette{
+			card: ui.Hex("#1c1b1a"), border: ui.Hex("#383431"), ink: ui.Hex("#ede7dc"),
+			soft: ui.Hex("#a8a096"), surface: ui.Hex("#272421"),
+			yellow: ui.Hex("#6e5a35"), green: ui.Hex("#3d5a46"), coral: ui.Hex("#a85e42"),
+			blue: ui.Hex("#46617e"), deep: ui.Hex("#e9a178"),
+		}
+	}
+	return quietArtPalette{
+		card: ui.Hex("#f7f4ee"), border: ui.Hex("#e5ded2"), ink: ui.Hex("#3e3a35"),
+		soft: ui.Hex("#8f877b"), surface: ui.Hex("#fffdf8"),
+		yellow: ui.Hex("#f2c879"), green: ui.Hex("#bfd8c2"), coral: ui.Hex("#e9a178"),
+		blue: ui.Hex("#9bb7d4"), deep: ui.Hex("#e9a178"),
+	}
+}
+
+// emptyArtCard draws the quiet channel state as one rounded card: a resting
+// character illustration, the title and sentence, the optional reason, and
+// the same backfill action the plain pane offers.
+func emptyArtCard(c *ui.Context, tokens Tokens, spec EmptySpec) ui.Element {
+	pal := quietArtColors(tokens.Dark)
+	pane := ui.Column(c).Grow(1).Center().AlignItems(ui.Center).Padding(Space(8)).Role(ui.RoleGroup).Label(spec.Copy.Title)
+	pane.Children(func() {
+		card := ui.Column(c).Key(spec.Key + "-card").Width(Space(90)).Shrink(0).AlignItems(ui.Center).
+			Padding(Space(5)).Gap(Space(3)).Radius(RadiusWindow).Background(pal.card).Clip()
+		card.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			p.Stroke(r, pal.border, RadiusWindow, Hairline)
+		})
+		card.Children(func() {
+			ui.Box(c).Key(spec.Key + "-art").Width(Space(80)).Height(Space(35)).Shrink(0).
+				Role(ui.RoleNone).Draw(func(p *ui.Painter, r ui.Rect) {
+				drawQuietChannelArt(p, r, pal)
+			})
+			EmptyTitle.Apply(ui.Text(c, spec.Copy.Title)).TextColor(tokens.Text).
+				TextAlign(ui.Center).Wrap().Role(ui.RoleHeading).Level(2)
+			EmptyBody.Apply(ui.Text(c, spec.Copy.Sentence)).TextColor(tokens.Muted).
+				TextAlign(ui.Center).Wrap()
+			if spec.Reason != "" {
+				ui.Column(c).Padding(Space(2), Space(3)).Radius(RadiusNotice).
+					Background(tokens.SurfaceAlt).Children(func() {
+					Secondary.Apply(ui.Text(c, spec.Reason)).TextColor(tokens.Muted).
+						MaxLines(3).Wrap()
+				})
+			}
+			if spec.Copy.Action != "" {
+				PaneAction(c, tokens, spec.Key+"-action", spec.Copy.Action, true, spec.ActionDisabled, spec.ActionTooltip, spec.OnAction)
+			}
+		})
+	})
+	return pane
+}
+
+// drawQuietChannelArt paints the resting character in r's coordinates. The
+// illustration is sized for an 80 x 35 spacing step box (320 x 140 pt) and
+// scales with the box it is given.
+func drawQuietChannelArt(p *ui.Painter, r ui.Rect, pal quietArtPalette) {
+	sx, sy := r.W/320, r.H/140
+	x := func(v float32) float32 { return r.X + v*sx }
+	y := func(v float32) float32 { return r.Y + v*sy }
+	s := (sx + sy) / 2
+	circle := func(cx, cy, rad float32, col ui.Color) {
+		path := &ui.Path{}
+		path.Circle(x(cx), y(cy), rad*s)
+		p.FillPath(path, col)
+	}
+	stroke := func(path *ui.Path, width float32, col ui.Color) {
+		path.Cap(ui.RoundCap).Join(ui.RoundJoin)
+		p.StrokePath(path, width*s, col)
+	}
+	// Soft confetti behind the character.
+	circle(66, 62, 34, pal.yellow.Alpha(0.55))
+	circle(268, 42, 18, pal.green.Alpha(0.7))
+	circle(288, 106, 8, pal.coral.Alpha(0.85))
+	circle(46, 108, 6, pal.blue.Alpha(0.9))
+
+	// Antenna above the head, with a coral dot.
+	antenna := &ui.Path{}
+	antenna.MoveTo(x(150), y(42)).LineTo(x(160), y(30)).LineTo(x(170), y(42))
+	stroke(antenna, 3, pal.ink)
+	circle(160, 28, 5, pal.deep)
+
+	// Face: a rounded rectangle with a surface fill and ink outline.
+	face := ui.Rect{X: x(124), Y: y(42), W: 72 * sx, H: 56 * sy}
+	p.Fill(face, pal.surface, 14*s)
+	p.Stroke(face, pal.ink, 14*s, 3*s)
+	// Eyes, a small smile, and the frame's restful marks.
+	circle(144, 66, 4.2, pal.ink)
+	circle(176, 66, 4.2, pal.ink)
+	smile := &ui.Path{}
+	smile.MoveTo(x(150), y(78))
+	smile.QuadTo(x(160), y(88), x(170), y(78))
+	stroke(smile, 3, pal.ink)
+	// Short side strokes and the little feet.
+	leftArm := &ui.Path{}
+	leftArm.MoveTo(x(106), y(74)).LineTo(x(120), y(68))
+	stroke(leftArm, 3, pal.ink)
+	rightArm := &ui.Path{}
+	rightArm.MoveTo(x(200), y(68)).LineTo(x(214), y(74))
+	stroke(rightArm, 3, pal.ink)
+	leftFoot := &ui.Path{}
+	leftFoot.MoveTo(x(114), y(42)).LineTo(x(106), y(32))
+	stroke(leftFoot, 2.5, pal.ink)
+	rightFoot := &ui.Path{}
+	rightFoot.MoveTo(x(206), y(42)).LineTo(x(214), y(32))
+	stroke(rightFoot, 2.5, pal.ink)
+	// A sleepy closed mark under the face, echoing a resting upload window.
+	bar := ui.Rect{X: x(150), Y: y(102), W: 20 * sx, H: 7 * sy}
+	p.Fill(bar, pal.ink.Alpha(0.9), 3.5*s)
+	// Ground shadow dots.
+	circle(122, 126, 2.5, pal.soft.Alpha(0.5))
+	circle(198, 126, 2.5, pal.soft.Alpha(0.5))
 }
 
 // OfflineSpec is the content pane's offline state.

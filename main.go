@@ -143,6 +143,10 @@ type Window struct {
 	// sidebarHidden folds the sidebar pane away from the toolbar's leading
 	// control or the View menu; the split layout reads it in detail.go.
 	sidebarHidden bool
+	// contentPane is the video content column built this frame, so the
+	// floating detail panel can tell a press on the grid from one on the
+	// toolbar, sidebar or filter strip.
+	contentPane ui.Element
 	// activeWorkspace is the currently displayed workspace.
 	activeWorkspace string
 	// workspaceStates holds the isolated state for each workspace.
@@ -638,6 +642,7 @@ func (w *Window) emptyPane(c *ui.Context, t mui.Tokens, in mui.PaneInput) {
 	case mui.EmptyFavorites:
 		spec.OnAction = func() { w.app.SelectDestination("all") }
 	case mui.EmptyChannel:
+		spec.Art = mui.EmptyArtQuietChannel
 		w.emptyChannelPane(c, in, &spec)
 	default:
 		spec.OnAction = func() { w.runRefresh(true) }

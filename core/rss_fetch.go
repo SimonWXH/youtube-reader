@@ -256,6 +256,11 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 		feed.SiteURL = resolveAssetURL(feed.FeedURL, feed.SiteURL)
 		feedBase = feed.SiteURL
 	}
+	if feed.AvatarURL == "" {
+		if favicon := DiscoverFaviconURL(ctx, f.client, faviconOriginPage(feed.FeedURL, feed.SiteURL)); favicon != "" {
+			feed.AvatarURL = favicon
+		}
+	}
 	if feed.AvatarURL == "" && parsed.Image != nil && parsed.Image.URL != "" {
 		feed.AvatarURL = resolveAssetURL(feedBase, parsed.Image.URL)
 	}

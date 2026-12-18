@@ -221,12 +221,11 @@ func TestToolbarChrome(t *testing.T) {
 	}
 }
 
-// TestContentStripDegradesWithTheDetailPane checks the filter strip keeps all
-// four controls on one line at the 960 pt minimum with the detail pane open:
-// the search keeps its intrinsic minimum, the channel collapses to its glyph,
-// and the Unwatched check box collapses to its icon while the count stays
-// visible as digits.
-func TestContentStripDegradesWithTheDetailPane(t *testing.T) {
+// TestContentStripKeepsControlsWithFloatingDetailPane checks the filter strip
+// keeps all four controls on one line at the 960 pt minimum while the floating
+// detail panel is open: the panel overlays the grid without taking width, so
+// the strip keeps its full width and its controls stay expanded.
+func TestContentStripKeepsControlsWithFloatingDetailPane(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		width        int
@@ -238,9 +237,9 @@ func TestContentStripDegradesWithTheDetailPane(t *testing.T) {
 		collapsed    bool
 	}{
 		{name: "design width", width: 1280, count: "3 videos", channel: channelMenuWidth, search: searchFieldWidth},
-		{name: "minimum width", width: 960, count: "3 videos", channel: channelMenuIcon, search: searchFieldMin, collapsed: true},
-		{name: "minimum width, widest drawer", width: 960, count: "3 videos", detailsWidth: maxDetailsWidth, channel: channelMenuIcon, search: searchFieldMin, collapsed: true},
-		{name: "minimum width, typed query", width: 960, query: "First", count: "1 video", channel: channelMenuIcon, search: searchFieldMin},
+		{name: "minimum width", width: 960, count: "3 videos", channel: channelMenuWidth, search: searchFieldWidth},
+		{name: "minimum width, widest drawer", width: 960, count: "3 videos", detailsWidth: maxDetailsWidth, channel: channelMenuWidth, search: searchFieldWidth},
+		{name: "minimum width, typed query", width: 960, query: "First", count: "1 video", channel: channelMenuWidth, search: searchFieldWidth},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := chromeWindow(t)
@@ -319,9 +318,9 @@ func TestContentStripDegradesWithTheDetailPane(t *testing.T) {
 // its tooltip, and its menu changes the filter like the expanded select.
 func TestCollapsedChannelFilterCarriesTheChoiceInItsTooltip(t *testing.T) {
 	w := chromeWindow(t)
-	w.app.SelectedVideoID = "v1"
-	w.app.Settings.DetailsWidth = maxDetailsWidth
-	tt := ui.NewTester(w.shell, 960, 808)
+	// A narrow synthetic window exercises the collapsed glyph form; the
+	// floating panel no longer squeezes the strip at the 960 pt minimum.
+	tt := ui.NewTester(w.shell, 700, 808)
 	tt.Frame()
 
 	channel := chromeControl(t, tt, "Channel filter")
@@ -355,13 +354,13 @@ func TestCollapsedChannelFilterCarriesTheChoiceInItsTooltip(t *testing.T) {
 // greyscale terms, an empty box while off and a check while on.
 func TestCollapsedUnwatchedToggleFilters(t *testing.T) {
 	w := chromeWindow(t)
-	w.app.SelectedVideoID = "v1"
-	w.app.Settings.DetailsWidth = maxDetailsWidth
 	w.app.Sync.ReadStates = map[string]map[string]core.ReadRecord{
 		"v2": {"device": {VideoID: "v2", Read: true}},
 		"v3": {"device": {VideoID: "v3", Read: true}},
 	}
-	tt := ui.NewTester(w.shell, 960, 808)
+	// A narrow synthetic window exercises the collapsed check box; the
+	// floating panel no longer squeezes the strip at the 960 pt minimum.
+	tt := ui.NewTester(w.shell, 600, 808)
 	tt.Frame()
 
 	box := chromeControl(t, tt, "Unwatched")
@@ -715,8 +714,8 @@ func TestToolbarSidebarHiddenKeepsTheDetailPane(t *testing.T) {
 	if drawerHidden.W != drawerShown.W {
 		t.Fatalf("detail pane width changed: %v -> %v", drawerShown.W, drawerHidden.W)
 	}
-	if drawerHidden.X+drawerHidden.W != width {
-		t.Fatalf("detail pane ends at %v, want the window's %v", drawerHidden.X+drawerHidden.W, width)
+	if drawerHidden.X+drawerHidden.W != width-detailEdgeMargin {
+		t.Fatalf("detail pane ends at %v, want the window's right margin %v", drawerHidden.X+drawerHidden.W, width-detailEdgeMargin)
 	}
 	divider, ok := tt.AccessByRole(ui.RoleSplitter, "")
 	if !ok {
@@ -764,8 +763,8 @@ func TestHiddenSidebarDetailDragKeepsSidebarWidth(t *testing.T) {
 	if drawer.W != defaultDetailsWidth {
 		t.Fatalf("hidden-sidebar drawer is %v wide, want the stored %v", drawer.W, defaultDetailsWidth)
 	}
-	if want := width - defaultDetailsWidth - splitDividerWidth(); w.contentWidth != want {
-		t.Fatalf("grid pane is %v wide, want %v with no sidebar room reserved", w.contentWidth, want)
+	if want := width; w.contentWidth != want {
+		t.Fatalf("grid pane is %v wide, want the full %v kept beside the floating detail pane", w.contentWidth, want)
 	}
 	divider, ok := tt.AccessByRole(ui.RoleSplitter, "")
 	if !ok {

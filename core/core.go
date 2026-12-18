@@ -126,6 +126,10 @@ type Settings struct {
 	// NotificationPermissionDenied remembers that macOS refused a
 	// notification, so the Notifications pane can offer System Settings.
 	NotificationPermissionDenied bool `json:"notificationPermissionDenied,omitempty"`
+	// AI holds the local OpenCode Go and DeepSeek configuration: which source
+	// is active and each source's API key. Like the YouTube key it stays in
+	// settings.json on this device and is never written to the sync file.
+	AI AISettings `json:"ai,omitempty"`
 }
 
 type FavoriteRecord struct {
