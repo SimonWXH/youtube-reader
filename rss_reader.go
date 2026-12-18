@@ -155,7 +155,11 @@ type rssTypeState struct {
 // or the middle rung while nothing has been read yet, so a reader always has
 // a whole scale.
 func (w *Window) readingType() mui.ArticleType {
-	return mui.ArticleTypeForSize(w.rssType.size)
+	selected := ""
+	if w.app != nil {
+		selected = w.app.settingsSnapshot().ReadingFont
+	}
+	return mui.ArticleTypeForSizeWithFamily(w.rssType.size, mui.ReadingFontFamily(selected))
 }
 
 // seedRSSReadingType restores the reading view's body size from local

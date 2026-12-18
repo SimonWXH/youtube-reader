@@ -123,6 +123,11 @@ type Settings struct {
 	// medium step, so the reader always draws a whole type scale. It is a local
 	// UI preference like RSSListWidth and is never synced.
 	RSSReadingFontSize float32 `json:"rssReadingFontSize,omitempty"`
+	// ReadingFont is the family the reader picked in Settings for article text.
+	// Empty means the default chain: bundled Geist for Latin, then LXGW WenKai
+	// and Sarasa UI SC when installed, then the system font. It is a local UI
+	// preference like RSSReadingFontSize and is never synced.
+	ReadingFont string `json:"readingFont,omitempty"`
 	// NotificationPermissionDenied remembers that macOS refused a
 	// notification, so the Notifications pane can offer System Settings.
 	NotificationPermissionDenied bool `json:"notificationPermissionDenied,omitempty"`

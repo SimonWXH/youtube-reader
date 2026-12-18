@@ -1956,6 +1956,9 @@ func TestRSSReaderSectionRailAbsent(t *testing.T) {
 
 	t.Run("article grows past the viewport", func(t *testing.T) {
 		prose := "The reading column carries enough words here that the page fills the screen at the default size and no more. One step up in type has to scroll it, and the rail is the only part of the page that says which section the reader is in."
+		// The closing paragraph is one sentence shorter so the piece fits the
+		// default step with Geist's taller line boxes.
+		tail := "The reading column carries enough words here that the page fills the screen at the default size and no more. One step up in type has to scroll it."
 		blocks := []core.ArticleBlock{
 			{Type: core.BlockHeading, Level: 1, Text: "A Piece on Screens"},
 			{Type: core.BlockParagraph, Text: "A standfirst that fits with the two sections below it, until the type grows."},
@@ -1967,7 +1970,7 @@ func TestRSSReaderSectionRailAbsent(t *testing.T) {
 		blocks = append(blocks, core.ArticleBlock{Type: core.BlockHeading, Level: 2, Text: "The Second Section"})
 		// One paragraph in the second section: the whole piece fits the
 		// default 16 pt step with room to spare and scrolls one step up.
-		blocks = append(blocks, core.ArticleBlock{Type: core.BlockParagraph, Text: prose})
+		blocks = append(blocks, core.ArticleBlock{Type: core.BlockParagraph, Text: tail})
 		_, w, tt := rssReaderScopedWindow(t, core.RSSArticle{
 			ID: "art-grows", Title: "A Piece on Screens", Link: "https://feeds.example.com/grows", IsFullText: true, Blocks: blocks,
 		})

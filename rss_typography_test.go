@@ -290,7 +290,7 @@ func TestRSSReaderBodyRhythm(t *testing.T) {
 	if got := body.X + body.W - (first.X + first.W); got != 48 {
 		t.Fatalf("the body pads %v pt from its right edge, want the article's 48", got)
 	}
-	if got := first.Y - body.Y; got != 20 {
+	if got := first.Y - body.Y; !closeTo(got, 20, 0.05) {
 		t.Fatalf("the body pads %v pt above its first block, want the article's 20", got)
 	}
 	// A list takes the paragraph's margin on both sides, at 1 em of the body.
@@ -636,9 +636,12 @@ func TestRSSHeadingLevelsRenderDistinctly(t *testing.T) {
 		size     float32
 		lineHigh [7]float32 // levels 1 to 6, then the paragraph
 	}{
-		{"small", 14, [7]float32{32, 25, 20.5, 18, 15.5, 15.5, 22.5}},
-		{"default", 16, [7]float32{37, 29, 23, 21, 18, 15.5, 25.5}},
-		{"largest", 22, [7]float32{50.5, 39.5, 32, 28.5, 25, 20.5, 35}},
+		// Geist's own ascent and descent keep a heading's line box at 1.3 em
+		// even where the stylesheet asks for a tighter leading; the body's
+		// 1.6 leading is looser and keeps its role height.
+		{"small", 14, [7]float32{36.5, 27.5, 21.5, 18, 15.5, 15.5, 22.5}},
+		{"default", 16, [7]float32{41.5, 31, 24, 21, 18, 15.5, 25.5}},
+		{"largest", 22, [7]float32{57, 43, 33, 28.5, 25, 20.5, 35}},
 	}
 	var h2Widths []float32
 	for _, tc := range want {
@@ -730,5 +733,39 @@ func TestRSSReadingViewFollowsTheAppearance(t *testing.T) {
 	}
 	if brightest < 180 {
 		t.Fatalf("the prose's brightest pixel is %v on the dark page, want light type", brightest)
+	}
+}
+
+// TestRSSReadingTypeFollowsChosenFont checks that the Reading pane's saved
+// family reaches the reader's roles: prose and headings lead with the chosen
+// family over the default Geist chain, while code stays monospace.
+func TestRSSReadingTypeFollowsChosenFont(t *testing.T) {
+	a, w, _ := rssReaderScopedWindow(t, core.RSSArticle{
+		ID: "art-font-choice", Title: "Font Choice", Link: "https://feeds.example.com/font", IsFullText: true,
+		Blocks: []core.ArticleBlock{{Type: core.BlockParagraph, Text: "A sentence set in the chosen reading face."}},
+	})
+	if _, err := a.updateSettings(func(s *core.Settings) bool {
+		s.ReadingFont = "Songti SC"
+		return true
+	}); err != nil {
+		t.Fatalf("save reading font: %v", err)
+	}
+	scale := w.readingType()
+	want := "Songti SC, " + mui.DefaultReadingFont
+	for _, role := range []struct {
+		name string
+		got  mui.TextStyle
+	}{
+		{"title", scale.Title},
+		{"heading1", scale.Heading1},
+		{"body", scale.Body},
+		{"quote", scale.Quote},
+	} {
+		if role.got.Family != want {
+			t.Fatalf("%s family = %q, want %q", role.name, role.got.Family, want)
+		}
+	}
+	if scale.Code.Family != mui.MonoFont {
+		t.Fatalf("code family = %q, want %q", scale.Code.Family, mui.MonoFont)
 	}
 }

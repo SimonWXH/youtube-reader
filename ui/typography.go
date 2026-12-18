@@ -6,8 +6,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// SFFont is the app's default family: the system font, which is SF Pro on
-// macOS with the matching CJK face for Han text. No custom font is loaded.
+// SFFont is the app's interface family: the system font, which is SF Pro on
+// macOS with the matching CJK face for Han text. Reading text uses the bundled
+// Geist chain from fonts.go instead, so chrome keeps the system's native feel.
 const SFFont = "system-ui"
 
 // MonoFont is the system monospace family, used only for file paths.
@@ -102,27 +103,27 @@ var (
 	// ArticleTitle is the page header's headline, never an in-body heading. It
 	// sits between the body's first and second levels at every step, so a feed
 	// that repeats its title as an in-body h1 draws above it and an h2 below.
-	ArticleTitle = TextStyle{Size: 29.5, LineHeight: 34, Weight: Semibold, Tracking: -0.2}
+	ArticleTitle = TextStyle{Family: DefaultReadingFont, Size: 29.5, LineHeight: 34, Weight: Semibold, Tracking: -0.2}
 	// ArticleHeading1 is a first-level heading inside a reading view's body.
-	ArticleHeading1 = TextStyle{Size: 32, LineHeight: 37, Weight: Semibold}
+	ArticleHeading1 = TextStyle{Family: DefaultReadingFont, Size: 32, LineHeight: 37, Weight: Semibold}
 	// ArticleHeading2 is a second-level heading inside a reading view's body.
-	ArticleHeading2 = TextStyle{Size: 24, LineHeight: 29, Weight: Semibold}
+	ArticleHeading2 = TextStyle{Family: DefaultReadingFont, Size: 24, LineHeight: 29, Weight: Semibold}
 	// ArticleHeading3 is a third-level heading inside a reading view's body.
-	ArticleHeading3 = TextStyle{Size: 18.5, LineHeight: 23, Weight: Semibold}
+	ArticleHeading3 = TextStyle{Family: DefaultReadingFont, Size: 18.5, LineHeight: 23, Weight: Semibold}
 	// ArticleHeading4 is a fourth-level heading inside a reading view's body:
 	// at the stylesheet's 1 em it draws at the body's own size.
-	ArticleHeading4 = TextStyle{Size: 16, LineHeight: 21, Weight: Semibold}
+	ArticleHeading4 = TextStyle{Family: DefaultReadingFont, Size: 16, LineHeight: 21, Weight: Semibold}
 	// ArticleHeading5 is a fifth-level heading inside a reading view's body,
 	// under the body's size as the stylesheet's 0.83 em asks.
-	ArticleHeading5 = TextStyle{Size: 13.5, LineHeight: 18, Weight: Semibold}
+	ArticleHeading5 = TextStyle{Family: DefaultReadingFont, Size: 13.5, LineHeight: 18, Weight: Semibold}
 	// ArticleHeading6 is a sixth-level heading inside a reading view's body:
 	// the smallest level, held at the type scale's 11 pt floor.
-	ArticleHeading6 = TextStyle{Size: 11, LineHeight: 15.5, Weight: Semibold}
+	ArticleHeading6 = TextStyle{Family: DefaultReadingFont, Size: 11, LineHeight: 15.5, Weight: Semibold}
 	// ArticleBody is long-form reading copy: the body's own 1 em size on the
 	// stylesheet's 1.6 leading, so a long article reads loosely.
-	ArticleBody = TextStyle{Size: 16, LineHeight: 25.5, Weight: Regular}
+	ArticleBody = TextStyle{Family: DefaultReadingFont, Size: 16, LineHeight: 25.5, Weight: Regular}
 	// ArticleQuote is a pull quote in a reading view's body, at the body's size.
-	ArticleQuote = TextStyle{Size: 16, LineHeight: 25.5, Weight: Regular}
+	ArticleQuote = TextStyle{Family: DefaultReadingFont, Size: 16, LineHeight: 25.5, Weight: Regular}
 	// ArticleCode is a code block in a reading view's body, a notch under the
 	// body in the mono face.
 	ArticleCode = TextStyle{Family: MonoFont, Size: 15, LineHeight: 21.5, Weight: Regular}
@@ -215,23 +216,30 @@ const (
 // half point the reader lays out with, and no heading under the type scale's
 // 11 pt floor, so the smallest levels stay legible at the smallest step.
 func articleRung(body float32) ArticleType {
+	return articleRungFor(body, DefaultReadingFont)
+}
+
+// articleRungFor builds the same page with family on every reading role. Code
+// stays in the monospace face: a reader's chosen prose face never changes a
+// code block or a path.
+func articleRungFor(body float32, family string) ArticleType {
 	heading := func(em, lead float32) TextStyle {
 		size := articleEm(body, em)
-		return TextStyle{Size: size, LineHeight: roundHalf(size * lead), Weight: Semibold}
+		return TextStyle{Family: family, Size: size, LineHeight: roundHalf(size * lead), Weight: Semibold}
 	}
 	titleSize := articleEm(body, articleTitleEm)
 	bodySize := roundHalf(body)
 	codeSize := articleEm(body, articleCodeEm)
 	return ArticleType{
-		Title:      TextStyle{Size: titleSize, LineHeight: roundHalf(titleSize * 1.15), Weight: Semibold, Tracking: -0.2},
+		Title:      TextStyle{Family: family, Size: titleSize, LineHeight: roundHalf(titleSize * 1.15), Weight: Semibold, Tracking: -0.2},
 		Heading1:   heading(articleH1Em, 1.15),
 		Heading2:   heading(articleH2Em, 1.2),
 		Heading3:   heading(articleH3Em, 1.25),
 		Heading4:   heading(articleH4Em, 1.3),
 		Heading5:   heading(articleH5Em, 1.35),
 		Heading6:   heading(articleH6Em, 1.4),
-		Body:       TextStyle{Size: bodySize, LineHeight: roundHalf(bodySize * articleBodyLead), Weight: Regular},
-		Quote:      TextStyle{Size: bodySize, LineHeight: roundHalf(bodySize * articleBodyLead), Weight: Regular},
+		Body:       TextStyle{Family: family, Size: bodySize, LineHeight: roundHalf(bodySize * articleBodyLead), Weight: Regular},
+		Quote:      TextStyle{Family: family, Size: bodySize, LineHeight: roundHalf(bodySize * articleBodyLead), Weight: Regular},
 		Code:       TextStyle{Family: MonoFont, Size: codeSize, LineHeight: roundHalf(codeSize * 1.4286), Weight: Regular},
 		BlockGap:   roundHalf(bodySize * articleGapEm),
 		HeadingGap: roundHalf(bodySize * articleLeadEm),
@@ -276,6 +284,21 @@ func articleSizes() []float32 {
 // one, so the reading view always has a whole scale to draw with.
 func ArticleTypeForSize(size float32) ArticleType {
 	return articleTypes[articleStep(size)]
+}
+
+// ArticleTypeForSizeWithFamily returns the scale of the offered body size
+// nearest size with family on every reading role. An empty family takes the
+// default reading chain; code keeps MonoFont. The reading view passes the
+// chain built from the reader's saved Reading font setting.
+func ArticleTypeForSizeWithFamily(size float32, family string) ArticleType {
+	if family == "" {
+		family = DefaultReadingFont
+	}
+	step := articleStep(size)
+	if articleTypes[step].Body.Family == family {
+		return articleTypes[step]
+	}
+	return articleRungFor(articleTypes[step].Body.Size, family)
 }
 
 // NormalizeArticleSize turns a stored body size into the offered rung nearest

@@ -44,6 +44,12 @@ const (
 	settingsStepperStep  float32 = 26
 	settingsGlyph        float32 = 16
 
+	// The Reading pane's controls: the font trigger and the fixed parts of its
+	// searchable font dialog.
+	settingsFontTriggerWidth float32 = 240
+	settingsFontDialogWidth  float32 = 380
+	settingsFontListHeight   float32 = 220
+
 	// The rest of the board's control geometry. These are the native
 	// controls' own metrics (board B1), not spacing between blocks, so they
 	// are named here rather than derived from the layout ladder: a
@@ -69,7 +75,7 @@ var (
 	settingsIconPlus   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>`))
 )
 
-// settingsPane is one of the window's four panes.
+// settingsPane is one of the window's five panes.
 type settingsPane int
 
 const (
@@ -77,9 +83,10 @@ const (
 	settingsBackups
 	settingsNotifications
 	settingsAPI
+	settingsReading
 )
 
-var settingsPaneNames = [...]string{"General", "Backups", "Notifications", "API"}
+var settingsPaneNames = [...]string{"General", "Backups", "Notifications", "API", "Reading"}
 
 // title is the pane's name, which the window title follows.
 func (p settingsPane) title() string {
@@ -100,6 +107,8 @@ func (p settingsPane) titleIn(locale string) string {
 			return "通知"
 		case settingsAPI:
 			return "API"
+		case settingsReading:
+			return "阅读"
 		default:
 			return "通用"
 		}
@@ -138,6 +147,11 @@ type settingsWindow struct {
 	// revealAIKeys remembers which AI provider keys are shown in clear. It is
 	// never persisted.
 	revealAIKeys map[core.AIProviderID]bool
+	// fontPickerOpen drives the Reading pane's font dialog; fontQuery is its
+	// search text and fontPick the row waiting for "Use font". None persist.
+	fontPickerOpen bool
+	fontQuery      string
+	fontPick       string
 }
 
 // refreshChoices are the refresh intervals the popup offers, in minutes. Zero
@@ -339,6 +353,10 @@ type settingsWords struct {
 	notificationsDenied, openSystemSettings, helperPrefix                        string
 	aiProvider, aiProviderHelper, aiActiveBadge                                  string
 	aiKeyHelper, aiKeyMissing, revealAIKey, hideAIKey                            string
+	readingFont, readingFontDefault, readingFontChoose, readingFontReset         string
+	readingFontHelper, readingFontPreview, readingFontSample                     string
+	readingFontDialogTitle, readingFontSearch, readingFontCancel, readingFontUse string
+	readingFontNoMatches, readingFontNote                                        string
 }
 
 // settingsCopy returns the Settings window's words in locale.
@@ -373,6 +391,15 @@ func settingsCopy(locale string) settingsWords {
 			aiProvider: "当前 AI 来源", aiProviderHelper: "所有 AI 请求都发往选中的来源。", aiActiveBadge: "使用中",
 			aiKeyHelper: "仅保存在这台 Mac 上，不会同步或写入日志。", aiKeyMissing: "尚未填写 API 密钥。",
 			revealAIKey: "显示 AI 密钥", hideAIKey: "隐藏 AI 密钥",
+			readingFont: "阅读字体", readingFontDefault: "默认（Geist + 中文回落）",
+			readingFontChoose: "选择字体…", readingFontReset: "恢复默认",
+			readingFontHelper:      "默认用 Geist 显示英文；中文优先霞鹜文楷、更纱黑体，都没装时用系统字体。",
+			readingFontPreview:     "预览",
+			readingFontSample:      "The quiet reader keeps a small, careful shelf of things worth returning to.\n中文会先找霞鹜文楷，再找更纱黑体，最后才用系统自带的字体。",
+			readingFontDialogTitle: "选择阅读字体", readingFontSearch: "搜索字体",
+			readingFontCancel: "取消", readingFontUse: "使用此字体",
+			readingFontNoMatches: "没有匹配的字体",
+			readingFontNote:      "只影响 RSS 与稍后读的阅读正文；界面与代码字体保持不变。",
 		}
 	}
 	return settingsWords{
@@ -404,6 +431,15 @@ func settingsCopy(locale string) settingsWords {
 		aiProvider: "Active AI provider", aiProviderHelper: "Every AI request goes to the selected source.", aiActiveBadge: "Active",
 		aiKeyHelper: "Stored on this Mac only. Never synced or logged.", aiKeyMissing: "No API key saved yet.",
 		revealAIKey: "Reveal AI key", hideAIKey: "Hide AI key",
+		readingFont: "Reading font", readingFontDefault: "Default (Geist + Chinese fallback)",
+		readingFontChoose: "Choose font…", readingFontReset: "Reset to default",
+		readingFontHelper:      "Uses Geist for English; Chinese prefers LXGW WenKai, then Sarasa UI SC, falling back to the system font.",
+		readingFontPreview:     "Preview",
+		readingFontSample:      "The quiet reader keeps a small, careful shelf of things worth returning to.\n中文会先找霞鹜文楷，再找更纱黑体，最后才用系统自带的字体。",
+		readingFontDialogTitle: "Choose reading font", readingFontSearch: "Search fonts",
+		readingFontCancel: "Cancel", readingFontUse: "Use font",
+		readingFontNoMatches: "No matching fonts",
+		readingFontNote:      "Applies to RSS and Read Later reading text only; interface and code fonts stay unchanged.",
 	}
 }
 
@@ -560,12 +596,15 @@ func (w *Window) settingsView(c *ui.Context) {
 					w.notificationsPane(c, tokens, settings)
 				case settingsAPI:
 					w.apiPane(c, tokens, settings)
+				case settingsReading:
+					w.readingPane(c, tokens, settings)
 				default:
 					w.generalPane(c, tokens, settings)
 				}
 			})
 		})
 	})
+	w.fontPickerDialog(c, tokens)
 }
 
 // settingsTitleBar draws the 52 pt bar under the window controls: the active
@@ -654,6 +693,181 @@ func (w *Window) settingsSectionHeader(c *ui.Context, t mui.Tokens, text string)
 // settingsDivider is the 1 pt rule between groups, as wide as the form.
 func (w *Window) settingsDivider(c *ui.Context, t mui.Tokens) {
 	ui.Box(c).Height(mui.Hairline).FillWidth().Background(t.BorderSoft).MarginY(mui.Space(1))
+}
+
+// readingFontChoices lists the installed system families offered in the
+// Reading pane. Tests replace it so the picker's search and selection do not
+// depend on the fonts installed on the test machine.
+var readingFontChoices = mui.ReadingFontChoices
+
+// fontDisplayLabel is the Reading font row's current value: the default label
+// while nothing is chosen, otherwise the chosen family name.
+func fontDisplayLabel(selected string, words settingsWords) string {
+	if strings.TrimSpace(selected) == "" {
+		return words.readingFontDefault
+	}
+	return strings.TrimSpace(selected)
+}
+
+// readingPane holds the reading font choice, its preview, and the explanation
+// of what the choice affects. The choice stays in local settings and never
+// touches the sync file.
+func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
+	words := settingsCopy(c.Locale())
+	selected := strings.TrimSpace(settings.ReadingFont)
+	label := fontDisplayLabel(selected, words)
+	family := mui.ReadingFontFamily(selected)
+
+	w.settingsRow(c, t, words.readingFont, func() {
+		trigger := ui.ButtonBase(c.Key("settings-font-select")).Width(settingsFontTriggerWidth).Height(settingsControlH).
+			PaddingX(mui.Space(2)).Justify(ui.SpaceBetween).AlignItems(ui.Center).Label(label).
+			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
+			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Cursor(ui.CursorPointer)
+		trigger.Children(func() {
+			mui.Control.Apply(ui.Text(c, label)).TextColor(t.Text).SingleLine().Shrink(1)
+			ui.Icon(c, mui.IconChevronDown).Size(12, 12).TextColor(t.Muted)
+		})
+		trigger.Draw(func(p *ui.Painter, r ui.Rect) {
+			if face, ok := buttonPressFace(trigger, t); ok {
+				p.Fill(ui.Rect{X: r.X - 1, Y: r.Y - 1, W: r.W + 2, H: r.H + 2}, face, mui.RadiusControl)
+			}
+		})
+		if trigger.Clicked() {
+			w.openFontPicker(selected)
+		}
+		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
+			w.settingsButton(c, t, "settings-font-choose", words.readingFontChoose, nil, settingsButtonSecondary, true, "", func() {
+				w.openFontPicker(selected)
+			})
+			w.settingsButton(c, t, "settings-font-reset", words.readingFontReset, nil, settingsButtonSecondary, selected != "", "", func() {
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.ReadingFont == "" {
+						return false
+					}
+					s.ReadingFont = ""
+					return true
+				})
+			})
+		})
+		w.settingsHelper(c, t, words.readingFontHelper, false)
+	})
+
+	ui.Column(c).Key("settings-font-preview").FillWidth().Border(mui.Hairline, t.BorderSoft).
+		Radius(mui.RadiusNotice).Background(t.Surface).Padding(mui.Space(3)).Gap(mui.Space(1)).Children(func() {
+		mui.Secondary.Apply(ui.Text(c, words.readingFontPreview)).FontWeight(int(mui.Semibold)).TextColor(t.Muted).SingleLine()
+		preview := mui.TextStyle{Family: family, Size: 13, LineHeight: 21, Weight: mui.Regular}
+		preview.Apply(ui.Text(c, words.readingFontSample)).TextColor(t.Text).Wrap().FillWidth()
+	})
+	w.settingsHelper(c, t, words.readingFontNote, false)
+}
+
+// openFontPicker opens the searchable font dialog with the saved family chosen.
+func (w *Window) openFontPicker(selected string) {
+	w.settingsWindow.fontPickerOpen = true
+	w.settingsWindow.fontQuery = ""
+	w.settingsWindow.fontPick = strings.TrimSpace(selected)
+	w.refreshSettingsWindow()
+}
+
+// applyFontPicker saves the row chosen in the dialog and closes it. Choosing
+// the default row clears the local setting so the built-in chain leads again.
+func (w *Window) applyFontPicker() {
+	pick := strings.TrimSpace(w.settingsWindow.fontPick)
+	w.settingsWindow.fontPickerOpen = false
+	w.saveSettings(func(s *core.Settings) bool {
+		if s.ReadingFont == pick {
+			return false
+		}
+		s.ReadingFont = pick
+		return true
+	})
+}
+
+// fontPickerDialog builds the searchable font chooser above the Settings
+// window. The list shows the default chain first, then installed system
+// families matching the query, and keeps the saved family visible even when
+// it is no longer installed so the reader can switch away from it.
+func (w *Window) fontPickerDialog(c *ui.Context, t mui.Tokens) {
+	if !w.settingsWindow.fontPickerOpen {
+		return
+	}
+	words := settingsCopy(c.Locale())
+	ui.DialogBase(c, &w.settingsWindow.fontPickerOpen, func(backdrop, panel ui.Element) {
+		backdrop.Background(t.ModalScrim)
+		panel.Width(settingsFontDialogWidth).Padding(mui.Space(4)).Gap(mui.Space(2)).
+			Radius(mui.RadiusWindow).Background(t.Surface).Border(mui.Hairline, t.Border).
+			Shadow(0, mui.ElevationModalOffsetY, mui.ElevationModalBlur, mui.ElevationModalSpread, t.ModalShadow).
+			Role(ui.RoleDialog).Label(words.readingFontDialogTitle)
+
+		mui.SectionHeader.Apply(ui.Text(c, words.readingFontDialogTitle)).TextColor(t.Text).SingleLine()
+		field := ui.TextInput(c.Key("settings-font-search"), &w.settingsWindow.fontQuery).
+			FillWidth().Height(settingsControlH).PaddingX(mui.Space(2)).
+			Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+			TextColor(t.Text).Label(words.readingFontSearch).Placeholder(words.readingFontSearch).PlaceholderColor(t.Muted).AutoFocus().
+			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		mui.Control.Apply(field)
+
+		query := strings.ToLower(strings.TrimSpace(w.settingsWindow.fontQuery))
+		matches := func(name string) bool {
+			return query == "" || strings.Contains(strings.ToLower(name), query)
+		}
+		choices := make([]settingsChoice, 0, 16)
+		if matches(words.readingFontDefault) {
+			choices = append(choices, settingsChoice{value: "", label: words.readingFontDefault})
+		}
+		seen := map[string]bool{}
+		for _, name := range readingFontChoices() {
+			name = strings.TrimSpace(name)
+			if name == "" || seen[name] || !matches(name) {
+				continue
+			}
+			seen[name] = true
+			choices = append(choices, settingsChoice{value: name, label: name})
+		}
+		if pick := strings.TrimSpace(w.settingsWindow.fontPick); pick != "" && !seen[pick] && matches(pick) {
+			choices = append(choices, settingsChoice{value: pick, label: pick})
+		}
+
+		if len(choices) == 0 {
+			mui.Secondary.Apply(ui.Text(c, words.readingFontNoMatches)).TextColor(t.Muted).SingleLine()
+		} else {
+			ui.Scroll(c).Height(settingsFontListHeight).Shrink(1).FillWidth().Children(func() {
+				ui.Column(c).FillWidth().Gap(2).Children(func() {
+					for i, choice := range choices {
+						choice := choice
+						row := ui.ButtonBase(c.Key(fmt.Sprintf("settings-font-option-%d", i))).
+							Height(settingsControlH).FillWidth().PaddingX(settingsSegmentPadX).
+							Radius(mui.RadiusControl).Justify(ui.Start).AlignItems(ui.Center).
+							Label(choice.label).Cursor(ui.CursorPointer)
+						switch {
+						case choice.value == w.settingsWindow.fontPick:
+							row.Background(t.AccentSoft)
+						case row.Hovered():
+							row.Background(t.SurfaceAlt)
+						}
+						row.Children(func() {
+							color := t.Text
+							if choice.value == w.settingsWindow.fontPick {
+								color = t.Accent
+							}
+							mui.Control.Apply(ui.Text(c, choice.label)).TextColor(color).SingleLine()
+						})
+						if row.Clicked() {
+							w.settingsWindow.fontPick = choice.value
+						}
+					}
+				})
+			})
+		}
+
+		ui.Row(c).FillWidth().Justify(ui.End).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
+			w.settingsButton(c, t, "settings-font-cancel", words.readingFontCancel, nil, settingsButtonSecondary, true, "", func() {
+				w.settingsWindow.fontPickerOpen = false
+				w.refreshSettingsWindow()
+			})
+			w.settingsButton(c, t, "settings-font-use", words.readingFontUse, nil, settingsButtonSecondary, true, "", w.applyFontPicker)
+		})
+	})
 }
 
 // generalPane holds the refresh schedule, the grid, the language, the

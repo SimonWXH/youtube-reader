@@ -1435,3 +1435,87 @@ func containsString(values []string, want string) bool {
 	}
 	return false
 }
+
+// TestSettingsReadingFontPickerPersists drives the Reading pane's font dialog:
+// the system list is filtered by the search field, the chosen family is saved
+// to local settings and shown in the pane, and Reset to default clears it.
+func TestSettingsReadingFontPickerPersists(t *testing.T) {
+	previousChoices := readingFontChoices
+	readingFontChoices = func() []string { return []string{"PingFang SC", "Songti SC", "Helvetica Neue"} }
+	t.Cleanup(func() { readingFontChoices = previousChoices })
+
+	a := settingsTestApp(t)
+	_, tt := settingsTester(t, a, settingsReading)
+	if !tt.HasText("Reading font") || !tt.HasText("Default (Geist + Chinese fallback)") {
+		t.Fatal("the Reading pane does not show the default reading font")
+	}
+
+	if err := tt.Click("Choose font…"); err != nil {
+		t.Fatalf("opening the font dialog: %v", err)
+	}
+	tt.Frame()
+	if !tt.HasText("Choose reading font") {
+		t.Fatal("the font dialog did not open")
+	}
+	clickField(t, tt, "Search fonts")
+	tt.Type("Song")
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Songti SC"); !ok {
+		t.Fatal("searching Song did not keep Songti SC in the font list")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "PingFang SC"); ok {
+		t.Fatal("searching Song still shows PingFang SC")
+	}
+	if err := tt.Click("Songti SC"); err != nil {
+		t.Fatalf("choosing Songti SC: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Use font"); err != nil {
+		t.Fatalf("confirming the font: %v", err)
+	}
+	tt.Frame()
+	if got := loadSettingsFile(t, a.Dir).ReadingFont; got != "Songti SC" {
+		t.Fatalf("reading font saved as %q, want Songti SC", got)
+	}
+	if !tt.HasText("Songti SC") {
+		t.Fatal("the Reading pane does not show the chosen font")
+	}
+
+	if err := tt.Click("Reset to default"); err != nil {
+		t.Fatalf("resetting the font: %v", err)
+	}
+	tt.Frame()
+	if got := loadSettingsFile(t, a.Dir).ReadingFont; got != "" {
+		t.Fatalf("reading font after reset = %q, want empty", got)
+	}
+	if !tt.HasText("Default (Geist + Chinese fallback)") {
+		t.Fatal("the Reading pane did not return to the default label")
+	}
+}
+
+// TestSettingsReadingFontCancelKeepsOldChoice checks that closing the dialog
+// without confirming leaves the saved reading font unchanged.
+func TestSettingsReadingFontCancelKeepsOldChoice(t *testing.T) {
+	previousChoices := readingFontChoices
+	readingFontChoices = func() []string { return []string{"Songti SC"} }
+	t.Cleanup(func() { readingFontChoices = previousChoices })
+
+	a := settingsTestApp(t)
+	a.Settings.ReadingFont = "Songti SC"
+	_, tt := settingsTester(t, a, settingsReading)
+	if err := tt.Click("Choose font…"); err != nil {
+		t.Fatalf("opening the font dialog: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Default (Geist + Chinese fallback)"); err != nil {
+		t.Fatalf("choosing the default row: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("Cancel"); err != nil {
+		t.Fatalf("cancelling the font dialog: %v", err)
+	}
+	tt.Frame()
+	if got := a.Settings.ReadingFont; got != "Songti SC" {
+		t.Fatalf("cancelling changed the in-memory reading font to %q", got)
+	}
+}
