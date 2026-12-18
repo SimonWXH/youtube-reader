@@ -19,7 +19,7 @@
 
 1. **信息架构与导航骨架**：
    - Compact (`< 600dp`) 单栏布局，底部采用四项悬浮胶囊底栏（`FloatingPillSurface` 内 `Row`，高度 `64dp`，距屏幕左右各 `16dp`、底部手势区上方 `10dp`），顶级 destination 为 `Videos`、`RSS`、`Read Later`、`WeRead`；底栏顺序与显隐可在设置页「自定义底栏」中调整（至少保留 1 项可见，默认四项全显、顺序即上述顺序），长按拖动排序并带触感反馈。
-   - 设置入口不再是底栏标签：`Videos`、`RSS`、`Read Later`、`WeRead` 四个主页面顶栏右上角均放置齿轮 `IconButton`，打开全屏 `Settings` 页（顶栏带返回箭头，隐藏底栏）；`WeRead` 本阶段为标准空状态占位页，`Read Later` 已接入完整列表、正文阅读与划线（顶栏另有添加链接、刷新、来源/星标筛选胶囊、搜索框与来源卡片）。
+   - 设置入口不再是底栏标签：`Videos`、`RSS`、`Read Later`、`WeRead` 四个主页面顶栏右上角均放置齿轮 `IconButton`，打开全屏 `Settings` 页（顶栏带返回箭头，隐藏底栏）；`Read Later` 已接入完整列表、正文阅读与划线（顶栏另有添加链接、刷新、来源/星标筛选胶囊、搜索框与来源卡片）；`WeRead` 已接入四标签（`今日` / `回顾` / `书架` / `统计`）与网页版 Cookie 登录同步，`统计` 提供周 / 月 / 年 / 全部范围的每日柱状图、阅读时长 Top 3 与分类偏好，`书架` 的书籍详情包含划线、笔记、热门划线、书评与本地笔记。
    - 频道树与订阅源分组（替代桌面端侧栏）通过 `ModalBottomSheet` 呈现，顶部带 `32dp × 4dp` 拖拽手柄与 `+ Add` 入口（遵循 Material 3 Expressive 1.5.0 Bottom Sheet 规范）。
 2. **每屏组件族与混合密度**：
    - **Videos 时间线（Screen 1A）**：`TopAppBar`（含收藏、频道/分组抽屉、刷新、设置齿轮）+ `FilterChip` 分组条（`Unwatched` 置于芯片条首位，**禁止**内嵌进搜索胶囊）+ 搜索框 + 可选配额/状态内联横幅 + **默认双列 `LazyVerticalGrid(GridCells.Fixed(2))` 视频卡**（`16dp` 圆角、16:9 缩略图带时长角标、频道头像 `20dp`、未看蓝点、2 行标题截断、频道名省略而相对时间永不截断），内容边距 `16dp`、列间距与行间距 `12dp`。Shorts 必须过滤。
@@ -113,6 +113,7 @@
 ### 3.1 排版体系（M3E 30 槽位 + `ui/typography.go` 映射）
 
 - **字体族**：Android 系统默认 `FontFamily.SansSerif`（Roboto + 系统 Noto Sans CJK SC，不加载第三方展示字体），代码与文件路径使用 `FontFamily.Monospace`（对应 `ui/typography.go` `SFFont` / `MonoFont`）。
+- **自定义阅读字体**：设置页通过系统文件夹选择器（SAF `OpenDocumentTree`）让用户一次性授权 `Download/Fonts/`，持久保存文件夹授权；字体文件（`.ttf` / `.otf`）复制到应用私有目录后注入文章 WebView 的 `@font-face`，与内置 Geist 默认字体、中文回落和正文两端对齐设置兼容，授权丢失时可重新读取或重新授权。
 - **单位与字重硬约束**：
   - 所有字号与行高必须使用 **`sp`**（禁止 `dp` 或固定 `px`），确保响应系统字体缩放（遵循 Android Accessibility 字体缩放规范）。
   - 字重仅限 **`Normal (400)` / `Medium (500)` / `SemiBold (600)`**，禁止 `Light (300)` 或 `Thin (100)`（依据 `ui/typography.go` L12–14）。
@@ -275,7 +276,7 @@
 | **自定义底栏** | `Customize bottom bar` / `Shown` / `Hidden` / `At least one tab must stay visible.` / `Tap a tab to show or hide it. Long-press and drag to reorder.` | `自定义底栏` / `显示` / `隐藏` / `至少保留一个可见标签。` / `点按标签可显示或隐藏。长按并拖动可调整顺序。` | `BottomBarCustomizeScreen` |
 | **稍后读** | `Read Later` / `All` / `Starred` / `Raindrop` / `RSS` / `Manual` / `Highlights` / `Add link` / `Import file` / `Search titles, sites, or URLs` / `Cached offline` | `稍后读` / `全部` / `星标` / `Raindrop` / `RSS` / `手动` / `划线` / `添加链接` / `导入文件` / `搜索标题、网站或链接` / `已缓存正文` | `ReadLaterScreen` |
 | **正文刻度条与划线** | `Article outline` / `Progress and highlights` / `Highlights & Notes` / `Highlight` / `Add note` / `Edit note` / `Jump` / `Delete` / `Synced` | `文章大纲` / `进度与划线` / `划线与笔记` / `划线` / `记笔记` / `编辑笔记` / `跳转` / `删除` / `已同步` | `ReadingTickRails`、`WebHighlighter`、`HighlightsSheet` |
-| **占位页（微信读书）** | `WeRead is coming soon` / `The WeRead dashboard will appear here in a later update.` | `微信读书即将上线` / `微信读书页面将在后续版本中提供。` | `PlaceholderScreen` |
+| **微信读书** | `Today` / `Review` / `Shelf` / `Stats` / `Sync` / `Log in with web cookie` | `今日` / `回顾` / `书架` / `统计` / `同步` / `网页版 Cookie 登录` | `WereadScreen`、`workspace_weread_ui.go` |
 | **频道抽屉** | `Channels & Groups` / `All Unwatched` / `Favorites` / `Add` | `频道与分组` / `全部未看` / `收藏夹` / `添加` | `prototype.html` |
 | **搜索与筛选** | `Search videos or channels…` / `Unwatched` / `All Channels` | `搜索视频或频道…` / `仅未看` / `全部频道` | `prototype.html` |
 | **Smart Feeds** | `Today` / `All Unread` / `Starred` | `今日` / `全部未读` / `星标` | `prototype.html` |

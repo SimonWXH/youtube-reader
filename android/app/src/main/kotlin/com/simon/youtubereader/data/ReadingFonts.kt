@@ -2,6 +2,7 @@ package com.simon.youtubereader.data
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.io.File
@@ -68,6 +69,83 @@ class ReadingFontStore(context: Context) {
      * downloaded from a release archive works, and files over [MAX_FONT_BYTES]
      * or unreadable ones are skipped.
      */
+    /**
+     * Keeps read access to the folder the reader picked, so a later rescan
+     * still works without opening the system picker again. Returns false when
+     * the provider cannot persist the grant; the caller can still import once.
+     */
+    fun rememberFolder(treeUri: Uri, resolver: ContentResolver): Boolean {
+        val label = folderLabel(treeUri, resolver)
+        val stored = try {
+            resolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (stored) {
+            prefs.edit()
+                .putString(KEY_FOLDER_URI, treeUri.toString())
+                .putString(KEY_FOLDER_LABEL, label)
+                .apply()
+        }
+        return stored
+    }
+
+    fun rememberedFolderUri(): Uri? {
+        val value = prefs.getString(KEY_FOLDER_URI, "").orEmpty()
+        if (value.isEmpty()) return null
+        return try {
+            Uri.parse(value)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun rememberedFolderLabel(): String = prefs.getString(KEY_FOLDER_LABEL, "").orEmpty()
+
+    fun hasRememberedFolderAccess(resolver: ContentResolver): Boolean {
+        val uri = rememberedFolderUri() ?: return false
+        return resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+    }
+
+    fun forgetRememberedFolder(resolver: ContentResolver) {
+        rememberedFolderUri()?.let { uri ->
+            try {
+                resolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) {
+                // A grant that is already gone needs no release.
+            }
+        }
+        prefs.edit().remove(KEY_FOLDER_URI).remove(KEY_FOLDER_LABEL).apply()
+    }
+
+    private fun folderLabel(treeUri: Uri, resolver: ContentResolver): String {
+        try {
+            val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
+            resolver.query(
+                docUri,
+                arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val name = cursor.getString(0)
+                    if (!name.isNullOrBlank()) return name
+                }
+            }
+        } catch (_: Exception) {
+            // Fall back to the tree id below.
+        }
+        val raw = try {
+            DocumentsContract.getTreeDocumentId(treeUri)
+        } catch (_: Exception) {
+            treeUri.lastPathSegment.orEmpty()
+        }
+        return folderLabelFromTreeId(raw)
+    }
+
     fun importFolder(treeUri: Uri, resolver: ContentResolver): FontImportResult {
         val rootId = try {
             DocumentsContract.getTreeDocumentId(treeUri)
@@ -182,6 +260,8 @@ class ReadingFontStore(context: Context) {
         private const val MAX_DEPTH = 3
         private const val PREFS = "reading_font"
         private const val KEY_SELECTED = "selected_font"
+        private const val KEY_FOLDER_URI = "font_folder_uri"
+        private const val KEY_FOLDER_LABEL = "font_folder_label"
 
         /** True for a file name the reading view can hand to Android's font engine. */
         fun isFontFile(name: String): Boolean {
@@ -191,5 +271,9 @@ class ReadingFontStore(context: Context) {
 
         private fun isSafeId(id: String): Boolean =
             id.isNotEmpty() && id == File(id).name && !id.startsWith(".") && isFontFile(id)
+
+        /** The short folder name shown after a tree grant, from `primary:Download/Fonts`. */
+        internal fun folderLabelFromTreeId(raw: String): String =
+            raw.substringAfterLast(':').substringAfterLast('/').ifEmpty { raw }
     }
 }

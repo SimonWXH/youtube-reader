@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -93,19 +94,55 @@ fun SettingsScreen(
     var importedFonts by remember { mutableStateOf(fontStore.importedFonts()) }
     var selectedFontId by remember { mutableStateOf(fontStore.selectedId()) }
     var fontImportStatus by remember { mutableStateOf<FontImportSummary?>(null) }
+    var rememberedFolderLabel by remember { mutableStateOf(fontStore.rememberedFolderLabel()) }
+    fun refreshImportedFonts() {
+        importedFonts = fontStore.importedFonts()
+        val current = selectedFontId
+        if (current.isNotEmpty() && importedFonts.none { it.id == current }) {
+            selectedFontId = ""
+            fontStore.setSelected("")
+        }
+    }
+    fun scanRememberedFolder() {
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val uri = fontStore.rememberedFolderUri()
+                if (uri == null || !fontStore.hasRememberedFolderAccess(context.contentResolver)) {
+                    null
+                } else {
+                    fontStore.importFolder(uri, context.contentResolver)
+                }
+            }
+            if (outcome == null) {
+                fontImportStatus = FontImportSummary(0, 0, rescanFailed = true)
+            } else {
+                refreshImportedFonts()
+                fontImportStatus = FontImportSummary(outcome.imported, outcome.skipped)
+            }
+        }
+    }
     val fontFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    fontStore.importFolder(uri, context.contentResolver)
+                val snapshot = withContext(Dispatchers.IO) {
+                    // A newly chosen folder replaces the remembered grant instead
+                    // of accumulating stale folder permissions in the system.
+                    fontStore.forgetRememberedFolder(context.contentResolver)
+                    val result = fontStore.importFolder(uri, context.contentResolver)
+                    val remembered = fontStore.rememberFolder(uri, context.contentResolver)
+                    FontFolderScan(
+                        result = result,
+                        remembered = remembered,
+                        label = if (remembered) fontStore.rememberedFolderLabel() else "",
+                    )
                 }
-                importedFonts = fontStore.importedFonts()
-                val current = selectedFontId
-                if (current.isNotEmpty() && importedFonts.none { it.id == current }) {
-                    selectedFontId = ""
-                    fontStore.setSelected("")
-                }
-                fontImportStatus = FontImportSummary(result.imported, result.skipped)
+                refreshImportedFonts()
+                rememberedFolderLabel = snapshot.label
+                fontImportStatus = FontImportSummary(
+                    imported = snapshot.result.imported,
+                    skipped = snapshot.result.skipped,
+                    rememberFailed = !snapshot.remembered,
+                )
             }
         }
     }
@@ -377,6 +414,41 @@ fun SettingsScreen(
                     ) {
                         Text(stringResource(R.string.settings_font_import))
                     }
+                    if (rememberedFolderLabel.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.settings_font_remembered, rememberedFolderLabel),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            OutlinedButton(
+                                onClick = { scanRememberedFolder() },
+                                modifier = Modifier.height(48.dp),
+                            ) {
+                                Text(stringResource(R.string.settings_font_rescan))
+                            }
+                            TextButton(
+                                onClick = {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            fontStore.forgetRememberedFolder(context.contentResolver)
+                                        }
+                                        rememberedFolderLabel = ""
+                                        fontImportStatus = null
+                                    }
+                                },
+                                modifier = Modifier.height(48.dp),
+                            ) {
+                                Text(stringResource(R.string.settings_font_forget))
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(
                         stringResource(R.string.settings_font_helper),
@@ -385,7 +457,12 @@ fun SettingsScreen(
                     )
                     fontImportStatus?.let { status ->
                         Spacer(Modifier.height(6.dp))
+                        val failed = status.rememberFailed || status.rescanFailed
                         val message = when {
+                            status.rememberFailed ->
+                                stringResource(R.string.settings_font_remember_failed)
+                            status.rescanFailed ->
+                                stringResource(R.string.settings_font_rescan_failed)
                             status.imported == 0 && status.skipped == 0 ->
                                 stringResource(R.string.settings_font_import_none)
                             status.imported == 0 ->
@@ -401,7 +478,11 @@ fun SettingsScreen(
                         Text(
                             message,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (failed) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         )
                     }
                 }
@@ -443,7 +524,18 @@ fun SettingsScreen(
     }
 }
 
-private data class FontImportSummary(val imported: Int, val skipped: Int)
+private data class FontImportSummary(
+    val imported: Int,
+    val skipped: Int,
+    val rememberFailed: Boolean = false,
+    val rescanFailed: Boolean = false,
+)
+
+private data class FontFolderScan(
+    val result: com.simon.youtubereader.data.FontImportResult,
+    val remembered: Boolean,
+    val label: String,
+)
 
 @Composable
 private fun FontChoiceRow(

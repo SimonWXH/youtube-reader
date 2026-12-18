@@ -1,0 +1,584 @@
+package com.simon.youtubereader.ui.weread
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.simon.youtubereader.R
+import com.simon.youtubereader.data.WereadErrorKind
+import com.simon.youtubereader.data.WereadPopularResult
+import com.simon.youtubereader.data.WereadRepository
+import com.simon.youtubereader.data.WereadSyncResult
+import com.simon.youtubereader.ui.StatePane
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val TAB_TODAY = "today"
+private const val TAB_REVIEW = "review"
+private const val TAB_SHELF = "shelf"
+private const val TAB_STATS = "stats"
+private const val AUTO_SYNC_MS = 15L * 60L * 1000L
+
+private data class WereadNotice(val message: String, val isError: Boolean)
+
+/**
+ * The WeRead destination: four tabs (Today, Review, Shelf with book detail,
+ * Stats) on the approved 390x844 M3E layout, with web-cookie login and local
+ * caching. The cookie is only held in memory while typing and never placed in
+ * saved instance state.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WereadScreen(
+    repository: WereadRepository,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    var snapshot by remember { mutableStateOf(repository.loadSnapshot()) }
+    var syncing by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<WereadNotice?>(null) }
+    var showLogin by rememberSaveable { mutableStateOf(false) }
+    var cookieInput by remember { mutableStateOf("") }
+    var showCookie by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf<WereadErrorKind?>(null) }
+    var tab by rememberSaveable { mutableStateOf(TAB_TODAY) }
+    var detailBookId by rememberSaveable { mutableStateOf<String?>(null) }
+    var popularLoadingFor by remember { mutableStateOf<String?>(null) }
+    var popularError by remember { mutableStateOf<WereadErrorKind?>(null) }
+
+    val syncDoneLabel = stringResource(R.string.weread_sync_done)
+    val errorInvalidLabel = stringResource(R.string.weread_error_cookie_invalid)
+    val errorMissingLabel = stringResource(R.string.weread_error_cookie_missing)
+    val errorExpiredLabel = stringResource(R.string.weread_error_cookie_expired)
+    val errorNetworkLabel = stringResource(R.string.weread_error_network)
+    val errorServerLabel = stringResource(R.string.weread_error_server)
+    val tabLabels = listOf(
+        TAB_TODAY to stringResource(R.string.weread_tab_today),
+        TAB_REVIEW to stringResource(R.string.weread_tab_review),
+        TAB_SHELF to stringResource(R.string.weread_tab_shelf),
+        TAB_STATS to stringResource(R.string.weread_tab_stats),
+    )
+
+    fun messageFor(kind: WereadErrorKind): String = when (kind) {
+        WereadErrorKind.INVALID_COOKIE -> errorInvalidLabel
+        WereadErrorKind.COOKIE_MISSING -> errorMissingLabel
+        WereadErrorKind.COOKIE_EXPIRED -> errorExpiredLabel
+        WereadErrorKind.NETWORK -> errorNetworkLabel
+        WereadErrorKind.SERVER -> errorServerLabel
+    }
+
+    fun syncNow(login: Boolean, rawCookie: String? = null) {
+        if (syncing) return
+        if (login && WereadRepository.sanitizeCookie(rawCookie.orEmpty()) == null) {
+            loginError = WereadErrorKind.INVALID_COOKIE
+            return
+        }
+        syncing = true
+        loginError = null
+        notice = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                if (login) repository.syncWithCookie(rawCookie.orEmpty()) else repository.syncSaved()
+            }
+            syncing = false
+            snapshot = repository.loadSnapshot()
+            when (result) {
+                is WereadSyncResult.Success -> {
+                    showLogin = false
+                    cookieInput = ""
+                    showCookie = false
+                    loginError = null
+                    notice = WereadNotice(syncDoneLabel, isError = false)
+                    popularError = null
+                }
+                is WereadSyncResult.Failure -> {
+                    if (login) {
+                        loginError = result.error
+                    } else {
+                        notice = WereadNotice(messageFor(result.error), isError = true)
+                        if (result.error == WereadErrorKind.COOKIE_EXPIRED ||
+                            result.error == WereadErrorKind.COOKIE_MISSING ||
+                            result.error == WereadErrorKind.INVALID_COOKIE
+                        ) {
+                            showLogin = true
+                            loginError = result.error
+                            cookieInput = ""
+                            showCookie = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun loadPopular(bookId: String) {
+        if (popularLoadingFor != null) return
+        popularLoadingFor = bookId
+        popularError = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { repository.fetchPopular(bookId) }
+            popularLoadingFor = null
+            when (result) {
+                is WereadPopularResult.Success -> {
+                    snapshot = result.snapshot
+                    popularError = null
+                }
+                is WereadPopularResult.Failure -> {
+                    snapshot = repository.loadSnapshot()
+                    popularError = result.error
+                    if (result.error == WereadErrorKind.COOKIE_EXPIRED) {
+                        showLogin = true
+                        loginError = result.error
+                        cookieInput = ""
+                    }
+                }
+            }
+        }
+    }
+
+    fun signOut() {
+        snapshot = repository.signOut()
+        showLogin = false
+        loginError = null
+        cookieInput = ""
+        showCookie = false
+        notice = null
+        popularError = null
+        detailBookId = null
+    }
+
+    LaunchedEffect(Unit) {
+        snapshot = repository.loadSnapshot()
+        if (snapshot.loggedIn &&
+            (snapshot.lastSyncedAt == 0L || System.currentTimeMillis() - snapshot.lastSyncedAt > AUTO_SYNC_MS)
+        ) {
+            syncNow(login = false)
+        }
+    }
+
+    BackHandler(enabled = showLogin || (tab == TAB_SHELF && detailBookId != null)) {
+        if (showLogin) {
+            showLogin = false
+            loginError = null
+            cookieInput = ""
+            showCookie = false
+        } else {
+            detailBookId = null
+        }
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        TopAppBar(
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.title_weread),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    val badgeText = when {
+                        syncing -> stringResource(R.string.weread_badge_syncing)
+                        snapshot.loggedIn && snapshot.lastSyncedAt > 0L -> stringResource(R.string.weread_badge_synced)
+                        snapshot.loggedIn -> stringResource(R.string.weread_badge_logged_in)
+                        else -> stringResource(R.string.weread_badge_offline)
+                    }
+                    val connected = snapshot.loggedIn
+                    Box(
+                        modifier = Modifier
+                            .height(48.dp)
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) {
+                                loginError = null
+                                showLogin = true
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WereadBadge(
+                            text = badgeText,
+                            container = if (connected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            content = if (connected) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+            },
+            actions = {
+                IconButton(
+                    onClick = {
+                        if (snapshot.loggedIn || repository.hasSavedCookie()) {
+                            syncNow(login = false)
+                        } else {
+                            loginError = null
+                            showLogin = true
+                        }
+                    },
+                    enabled = !syncing,
+                ) {
+                    if (syncing) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Filled.Refresh, stringResource(R.string.weread_sync))
+                    }
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
+                }
+            },
+        )
+
+        if (showLogin) {
+            WereadLoginPanel(
+                loggedIn = snapshot.loggedIn,
+                syncing = syncing,
+                cookieInput = cookieInput,
+                onCookieChange = {
+                    cookieInput = it
+                    if (loginError == WereadErrorKind.INVALID_COOKIE) loginError = null
+                },
+                showCookie = showCookie,
+                onToggleShowCookie = { showCookie = !showCookie },
+                errorMessage = loginError?.let(::messageFor),
+                onCancel = {
+                    showLogin = false
+                    loginError = null
+                    cookieInput = ""
+                    showCookie = false
+                },
+                onSubmit = { syncNow(login = true, rawCookie = cookieInput) },
+                onSignOut = { signOut() },
+            )
+        } else {
+            WereadSegmentedTabs(
+                tabs = tabLabels,
+                selectedKey = tab,
+                onSelect = { selected ->
+                    tab = selected
+                    if (selected != TAB_SHELF) detailBookId = null
+                },
+            )
+            notice?.let { current ->
+                WereadNoticeBanner(
+                    notice = current,
+                    canRelogin = current.isError && snapshot.loggedIn,
+                    onRelogin = {
+                        loginError = null
+                        cookieInput = ""
+                        showLogin = true
+                    },
+                    onDismiss = { notice = null },
+                )
+            }
+            Box(modifier = Modifier.fillMaxSize()) {
+                val showEmpty = snapshot.books.isEmpty() && (tab == TAB_TODAY || tab == TAB_SHELF)
+                if (showEmpty) {
+                    StatePane(
+                        icon = {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.MenuBook,
+                                contentDescription = null,
+                                modifier = Modifier.size(32.dp),
+                            )
+                        },
+                        title = stringResource(R.string.weread_empty_title),
+                        body = stringResource(R.string.weread_empty_body),
+                        primaryLabel = if (snapshot.loggedIn) {
+                            stringResource(R.string.weread_sync)
+                        } else {
+                            stringResource(R.string.weread_login_open)
+                        },
+                        onPrimary = {
+                            if (snapshot.loggedIn) {
+                                syncNow(login = false)
+                            } else {
+                                loginError = null
+                                showLogin = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    when (tab) {
+                        TAB_REVIEW -> WereadReviewTab(snapshot = snapshot)
+                        TAB_SHELF -> WereadShelfTab(
+                            snapshot = snapshot,
+                            syncing = syncing,
+                            detailBookId = detailBookId,
+                            popularLoadingFor = popularLoadingFor,
+                            popularError = popularError,
+                            onOpenDetail = { id -> detailBookId = id },
+                            onCloseDetail = { detailBookId = null },
+                            onSyncNotes = { syncNow(login = false) },
+                            onLoadPopular = { id -> loadPopular(id) },
+                            onAddLocalNote = { bookId, content ->
+                                scope.launch {
+                                    snapshot = withContext(Dispatchers.IO) {
+                                        repository.addLocalNote(bookId, content)
+                                    }
+                                }
+                            },
+                            onDeleteLocalNote = { id ->
+                                scope.launch {
+                                    snapshot = withContext(Dispatchers.IO) {
+                                        repository.deleteLocalNote(id)
+                                    }
+                                }
+                            },
+                        )
+                        TAB_STATS -> WereadStatsTab(snapshot = snapshot)
+                        else -> WereadTodayTab(
+                            snapshot = snapshot,
+                            onOpenBook = { bookId ->
+                                detailBookId = bookId
+                                tab = TAB_SHELF
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WereadNoticeBanner(
+    notice: WereadNotice,
+    canRelogin: Boolean,
+    onRelogin: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val container = if (notice.isError) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    val content = if (notice.isError) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = container,
+        contentColor = content,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = notice.message,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f).padding(vertical = 8.dp),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (canRelogin) {
+                TextButton(onClick = onRelogin, modifier = Modifier.height(48.dp)) {
+                    Text(
+                        stringResource(R.string.weread_login_relogin),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+            IconButton(onClick = onDismiss) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.weread_dismiss),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WereadLoginPanel(
+    loggedIn: Boolean,
+    syncing: Boolean,
+    cookieInput: String,
+    onCookieChange: (String) -> Unit,
+    showCookie: Boolean,
+    onToggleShowCookie: () -> Unit,
+    errorMessage: String?,
+    onCancel: () -> Unit,
+    onSubmit: () -> Unit,
+    onSignOut: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.weread_login_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (loggedIn) {
+                        WereadBadge(
+                            text = stringResource(R.string.weread_badge_logged_in),
+                            container = MaterialTheme.colorScheme.secondaryContainer,
+                            content = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.weread_login_help),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (loggedIn) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.weread_login_signed_in),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(onClick = onSignOut, modifier = Modifier.height(48.dp)) {
+                            Text(stringResource(R.string.weread_sign_out))
+                        }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.weread_login_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                OutlinedTextField(
+                    value = cookieInput,
+                    onValueChange = onCookieChange,
+                    placeholder = { Text("wr_skey=...; wr_vid=...") },
+                    visualTransformation = if (showCookie) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = onToggleShowCookie) {
+                            Icon(
+                                imageVector = if (showCookie) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = stringResource(
+                                    if (showCookie) R.string.weread_login_hide else R.string.weread_login_show,
+                                ),
+                            )
+                        }
+                    },
+                    isError = errorMessage != null,
+                    supportingText = errorMessage?.let { { Text(it) } },
+                    minLines = 3,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(onClick = onCancel, modifier = Modifier.height(48.dp)) {
+                        Text(stringResource(R.string.weread_login_cancel))
+                    }
+                    Button(
+                        onClick = onSubmit,
+                        enabled = cookieInput.isNotBlank() && !syncing,
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        if (syncing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.weread_badge_syncing))
+                        } else {
+                            Text(stringResource(R.string.weread_login_submit))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

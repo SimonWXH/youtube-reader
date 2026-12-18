@@ -28,7 +28,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.outlined.Article
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +74,8 @@ import com.simon.youtubereader.data.SyncRepository
 import com.simon.youtubereader.data.SyncSnapshot
 import com.simon.youtubereader.data.FullTextFetchPhase
 import com.simon.youtubereader.data.VideoItem
+import com.simon.youtubereader.data.WereadLocalStore
+import com.simon.youtubereader.data.WereadRepository
 import com.simon.youtubereader.data.YouTubeChannel
 import com.simon.youtubereader.data.YouTubeClient
 import com.simon.youtubereader.data.YouTubeException
@@ -89,6 +90,7 @@ import com.simon.youtubereader.ui.rss.RssScreen
 import com.simon.youtubereader.ui.readlater.ReadLaterScreen
 import com.simon.youtubereader.ui.settings.BottomBarCustomizeScreen
 import com.simon.youtubereader.ui.settings.SettingsScreen
+import com.simon.youtubereader.ui.weread.WereadScreen
 import com.simon.youtubereader.ui.videos.VIDEO_DEST_ALL
 import com.simon.youtubereader.ui.videos.ChannelHistoryUi
 import com.simon.youtubereader.ui.videos.VideoDetailScreen
@@ -175,6 +177,9 @@ fun AppRoot(
     }
     val rssRepository = remember(context, aiCacheStore) { RssRepository(context.applicationContext, aiCacheStore) }
     val readLaterRepository = remember(context) { ReadLaterRepository(context.applicationContext) }
+    val wereadRepository = remember(context) {
+        WereadRepository(WereadLocalStore(context.applicationContext))
+    }
     var readLaterExtractions by remember { mutableStateOf<Map<String, ReadLaterExtraction>>(emptyMap()) }
     var readLaterNotes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var readLaterFetchingIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -916,11 +921,8 @@ fun AppRoot(
                         },
                         onRequestTitleTranslations = { titles -> requestTitleTranslations(titles) },
                     )
-                    Destination.WeRead -> PlaceholderScreen(
-                        titleRes = R.string.title_weread,
-                        headingRes = R.string.placeholder_weread_title,
-                        bodyRes = R.string.placeholder_weread_body,
-                        icon = Icons.AutoMirrored.Outlined.MenuBook,
+                    Destination.WeRead -> WereadScreen(
+                        repository = wereadRepository,
                         onOpenSettings = { showSettings = true },
                     )
                     }
