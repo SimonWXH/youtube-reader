@@ -20,3 +20,20 @@ npx --yes web-ext sign \
   --channel=unlisted \
   --source-dir "$src" \
   --artifacts-dir "$artifacts"
+
+# A completed web-ext run does not guarantee a signed file: an unknown or
+# interrupted AMO approval can leave the directory empty. Fail loudly instead
+# of reporting success with nothing to install.
+shopt -s nullglob
+signed=( "$artifacts"/*.xpi )
+if [ ${#signed[@]} -eq 0 ]; then
+  echo "Signing finished but no XPI appeared in $artifacts." >&2
+  exit 1
+fi
+for xpi in "${signed[@]}"; do
+  if ! unzip -Z1 "$xpi" | grep -qx 'META-INF/mozilla.rsa'; then
+    echo "$xpi has no Mozilla signature (META-INF/mozilla.rsa missing)." >&2
+    exit 1
+  fi
+  echo "Signed XPI ready: $xpi"
+done
