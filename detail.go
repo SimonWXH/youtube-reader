@@ -193,7 +193,8 @@ func (w *Window) view(c *ui.Context) {
 	settings := w.app.settingsSnapshot()
 	d := &w.detail
 
-	total := windowWidth(c)
+	windowTotal := windowWidth(c)
+	areaTotal := w.contentAreaWidth(c)
 	if !d.seeded {
 		d.seeded = true
 		d.width = initialDetailsWidth(settings.DetailsWidth)
@@ -225,39 +226,52 @@ func (w *Window) view(c *ui.Context) {
 	}
 	d.content = content
 
-	fitted := detailWidthForRoom(d.width, total)
+	fitted := detailWidthForRoom(d.width, areaTotal)
 	shown := w.advanceDetails(c, open, fitted)
 	// The detail panel now floats over the grid, so it takes no width from
 	// the sidebar or the content. The RSS workspace's reader remains adaptive.
+	// The rail takes its 60 pt from the window before the columns share the
+	// rest. In RSS at the minimum window the article column would fall below
+	// its filter strip's room, so the sidebar's room is fitted against the
+	// pane area less the rail's share again: the sidebar yields that width
+	// before the list gives up the search field, Unread box and count.
+	sidebarTotal := areaTotal
 	if w.activeWorkspaceName() == WorkspaceRSS {
-		w.sidebarWidth = boundedRSSSidebarWidth(settings.SidebarWidth, total)
+		if w.railShown {
+			sidebarTotal -= railWidth
+		}
+		w.sidebarWidth = boundedRSSSidebarWidth(settings.SidebarWidth, sidebarTotal)
 	} else {
-		w.sidebarWidth = boundedSidebarWidth(settings.SidebarWidth, 0, total)
+		w.sidebarWidth = boundedSidebarWidth(settings.SidebarWidth, 0, areaTotal)
 	}
 	sidebar := w.sidebarWidth
 	d.shown = shown
 
+	// Read Later is a two-column reading workspace of its own (list and
+	// reader) beside the rail, with no library sidebar; the other workspaces
+	// keep the sidebar column the toggle folds away.
+	showSidebar := !w.sidebarHidden && w.activeWorkspaceName() != WorkspaceReadLater
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		// Zone A hook: a folded sidebar has no column, split or grip.
 		layoutSidebar := sidebar
 		var line ui.Element
-		if w.sidebarHidden {
+		if !showSidebar {
 			layoutSidebar = 0
 		} else {
 			ui.Column(c).Width(sidebar).Shrink(0).Clip().Children(func() {
 				w.sidebar(c, tokens)
 			})
-			line = w.sidebarDivider(c, tokens, sidebar, 0, total)
+			line = w.sidebarDivider(c, tokens, sidebar, 0, sidebarTotal)
 		}
 		ui.Column(c).Grow(1).MinWidth(0).Clip().Children(func() {
 			w.mainArea(c, tokens, shown, layoutSidebar)
 		})
-		if !w.sidebarHidden {
-			w.sidebarDividerGrip(c, tokens, line, sidebar, shown, total)
+		if showSidebar {
+			w.sidebarDividerGrip(c, tokens, line, sidebar, shown, sidebarTotal)
 		}
 	})
 	if d.progress > 0 || open {
-		w.detailOverlay(c, tokens, d.progress, shown, total)
+		w.detailOverlay(c, tokens, d.progress, shown, windowTotal)
 	}
 
 	if d.returnFocus {
@@ -278,8 +292,8 @@ func (w *Window) view(c *ui.Context) {
 // instead of taking a column, so the grid never re-columns for the panel.
 func (w *Window) mainArea(c *ui.Context, t mui.Tokens, shown, sidebar float32) {
 	w.contentPane = ui.Element{}
-	rowWidth := windowWidth(c) - sidebar
-	if !w.sidebarHidden {
+	rowWidth := w.contentAreaWidth(c) - sidebar
+	if sidebar > 0 {
 		rowWidth -= splitDividerWidth()
 	}
 
@@ -559,6 +573,17 @@ func (w *Window) detailsSplitterGrip(c *ui.Context, t mui.Tokens, line ui.Elemen
 		}
 	})
 	return handle
+}
+
+// contentAreaWidth is the window width available to the panes: the whole
+// window when the view is tested on its own, or the window less the
+// navigation rail when the window shell hosts it.
+func (w *Window) contentAreaWidth(c *ui.Context) float32 {
+	width := windowWidth(c)
+	if w.railShown {
+		width -= railWidth
+	}
+	return width
 }
 
 // detailFitWidth is the width the floating panel fits inside: the whole

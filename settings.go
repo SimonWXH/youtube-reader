@@ -957,6 +957,115 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 			w.settingsHelper(c, t, words.aiKeyHelper, false)
 		})
 	}
+
+	w.settingsDivider(c, t)
+	w.settingsTranslationSection(c, t, settings, words)
+}
+
+// settingsTranslationSection is the API pane's translation controls: the
+// editable prompt (the built-in technology-article prompt when empty) and the
+// two automatic translation switches. The prompt and switches stay in local
+// settings and are never copied to the sync file.
+func (w *Window) settingsTranslationSection(c *ui.Context, t mui.Tokens, settings core.Settings, words settingsWords) {
+	zh := localeIsChinese(c.Locale())
+	sectionTitle := "Translation"
+	if zh {
+		sectionTitle = "AI 翻译"
+	}
+	w.settingsSectionHeader(c, t, sectionTitle)
+
+	promptLabel := "Translation prompt"
+	if zh {
+		promptLabel = "翻译提示词"
+	}
+	prompt := strings.TrimSpace(settings.AI.TranslationPrompt)
+	if prompt == "" {
+		prompt = core.DefaultTranslationPrompt
+	}
+	w.settingsRow(c, t, promptLabel, func() {
+		area := ui.TextArea(c.Key("settings-ai-translation-prompt"), &prompt).
+			FillWidth().Height(152).Padding(mui.Space(1.5), mui.Space(2)).
+			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
+			TextColor(t.Text).FontSize(12).Lines(4, 10).Label(promptLabel).
+			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		if area.Changed() {
+			value := strings.TrimSpace(prompt)
+			if value == strings.TrimSpace(core.DefaultTranslationPrompt) {
+				value = ""
+			}
+			w.saveSettings(func(s *core.Settings) bool {
+				if strings.TrimSpace(s.AI.TranslationPrompt) == value {
+					return false
+				}
+				s.AI.TranslationPrompt = value
+				return true
+			})
+		}
+		helper := "Used for every translation. Leave empty for the built-in prompt; changing it starts fresh translations."
+		if zh {
+			helper = "用于所有 AI 翻译。留空或保持默认时使用内置的科技文章提示词；修改后按新提示词重新翻译并缓存。"
+		}
+		w.settingsHelper(c, t, helper, false)
+		resetLabel := "Reset to Default"
+		if zh {
+			resetLabel = "恢复默认提示词"
+		}
+		ui.Row(c).AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+			w.settingsButton(c, t, "settings-ai-prompt-reset", resetLabel, nil, settingsButtonSecondary, strings.TrimSpace(settings.AI.TranslationPrompt) != "", "", func() {
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.AI.TranslationPrompt == "" {
+						return false
+					}
+					s.AI.TranslationPrompt = ""
+					return true
+				})
+				w.refreshSettingsWindow()
+				w.invalidateMainWindow()
+			})
+		})
+	})
+
+	titleOn := settings.AI.AutoTranslateTitlesOn()
+	titleLabel := "Auto-translate titles"
+	titleHelper := "Translates the newest unread titles in the list (at most the 25 most recent) and the open article's title."
+	if zh {
+		titleLabel = "自动翻译标题"
+		titleHelper = "自动翻译列表中最近的未读标题（最多 25 篇）和当前打开文章的标题。"
+	}
+	w.settingsRow(c, t, titleLabel, func() {
+		sw := ui.Switch(c.Key("settings-ai-auto-titles"), &titleOn).
+			Label(titleLabel).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		if sw.Changed() {
+			value := titleOn
+			w.saveSettings(func(s *core.Settings) bool {
+				s.AI.AutoTranslateTitles = &value
+				return true
+			})
+			w.invalidateMainWindow()
+		}
+		w.settingsHelper(c, t, titleHelper, false)
+	})
+
+	bodyOn := settings.AI.AutoTranslateBodyOn()
+	bodyLabel := "Translate on open"
+	bodyHelper := "Fetches paragraphs into the local cache when an article opens; cached paragraphs are reused across articles."
+	if zh {
+		bodyLabel = "打开文章后翻译正文"
+		bodyHelper = "打开文章后逐段翻译并保存在本机；其他文章里重复出现的段落直接使用缓存。"
+	}
+	w.settingsRow(c, t, bodyLabel, func() {
+		sw := ui.Switch(c.Key("settings-ai-auto-body"), &bodyOn).
+			Label(bodyLabel).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		if sw.Changed() {
+			value := bodyOn
+			w.saveSettings(func(s *core.Settings) bool {
+				s.AI.AutoTranslateBody = &value
+				return true
+			})
+			w.invalidateMainWindow()
+		}
+		w.settingsHelper(c, t, bodyHelper, false)
+	})
 }
 
 // backupsPane holds the favorites backup file, its export and import, the

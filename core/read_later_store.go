@@ -174,6 +174,52 @@ func (s *Store) RestoreReadLaterItem(ctx context.Context, id string, now int64) 
 	return err
 }
 
+// ImportReadLaterItems saves the items an import file produced and reports
+// how many were new and how many the library already held. An existing item
+// is left exactly as it was, tombstone and star included: importing the same
+// export twice is a no-op, and an import never revives a deleted page or
+// overwrites a title the library already shows. New rows are written in one
+// transaction so a large export lands in one step.
+func (s *Store) ImportReadLaterItems(ctx context.Context, items []ReadLaterItem) (created int, existing int, err error) {
+	if len(items) == 0 {
+		return 0, 0, nil
+	}
+	rows, err := s.db.Query(ctx, `SELECT id FROM read_later_items`)
+	if err != nil {
+		return 0, 0, err
+	}
+	known := make(map[string]bool, len(rows.Values))
+	for _, row := range rows.Values {
+		if id, _ := row[0].(string); id != "" {
+			known[id] = true
+		}
+	}
+	fresh := make([]ReadLaterItem, 0, len(items))
+	for _, item := range items {
+		if item.ID == "" || item.URL == "" || !IsReadLaterSource(item.Source) {
+			continue
+		}
+		if known[item.ID] {
+			existing++
+			continue
+		}
+		known[item.ID] = true
+		fresh = append(fresh, item)
+		created++
+	}
+	if len(fresh) == 0 {
+		return 0, existing, nil
+	}
+	stmts := make([]sqlite.Statement, 0, len(fresh))
+	for _, item := range fresh {
+		stmts = append(stmts, readLaterUpsert(item))
+	}
+	if _, err := s.db.Transaction(ctx, stmts); err != nil {
+		return 0, 0, err
+	}
+	return created, existing, nil
+}
+
 // CountReadLaterItems counts live or deleted rows. It lets the sync publisher
 // decide whether a section needs writing without loading every row.
 func (s *Store) CountReadLaterItems(ctx context.Context, includeDeleted bool) int {

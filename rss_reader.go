@@ -725,7 +725,11 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	rowGap := mui.Space(2)
 	pillWidth := rssHeaderActionsWidth()
 	sizeWidth := rssTextSizeControlWidth(c)
-	sizeOnFirstRow := pillWidth+2*rowGap+sizeWidth <= content
+	modeWidth := w.aiModeControlWidth(c)
+	if modeWidth > 0 {
+		modeWidth += rowGap
+	}
+	sizeOnFirstRow := pillWidth+2*rowGap+modeWidth+sizeWidth <= content
 
 	head := ui.Column(c.Key("rss-reader-header")).Shrink(0).FillWidth().
 		Padding(mui.Space(3), rssTickRailWidth+gutter, mui.Space(3), gutter).Gap(mui.Space(1)).
@@ -737,18 +741,29 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(rowGap).Children(func() {
 			w.rssHeaderActions(c, t, art)
 			ui.Spacer(c)
+			if sizeOnFirstRow && modeWidth > 0 {
+				w.aiModeControl(c, t)
+			}
 			if sizeOnFirstRow {
 				w.rssTextSizeControl(c, t)
 			}
 		})
 		if !sizeOnFirstRow {
-			// A reader too narrow for the pill and the size control together
-			// gives the size control its own trailing-aligned row beneath it.
-			ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
+			// A reader too narrow for the pill, the translation switch and the
+			// size control together gives them their own trailing-aligned row
+			// beneath it.
+			ui.Row(c).FillWidth().Justify(ui.End).AlignItems(ui.Center).Gap(rowGap).Children(func() {
+				w.aiModeControl(c, t)
 				w.rssTextSizeControl(c, t)
 			})
 		}
 		w.readingType().Title.Apply(ui.Text(c, art.Title)).TextColor(t.Text).MaxLines(3).Wrap()
+		if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
+			w.ensureAITitleTranslations(c, []aiTitleCandidate{{ID: art.ID, Title: art.Title}})
+			if tr := w.aiLookupTranslation(w.aiCurrentPromptHash(), art.Title); tr != "" && tr != art.Title {
+				mui.Secondary.Apply(ui.Text(c, tr)).TextColor(t.Muted).Wrap()
+			}
+		}
 		ui.Row(c).Key("rss-reader-meta:" + art.ID).FillWidth().AlignItems(ui.Center).
 			Gap(mui.Space(2)).Wrap().Children(func() {
 			// The order is deliberate: feed icon, feed name, author, relative
@@ -1267,6 +1282,12 @@ func (w *Window) toggleRSSBodyView(c *ui.Context, art core.RSSArticle) {
 func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle, blocks []core.ArticleBlock, feedView bool) {
 	st := &w.rssReader
 	scale := w.readingType()
+	promptHash := w.aiCurrentPromptHash()
+	bodyText := articleBlocksPlainText(blocks)
+	if len(blocks) > 0 {
+		w.ensureAISummary(c, aiSourceRSS, art.ID, art.Title, bodyText)
+		w.ensureAIBodyTranslation(c, aiSourceRSS, art.ID, blocks)
+	}
 	// An article the reader asked to see from its feed is showing the original,
 	// not a fallback, so it carries no fetch line; one whose feed body was never
 	// kept falls back to its summary and says so.
@@ -1299,8 +1320,17 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 			if art.HeroImage != "" && !feedView && !rssBlocksHoldImage(blocks, art.HeroImage) {
 				w.rssImageBlock(c, t, art.ID+":hero", core.ArticleBlock{Type: core.BlockImage, URL: art.HeroImage}, w.rssLayout.readerWidth, scale.Body.Size, true)
 			}
+			if len(blocks) > 0 {
+				w.aiSummaryCard(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
+				w.aiTranslateErrorNotice(c, t, aiSourceRSS, art.ID)
+			}
 			for i, block := range blocks {
-				el := w.rssBlock(c, t, art, block, i, scale)
+				key := "rss-block:" + art.ID + ":" + strconv.Itoa(i)
+				block := block
+				i := i
+				el := w.articleBlockWithTranslation(c, t, key, block, scale, promptHash, func() ui.Element {
+					return w.rssBlock(c, t, art, block, i, scale)
+				})
 				bounds[i] = el.LayoutBounds()
 			}
 			if strings.TrimSpace(art.Link) != "" {

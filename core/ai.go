@@ -45,6 +45,27 @@ type AISettings struct {
 	Provider         string `json:"provider,omitempty"`
 	OpenCodeGoAPIKey string `json:"openCodeGoApiKey,omitempty"`
 	DeepSeekAPIKey   string `json:"deepSeekApiKey,omitempty"`
+	// TranslationPrompt replaces the built-in technology translator
+	// instruction when set; empty uses DefaultTranslationPrompt.
+	TranslationPrompt string `json:"translationPrompt,omitempty"`
+	// AutoTranslateTitles turns on automatic title translation for the recent
+	// unread titles in a list. Nil means on, the default.
+	AutoTranslateTitles *bool `json:"autoTranslateTitles,omitempty"`
+	// AutoTranslateBody turns on translating an opened article's body into
+	// the translation cache. Nil means on, the default.
+	AutoTranslateBody *bool `json:"autoTranslateBody,omitempty"`
+}
+
+// AutoTranslateTitlesOn reports whether titles are translated automatically;
+// an unset setting means on.
+func (s AISettings) AutoTranslateTitlesOn() bool {
+	return s.AutoTranslateTitles == nil || *s.AutoTranslateTitles
+}
+
+// AutoTranslateBodyOn reports whether opening an article starts translating
+// its body; an unset setting means on.
+func (s AISettings) AutoTranslateBodyOn() bool {
+	return s.AutoTranslateBody == nil || *s.AutoTranslateBody
 }
 
 // ActiveProvider returns the provider a request goes to. An unset or unknown

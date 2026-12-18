@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
@@ -382,7 +381,6 @@ func (w *Window) rssSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) {
 		}
 	})
 
-	w.rssSidebarFooter(c, t)
 	w.settleRSSGroupDrag(c, &drag)
 
 	if nav.focused != "" && nav.focused != w.sidebarKeyboard {
@@ -906,69 +904,6 @@ func newGroupOrRSSSubscriptionLabel(locale string) string {
 		return "新建分组或 RSS 订阅"
 	}
 	return "New group or RSS subscription"
-}
-
-func (w *Window) rssSidebarFooter(c *ui.Context, t mui.Tokens) {
-	bar := ui.Row(c).Key("rss-sidebar-footer").Height(sidebarFooterHeight).Shrink(0).FillWidth().
-		AlignItems(ui.Center).Padding(0, sidebarFooterInset).Background(t.Sidebar).
-		Role(ui.RoleGroup).Label(rssActionsLabel(c.Locale()))
-	bar.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
-	})
-	bar.Children(func() {
-		w.rssSidebarAddButton(c, t)
-	})
-}
-
-func (w *Window) rssSidebarAddButton(c *ui.Context, t mui.Tokens) {
-	button := ui.ButtonBase(c).Key("rss-sidebar-add").Size(sidebarAddSize, sidebarAddSize).Padding(0).
-		Radius(mui.RadiusControl).Label(newGroupOrRSSSubscriptionLabel(c.Locale())).
-		Cursor(ui.CursorPointer).Transition(mui.Fade).
-		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-	color := t.Muted
-	switch {
-	case w.rssSidebarMenuOpen:
-		color = t.Accent
-	case button.Hovered() || button.Pressed():
-		color = t.Text
-	}
-	button.Children(func() {
-		sfsymbols.Symbol(c, "plus").Size(sidebarAddGlyph).Color(color).Element.Role(ui.RoleNone)
-	})
-	button.Draw(func(p *ui.Painter, r ui.Rect) {
-		switch {
-		case w.rssSidebarMenuOpen || button.Pressed():
-			p.Fill(r, t.AccentSoft, mui.RadiusControl)
-			p.Stroke(r, t.Accent, mui.RadiusControl, mui.Hairline)
-		case button.Hovered():
-			p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
-			p.Stroke(r, t.BorderSoft, mui.RadiusControl, mui.Hairline)
-		}
-	})
-
-	words := rssSidebarMenuCopy(c.Locale())
-	button.PopoverMenuButton(func(m *ui.Menu) {
-		if m.Item(words.newGroup).Icon(sidebarMenuNewGroupIcon).Chosen() {
-			w.newRSSGroupFromMenu(c)
-		}
-		if m.Item(words.addSubscription).Icon(sidebarMenuAddSubIcon).Chosen() {
-			w.openAddRSSDialog()
-		}
-		m.Separator()
-		if m.Item(words.importOPML).Icon(sidebarMenuImportOPMLIcon).Chosen() {
-			w.importRSSOPML(c)
-		}
-		if m.Item(words.exportOPML).Icon(sidebarMenuExportOPMLIcon).Chosen() {
-			w.exportRSSOPML(c)
-		}
-	}, ui.PopoverMenuButtonOptions{
-		At: ui.AnchorTopStart, Self: ui.AnchorBottomStart, Open: &w.rssSidebarMenuOpen,
-		Panel: func(panel ui.Element) {
-			panel.MinWidth(sidebarMenuWidth).Radius(mui.RadiusNotice).
-				Border(mui.Hairline/2, t.Border).
-				Shadow(0, mui.ElevationOffsetY, mui.ElevationBlur, mui.ElevationSpread, t.Shadow)
-		},
-	})
 }
 
 // rssSidebarMenuWords are the RSS plus menu's commands: the sidebar plus menu's

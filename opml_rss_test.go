@@ -735,8 +735,9 @@ func TestExportRSSOPMLToFileAndRoundTrip(t *testing.T) {
 	}
 }
 
-// TestRSSSidebarMenuOPMLEntries verifies that the RSS sidebar footer plus menu
-// includes "Import OPML…" and "Export OPML…" entries with correct bilingual labels.
+// TestRSSSidebarMenuOPMLEntries verifies that the RSS workspace's rail quick
+// add menu includes "Import OPML…" and "Export OPML…" entries with correct
+// bilingual labels.
 func TestRSSSidebarMenuOPMLEntries(t *testing.T) {
 	_, w := setupRSSTestApp(t)
 	w.selectWorkspace(WorkspaceRSS)
@@ -745,9 +746,8 @@ func TestRSSSidebarMenuOPMLEntries(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 
-	// Click plus button in RSS sidebar
-	if err := tt.Click("New group or RSS subscription"); err != nil {
-		t.Fatalf("click rss sidebar add button: %v", err)
+	if err := tt.Click("Quick Add"); err != nil {
+		t.Fatalf("click rail quick add button: %v", err)
 	}
 
 	menu := tt.Menu()
@@ -762,8 +762,8 @@ func TestRSSSidebarMenuOPMLEntries(t *testing.T) {
 	tt.SetLocale("zh-CN")
 	tt.Frame()
 
-	if err := tt.Click(newGroupOrRSSSubscriptionLabel("zh-Hans")); err != nil {
-		t.Fatalf("click rss sidebar add button (zh): %v", err)
+	if err := tt.Click("快速添加"); err != nil {
+		t.Fatalf("click rail quick add button (zh): %v", err)
 	}
 
 	menuZH := tt.Menu()

@@ -74,40 +74,52 @@ func toolbarCopy(locale string) toolbarWords {
 	}
 }
 
-// shell is the window root: the toolbar spans the window, as the title bar it
-// replaces does, so the traffic lights sit inside it; the panes sit below.
-// Keeping the toolbar here leaves the split layout in detail.go as it is,
-// apart from the sidebar-hidden flag it reads. The view grows into the height
-// left under the toolbar: the pane row fills its parent, so handing it the
-// whole window would lay the panes 52 pt past the window's bottom edge and
-// clip the bottom margin every scrolling pane reserves.
+// shell is the window root: the full-height rail on the leading edge, then the
+// toolbar and the panes to its right. The rail owns the top-left corner the
+// traffic lights sit over, so the toolbar clears them with its leading inset
+// and the rail leaves room above the app icon. The root takes files dropped
+// anywhere on the window for the Raindrop import.
 func (w *Window) shell(c *ui.Context) {
 	t := c.Theme()
 	tokens := mui.NewTokens(t, t.Dark)
 	w.frame = c
+	w.railShown = true
 	for _, toast := range w.pendingToasts {
 		c.AddToast(toast)
 	}
 	w.pendingToasts = nil
-	ui.Column(c).Fill().Background(tokens.App).Children(func() {
-		w.toolbar(c, tokens)
-		ui.Column(c).Grow(1).MinHeight(0).Children(func() { w.view(c) })
-		// The add-subscription and add-RSS panels are modal surfaces: they
-		// cover the toolbar as well as the panes behind their scrim.
+	root := ui.Column(c.Key("app-shell")).Fill().Background(tokens.App)
+	root.Children(func() {
+		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+			w.rail(c, tokens)
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+				w.toolbar(c, tokens)
+				ui.Column(c).Grow(1).MinHeight(0).Children(func() { w.view(c) })
+			})
+		})
+		// The add-subscription, add-RSS, add-link and drop panels are modal
+		// surfaces over the whole window, rail and toolbar included.
 		w.addDialogModal(c, tokens)
 		w.addRSSDialogModal(c, tokens)
+		w.addLinkModal(c, tokens)
+		if root.FileDragOver() {
+			w.readLaterDropOverlay(c, tokens)
+		}
+		if files := root.DroppedFiles(); len(files) > 0 {
+			w.handleDroppedFiles(c, tokens, files)
+		}
 	})
 }
 
 // toolbar draws the 52 pt window toolbar: the sidebar toggle on the leading
 // side, the window title centred on the window, and on the trailing side only
-// the refresh control and the overflow menu. Every control is borderless so
-// the bar reads as part of the window frame.
+// the overflow menu (refresh lives at the bottom of the navigation rail).
+// Every control is borderless so the bar reads as part of the window frame.
 func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 	// The traffic lights keep their own room, so the leading control starts
 	// clear of them whatever the title bar style reports. Full screen has no
 	// controls to clear, so the bar keeps one panel inset instead.
-	leading := max(c.TitleBar().Left+mui.Space(2), mui.Space(4))
+	leading := max(c.TitleBar().Left+mui.Space(2)-railWidth, mui.Space(4))
 	bar := ui.Column(c).Height(toolbarHeight).Shrink(0).FillWidth().Background(t.App).DragWindow()
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
@@ -120,13 +132,12 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 			w.sidebarToggle(c, t)
 			ui.Spacer(c)
 			ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-				w.refreshControl(c, t)
 				w.overflowControl(c, t)
 			})
 		})
 		// The title centres on the window, not on what the traffic lights and
 		// the trailing group leave over.
-		ui.Row(c).Absolute().Left(0).Right(0).Top(0).Height(toolbarHeight).
+		ui.Row(c).Absolute().Left(-railWidth).Right(0).Top(0).Height(toolbarHeight).
 			Justify(ui.Center).AlignItems(ui.Center).
 			HitTest(func(x, y float32, r ui.Rect) bool { return false }).Children(func() {
 			title := ui.Text(c, w.titleIn(c.Locale())).SingleLine()
@@ -139,8 +150,8 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 }
 
 // toolbarControl is one borderless 28 pt toolbar control. It takes the
-// sidebar, refresh, and overflow faces from the tokens and shows the focus
-// ring 3 pt outside its bounds.
+// sidebar and overflow faces from the tokens and shows the focus ring 3 pt
+// outside its bounds.
 type toolbarControlSpec struct {
 	key      string
 	label    string
@@ -204,37 +215,6 @@ func (w *Window) sidebarToggle(c *ui.Context, t mui.Tokens) {
 		},
 		onClick: func() { w.setSidebarHidden(!w.sidebarHidden) },
 	})
-}
-
-// refreshControl refreshes, and is the app's one visible sign that a refresh
-// is running: a spinner replaces the glyph in the same 28 pt box, and repeat
-// activation is disabled until the refresh returns.
-func (w *Window) refreshControl(c *ui.Context, t mui.Tokens) {
-	words := toolbarCopy(c.Locale())
-	spec := toolbarControlSpec{
-		key:     "refresh",
-		label:   words.refresh,
-		tooltip: words.refresh,
-		content: func() {
-			sfsymbols.Symbol(c, toolbarSymbolRefresh).Size(toolbarGlyph).
-				Color(t.Muted).Element.Role(ui.RoleNone)
-		},
-		onClick: func() { w.runRefresh(true) },
-	}
-	if w.app.refreshBlocked(time.Now()) {
-		spec.disabled = true
-	}
-	// Offline disables the control and names the reason, as the board asks;
-	// the status surface keeps the Retry that can actually run.
-	if w.offline {
-		spec.disabled = true
-		spec.tooltip = mui.OfflineTooltipIn(c.Locale())
-	}
-	if w.app.Busy {
-		spec.label, spec.tooltip, spec.disabled = words.refreshing, words.refreshing, true
-		spec.content = func() { ui.Spinner(c).Size(toolbarGlyph, toolbarGlyph).TextColor(t.Muted) }
-	}
-	w.toolbarControl(c, t, spec)
 }
 
 // overflowControl opens the menu of the app's secondary commands. MyGo draws
@@ -396,9 +376,13 @@ func (w *Window) contentStrip(c *ui.Context, t mui.Tokens) {
 				}
 			}
 		}
-		ui.SearchField(c.Key("search"), &w.app.Search).
+		searchField := ui.SearchField(c.Key("search"), &w.app.Search).
 			Width(searchWidth).MinWidth(searchWidth).MaxWidth(searchWidth).Shrink(0).
 			Height(toolbarControl).FontSize(mui.Control.Size).Label(searchVideosLabel(locale))
+		if w.focusSearch {
+			w.focusSearch = false
+			searchField.Focus()
+		}
 		if collapsed {
 			box := ui.CheckboxBase(c.Key("unwatched"), &w.app.UnreadOnly).
 				Size(toolbarControl, toolbarControl).Center().Shrink(0).

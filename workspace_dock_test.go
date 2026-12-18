@@ -51,7 +51,7 @@ func setupWorkspaceTestApp(t *testing.T) (*App, *Window) {
 // with correct labels, icons, and bilingual support.
 func TestWorkspaceDockRendersFourEntrances(t *testing.T) {
 	_, w := setupWorkspaceTestApp(t)
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	// Check English dock items:
@@ -107,7 +107,7 @@ func TestWorkspaceDockRendersFourEntrances(t *testing.T) {
 // video elements, and search/filter/selection states are strictly isolated.
 func TestWorkspaceSwitchingAndIsolation(t *testing.T) {
 	a, w := setupWorkspaceTestApp(t)
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	// Initial state is Videos workspace:
@@ -203,7 +203,7 @@ func TestWorkspaceSwitchingAndIsolation(t *testing.T) {
 // is persisted to settings and survives reload.
 func TestWorkspaceDockOrderPersistence(t *testing.T) {
 	a, w := setupWorkspaceTestApp(t)
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	initialOrder := w.currentWorkspaceOrder()
@@ -226,7 +226,7 @@ func TestWorkspaceDockOrderPersistence(t *testing.T) {
 
 	// Reload a new window with the same app/settings:
 	w2 := &Window{app: a, selectedIndex: new(int)}
-	tt2 := ui.NewTester(w2.view, 1280, 808)
+	tt2 := ui.NewTester(w2.shell, 1280, 808)
 	tt2.Frame()
 
 	if got := w2.currentWorkspaceOrder(); !slices.Equal(got, wantReordered) {
@@ -237,7 +237,7 @@ func TestWorkspaceDockOrderPersistence(t *testing.T) {
 // TestWorkspaceDockDragReorder tests dragging a dock item over another to reorder.
 func TestWorkspaceDockDragReorder(t *testing.T) {
 	_, w := setupWorkspaceTestApp(t)
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	videosBox, ok1 := tt.Find("Videos")
@@ -246,9 +246,9 @@ func TestWorkspaceDockDragReorder(t *testing.T) {
 		t.Fatal("could not find dock items")
 	}
 
-	// Drag RSS over Videos (left half of Videos):
+	// Drag RSS over Videos (upper half of Videos in the vertical rail):
 	sx, sy := rssBox.X+rssBox.W/2, rssBox.Y+rssBox.H/2
-	tx, ty := videosBox.X+videosBox.W/4, videosBox.Y+videosBox.H/2
+	tx, ty := videosBox.X+videosBox.W/2, videosBox.Y+videosBox.H/4
 
 	tt.Press(sx, sy)
 	tt.Move(sx, sy-5)
@@ -263,11 +263,11 @@ func TestWorkspaceDockDragReorder(t *testing.T) {
 		t.Fatalf("order after drag = %v, want RSS at index 0", order)
 	}
 
-	// Now drag RSS over Videos (right half of Videos):
+	// Now drag RSS over Videos (lower half of Videos):
 	videosBox, _ = tt.Find("Videos")
 	rssBox, _ = tt.Find("RSS")
 	sx, sy = rssBox.X+rssBox.W/2, rssBox.Y+rssBox.H/2
-	tx, ty = videosBox.X+videosBox.W*3/4, videosBox.Y+videosBox.H/2
+	tx, ty = videosBox.X+videosBox.W/2, videosBox.Y+videosBox.H*3/4
 
 	tt.Press(sx, sy)
 	tt.Move(sx, sy-5)
@@ -289,7 +289,7 @@ func TestWorkspaceInitializationActiveSelection(t *testing.T) {
 	a.Selected = "channel:ch-1"
 	a.SelectedVideoID = "v-1"
 
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	if w.activeWorkspaceName() != WorkspaceRSS {
@@ -321,7 +321,7 @@ func TestWorkspaceInitializationInvalidActiveWorkspace(t *testing.T) {
 	a.Settings.ActiveWorkspace = "unknown_workspace"
 	a.Selected = "channel:ch-1"
 
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	if w.activeWorkspaceName() != WorkspaceVideos {
@@ -335,7 +335,7 @@ func TestWorkspaceInitializationInvalidActiveWorkspace(t *testing.T) {
 // TestWorkspaceKeyboardShortcuts verifies Cmd+1..4 shortcuts switch workspaces.
 func TestWorkspaceKeyboardShortcuts(t *testing.T) {
 	_, w := setupWorkspaceTestApp(t)
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	// Initially on Videos (index 0):
@@ -376,7 +376,7 @@ func TestWorkspaceKeyboardShortcuts(t *testing.T) {
 // show bilingual empty states and never leave a blank screen.
 func TestWorkspacePlaceholdersBilingualEmptyStates(t *testing.T) {
 	_, w := setupWorkspaceTestApp(t)
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	// Read Later in English:
@@ -385,8 +385,11 @@ func TestWorkspacePlaceholdersBilingualEmptyStates(t *testing.T) {
 	if !tt.HasText("Read Later") {
 		t.Fatal("Read Later empty state missing title")
 	}
-	if !tt.HasText("Save articles and videos to read later. This feature will be available in an upcoming update.") {
-		t.Fatal("Read Later empty state missing description")
+	if !tt.HasText("No saved pages yet") {
+		t.Fatalf("Read Later empty state missing message: %v", tt.Texts())
+	}
+	if !tt.HasText("Drop a Raindrop CSV or bookmarks HTML file on the window.") {
+		t.Fatal("Read Later empty state missing drop hint")
 	}
 
 	// Read Later in Chinese:
@@ -395,8 +398,11 @@ func TestWorkspacePlaceholdersBilingualEmptyStates(t *testing.T) {
 	if !tt.HasText("稍后读") {
 		t.Fatal("Read Later zh empty state missing title")
 	}
-	if !tt.HasText("保存文章与视频以便稍后阅读。该功能将在后续版本中推出。") {
-		t.Fatal("Read Later zh empty state missing description")
+	if !tt.HasText("还没有保存的文章") {
+		t.Fatalf("Read Later zh empty state missing message: %v", tt.Texts())
+	}
+	if !tt.HasText("把 Raindrop 导出的 CSV 或书签 HTML 拖进窗口即可导入。") {
+		t.Fatal("Read Later zh empty state missing drop hint")
 	}
 
 	// WeChat Notes in Chinese:
@@ -426,7 +432,7 @@ func TestWorkspacePlaceholdersBilingualEmptyStates(t *testing.T) {
 // persisted where the next launch reads it.
 func TestThreeColumnResizableLayoutOnVideoAndRSS(t *testing.T) {
 	a, w := setupWorkspaceTestApp(t)
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	// On Videos page, drag sidebar divider:
@@ -518,7 +524,7 @@ func TestWorkspaceScrollPositionIsIsolated(t *testing.T) {
 	a.Settings.DetailsWidth = defaultDetailsWidth
 
 	w := &Window{app: a, selectedIndex: new(int)}
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	if w.activeWorkspaceName() != WorkspaceVideos {
@@ -583,7 +589,7 @@ func TestRSSFilterStripFitsItsColumn(t *testing.T) {
 			if tc.sidebarWidth > 0 {
 				a.Settings.SidebarWidth = tc.sidebarWidth
 			}
-			tt := ui.NewTester(w.view, tc.width, 808)
+			tt := ui.NewTester(w.shell, tc.width, 808)
 			tt.Frame()
 			// Starred keeps the Unread filter; All Unread forces it and hides it.
 			if err := tt.Click("Starred"); err != nil {
@@ -651,12 +657,23 @@ func TestWorkspaceSwitchCommitsPendingGroupRename(t *testing.T) {
 	a.Settings.DetailsWidth = defaultDetailsWidth
 
 	w := &Window{app: a, selectedIndex: new(int)}
-	tt := ui.NewTester(w.view, 1280, 840)
+	tt := ui.NewTester(w.shell, 1280, 840)
 	tt.Frame()
 
-	if err := tt.RightClick("Science"); err != nil {
-		t.Fatalf("right click group row: %v", err)
+	// The selected group's name also titles the window; right-click the
+	// sidebar row, not the centred title.
+	groupRow := ui.Rect{}
+	for _, info := range tt.AccessAll() {
+		if info.Name == "Science" && info.Bounds.W > 0 && info.Bounds.X < railWidth+defaultSidebarWidth {
+			groupRow = info.Bounds
+			break
+		}
 	}
+	if groupRow.W == 0 {
+		t.Fatalf("sidebar group row Science not found: %v", tt.AccessAll())
+	}
+	tt.RightClickAt(groupRow.X+groupRow.W/2, groupRow.Y+groupRow.H/2)
+	tt.Frame()
 	if err := tt.ChooseMenuItem("Rename"); err != nil {
 		t.Fatalf("choose Rename: %v", err)
 	}
@@ -692,7 +709,7 @@ func TestWorkspaceSwitchCommitsPendingGroupRename(t *testing.T) {
 func TestNotificationClickOpensTheVideosWorkspace(t *testing.T) {
 	a, w := setupWorkspaceTestApp(t)
 	a.Settings.ActiveWorkspace = WorkspaceRSS
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	if w.activeWorkspaceName() != WorkspaceRSS {
@@ -729,7 +746,7 @@ func TestRSSSidebarRowsSelectTheSmartFeed(t *testing.T) {
 	a, w := setupWorkspaceTestApp(t)
 	a.Settings.ActiveWorkspace = WorkspaceRSS
 	a.Selected = "all"
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	if err := tt.Click("Starred"); err != nil {

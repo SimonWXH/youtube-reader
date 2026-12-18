@@ -1138,8 +1138,10 @@ func pngAvatar(t *testing.T, c color.RGBA) []byte {
 	return buf.Bytes()
 }
 
-// TestSidebarHasNoDockDivider checks that no hairline border is painted
-// directly beneath the workspace dock in either appearance or workspace.
+// TestSidebarHasNoDockDivider checks the old dock row no longer sits inside
+// the sidebar: the four workspace tabs live in the rail's column, and the
+// sidebar paints its background directly beneath the toolbar in both
+// appearances and workspaces.
 func TestSidebarHasNoDockDivider(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		tokens := mui.NewTokens(nil, dark)
@@ -1147,20 +1149,24 @@ func TestSidebarHasNoDockDivider(t *testing.T) {
 			a := sidebarTestApp(t, false)
 			a.Settings.ActiveWorkspace = ws
 			w := &Window{app: a, selectedIndex: new(int)}
-			tt := ui.NewTester(w.view, 1280, 808)
+			tt := ui.NewTester(w.shell, 1280, 808)
 			tt.SetDark(dark)
 			tt.Frame()
 
-			dock, ok := dockRowBounds(tt)
-			if !ok {
-				t.Fatalf("dark=%v ws=%s: dock not found", dark, ws)
+			for _, icon := range dockIcons {
+				tab, ok := tt.Find(dockTitles[icon.id][0])
+				if !ok {
+					t.Fatalf("dark=%v ws=%s: rail tab %s not found", dark, ws, icon.id)
+				}
+				if tab.X < 0 || tab.X+tab.W > railWidth {
+					t.Fatalf("dark=%v ws=%s: rail tab %s at %v is outside the %g pt rail", dark, ws, icon.id, tab, railWidth)
+				}
 			}
-			y := int(dock.Y + dock.H)
 			img := tt.Image()
 			want := color.RGBA{R: tokens.Sidebar.R, G: tokens.Sidebar.G, B: tokens.Sidebar.B, A: tokens.Sidebar.A}
-			for _, x := range []int{12, 80, 160, int(defaultSidebarWidth) - 12} {
-				if got := img.RGBAAt(x, y); got != want {
-					t.Fatalf("dark=%v ws=%s: pixel at (%d,%d) below dock = %v, want sidebar background %v (no hairline)", dark, ws, x, y, got, want)
+			for _, x := range []int{int(railWidth) + 8, int(railWidth) + 80, int(railWidth) + 160} {
+				if got := img.RGBAAt(x, int(toolbarHeight)+1); got != want {
+					t.Fatalf("dark=%v ws=%s: pixel at (%d,%d) atop sidebar = %v, want sidebar background %v (no dock or hairline)", dark, ws, x, int(toolbarHeight)+1, got, want)
 				}
 			}
 		}

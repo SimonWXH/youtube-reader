@@ -138,7 +138,7 @@ func TestWorkspaceDockIconNormalization(t *testing.T) {
 // and that nothing else in the dock row carries text: the numeral is gone.
 func TestWorkspaceDockTooltipIsWorkspaceName(t *testing.T) {
 	_, w := setupWorkspaceTestApp(t)
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	for _, locale := range []struct {
@@ -277,7 +277,7 @@ func TestWorkspaceDockIconsRender(t *testing.T) {
 	_, w := setupWorkspaceTestApp(t)
 	const width, height = 1280, 808
 	const scale float32 = 2
-	tt := ui.NewTester(w.view, width, height)
+	tt := ui.NewTester(w.shell, width, height)
 	tt.SetScale(scale)
 
 	for _, appearance := range []struct {
@@ -379,7 +379,7 @@ func TestWorkspaceDockIconsRender(t *testing.T) {
 func TestWorkspaceDockStateCues(t *testing.T) {
 	_, w := setupWorkspaceTestApp(t)
 	const scale float32 = 2
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.SetScale(scale)
 
 	for _, appearance := range []struct {
@@ -511,17 +511,22 @@ func TestWorkspaceDockStateCues(t *testing.T) {
 			tt.Move(1, 1)
 			tt.Frame()
 
-			// The insert caret runs the slot's full height on drop targets.
+			// The insert caret runs across the slot's width on drop targets:
+			// its top edge when the drag would insert before the slot, its
+			// bottom edge when it would insert after.
 			tt.Press(idle.X+idle.W/2, idle.Y+idle.H/2)
 			tt.Move(idle.X+idle.W/2, idle.Y+idle.H/2-5)
-			tt.Move(active.X+active.W/4, active.Y+active.H/2)
+			tt.Move(active.X+active.W/2, active.Y+active.H*0.25)
 			tt.Frame()
 			img = tt.Image()
-			if got := pixel(img, active, 1, 3); got != want(tok.Accent) {
-				t.Fatalf("drop caret top = %v, want the accent %v", got, tok.Accent)
+			if got := pixel(img, active, 3, 1); got != want(tok.Accent) {
+				t.Fatalf("drop caret before slot = %v, want the accent %v", got, tok.Accent)
 			}
-			if got := pixel(img, active, 1, active.H-3); got != want(tok.Accent) {
-				t.Fatalf("drop caret bottom = %v, want the accent %v", got, tok.Accent)
+			tt.Move(active.X+active.W/2, active.Y+active.H*0.75)
+			tt.Frame()
+			img = tt.Image()
+			if got := pixel(img, active, 3, active.H-1); got != want(tok.Accent) {
+				t.Fatalf("drop caret after slot = %v, want the accent %v", got, tok.Accent)
 			}
 			tt.CancelPress()
 			tt.Move(1, 1)
@@ -530,15 +535,15 @@ func TestWorkspaceDockStateCues(t *testing.T) {
 	}
 }
 
-// TestWorkspaceDockTooltipAnchoredBelowSlot checks that hovering a dock slot
-// opens its tooltip below the slot's bottom edge (anchored bottom-to-top and
-// horizontally centered), and that Escape and pointer press dismiss it.
-func TestWorkspaceDockTooltipAnchoredBelowSlot(t *testing.T) {
+// TestWorkspaceDockTooltipOpensBesideSlot checks that hovering a rail slot
+// opens its tooltip to the right of the slot (anchored side-to-side and
+// vertically centered), and that Escape and pointer press dismiss it.
+func TestWorkspaceDockTooltipOpensBesideSlot(t *testing.T) {
 	if mui.WorkspaceIconSize != 22 {
 		t.Fatalf("WorkspaceIconSize = %v, want 22", mui.WorkspaceIconSize)
 	}
 	_, w := setupWorkspaceTestApp(t)
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	for _, locale := range []struct {
@@ -555,7 +560,7 @@ func TestWorkspaceDockTooltipAnchoredBelowSlot(t *testing.T) {
 				id       string
 				centered bool
 			}{
-				{WorkspaceVideos, false},
+				{WorkspaceVideos, true},
 				{WorkspaceRSS, true},
 				{WorkspaceReadLater, true},
 				{WorkspaceWeChatNotes, true},
@@ -577,14 +582,14 @@ func TestWorkspaceDockTooltipAnchoredBelowSlot(t *testing.T) {
 				if tip.Name != want {
 					t.Fatalf("%s: tooltip reads %q, want the workspace name %q", icon.id, tip.Name, want)
 				}
-				if tip.Bounds.Y < slot.Y+slot.H {
-					t.Fatalf("%s: tooltip at %+v did not open below slot %+v", icon.id, tip.Bounds, slot)
+				if tip.Bounds.X < slot.X+slot.W {
+					t.Fatalf("%s: tooltip at %+v did not open beside the rail slot %+v", icon.id, tip.Bounds, slot)
 				}
 				if icon.centered {
-					tipCX := tip.Bounds.X + tip.Bounds.W/2
-					slotCX := slot.X + slot.W/2
-					if math.Abs(float64(tipCX-slotCX)) > 1.5 {
-						t.Fatalf("%s: tooltip centre x = %v, want slot centre %v ± 1.5", icon.id, tipCX, slotCX)
+					tipCY := tip.Bounds.Y + tip.Bounds.H/2
+					slotCY := slot.Y + slot.H/2
+					if math.Abs(float64(tipCY-slotCY)) > 1.5 {
+						t.Fatalf("%s: tooltip centre y = %v, want slot centre %v ± 1.5", icon.id, tipCY, slotCY)
 					}
 				}
 
@@ -626,7 +631,7 @@ func TestWorkspaceDockTooltipAnchoredBelowSlot(t *testing.T) {
 // which workspace is active, and that the report follows a workspace switch.
 func TestWorkspaceDockReportsActiveTab(t *testing.T) {
 	_, w := setupWorkspaceTestApp(t)
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
 	selected := func() map[string]bool {
@@ -660,15 +665,16 @@ func TestWorkspaceDockReportsActiveTab(t *testing.T) {
 // close.
 func dockInkOf(img *image.RGBA, r ui.Rect, scale float32) (image.Rectangle, int) {
 	// A slot's edge carries its state cue, the hover and press outlines, so
-	// the scan keeps 4 dp clear of it; no glyph comes that close.
-	const rim = 4
+	// the scan keeps clear of it; in the 36 pt rail slot the widest 22 pt
+	// glyph still reaches within 3 pt of the side edge.
+	const rim = 3
 	x0 := int(math.Round(float64((r.X + rim) * scale)))
 	y0 := int(math.Round(float64((r.Y + rim) * scale)))
 	x1 := int(math.Round(float64((r.X + r.W - rim) * scale)))
 	y1 := int(math.Round(float64((r.Y + r.H - rim) * scale)))
-	// The slot's leading edge at its middle, clear of every glyph and of
+	// The slot's leading margin at its middle, clear of every glyph and of
 	// the outline, holds the background the glyph is painted over.
-	bg := img.RGBAAt(x0+int(3*scale), int(math.Round(float64((r.Y+r.H/2)*scale))))
+	bg := img.RGBAAt(int(math.Round(float64((r.X+2)*scale))), int(math.Round(float64((r.Y+r.H/2)*scale))))
 	var box image.Rectangle
 	count := 0
 	for y := y0; y < y1; y++ {
@@ -732,7 +738,7 @@ func TestWorkspaceDockScreenshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, w := setupWorkspaceTestApp(t)
-	tt := ui.NewTester(w.view, 1280, 808)
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.SetScale(2)
 	for _, dark := range []bool{false, true} {
 		tt.SetDark(dark)
