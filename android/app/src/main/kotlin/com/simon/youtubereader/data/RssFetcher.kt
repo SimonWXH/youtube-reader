@@ -14,9 +14,12 @@ sealed interface FeedFetchOutcome {
         val etag: String?,
         val lastModified: String?,
         val feed: ParsedFeed,
+        val avatarUrl: String = "",
     ) : FeedFetchOutcome
 
-    data object NotModified : FeedFetchOutcome
+    data class NotModified(
+        val avatarUrl: String = "",
+    ) : FeedFetchOutcome
 
     data class Failed(
         val message: String,
@@ -131,17 +134,24 @@ class HttpRssTransport(
 
 class RssFetcher(
     private val transport: RssTransport = HttpRssTransport(),
+    private val faviconFetcher: FaviconFetcher? = if (transport is HttpRssTransport) FaviconFetcher() else null,
 ) {
 
     suspend fun fetchFeed(
         feed: SyncedFeed,
         etag: String?,
         lastModified: String?,
+        existingAvatarUrl: String = "",
     ): FeedFetchOutcome = withContext(Dispatchers.IO) {
         try {
             val response = transport.get(feed.feedUrl, etag, lastModified)
             when {
-                response.code == HttpURLConnection.HTTP_NOT_MODIFIED -> FeedFetchOutcome.NotModified
+                response.code == HttpURLConnection.HTTP_NOT_MODIFIED -> {
+                    val avatar = existingAvatarUrl.ifBlank {
+                        faviconFetcher?.discoverFaviconUrl(feed.feedUrl, feed.siteUrl).orEmpty()
+                    }
+                    FeedFetchOutcome.NotModified(avatarUrl = avatar)
+                }
                 response.code in 200..299 -> {
                     val body = response.body ?: ByteArray(0)
                     val parsed = RssParser.parse(
@@ -152,10 +162,15 @@ class RssFetcher(
                         feed.feedUrl,
                         feed.siteUrl,
                     )
+                    val siteForIcon = feed.siteUrl.ifBlank { parsed.siteUrl }
+                    val avatar = existingAvatarUrl.ifBlank {
+                        faviconFetcher?.discoverFaviconUrl(feed.feedUrl, siteForIcon).orEmpty()
+                    }
                     FeedFetchOutcome.Updated(
                         etag = response.etag,
                         lastModified = response.lastModified,
                         feed = parsed,
+                        avatarUrl = avatar,
                     )
                 }
                 else -> FeedFetchOutcome.Failed(message = "HTTP ${response.code}")

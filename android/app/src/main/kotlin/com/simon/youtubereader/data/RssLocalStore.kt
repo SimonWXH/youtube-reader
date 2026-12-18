@@ -56,6 +56,12 @@ class RssLocalStore(
         }
     }
 
+    suspend fun avatarUrlFor(feedId: String): String = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            ensureLoaded()[feedId]?.avatarUrl.orEmpty()
+        }
+    }
+
     suspend fun applyOutcomes(
         feeds: List<SyncedFeed>,
         outcomes: Map<String, FeedFetchOutcome>,
@@ -89,6 +95,7 @@ class RssLocalStore(
                         existing.copy(
                             feedUrl = feed.feedUrl,
                             title = feed.title.ifBlank { outcome.feed.title },
+                            avatarUrl = outcome.avatarUrl.ifBlank { existing.avatarUrl },
                             etag = outcome.etag,
                             lastModified = outcome.lastModified,
                             lastFetchedAt = nowMillis,
@@ -97,9 +104,10 @@ class RssLocalStore(
                             articles = capped,
                         )
                     }
-                    FeedFetchOutcome.NotModified -> existing.copy(
+                    is FeedFetchOutcome.NotModified -> existing.copy(
                         feedUrl = feed.feedUrl,
                         title = feed.title.ifBlank { existing.title },
+                        avatarUrl = outcome.avatarUrl.ifBlank { existing.avatarUrl },
                         lastFetchedAt = nowMillis,
                         lastError = null,
                         unsupportedFormat = false,
@@ -190,6 +198,7 @@ class RssLocalStore(
                 feedRenderedHtml = feedRendered,
                 feedBaseUrl = art.link,
                 extractOnOpen = feedReaderViewAlwaysEnabled,
+                feedAvatarUrl = entry.avatarUrl,
             )
         }
         return ArticleItem(
@@ -211,6 +220,7 @@ class RssLocalStore(
             feedRenderedHtml = feedRendered,
             feedBaseUrl = art.link,
             extractOnOpen = feedReaderViewAlwaysEnabled,
+            feedAvatarUrl = entry.avatarUrl,
         )
     }
 
@@ -388,6 +398,7 @@ class RssLocalStore(
                             feedId = feedId,
                             feedUrl = obj.optString("feedUrl", ""),
                             title = obj.optString("title", ""),
+                            avatarUrl = obj.optString("avatarUrl", ""),
                             etag = obj.optString("etag", "").ifEmpty { null },
                             lastModified = obj.optString("lastModified", "").ifEmpty { null },
                             lastFetchedAt = obj.optLong("lastFetchedAt", 0L),
@@ -440,6 +451,7 @@ class RssLocalStore(
                 .put("title", entry.title)
                 .put("lastFetchedAt", entry.lastFetchedAt)
                 .put("articles", arr)
+            if (entry.avatarUrl.isNotBlank()) obj.put("avatarUrl", entry.avatarUrl)
             if (!entry.etag.isNullOrBlank()) obj.put("etag", entry.etag)
             if (!entry.lastModified.isNullOrBlank()) obj.put("lastModified", entry.lastModified)
             if (!entry.lastError.isNullOrBlank()) obj.put("lastError", entry.lastError)
@@ -497,6 +509,7 @@ class RssLocalStore(
         val feedId: String,
         val feedUrl: String,
         val title: String,
+        val avatarUrl: String = "",
         val etag: String? = null,
         val lastModified: String? = null,
         val lastFetchedAt: Long = 0L,

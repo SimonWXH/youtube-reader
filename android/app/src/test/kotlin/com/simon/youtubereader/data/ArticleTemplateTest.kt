@@ -2,6 +2,7 @@ package com.simon.youtubereader.data
 
 import com.simon.youtubereader.ui.rss.ArticleFont
 import com.simon.youtubereader.ui.rss.ArticleTemplate
+import com.simon.youtubereader.ui.rss.ReadingWidth
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -136,5 +137,34 @@ class ArticleTemplateTest {
         val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
         assertTrue(doc.contains(".embed-wrap {"))
         assertTrue(doc.contains("aspect-ratio: 16 / 9 !important"))
+    }
+
+    @Test
+    fun supportsCustomFontSizeReadingWidthsAndCssJustification() {
+        val narrow = ArticleTemplate.document(
+            htmlBody = "<p>Hello world</p>",
+            baseUrl = "https://example.com/a",
+            fontSizeSp = 24,
+            readingWidth = ReadingWidth.NARROW,
+            translationMode = TranslationDisplayMode.BILINGUAL,
+            translations = mapOf("Hello world" to "你好世界"),
+        )
+        assertTrue(narrow.contains("font-size: 24px"))
+        assertTrue(narrow.contains("max-width: 28em"))
+        assertTrue(narrow.contains("text-align: justify"))
+        assertTrue(narrow.contains("text-justify: auto"))
+        assertTrue(narrow.contains("-webkit-hyphens: auto"))
+        assertTrue(narrow.contains("line-break: strict"))
+        assertTrue(narrow.contains("text-align-last: left"))
+        assertTrue(narrow.contains("""<div class="ai-translation" lang="zh-CN"><p>你好世界</p></div>"""))
+
+        val wide = ArticleTemplate.document(
+            htmlBody = "<p>Hello world</p>",
+            baseUrl = "https://example.com/a",
+            fontSizeSp = 15,
+            readingWidth = ReadingWidth.WIDE,
+        )
+        assertTrue(wide.contains("font-size: 15px"))
+        assertTrue(wide.contains("max-width: 48em"))
     }
 }

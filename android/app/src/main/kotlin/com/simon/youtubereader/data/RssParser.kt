@@ -33,6 +33,7 @@ data class ParsedArticle(
 data class ParsedFeed(
     val title: String,
     val articles: List<ParsedArticle>,
+    val siteUrl: String = "",
 )
 
 /**
@@ -149,7 +150,7 @@ object RssParser {
                 contentHtml = rawHtml,
             )
         }
-        return ParsedFeed(title = feedTitle, articles = articles)
+        return ParsedFeed(title = feedTitle, articles = articles, siteUrl = feedBase)
     }
 
     private fun parseAtom(
@@ -205,7 +206,7 @@ object RssParser {
                 contentHtml = rawHtml,
             )
         }
-        return ParsedFeed(title = feedTitle, articles = articles)
+        return ParsedFeed(title = feedTitle, articles = articles, siteUrl = feedBase)
     }
 
     private fun extractAtomLink(entry: Element): String {
