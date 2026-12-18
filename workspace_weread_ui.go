@@ -1022,27 +1022,30 @@ func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 					Padding(mui.Space(1.5)).Radius(6).Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
 					Cursor(ui.CursorPointer).Label(wereadBookTitle(b))
 				card.Children(func() {
-					cover := ui.Column(c).FillWidth().Height(wereadCoverHigh).Radius(4).
-						Background(t.SurfaceAlt).Center().Padding(mui.Space(2))
-					cover.Children(func() {
-						coverTitle := wereadBookTitle(b)
-						if runes := []rune(coverTitle); len(runes) > 18 {
-							coverTitle = string(runes[:18])
+					col := ui.Column(c).FillWidth().Gap(mui.Space(1))
+					col.Children(func() {
+						cover := ui.Column(c).FillWidth().Height(wereadCoverHigh).Radius(4).
+							Background(t.SurfaceAlt).Center().Padding(mui.Space(2))
+						cover.Children(func() {
+							coverTitle := wereadBookTitle(b)
+							if runes := []rune(coverTitle); len(runes) > 18 {
+								coverTitle = string(runes[:18])
+							}
+							ui.Text(c, coverTitle).FontSize(11).FontWeight(600).TextColor(t.Muted).
+								MaxLines(3).Wrap().TextAlign(ui.Center)
+						})
+						ui.Text(c, wereadBookTitle(b)).FontSize(11).FontWeight(600).TextColor(t.Text).
+							SingleLine().Padding(mui.Space(1), 0, 0, 0)
+						hl := b.NoteCount
+						if hl == 0 {
+							hl = b.BookmarkCount
 						}
-						ui.Text(c, coverTitle).FontSize(11).FontWeight(600).TextColor(t.Muted).
-							MaxLines(3).Wrap().TextAlign(ui.Center)
+						sub := fmt.Sprintf("%d 划线 · %d 笔记", hl, b.ReviewCount)
+						if !zh {
+							sub = fmt.Sprintf("%d highlights · %d notes", hl, b.ReviewCount)
+						}
+						ui.Text(c, sub).FontSize(10.5).TextColor(t.Muted).SingleLine()
 					})
-					ui.Text(c, wereadBookTitle(b)).FontSize(11).FontWeight(600).TextColor(t.Text).
-						SingleLine().Padding(mui.Space(1), 0, 0, 0)
-					hl := b.NoteCount
-					if hl == 0 {
-						hl = b.BookmarkCount
-					}
-					sub := fmt.Sprintf("%d 划线 · %d 笔记", hl, b.ReviewCount)
-					if !zh {
-						sub = fmt.Sprintf("%d highlights · %d notes", hl, b.ReviewCount)
-					}
-					ui.Text(c, sub).FontSize(10.5).TextColor(t.Muted).SingleLine()
 				})
 				if card.Clicked() {
 					w.app.WereadSelectedBookID = b.BookID
