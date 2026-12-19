@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	wereadNavWidth  float32 = 112
+	wereadNavWidth  float32 = 124
 	wereadMainPadX  float32 = 16
 	wereadMainPadY  float32 = 14
 	wereadCardGap   float32 = 10
@@ -188,7 +188,7 @@ func (w *Window) wereadNav(c *ui.Context, t mui.Tokens, zh bool) {
 			}
 		}
 
-		pairLabel := "Pair to phone"
+		pairLabel := "Pair phone"
 		if zh {
 			pairLabel = "配对到手机"
 		}

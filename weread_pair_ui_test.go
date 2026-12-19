@@ -115,8 +115,8 @@ func claimWereadPair(t *testing.T, sess *core.WereadPairSession) *http.Response 
 func TestWereadPairNavOpensSignedOutGuidanceThenWaitingPanel(t *testing.T) {
 	a, w, tt, _ := setupWereadPairUI(t, false)
 
-	if err := tt.Click("Pair to phone"); err != nil {
-		t.Fatalf("click Pair to phone: %v", err)
+	if err := tt.Click("Pair phone"); err != nil {
+		t.Fatalf("click Pair phone: %v", err)
 	}
 	tt.Frame()
 	if !w.wereadLoginOpen || w.resolvedWereadLoginTab() != wereadLoginTabPair {
@@ -223,7 +223,7 @@ func TestWereadPairNavOpensSignedOutGuidanceThenWaitingPanel(t *testing.T) {
 
 func TestWereadPairCloseCancelsStopsListener(t *testing.T) {
 	_, w, tt, _ := setupWereadPairUI(t, true)
-	if err := tt.Click("Pair to phone"); err != nil {
+	if err := tt.Click("Pair phone"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -255,7 +255,7 @@ func TestWereadPairCloseCancelsStopsListener(t *testing.T) {
 
 func TestWereadPairModalSuccessStateAndDone(t *testing.T) {
 	_, w, tt, _ := setupWereadPairUI(t, true)
-	if err := tt.Click("Pair to phone"); err != nil {
+	if err := tt.Click("Pair phone"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -311,7 +311,7 @@ func TestWereadPairModalSuccessStateAndDone(t *testing.T) {
 
 func TestWereadPairModalExpiredStateClosesAndAllowsRegenerate(t *testing.T) {
 	_, w, tt, advance := setupWereadPairUI(t, true)
-	if err := tt.Click("Pair to phone"); err != nil {
+	if err := tt.Click("Pair phone"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -364,7 +364,7 @@ func TestWereadPairStartErrorStateAndRetry(t *testing.T) {
 	}
 	t.Cleanup(func() { wereadPairStart = oldStart })
 
-	if err := tt.Click("Pair to phone"); err != nil {
+	if err := tt.Click("Pair phone"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -392,7 +392,7 @@ func TestWereadPairStartErrorStateAndRetry(t *testing.T) {
 
 func TestWereadPairLeavingWorkspaceClosesSession(t *testing.T) {
 	_, w, tt, _ := setupWereadPairUI(t, true)
-	if err := tt.Click("Pair to phone"); err != nil {
+	if err := tt.Click("Pair phone"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -434,7 +434,7 @@ func saveWereadPairEvidence(t *testing.T, tt *ui.Tester, name string) {
 // key copy of each state so the captures cannot silently go stale.
 func TestWereadPairEvidenceShots(t *testing.T) {
 	_, w, tt, advance := setupWereadPairUI(t, false)
-	if err := tt.Click("Pair to phone"); err != nil {
+	if err := tt.Click("Pair phone"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

@@ -196,12 +196,7 @@ fun WereadPairingPanel(
         scope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 when (val pre = client.precheck(payload.addr)) {
-                    is WereadPairPrecheckResult.Failure -> if (pre.error == WereadPairErrorKind.NETWORK) {
-                        // Older Mac builds may not answer /pair/info; still try the claim.
-                        claimAndSync(client, repository, payload)
-                    } else {
-                        PairOutcome.Error(pre.error, 0)
-                    }
+                    is WereadPairPrecheckResult.Failure -> PairOutcome.Error(pre.error, 0)
                     is WereadPairPrecheckResult.Ready -> claimAndSync(client, repository, payload)
                 }
             }
@@ -225,11 +220,7 @@ fun WereadPairingPanel(
         scope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 when (val pre = client.precheck(addr)) {
-                    is WereadPairPrecheckResult.Failure -> if (pre.error == WereadPairErrorKind.NETWORK) {
-                        manualClaimAndSync(client, repository, addr, code)
-                    } else {
-                        PairOutcome.Error(pre.error, 0)
-                    }
+                    is WereadPairPrecheckResult.Failure -> PairOutcome.Error(pre.error, 0)
                     is WereadPairPrecheckResult.Ready -> manualClaimAndSync(client, repository, addr, code)
                 }
             }
@@ -725,7 +716,7 @@ private fun ManualModeBody(
         onUse = onUseDiscovered,
     )
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        TextButton(onClick = onSwitchToScan, modifier = Modifier.height(40.dp)) {
+        TextButton(onClick = onSwitchToScan, modifier = Modifier.height(48.dp)) {
             Text(stringResource(R.string.weread_pair_scan_mode))
         }
     }

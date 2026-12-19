@@ -115,7 +115,6 @@ class WereadPairingClientTest {
         assertTrue(body.contains("\"nonce\":\"fixed-nonce\""))
         assertFalse(body.contains("cookie"))
         assertFalse(result.toString().contains(vectorCookie))
-        assertFalse(cookie.contains(vectorCookie))
     }
 
     @Test

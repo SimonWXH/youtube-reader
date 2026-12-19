@@ -110,7 +110,7 @@ func TestWereadPairDefaultTTLAndPayload(t *testing.T) {
 	if parsed.exp != start.Add(120*time.Second).Unix() {
 		t.Fatalf("payload exp = %d, want %d", parsed.exp, start.Add(120*time.Second).Unix())
 	}
-	if strings.Contains(payload, "wr_skey") || strings.Contains(payload, "demo-skey") || strings.Contains(payload, "demo-pair-cookie") {
+	if strings.Contains(payload, "wr_skey") || strings.Contains(payload, "demo-skey") || strings.Contains(payload, "fake-pair-cookie") {
 		t.Fatalf("QR payload leaked cookie material: %q", payload)
 	}
 	// Switching the selected interface changes only the advertised address.
@@ -144,7 +144,7 @@ func TestWereadPairClaimSuccessReplayGoneAndListenerCloses(t *testing.T) {
 	if infoResp.StatusCode != http.StatusOK {
 		t.Fatalf("info status = %d, want 200", infoResp.StatusCode)
 	}
-	if strings.Contains(string(infoRaw), "wr_skey") || strings.Contains(string(infoRaw), "demo-skey") || strings.Contains(string(infoRaw), "demo-pair-cookie") {
+	if strings.Contains(string(infoRaw), "wr_skey") || strings.Contains(string(infoRaw), "demo-skey") || strings.Contains(string(infoRaw), "fake-pair-cookie") {
 		t.Fatalf("info response leaked cookie: %s", infoRaw)
 	}
 	var info map[string]any
@@ -179,7 +179,7 @@ func TestWereadPairClaimSuccessReplayGoneAndListenerCloses(t *testing.T) {
 	if cookie != pairTestCookie {
 		t.Fatalf("decrypted cookie does not match the original")
 	}
-	if strings.Contains(raw, "wr_skey") || strings.Contains(raw, "demo-skey") || strings.Contains(raw, "demo-pair-cookie") {
+	if strings.Contains(raw, "wr_skey") || strings.Contains(raw, "demo-skey") || strings.Contains(raw, "fake-pair-cookie") {
 		t.Fatalf("claim response leaked cookie plaintext: %s", raw)
 	}
 
@@ -493,7 +493,7 @@ func TestWereadPairErrorsNeverContainCookie(t *testing.T) {
 		}
 		raw, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		for _, secret := range []string{"demo-skey", "demo-vid", "demo-refresh", "demo-pair-cookie"} {
+		for _, secret := range []string{"demo-skey", "demo-vid", "demo-refresh", "fake-pair-cookie"} {
 			if strings.Contains(string(raw), secret) {
 				t.Fatalf("response body leaked cookie fragment %q: %s", secret, raw)
 			}

@@ -452,7 +452,7 @@
     <string name="weread_pair_cancel">Cancel</string>
     <string name="weread_pair_manual_mode">Enter code</string>
     <string name="weread_pair_scan_mode">Scan QR</string>
-    <string name="weread_pair_hint">Open folio on Mac → WeRead → Pair to phone, then scan or type the address and code.</string>
+    <string name="weread_pair_hint">Open folio on Mac → WeRead → Pair phone, then scan or type the address and code.</string>
     <string name="weread_pair_permission">Camera access is off. Enter the address and 6-digit code instead.</string>
     <string name="weread_pair_grant_camera">Allow camera</string>
     <string name="weread_pair_connecting">Connecting to %1$s and verifying WeRead session…</string>
