@@ -1,9 +1,8 @@
 package com.simon.youtubereader.ui.videos
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
@@ -22,46 +21,53 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedCard
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.VerticalDragHandle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.VerticalDragHandle
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
-import com.simon.youtubereader.data.ChannelGroupInfo
 import com.simon.youtubereader.data.ChannelInfo
 import com.simon.youtubereader.data.VideoItem
 import com.simon.youtubereader.data.youTubeThumbnailFallbacks
@@ -95,80 +101,117 @@ fun VideosScreen(
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     val snapshot = state.snapshot
     val readIds = snapshot?.readVideoIds.orEmpty()
     val channels = snapshot?.channels.orEmpty()
     val groups = snapshot?.groups.orEmpty()
     val videos = state.videos
-    val destinationLabel = destinationLabel(videoDestination, groups, channels)
+
+    fun closeSearch() {
+        searchOpen = false
+        onQueryChange("")
+        keyboardController?.hide()
+    }
+
+    LaunchedEffect(searchOpen) {
+        if (searchOpen) {
+            searchFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
+
+    BackHandler(enabled = searchOpen) {
+        closeSearch()
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text(stringResource(R.string.title_videos)) },
-            actions = {
-                IconButton(onClick = { onSelectDestination(VIDEO_DEST_FAVORITES) }) {
-                    Icon(
-                        if (videoDestination == VIDEO_DEST_FAVORITES) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        stringResource(R.string.filter_favorites),
+            title = {
+                if (searchOpen) {
+                    BasicTextField(
+                        value = state.query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .focusRequester(searchFocusRequester),
+                        decorationBox = { innerTextField ->
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (state.query.isEmpty()) {
+                                    Text(
+                                        stringResource(R.string.search_hint),
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                        },
                     )
+                } else {
+                    Text(stringResource(R.string.title_videos))
                 }
-                IconButton(onClick = { sheetOpen = true }) {
-                    Icon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.sheet_channels_groups))
-                }
-                val refreshLabel = stringResource(R.string.action_refresh)
-                IconButton(onClick = onRefresh, enabled = !refreshing) {
-                    if (refreshing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier
-                                .size(20.dp)
-                                .semantics { contentDescription = refreshLabel },
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Icon(Icons.Filled.Refresh, refreshLabel)
+            },
+            navigationIcon = {
+                if (searchOpen) {
+                    IconButton(onClick = { closeSearch() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
                     }
                 }
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
+            },
+            actions = {
+                if (searchOpen) {
+                    if (state.query.isNotEmpty()) {
+                        IconButton(onClick = {
+                            onQueryChange("")
+                            searchFocusRequester.requestFocus()
+                        }) {
+                            Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
+                        }
+                    }
+                } else {
+                    IconButton(onClick = { searchOpen = true }) {
+                        Icon(Icons.Filled.Search, stringResource(R.string.action_search))
+                    }
+                    IconButton(onClick = { onSelectDestination(VIDEO_DEST_FAVORITES) }) {
+                        Icon(
+                            if (videoDestination == VIDEO_DEST_FAVORITES) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            stringResource(R.string.filter_favorites),
+                        )
+                    }
+                    IconButton(onClick = { sheetOpen = true }) {
+                        Icon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.sheet_channels_groups))
+                    }
+                    val refreshLabel = stringResource(R.string.action_refresh)
+                    IconButton(onClick = onRefresh, enabled = !refreshing) {
+                        if (refreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .semantics { contentDescription = refreshLabel },
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(Icons.Filled.Refresh, refreshLabel)
+                        }
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
+                    }
                 }
             },
             scrollBehavior = scrollBehavior,
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = videoDestination != VIDEO_DEST_ALL,
-                onClick = { sheetOpen = true },
-                label = { Text(destinationLabel, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                modifier = Modifier.height(48.dp),
-            )
-            FilterChip(
-                selected = state.unreadOnly,
-                onClick = { onUnreadOnlyChange(!state.unreadOnly) },
-                label = { Text(stringResource(R.string.filter_unwatched)) },
-                modifier = Modifier.height(48.dp),
-            )
-            FilterChip(
-                selected = !state.unreadOnly,
-                onClick = { onUnreadOnlyChange(false) },
-                label = { Text(stringResource(R.string.filter_all)) },
-                modifier = Modifier.height(48.dp),
-            )
-        }
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = onQueryChange,
-            placeholder = { Text(stringResource(R.string.search_hint)) },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(horizontal = 16.dp, vertical = 8.dp),
         )
 
         when (state.status) {
@@ -291,6 +334,17 @@ fun VideosScreen(
                 }
                 item {
                     SheetDestinationRow(
+                        label = stringResource(R.string.sheet_all),
+                        selected = videoDestination == VIDEO_DEST_ALL && !state.unreadOnly,
+                        onClick = {
+                            onSelectDestination(VIDEO_DEST_ALL)
+                            onUnreadOnlyChange(false)
+                            sheetOpen = false
+                        },
+                    )
+                }
+                item {
+                    SheetDestinationRow(
                         label = stringResource(R.string.sheet_all_unwatched),
                         selected = videoDestination == VIDEO_DEST_ALL && state.unreadOnly,
                         onClick = {
@@ -339,24 +393,6 @@ fun VideosScreen(
                 item { Spacer(Modifier.height(16.dp)) }
             }
         }
-    }
-}
-
-@Composable
-private fun destinationLabel(
-    destination: String,
-    groups: List<ChannelGroupInfo>,
-    channels: List<ChannelInfo>,
-): String {
-    val groupId = VideoNavigation.groupIdOf(destination)
-    val channelId = VideoNavigation.channelIdOf(destination)
-    return when {
-        destination == VIDEO_DEST_FAVORITES -> stringResource(R.string.filter_favorites)
-        groupId != null -> groups.firstOrNull { it.id == groupId }?.name
-            ?: stringResource(R.string.sheet_channels_groups)
-        channelId != null -> channels.firstOrNull { it.id == channelId }?.title
-            ?: stringResource(R.string.filter_all_channels)
-        else -> stringResource(R.string.filter_all_channels)
     }
 }
 
