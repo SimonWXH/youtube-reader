@@ -6,11 +6,52 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Why a refresh stopped before reading any channel. */
+enum class YouTubeRefreshSkipReason {
+    NoApiKey,
+    QuotaPaused,
+    SyncUnavailable,
+    NoChannels,
+}
+
 /** What one refresh attempt did, for both the periodic worker and on-screen refresh. */
 data class YouTubeRefreshOutcome(
     val videos: List<VideoItem> = emptyList(),
     val errors: List<String> = emptyList(),
-    val skipped: Boolean = false,
+    val skipReason: YouTubeRefreshSkipReason? = null,
+    val quotaPausedUntil: Long = 0L,
+) {
+    val skipped: Boolean get() = skipReason != null
+}
+
+/** The one user-facing result a refresh produces; skips are never silent. */
+enum class YouTubeRefreshNotice {
+    Done,
+    Failed,
+    NoApiKey,
+    QuotaPaused,
+    SyncUnavailable,
+    NoChannels,
+}
+
+fun youTubeRefreshNotice(outcome: YouTubeRefreshOutcome): YouTubeRefreshNotice = when (outcome.skipReason) {
+    YouTubeRefreshSkipReason.NoApiKey -> YouTubeRefreshNotice.NoApiKey
+    YouTubeRefreshSkipReason.QuotaPaused -> YouTubeRefreshNotice.QuotaPaused
+    YouTubeRefreshSkipReason.SyncUnavailable -> YouTubeRefreshNotice.SyncUnavailable
+    YouTubeRefreshSkipReason.NoChannels -> YouTubeRefreshNotice.NoChannels
+    null -> if (outcome.errors.isNotEmpty()) YouTubeRefreshNotice.Failed else YouTubeRefreshNotice.Done
+}
+
+/**
+ * Build the channel value [refreshChannel] needs from a synced subscription.
+ * The uploads playlist id is derived, not stored in the sync file.
+ */
+fun subscribedChannelFor(channel: ChannelInfo, now: Long): YouTubeChannel = YouTubeChannel(
+    id = channel.id,
+    title = channel.title,
+    avatarUrl = channel.avatarUrl,
+    uploadsPlaylistId = uploadsPlaylistId(channel.id),
+    updatedAt = now,
 )
 
 /**
@@ -37,15 +78,27 @@ class YouTubeRefreshWorker(
 suspend fun refreshYouTubeChannels(context: Context): YouTubeRefreshOutcome = withContext(Dispatchers.IO) {
     val settingsStore = YouTubeSettingsStore(context)
     val settings = settingsStore.load()
-    if (settings.apiKey.isBlank()) return@withContext YouTubeRefreshOutcome(skipped = true)
+    if (settings.apiKey.isBlank()) {
+        return@withContext YouTubeRefreshOutcome(skipReason = YouTubeRefreshSkipReason.NoApiKey)
+    }
     val now = System.currentTimeMillis()
     if (isQuotaPaused(now, settings.quotaPausedUntil)) {
-        return@withContext YouTubeRefreshOutcome(skipped = true)
+        return@withContext YouTubeRefreshOutcome(
+            skipReason = YouTubeRefreshSkipReason.QuotaPaused,
+            quotaPausedUntil = settings.quotaPausedUntil,
+        )
     }
 
-    val sync = SyncRepository(context).load()
-    val snapshot = (sync as? SyncLoadResult.Success)?.file?.snapshot()
-        ?: return@withContext YouTubeRefreshOutcome(skipped = true)
+    val snapshot = when (val sync = SyncRepository(context).load()) {
+        is SyncLoadResult.Success -> sync.file.snapshot()
+        SyncLoadResult.MissingFile ->
+            return@withContext YouTubeRefreshOutcome(skipReason = YouTubeRefreshSkipReason.NoChannels)
+        else ->
+            return@withContext YouTubeRefreshOutcome(skipReason = YouTubeRefreshSkipReason.SyncUnavailable)
+    }
+    if (snapshot.channels.isEmpty()) {
+        return@withContext YouTubeRefreshOutcome(skipReason = YouTubeRefreshSkipReason.NoChannels)
+    }
     val existingIds = snapshot.videos.map { it.id }.toSet()
     val readIds = snapshot.readVideoIds
     val favoriteIds = snapshot.favoriteVideoIds
@@ -59,12 +112,7 @@ suspend fun refreshYouTubeChannels(context: Context): YouTubeRefreshOutcome = wi
     val errors = mutableListOf<String>()
     val failedChannelIds = mutableSetOf<String>()
     for (channel in snapshot.channels) {
-        val youTubeChannel = YouTubeChannel(
-            id = channel.id,
-            title = channel.title,
-            avatarUrl = channel.avatarUrl,
-            updatedAt = now,
-        )
+        val youTubeChannel = subscribedChannelFor(channel, now)
         try {
             val (videos, failures) = refreshChannel(
                 client, youTubeChannel,
@@ -79,8 +127,13 @@ suspend fun refreshYouTubeChannels(context: Context): YouTubeRefreshOutcome = wi
             errors += failures.map { it.message }
         } catch (e: YouTubeException) {
             if (e.message?.contains("quota", ignoreCase = true) == true) {
-                settingsStore.save(settings.copy(quotaPausedUntil = now + 24L * 3600_000))
-                return@withContext YouTubeRefreshOutcome(videos = cachedBefore, skipped = true)
+                val pausedUntil = now + 24L * 3600_000
+                settingsStore.save(settings.copy(quotaPausedUntil = pausedUntil))
+                return@withContext YouTubeRefreshOutcome(
+                    videos = cachedBefore,
+                    skipReason = YouTubeRefreshSkipReason.QuotaPaused,
+                    quotaPausedUntil = pausedUntil,
+                )
             }
             failedChannelIds += channel.id
             errors += "${channel.title}: ${e.message}"
@@ -95,7 +148,7 @@ suspend fun refreshYouTubeChannels(context: Context): YouTubeRefreshOutcome = wi
             title = v.title,
             channelId = v.channelId,
             channelTitle = v.channelTitle,
-            thumbnailUrl = v.thumbnailUrl,
+            thumbnailUrl = v.thumbnailUrl.ifBlank { youTubeThumbnailUrl(v.id) },
             publishedAt = v.publishedAt,
             duration = v.duration,
             description = v.description,

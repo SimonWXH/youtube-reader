@@ -42,4 +42,22 @@ class CommonTest {
         assertEquals("https://mp.weixin.qq.com/", refererForImageUrl("https://mmbiz.qpic.cn/mmbiz_png/abc/0"))
         assertEquals(null, refererForImageUrl("https://images.unsplash.com/photo.jpg"))
     }
+    @Test
+    fun thumbnailCandidatesKeepPreferredUrlFirstAndDropBlanksAndDuplicates() {
+        assertEquals(
+            listOf(
+                "https://i.ytimg.com/vi/abc/hqdefault.jpg",
+                "https://i.ytimg.com/vi/abc/mqdefault.jpg",
+            ),
+            thumbnailCandidateUrls(
+                " https://i.ytimg.com/vi/abc/hqdefault.jpg ",
+                listOf("", "https://i.ytimg.com/vi/abc/hqdefault.jpg", "https://i.ytimg.com/vi/abc/mqdefault.jpg"),
+            ),
+        )
+        assertEquals(
+            listOf("https://i.ytimg.com/vi/abc/hqdefault.jpg"),
+            thumbnailCandidateUrls("", listOf("https://i.ytimg.com/vi/abc/hqdefault.jpg")),
+        )
+    }
+
 }

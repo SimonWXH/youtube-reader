@@ -197,6 +197,11 @@
     <string name="settings_api_key_missing">No API key set</string>
     <string name="settings_api_key_refreshing">Refreshing videos…</string>
     <string name="videos_refresh_failed">Could not refresh videos. Check the API key and connection.</string>
+    <string name="videos_refresh_done">Videos updated</string>
+    <string name="videos_refresh_need_api_key">Add a YouTube API key in Settings to refresh videos.</string>
+    <string name="videos_refresh_quota_paused">YouTube API quota is paused. Try again later.</string>
+    <string name="videos_refresh_sync_unavailable">Cannot read the sync file. Check the sync folder in Settings.</string>
+    <string name="videos_refresh_no_channels">No subscribed channels yet. Sync with the Mac client first.</string>
     <string name="settings_refresh_interval">Refresh interval</string>
     <string name="refresh_interval_60">1 hour</string>
     <string name="refresh_interval_180">3 hours</string>

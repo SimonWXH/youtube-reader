@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -55,12 +56,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.ChannelGroupInfo
 import com.simon.youtubereader.data.ChannelInfo
 import com.simon.youtubereader.data.VideoItem
+import com.simon.youtubereader.data.youTubeThumbnailFallbacks
 import com.simon.youtubereader.ui.ChannelAvatar
 import com.simon.youtubereader.ui.NetworkThumbnail
 import com.simon.youtubereader.ui.ReadDot
@@ -87,6 +91,7 @@ fun VideosScreen(
     onOpenSettings: () -> Unit = {},
     channelHistory: (String) -> ChannelHistoryUi = { ChannelHistoryUi() },
     onLoadHistory: (String) -> Unit = {},
+    refreshing: Boolean = false,
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
@@ -110,8 +115,18 @@ fun VideosScreen(
                 IconButton(onClick = { sheetOpen = true }) {
                     Icon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.sheet_channels_groups))
                 }
-                IconButton(onClick = onRefresh) {
-                    Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
+                val refreshLabel = stringResource(R.string.action_refresh)
+                IconButton(onClick = onRefresh, enabled = !refreshing) {
+                    if (refreshing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .semantics { contentDescription = refreshLabel },
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(Icons.Filled.Refresh, refreshLabel)
+                    }
                 }
                 IconButton(onClick = onOpenSettings) {
                     Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
@@ -401,7 +416,10 @@ private fun VideoCard(
         modifier = modifier.fillMaxWidth(),
     ) {
         Box {
-            NetworkThumbnail(video.thumbnailUrl)
+            NetworkThumbnail(
+                url = video.thumbnailUrl,
+                fallbackUrls = youTubeThumbnailFallbacks(video.id),
+            )
             if (video.duration.isNotBlank()) {
                 Surface(
                     modifier = Modifier

@@ -192,10 +192,19 @@ private object ThumbnailCache {
 
     fun get(url: String): android.graphics.Bitmap? = bitmaps.get(url)
 
+    fun getFirst(urls: List<String>): android.graphics.Bitmap? = urls.firstNotNullOfOrNull { bitmaps.get(it) }
+
     fun put(url: String, bitmap: android.graphics.Bitmap) {
         bitmaps.put(url, bitmap)
     }
 }
+
+/** Ordered, deduplicated URLs one thumbnail may try: preferred first, then fallbacks. */
+internal fun thumbnailCandidateUrls(preferredUrl: String, fallbackUrls: List<String>): List<String> =
+    (listOf(preferredUrl) + fallbackUrls)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
 
 private val IMAGE_REFERERS = mapOf(
     "cdnfile.sspai.com" to "https://sspai.com/",
@@ -244,32 +253,48 @@ private fun loadNetworkBitmap(url: String): android.graphics.Bitmap? {
 
 /**
  * Decode a remote image once per shown URL, shared by thumbnails and channel
- * avatars. A failed attempt is not cached as a permanent verdict: one short
- * retry covers a transient drop, and a recycled row tries again.
+ * avatars. Candidates are tried in order on each pass so a URL that fails for
+ * one video falls back to its smaller still or a legacy blank thumbnail URL
+ * (empty rows from older caches) still resolves from the video id. A failed
+ * attempt is not cached as a permanent verdict: a second pass covers a
+ * transient drop, and a recycled row tries again.
  */
 @Composable
 internal fun rememberNetworkBitmap(url: String): State<android.graphics.Bitmap?> =
-    produceState<android.graphics.Bitmap?>(initialValue = ThumbnailCache.get(url), url) {
-        val cached = ThumbnailCache.get(url)
+    rememberNetworkBitmapFor(thumbnailCandidateUrls(url, emptyList()))
+
+@Composable
+private fun rememberNetworkBitmapFor(candidates: List<String>): State<android.graphics.Bitmap?> =
+    produceState<android.graphics.Bitmap?>(initialValue = ThumbnailCache.getFirst(candidates), candidates) {
+        val cached = ThumbnailCache.getFirst(candidates)
         if (cached != null) {
             value = cached
             return@produceState
         }
         value = null
-        if (url.isBlank()) return@produceState
+        if (candidates.isEmpty()) return@produceState
         val loaded = withContext(Dispatchers.IO) {
             var result: android.graphics.Bitmap? = null
-            for (attempt in 0 until 2) {
-                result = loadNetworkBitmap(url)
-                if (result != null || attempt == 1) break
+            var winner = ""
+            for (pass in 0 until 2) {
+                for (candidate in candidates) {
+                    val bitmap = loadNetworkBitmap(candidate)
+                    if (bitmap != null) {
+                        result = bitmap
+                        winner = candidate
+                        break
+                    }
+                }
+                if (result != null || pass == 1) break
                 delay(300)
             }
-            result
+            result to winner
         }
-        if (loaded != null) {
-            ThumbnailCache.put(url, loaded)
+        val bitmap = loaded.first
+        if (bitmap != null) {
+            ThumbnailCache.put(loaded.second, bitmap)
         }
-        value = loaded
+        value = bitmap
     }
 
 /** A circular channel avatar with an initial fallback when the URL is absent or fails. */
@@ -316,8 +341,9 @@ fun NetworkThumbnail(
     url: String,
     modifier: Modifier = Modifier,
     placeholderIcon: ImageVector? = Icons.Filled.PlayArrow,
+    fallbackUrls: List<String> = emptyList(),
 ) {
-    val loadedBitmap by rememberNetworkBitmap(url)
+    val loadedBitmap by rememberNetworkBitmapFor(thumbnailCandidateUrls(url, fallbackUrls))
     val bitmap = loadedBitmap
     Surface(
         modifier = modifier.fillMaxWidth().aspectRatio(16f / 9f),

@@ -197,6 +197,11 @@
     <string name="settings_api_key_set">密钥已设置</string>
     <string name="settings_api_key_refreshing">正在刷新视频…</string>
     <string name="videos_refresh_failed">刷新视频失败，请检查密钥与网络。</string>
+    <string name="videos_refresh_done">视频已更新</string>
+    <string name="videos_refresh_need_api_key">请先在设置中填写 YouTube API 密钥，再刷新视频。</string>
+    <string name="videos_refresh_quota_paused">YouTube API 配额已用尽，请稍后再试。</string>
+    <string name="videos_refresh_sync_unavailable">无法读取同步文件，请检查设置中的同步文件夹。</string>
+    <string name="videos_refresh_no_channels">还没有订阅频道，请先与 Mac 端同步。</string>
     <string name="settings_refresh_interval">刷新间隔</string>
     <string name="refresh_interval_60">1 小时</string>
     <string name="refresh_interval_180">3 小时</string>

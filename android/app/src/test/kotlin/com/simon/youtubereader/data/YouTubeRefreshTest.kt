@@ -147,4 +147,51 @@ class YouTubeRefreshTest {
         )
         assertEquals(setOf("on"), ids)
     }
+
+    @Test
+    fun subscribedChannelDerivesUploadsPlaylistSoRefreshFetchesVideos() = runBlocking {
+        val channel = subscribedChannelFor(ChannelInfo("UC123", "Test channel"), now = 1L)
+        assertEquals("UU123", channel.uploadsPlaylistId)
+
+        val client = object : YouTubeClient("key", transport = object : YouTubeTransport {
+            override fun get(url: String): String =
+                if ("/playlistItems?" in url) {
+                    """{"items":[{"snippet":{"title":"v1","publishedAt":"2023-11-14T10:00:00Z","resourceId":{"videoId":"v1"}},"contentDetails":{"videoId":"v1"}}]}"""
+                } else {
+                    """{"items":[{"id":"v1","snippet":{"title":"v1","publishedAt":"2023-11-14T10:00:00Z","thumbnails":{"high":{"url":"https://i.ytimg.com/vi/v1/hqdefault.jpg"}}},"contentDetails":{"duration":"PT10M"}}]}"""
+                }
+        }) {}
+        val (videos, failures) = refreshChannel(
+            client, channel, emptySet(), emptySet(), emptySet(), emptySet(),
+            now = 1_700_000_000_000L,
+        )
+        assertTrue("no failures expected: ${failures.map { it.message }}", failures.isEmpty())
+        assertEquals(listOf("v1"), videos.map { it.id })
+        assertEquals("https://i.ytimg.com/vi/v1/hqdefault.jpg", videos[0].thumbnailUrl)
+    }
+
+    @Test
+    fun everySkippedRefreshHasItsOwnNoticeAndIsNeverSilent() {
+        assertEquals(YouTubeRefreshNotice.NoApiKey, youTubeRefreshNotice(YouTubeRefreshOutcome(skipReason = YouTubeRefreshSkipReason.NoApiKey)))
+        assertEquals(YouTubeRefreshNotice.QuotaPaused, youTubeRefreshNotice(YouTubeRefreshOutcome(skipReason = YouTubeRefreshSkipReason.QuotaPaused)))
+        assertEquals(YouTubeRefreshNotice.SyncUnavailable, youTubeRefreshNotice(YouTubeRefreshOutcome(skipReason = YouTubeRefreshSkipReason.SyncUnavailable)))
+        assertEquals(YouTubeRefreshNotice.NoChannels, youTubeRefreshNotice(YouTubeRefreshOutcome(skipReason = YouTubeRefreshSkipReason.NoChannels)))
+        assertEquals(YouTubeRefreshNotice.Failed, youTubeRefreshNotice(YouTubeRefreshOutcome(errors = listOf("network"))))
+        assertEquals(YouTubeRefreshNotice.Done, youTubeRefreshNotice(YouTubeRefreshOutcome()))
+        assertTrue(YouTubeRefreshOutcome(skipReason = YouTubeRefreshSkipReason.NoApiKey).skipped)
+    }
+
+    @Test
+    fun thumbnailFallbacksWalkDownTheAvailableSizes() {
+        assertEquals(
+            listOf(
+                "https://i.ytimg.com/vi/abc/hqdefault.jpg",
+                "https://i.ytimg.com/vi/abc/mqdefault.jpg",
+                "https://i.ytimg.com/vi/abc/default.jpg",
+            ),
+            youTubeThumbnailFallbacks("abc"),
+        )
+        assertTrue(youTubeThumbnailFallbacks("").isEmpty())
+    }
+
 }

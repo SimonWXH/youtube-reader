@@ -79,6 +79,7 @@ import com.simon.youtubereader.data.WereadRepository
 import com.simon.youtubereader.data.YouTubeChannel
 import com.simon.youtubereader.data.YouTubeClient
 import com.simon.youtubereader.data.YouTubeException
+import com.simon.youtubereader.data.YouTubeRefreshNotice
 import com.simon.youtubereader.data.YouTubeSettingsStore
 import com.simon.youtubereader.data.YouTubeVideoStore
 import com.simon.youtubereader.data.backfillChannel
@@ -86,6 +87,7 @@ import com.simon.youtubereader.data.isQuotaPaused
 import com.simon.youtubereader.data.mergeHistoryVideos
 import com.simon.youtubereader.data.refreshYouTubeChannels
 import com.simon.youtubereader.data.uploadsPlaylistId
+import com.simon.youtubereader.data.youTubeRefreshNotice
 import com.simon.youtubereader.ui.rss.ArticleDetailScreen
 import com.simon.youtubereader.ui.rss.RssScreen
 import com.simon.youtubereader.ui.readlater.ReadLaterScreen
@@ -367,9 +369,15 @@ fun AppRoot(
         try {
             val outcome = refreshYouTubeChannels(context.applicationContext)
             streamVideos = youTubeVideoStore.load()
-            if (outcome.errors.isNotEmpty()) {
-                snackbarHostState.showSnackbar(resources.getString(R.string.videos_refresh_failed))
+            val message = when (youTubeRefreshNotice(outcome)) {
+                YouTubeRefreshNotice.Done -> R.string.videos_refresh_done
+                YouTubeRefreshNotice.Failed -> R.string.videos_refresh_failed
+                YouTubeRefreshNotice.NoApiKey -> R.string.videos_refresh_need_api_key
+                YouTubeRefreshNotice.QuotaPaused -> R.string.videos_refresh_quota_paused
+                YouTubeRefreshNotice.SyncUnavailable -> R.string.videos_refresh_sync_unavailable
+                YouTubeRefreshNotice.NoChannels -> R.string.videos_refresh_no_channels
             }
+            snackbarHostState.showSnackbar(resources.getString(message))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -840,6 +848,7 @@ fun AppRoot(
                         onOpenSettings = { showSettings = true },
                         channelHistory = { channelId -> channelHistoryUi(channelId) },
                         onLoadHistory = { channelId -> loadChannelHistory(channelId) },
+                        refreshing = youTubeRefreshing,
                     )
                     Destination.Rss -> RssScreen(
                         state = state,
