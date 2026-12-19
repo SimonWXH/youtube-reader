@@ -14,10 +14,13 @@ import (
 // a web cookie. No network request is made in that state.
 var errWereadCookieMissing = errors.New("no weread cookie saved")
 
+const wereadCookieExpiredText = "cookie is invalid or expired; sign in to WeRead on the web again and paste a fresh cookie"
+
 // Seams the UI calls so tests can drive login and sync without the network.
 var (
 	wereadCookieLoginSync = func(a *App, raw string) error { return a.syncWereadWithCookie(raw) }
 	wereadSavedCookieSync = func(a *App) error { return a.syncWereadSaved() }
+	wereadSavedBookSync   = func(a *App, bookID string) error { return a.syncWereadSavedBook(bookID) }
 	wereadPopularLoad     = func(a *App, bookID string) error { return a.loadWereadPopular(bookID) }
 )
 
@@ -40,8 +43,8 @@ func sanitizeWereadCookie(raw string) (string, error) {
 }
 
 // syncWereadWithCookie verifies a pasted web cookie by syncing with it, then
-// saves the cookie locally only after the pass succeeds so a bad value is
-// never persisted.
+// saves the final cookie (including any server rotation) locally only after
+// the pass succeeds so a bad value is never persisted.
 func (a *App) syncWereadWithCookie(raw string) error {
 	if a.Store == nil {
 		return errors.New("store not initialized")
@@ -51,21 +54,27 @@ func (a *App) syncWereadWithCookie(raw string) error {
 		return err
 	}
 	ctx := context.Background()
-	if _, err := core.FetchAndStoreWereadCookie(ctx, a.Store, cookie, 0); err != nil {
+	out, err := core.SyncWereadWeb(ctx, a.Store, cookie, "", 0)
+	if err != nil {
 		if errors.Is(err, core.ErrWereadCookieExpired) {
-			return errors.New("cookie is invalid or expired; sign in to WeRead on the web again and paste a fresh cookie")
+			return errors.New(wereadCookieExpiredText)
 		}
 		return err
 	}
-	if err := a.Store.SetWereadCookie(ctx, cookie); err != nil {
+	finalCookie := strings.TrimSpace(out.Cookie)
+	if finalCookie == "" {
+		finalCookie = cookie
+	}
+	if err := a.Store.SetWereadCookie(ctx, finalCookie); err != nil {
 		return err
 	}
 	a.WereadSyncBlocked = false
 	return a.ReloadWeread()
 }
 
-// syncWereadSaved syncs with the locally saved web cookie. An expired cookie
-// is cleared so the next frame asks the reader to sign in again.
+// syncWereadSaved syncs with the locally saved web cookie. A confirmed expiry
+// prompts a fresh sign-in but leaves the stored cookie in place; only an
+// explicit sign-out clears it.
 func (a *App) syncWereadSaved() error {
 	if a.Store == nil {
 		return errors.New("store not initialized")
@@ -75,13 +84,50 @@ func (a *App) syncWereadSaved() error {
 	if cookie == "" {
 		return errWereadCookieMissing
 	}
-	if _, err := core.FetchAndStoreWereadCookie(ctx, a.Store, cookie, 0); err != nil {
+	out, err := core.SyncWereadWeb(ctx, a.Store, cookie, "", 0)
+	if err != nil {
 		if errors.Is(err, core.ErrWereadCookieExpired) {
-			_ = a.Store.ClearWereadCookie(ctx)
 			_ = a.ReloadWeread()
-			return errors.New("cookie is invalid or expired; sign in to WeRead on the web again and paste a fresh cookie")
+			return errors.New(wereadCookieExpiredText)
 		}
 		return err
+	}
+	if final := strings.TrimSpace(out.Cookie); final != "" && final != cookie {
+		if err := a.Store.SetWereadCookie(ctx, final); err != nil {
+			return err
+		}
+	}
+	a.WereadSyncBlocked = false
+	return a.ReloadWeread()
+}
+
+// syncWereadSavedBook refreshes the selected book's notes and reading stats
+// with the saved cookie without walking the whole recent-books list.
+func (a *App) syncWereadSavedBook(bookID string) error {
+	if a.Store == nil {
+		return errors.New("store not initialized")
+	}
+	bookID = strings.TrimSpace(bookID)
+	if bookID == "" {
+		return a.syncWereadSaved()
+	}
+	ctx := context.Background()
+	cookie := strings.TrimSpace(a.Store.GetWereadCookie(ctx))
+	if cookie == "" {
+		return errWereadCookieMissing
+	}
+	out, err := core.SyncWereadWeb(ctx, a.Store, cookie, bookID, 0)
+	if err != nil {
+		_ = a.ReloadWeread()
+		if errors.Is(err, core.ErrWereadCookieExpired) {
+			return errors.New(wereadCookieExpiredText)
+		}
+		return err
+	}
+	if final := strings.TrimSpace(out.Cookie); final != "" && final != cookie {
+		if err := a.Store.SetWereadCookie(ctx, final); err != nil {
+			return err
+		}
 	}
 	a.WereadSyncBlocked = false
 	return a.ReloadWeread()
@@ -115,7 +161,7 @@ func (a *App) loadWereadPopular(bookID string) error {
 	items, err := core.FetchWereadPopularHighlights(ctx, a.Store, cookie, bookID, 0)
 	if err != nil {
 		if errors.Is(err, core.ErrWereadCookieExpired) {
-			return errors.New("cookie is invalid or expired; sign in to WeRead on the web again and paste a fresh cookie")
+			return errors.New(wereadCookieExpiredText)
 		}
 		return err
 	}

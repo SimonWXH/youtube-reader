@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/netimage"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
 )
@@ -335,6 +336,38 @@ func (w *Window) startWereadSavedSync() {
 	w.invalidateMainWindow()
 	wereadSyncStart(func() {
 		err := wereadSavedCookieSync(w.app)
+		wereadSyncDeliver(func() {
+			w.app.WereadSyncing = false
+			if err != nil {
+				w.app.WereadSyncError = err.Error()
+				if errors.Is(err, errWereadCookieMissing) || strings.Contains(err.Error(), "expired") {
+					w.openWereadLogin()
+					w.wereadLoginErr = err.Error()
+				}
+			} else {
+				w.app.WereadSyncNotice = wereadSyncedNotice(localeIsChinese(frameLocaleForWindow(w)))
+			}
+			w.invalidateMainWindow()
+		})
+	})
+}
+
+// startWereadBookSync refreshes only the selected book's notes and reading
+// stats instead of walking the whole recent-books sync list.
+func (w *Window) startWereadBookSync(bookID string) {
+	if w.app == nil || w.app.WereadSyncing {
+		return
+	}
+	if !w.app.WereadLoggedIn {
+		w.openWereadLogin()
+		return
+	}
+	w.app.WereadSyncing = true
+	w.app.WereadSyncError = ""
+	w.app.WereadSyncNotice = ""
+	w.invalidateMainWindow()
+	wereadSyncStart(func() {
+		err := wereadSavedBookSync(w.app, bookID)
 		wereadSyncDeliver(func() {
 			w.app.WereadSyncing = false
 			if err != nil {
@@ -931,16 +964,7 @@ func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 				card.Children(func() {
 					col := ui.Column(c).FillWidth().Gap(mui.Space(1))
 					col.Children(func() {
-						cover := ui.Column(c).FillWidth().Height(wereadCoverHigh).Radius(4).
-							Background(t.SurfaceAlt).Center().Padding(mui.Space(2))
-						cover.Children(func() {
-							coverTitle := wereadBookTitle(b)
-							if runes := []rune(coverTitle); len(runes) > 18 {
-								coverTitle = string(runes[:18])
-							}
-							ui.Text(c, coverTitle).FontSize(11).FontWeight(600).TextColor(t.Muted).
-								MaxLines(3).Wrap().TextAlign(ui.Center)
-						})
+						w.wereadShelfCover(c, t, zh, b, cardW)
 						ui.Text(c, wereadBookTitle(b)).FontSize(11).FontWeight(600).TextColor(t.Text).
 							SingleLine().Padding(mui.Space(1), 0, 0, 0)
 						hl := b.NoteCount
@@ -967,6 +991,38 @@ func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 			}
 		})
 	}
+}
+
+// wereadShelfCover draws the book's real cover once it loads and falls back
+// to its title while the picture is absent or still loading.
+func (w *Window) wereadShelfCover(c *ui.Context, t mui.Tokens, zh bool, b core.WereadBook, cardW float32) ui.Element {
+	box := ui.Box(c).FillWidth().Height(wereadCoverHigh).Radius(4).Clip().Background(t.SurfaceAlt)
+	if url := strings.TrimSpace(b.CoverURL); url != "" {
+		opts := netimage.Options{MaxSide: int(max(cardW, wereadCoverHigh) * 2)}
+		if src, _ := netimage.Load(c, url, opts); src != nil {
+			box.Children(func() {
+				ui.Image(c, src).Fit(ui.Cover).Fill().Role(ui.RoleImage).Label(wereadCoverLabel(zh, b))
+			})
+			return box
+		}
+	}
+	coverTitle := wereadBookTitle(b)
+	if runes := []rune(coverTitle); len(runes) > 18 {
+		coverTitle = string(runes[:18])
+	}
+	box = box.Center().Padding(mui.Space(2))
+	box.Children(func() {
+		ui.Text(c, coverTitle).FontSize(11).FontWeight(600).TextColor(t.Muted).
+			MaxLines(3).Wrap().TextAlign(ui.Center)
+	})
+	return box
+}
+
+func wereadCoverLabel(zh bool, b core.WereadBook) string {
+	if zh {
+		return "书籍封面：" + wereadBookTitle(b)
+	}
+	return "Book cover: " + wereadBookTitle(b)
 }
 
 // --- Detail ---
@@ -1045,7 +1101,7 @@ func (w *Window) wereadDetailView(c *ui.Context, t mui.Tokens, zh bool, inner fl
 				ui.Text(c, refreshLabel).FontSize(11.5).TextColor(t.Text).SingleLine()
 			})
 			if refresh.Clicked() {
-				w.startWereadSavedSync()
+				w.startWereadBookSync(book.BookID)
 			}
 		})
 	})

@@ -68,7 +68,9 @@ type WereadPopularHighlight struct {
 type wereadWebClient struct {
 	baseURL string
 	client  *http.Client
-	cookie  string
+
+	mu     sync.Mutex
+	cookie string
 }
 
 func newWereadWebClient(cookie string) *wereadWebClient {
@@ -79,59 +81,189 @@ func newWereadWebClient(cookie string) *wereadWebClient {
 	}
 }
 
-func (c *wereadWebClient) get(ctx context.Context, path string, query url.Values) ([]byte, error) {
+// currentCookie returns the request header value after any server rotation.
+// The value is personal data and must never be logged.
+func (c *wereadWebClient) currentCookie() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cookie
+}
+
+// applySetCookieHeaders rotates the in-memory cookie from the response's
+// Set-Cookie headers so later requests in the same pass use the renewed
+// session instead of a stale snapshot.
+func (c *wereadWebClient) applySetCookieHeaders(headers []string) {
+	if len(headers) == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if next, changed := mergeWereadCookie(c.cookie, headers); changed {
+		c.cookie = next
+	}
+}
+
+// mergeWereadCookie folds Set-Cookie name=value pairs into a Cookie header
+// value. Existing names are replaced in place, new names join at the end,
+// attributes are dropped, and empty or malformed values are ignored.
+func mergeWereadCookie(current string, setCookies []string) (string, bool) {
+	order := make([]string, 0)
+	values := make(map[string]string)
+	for _, part := range strings.Split(current, ";") {
+		part = strings.TrimSpace(part)
+		eq := strings.IndexByte(part, '=')
+		if eq <= 0 {
+			continue
+		}
+		name := strings.TrimSpace(part[:eq])
+		value := strings.TrimSpace(part[eq+1:])
+		if name == "" || value == "" || strings.ContainsAny(name, " \t\r\n;=") || strings.ContainsAny(value, "\r\n;") {
+			continue
+		}
+		if _, ok := values[name]; !ok {
+			order = append(order, name)
+		}
+		values[name] = value
+	}
+	changed := false
+	for _, header := range setCookies {
+		if i := strings.IndexByte(header, ';'); i >= 0 {
+			header = header[:i]
+		}
+		header = strings.TrimSpace(header)
+		eq := strings.IndexByte(header, '=')
+		if eq <= 0 {
+			continue
+		}
+		name := strings.TrimSpace(header[:eq])
+		value := strings.TrimSpace(header[eq+1:])
+		if name == "" || value == "" || strings.ContainsAny(name, " \t\r\n;=") || strings.ContainsAny(value, "\r\n;") {
+			continue
+		}
+		if old, ok := values[name]; ok {
+			if old == value {
+				continue
+			}
+			values[name] = value
+			changed = true
+			continue
+		}
+		order = append(order, name)
+		values[name] = value
+		changed = true
+	}
+	if !changed {
+		return current, false
+	}
+	parts := make([]string, 0, len(order))
+	for _, name := range order {
+		parts = append(parts, name+"="+values[name])
+	}
+	return strings.Join(parts, "; "), true
+}
+
+// rawGet sends one request with the current cookie and records any Set-Cookie
+// rotation before returning the body and status. It performs no expiry
+// classification, so the probe may call it without recursing.
+func (c *wereadWebClient) rawGet(ctx context.Context, path string, query url.Values) ([]byte, int, error) {
 	target := c.baseURL + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
-		return nil, fmt.Errorf("weread web request %s: %w", path, err)
+		return nil, 0, fmt.Errorf("weread web request %s: %w", path, err)
 	}
-	req.Header.Set("Cookie", c.cookie)
+	req.Header.Set("Cookie", c.currentCookie())
 	req.Header.Set("User-Agent", WereadWebUserAgent)
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
 	req.Header.Set("Referer", c.baseURL+"/")
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("weread web %s: %w", path, err)
+		return nil, 0, fmt.Errorf("weread web %s: %w", path, err)
 	}
 	defer resp.Body.Close()
+	c.applySetCookieHeaders(resp.Header.Values("Set-Cookie"))
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, wereadWebMaxReplyBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("weread web read %s: %w", path, err)
+		return nil, resp.StatusCode, fmt.Errorf("weread web read %s: %w", path, err)
 	}
 	if len(raw) > wereadWebMaxReplyBytes {
-		return nil, fmt.Errorf("weread web reply %s exceeds %d bytes", path, wereadWebMaxReplyBytes)
+		return nil, resp.StatusCode, fmt.Errorf("weread web reply %s exceeds %d bytes", path, wereadWebMaxReplyBytes)
 	}
+	return raw, resp.StatusCode, nil
+}
+
+// wereadEnvelopeCode reads the errcode shared by web replies and reports
+// whether the body decoded as JSON at all.
+func wereadEnvelopeCode(raw []byte) (code int, msg string, ok bool) {
 	var envelope struct {
 		ErrCode      int    `json:"errcode"`
 		ErrCodeCamel int    `json:"errCode"`
 		ErrMsg       string `json:"errmsg"`
 		ErrMsgCamel  string `json:"errMsg"`
 	}
-	if err := json.Unmarshal(raw, &envelope); err == nil {
-		code := envelope.ErrCode
-		if code == 0 {
-			code = envelope.ErrCodeCamel
-		}
-		if code != 0 {
-			if code == -2012 || code == -2010 {
-				return nil, fmt.Errorf("%w: errcode=%d", ErrWereadCookieExpired, code)
-			}
-			msg := envelope.ErrMsg
-			if msg == "" {
-				msg = envelope.ErrMsgCamel
-			}
-			return nil, fmt.Errorf("weread web %s errcode=%d errmsg=%s", path, code, clipWereadErrMsg(msg))
-		}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
+		return 0, "", false
 	}
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return nil, fmt.Errorf("%w: HTTP %d", ErrWereadCookieExpired, resp.StatusCode)
+	code = envelope.ErrCode
+	if code == 0 {
+		code = envelope.ErrCodeCamel
 	}
-	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("weread web %s returned HTTP %d", path, resp.StatusCode)
+	msg = envelope.ErrMsg
+	if msg == "" {
+		msg = envelope.ErrMsgCamel
+	}
+	return code, msg, true
+}
+
+// probeCookieExpired makes one lightweight notebook request to decide whether
+// a 401/403 means the cookie is truly expired or only that one endpoint
+// refused the request. It never clears the stored cookie.
+func (c *wereadWebClient) probeCookieExpired(ctx context.Context) (bool, error) {
+	if strings.TrimSpace(c.currentCookie()) == "" {
+		return true, nil
+	}
+	raw, status, err := c.rawGet(ctx, "/api/user/notebook", nil)
+	if err != nil {
+		return false, err
+	}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return true, nil
+	}
+	if code, _, ok := wereadEnvelopeCode(raw); ok && code != 0 {
+		return code == -2012 || code == -2010, nil
+	}
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return false, fmt.Errorf("HTTP %d", status)
+	}
+	return false, nil
+}
+
+func (c *wereadWebClient) get(ctx context.Context, path string, query url.Values) ([]byte, error) {
+	raw, status, err := c.rawGet(ctx, path, query)
+	if err != nil {
+		return nil, err
+	}
+	if code, msg, ok := wereadEnvelopeCode(raw); ok && code != 0 {
+		if code == -2012 || code == -2010 {
+			return nil, fmt.Errorf("%w: errcode=%d", ErrWereadCookieExpired, code)
+		}
+		return nil, fmt.Errorf("weread web %s errcode=%d errmsg=%s", path, code, clipWereadErrMsg(msg))
+	}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		expired, probeErr := c.probeCookieExpired(ctx)
+		if expired {
+			return nil, fmt.Errorf("%w: HTTP %d", ErrWereadCookieExpired, status)
+		}
+		if probeErr != nil {
+			return nil, fmt.Errorf("weread web %s returned HTTP %d; cookie probe could not confirm expiry: %v", path, status, probeErr)
+		}
+		return nil, fmt.Errorf("weread web %s returned HTTP %d", path, status)
+	}
+	if status < http.StatusOK || status >= http.StatusMultipleChoices {
+		return nil, fmt.Errorf("weread web %s returned HTTP %d", path, status)
 	}
 	return raw, nil
 }
@@ -521,7 +653,8 @@ func ParseWereadPopularHighlights(bookID string, data []byte, limit int) ([]Were
 }
 
 // FetchWereadPopularHighlights fetches and caches one book's popular
-// highlights through the web cookie source.
+// highlights through the web cookie source. A server-side cookie rotation is
+// stored locally so the next sync keeps the renewed session.
 func FetchWereadPopularHighlights(ctx context.Context, store *Store, cookie, bookID string, limit int) ([]WereadPopularHighlight, error) {
 	if store == nil {
 		return nil, fmt.Errorf("weread popular: nil store")
@@ -535,7 +668,8 @@ func FetchWereadPopularHighlights(ctx context.Context, store *Store, cookie, boo
 	q := url.Values{}
 	q.Set("bookId", bookID)
 	q.Set("count", fmt.Sprintf("%d", limit))
-	raw, err := newWereadWebClient(cookie).get(ctx, "/web/book/bestbookmarks", q)
+	client := newWereadWebClient(cookie)
+	raw, err := client.get(ctx, "/web/book/bestbookmarks", q)
 	if err != nil {
 		return nil, err
 	}
@@ -549,6 +683,11 @@ func FetchWereadPopularHighlights(ctx context.Context, store *Store, cookie, boo
 	}
 	if err := store.SaveWereadPopularHighlights(ctx, bookID, items); err != nil {
 		return nil, fmt.Errorf("weread popular store: %w", err)
+	}
+	if final := client.currentCookie(); final != "" && final != cookie {
+		if err := store.SetWereadCookie(ctx, final); err != nil {
+			return nil, fmt.Errorf("weread popular cookie store: %w", err)
+		}
 	}
 	return items, nil
 }
@@ -575,6 +714,115 @@ func (c *wereadWebClient) fetchShelf(ctx context.Context) ([]WereadBook, error) 
 		return nil, err
 	}
 	return ParseWereadShelf(raw)
+}
+
+// wereadBookInfoPayload is the /web/book/info reply. Some replies put the
+// metadata at the top level and some under a nested book object.
+type wereadBookInfoPayload struct {
+	BookID string `json:"bookId"`
+	Title  string `json:"title"`
+	Author string `json:"author"`
+	Cover  string `json:"cover"`
+	Book   *struct {
+		Title  string `json:"title"`
+		Author string `json:"author"`
+		Cover  string `json:"cover"`
+	} `json:"book"`
+}
+
+// ParseWereadBookInfo decodes /web/book/info into the title, author and cover
+// the shelf reply may have omitted.
+func ParseWereadBookInfo(data []byte) (title, author, cover string, err error) {
+	var payload wereadBookInfoPayload
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return "", "", "", fmt.Errorf("parse weread book info: %w", err)
+	}
+	title, author, cover = payload.Title, payload.Author, payload.Cover
+	if payload.Book != nil {
+		if title == "" {
+			title = payload.Book.Title
+		}
+		if author == "" {
+			author = payload.Book.Author
+		}
+		if cover == "" {
+			cover = payload.Book.Cover
+		}
+	}
+	return title, author, cover, nil
+}
+
+func (c *wereadWebClient) fetchBookInfo(ctx context.Context, bookID string) (title, author, cover string, err error) {
+	q := url.Values{}
+	q.Set("bookId", bookID)
+	raw, err := c.get(ctx, "/web/book/info", q)
+	if err != nil {
+		return "", "", "", err
+	}
+	return ParseWereadBookInfo(raw)
+}
+
+// fillMissingCovers asks /web/book/info for books whose shelf reply carried
+// no cover. A per-book lookup failure only leaves that cover empty; a
+// confirmed expired cookie aborts the rest and is returned so the pass can
+// stop before hammering the endpoint.
+func (c *wereadWebClient) fillMissingCovers(ctx context.Context, books []WereadBook, onlyBookID string) error {
+	positions := make([]int, 0)
+	for i := range books {
+		if strings.TrimSpace(books[i].CoverURL) != "" {
+			continue
+		}
+		if onlyBookID != "" && books[i].BookID != onlyBookID {
+			continue
+		}
+		positions = append(positions, i)
+	}
+	if len(positions) == 0 {
+		return nil
+	}
+	var (
+		wg           sync.WaitGroup
+		mu           sync.Mutex
+		cancelOnce   sync.Once
+		expiredError error
+	)
+	workCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	sem := make(chan struct{}, wereadCookieConcurrency)
+	for _, idx := range positions {
+		idx := idx
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			title, author, cover, err := c.fetchBookInfo(workCtx, books[idx].BookID)
+			if err != nil {
+				if errors.Is(err, ErrWereadCookieExpired) {
+					mu.Lock()
+					if expiredError == nil {
+						expiredError = err
+					}
+					mu.Unlock()
+					cancelOnce.Do(cancel)
+				}
+				return
+			}
+			mu.Lock()
+			if strings.TrimSpace(books[idx].Title) == "" {
+				books[idx].Title = title
+			}
+			if strings.TrimSpace(books[idx].Author) == "" {
+				books[idx].Author = author
+			}
+			if strings.TrimSpace(books[idx].CoverURL) == "" {
+				books[idx].CoverURL = cover
+			}
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	return expiredError
 }
 
 func (c *wereadWebClient) fetchBookDetail(ctx context.Context, bookID string) (wereadBookDetail, error) {
@@ -650,82 +898,139 @@ func (c *wereadWebClient) fetchBookDetail(ctx context.Context, bookID string) (w
 	return detail, nil
 }
 
-// FetchAndStoreWereadCookie syncs the shelf, notebooks and recent books'
-// highlights, thoughts, reading time and daily reading records through the
-// web cookie source. detailLimit limits how many recently read books get the
-// per-book detail calls; zero uses wereadCookieDetailLimit and a negative
-// limit fetches every book. Every request must succeed before anything is
-// saved, so a failed pass leaves the offline shelf intact.
-func FetchAndStoreWereadCookie(ctx context.Context, store *Store, cookie string, detailLimit int) (WereadFetchResult, error) {
-	var zero WereadFetchResult
+// WereadWebSyncOutcome reports one web-cookie sync pass. Cookie is the
+// request cookie after any Set-Cookie rotation and is personal data: callers
+// store it locally and never log or sync it. FailedBooks counts books whose
+// detail fetch failed while the rest of the pass was still saved.
+type WereadWebSyncOutcome struct {
+	Result      WereadFetchResult
+	Cookie      string
+	FailedBooks int
+}
+
+// SyncWereadWeb syncs the shelf, notebooks and recent books' highlights,
+// thoughts, reading time and daily reading records through the web cookie
+// source. detailLimit limits how many recently read books get the per-book
+// detail calls; zero uses wereadCookieDetailLimit and a negative limit fetches
+// every book. A non-empty targetBookID syncs only that book's details while
+// refreshing the shelf and notebook metadata. A failed book is skipped and
+// the rest of the pass is still saved, and a confirmed expired cookie never
+// clears the stored cookie.
+func SyncWereadWeb(ctx context.Context, store *Store, cookie, targetBookID string, detailLimit int) (out WereadWebSyncOutcome, err error) {
 	if store == nil {
-		return zero, fmt.Errorf("weread web fetch: nil store")
+		return out, fmt.Errorf("weread web fetch: nil store")
 	}
-	if strings.TrimSpace(cookie) == "" {
-		return zero, fmt.Errorf("%w: empty cookie", ErrWereadCookieExpired)
+	cookie = strings.TrimSpace(cookie)
+	if cookie == "" {
+		return out, fmt.Errorf("%w: empty cookie", ErrWereadCookieExpired)
 	}
+	targetBookID = strings.TrimSpace(targetBookID)
 	client := newWereadWebClient(cookie)
+	out.Cookie = cookie
+	defer func() { out.Cookie = client.currentCookie() }()
+
 	notebooks, err := client.fetchNotebooks(ctx)
 	if err != nil {
-		return zero, fmt.Errorf("weread web notebooks: %w", err)
+		return out, fmt.Errorf("weread web notebooks: %w", err)
 	}
 	shelf, err := client.fetchShelf(ctx)
 	if err != nil {
-		return zero, fmt.Errorf("weread web shelf: %w", err)
+		return out, fmt.Errorf("weread web shelf: %w", err)
 	}
 	books := mergeWereadBooks(shelf, notebooks)
+	targetIdx := -1
+	if targetBookID != "" {
+		for i := range books {
+			if books[i].BookID == targetBookID {
+				targetIdx = i
+				break
+			}
+		}
+		if targetIdx < 0 {
+			books = append(books, WereadBook{ID: NewWereadBookID(targetBookID), BookID: targetBookID})
+			targetIdx = len(books) - 1
+		}
+	}
 	if len(books) == 0 {
 		if err := store.TouchWereadSync(ctx); err != nil {
-			return zero, fmt.Errorf("weread store sync stamp: %w", err)
+			return out, fmt.Errorf("weread store sync stamp: %w", err)
 		}
-		return zero, nil
+		return out, nil
 	}
-	if detailLimit == 0 {
-		detailLimit = wereadCookieDetailLimit
+
+	coverScope := ""
+	if targetBookID != "" {
+		coverScope = targetBookID
 	}
-	order := make([]int, len(books))
-	for i := range order {
-		order[i] = i
-	}
-	sort.SliceStable(order, func(i, j int) bool {
-		a, b := books[order[i]], books[order[j]]
-		if a.Sort == b.Sort {
-			return a.BookID < b.BookID
+	coverExpired := client.fillMissingCovers(ctx, books, coverScope)
+
+	order := make([]int, 0, len(books))
+	if targetBookID != "" {
+		order = append(order, targetIdx)
+	} else {
+		if detailLimit == 0 {
+			detailLimit = wereadCookieDetailLimit
 		}
-		return a.Sort > b.Sort
-	})
-	if detailLimit > 0 && len(order) > detailLimit {
-		order = order[:detailLimit]
+		ids := make([]int, len(books))
+		for i := range ids {
+			ids[i] = i
+		}
+		sort.SliceStable(ids, func(i, j int) bool {
+			a, b := books[ids[i]], books[ids[j]]
+			if a.Sort == b.Sort {
+				return a.BookID < b.BookID
+			}
+			return a.Sort > b.Sort
+		})
+		if detailLimit > 0 && len(ids) > detailLimit {
+			ids = ids[:detailLimit]
+		}
+		order = ids
 	}
 
 	details := make([]wereadBookDetail, len(order))
 	errs := make([]error, len(order))
-	sem := make(chan struct{}, wereadCookieConcurrency)
-	var wg sync.WaitGroup
-	var cancelOnce sync.Once
-	workCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	for pos, idx := range order {
-		pos, idx := pos, idx
-		wg.Add(1)
-		sem <- struct{}{}
-		go func() {
-			defer wg.Done()
-			defer func() { <-sem }()
-			d, err := client.fetchBookDetail(workCtx, books[idx].BookID)
-			details[pos] = d
-			errs[pos] = err
-			if err != nil {
-				cancelOnce.Do(cancel)
-			}
-		}()
+	if coverExpired == nil {
+		sem := make(chan struct{}, wereadCookieConcurrency)
+		var wg sync.WaitGroup
+		var cancelOnce sync.Once
+		workCtx, cancel := context.WithCancel(ctx)
+		for pos, idx := range order {
+			pos, idx := pos, idx
+			wg.Add(1)
+			sem <- struct{}{}
+			go func() {
+				defer wg.Done()
+				defer func() { <-sem }()
+				d, err := client.fetchBookDetail(workCtx, books[idx].BookID)
+				details[pos] = d
+				errs[pos] = err
+				if errors.Is(err, ErrWereadCookieExpired) {
+					cancelOnce.Do(cancel)
+				}
+			}()
+		}
+		wg.Wait()
+		cancel()
 	}
-	wg.Wait()
-	var notes []WereadNote
-	var days []WereadReadingDay
+
+	var (
+		notes        []WereadNote
+		days         []WereadReadingDay
+		failed       int
+		firstBookErr error
+		expiredErr   = coverExpired
+	)
 	for pos, idx := range order {
 		if errs[pos] != nil {
-			return zero, fmt.Errorf("weread web detail for %s: %w", books[idx].BookID, errs[pos])
+			failed++
+			if errors.Is(errs[pos], ErrWereadCookieExpired) && expiredErr == nil {
+				expiredErr = errs[pos]
+			}
+			if firstBookErr == nil {
+				firstBookErr = fmt.Errorf("weread web detail for %s: %w", books[idx].BookID, errs[pos])
+			}
+			continue
 		}
 		d := details[pos]
 		if !d.haveDetails {
@@ -762,27 +1067,46 @@ func FetchAndStoreWereadCookie(ctx context.Context, store *Store, cookie string,
 		}
 	}
 	if err := store.SaveWereadBooks(ctx, books); err != nil {
-		return zero, fmt.Errorf("weread store books: %w", err)
+		return out, fmt.Errorf("weread store books: %w", err)
 	}
 	if err := store.SaveWereadNotes(ctx, notes); err != nil {
-		return zero, fmt.Errorf("weread store notes: %w", err)
+		return out, fmt.Errorf("weread store notes: %w", err)
 	}
 	if err := store.SaveWereadReadingDays(ctx, days); err != nil {
-		return zero, fmt.Errorf("weread store reading days: %w", err)
+		return out, fmt.Errorf("weread store reading days: %w", err)
 	}
 	if err := store.TouchWereadSync(ctx); err != nil {
-		return zero, fmt.Errorf("weread store sync stamp: %w", err)
+		return out, fmt.Errorf("weread store sync stamp: %w", err)
 	}
-	result := WereadFetchResult{Books: len(books)}
+	out.Result = WereadFetchResult{Books: len(books)}
+	out.FailedBooks = failed
 	for _, n := range notes {
 		switch n.Kind {
 		case WereadHighlight:
-			result.Highlights++
+			out.Result.Highlights++
 		case WereadThought:
-			result.Thoughts++
+			out.Result.Thoughts++
 		case WereadReview:
-			result.Reviews++
+			out.Result.Reviews++
 		}
 	}
-	return result, nil
+	if expiredErr != nil {
+		return out, fmt.Errorf("weread web detail: %w", expiredErr)
+	}
+	if failed > 0 && failed == len(order) {
+		return out, firstBookErr
+	}
+	return out, nil
+}
+
+// FetchAndStoreWereadCookie keeps the older result-only signature, and stores
+// any cookie rotation locally after a successful pass.
+func FetchAndStoreWereadCookie(ctx context.Context, store *Store, cookie string, detailLimit int) (WereadFetchResult, error) {
+	out, err := SyncWereadWeb(ctx, store, cookie, "", detailLimit)
+	if err == nil && store != nil && out.Cookie != "" && out.Cookie != strings.TrimSpace(cookie) {
+		if saveErr := store.SetWereadCookie(ctx, out.Cookie); saveErr != nil {
+			return out.Result, fmt.Errorf("weread store cookie: %w", saveErr)
+		}
+	}
+	return out.Result, err
 }
