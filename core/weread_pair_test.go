@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/ecdh"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -556,7 +558,16 @@ func TestWereadPairCandidateOrderingPrefersPrivateLAN(t *testing.T) {
 	}
 }
 
-func TestWereadPairManualClaimWithoutToken(t *testing.T) {
+func mustHexBytes(t *testing.T, text string) []byte {
+	t.Helper()
+	out, err := hex.DecodeString(text)
+	if err != nil {
+		t.Fatalf("bad test hex: %v", err)
+	}
+	return out
+}
+
+func TestWereadPairManualClaimWithoutTokenUsesECDH(t *testing.T) {
 	sess, err := StartWereadPair(pairTestCookie, WereadPairOptions{
 		Addresses:   []string{"127.0.0.1"},
 		CloseGrace:  400 * time.Millisecond,
@@ -567,8 +578,13 @@ func TestWereadPairManualClaimWithoutToken(t *testing.T) {
 	}
 	defer sess.Close()
 	parsed := parsePairTestPayload(t, sess.Payload())
-	post := func(id, code string) (int, map[string]any, string) {
-		body := fmt.Sprintf(`{"id":%q,"code":%q,"nonce":"manual"}`, id, code)
+	clientPriv, err := ecdh.X25519().NewPrivateKey(mustHexBytes(t, "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientPub := base64.RawURLEncoding.EncodeToString(clientPriv.PublicKey().Bytes())
+	post := func(id, code, pub string) (int, map[string]any, string) {
+		body := fmt.Sprintf(`{"id":%q,"code":%q,"nonce":"manual","pub":%q}`, id, code, pub)
 		resp, err := http.Post("http://"+parsed.addr+WereadPairClaimPath, "application/json", strings.NewReader(body))
 		if err != nil {
 			t.Fatalf("post: %v", err)
@@ -579,22 +595,101 @@ func TestWereadPairManualClaimWithoutToken(t *testing.T) {
 		_ = json.Unmarshal(raw, &out)
 		return resp.StatusCode, out, string(raw)
 	}
-	// A wrong code without a token still counts against the same limit.
+	// Manual claims must carry an ephemeral public key; a request without one
+	// is rejected before counting as a wrong attempt.
 	wrong := "000000"
 	if wrong == parsed.code {
 		wrong = "111111"
 	}
-	if status, body, raw := post("", wrong); status != http.StatusForbidden || body["attemptsLeft"] != float64(4) {
+	if status, _, raw := post("", wrong, ""); status != http.StatusBadRequest {
+		t.Fatalf("manual claim without pub = %d %s, want 400", status, raw)
+	}
+	// A wrong code with a valid public key counts against the attempt limit.
+	if status, body, raw := post("", wrong, clientPub); status != http.StatusForbidden || body["attemptsLeft"] != float64(4) {
 		t.Fatalf("manual wrong code = %d %s, want 403 attemptsLeft 4", status, raw)
 	}
 	// Manual entry with the right code and no token claims the single session.
-	status, body, raw := post("", parsed.code)
+	status, body, raw := post("", parsed.code, clientPub)
 	if status != http.StatusOK || body["alg"] != WereadPairAlgorithm {
 		t.Fatalf("manual claim = %d %s, want 200 AES-256-GCM", status, raw)
 	}
-	cookie, err := OpenWereadPairClaim(body["alg"].(string), body["salt"].(string), body["iv"].(string), body["ct"].(string), parsed.code, "")
+	spub, ok := body["spub"].(string)
+	if !ok || spub == "" || spub == clientPub {
+		t.Fatalf("manual claim spub = %v, want fresh server public key", body["spub"])
+	}
+	if _, err := decodeWereadPairPublicKey(spub); err != nil {
+		t.Fatalf("manual claim spub invalid: %v", err)
+	}
+	cookie, err := openWereadPairManualClaim(body["alg"].(string), body["salt"].(string), body["iv"].(string), body["ct"].(string), parsed.code, clientPriv, spub)
 	if err != nil || cookie != pairTestCookie {
 		t.Fatalf("manual claim decryption failed: err=%v", err)
 	}
+	// The consumed session rejects any replay with 410.
+	if status, _, raw := post("", parsed.code, clientPub); status != http.StatusGone {
+		t.Fatalf("manual replay = %d %s, want 410", status, raw)
+	}
 	pairTestWaitDone(t, sess)
+}
+
+func TestWereadPairManualVectorUsesECDHSharedSecret(t *testing.T) {
+	// RFC 7748 X25519 test vector: Alice private, Bob public and their shared
+	// secret. The manual key derivation mixes the code with that shared secret.
+	shared := []byte{
+		0x4a, 0x5d, 0x9d, 0x5b, 0xa4, 0xce, 0x2d, 0xe1, 0x72, 0x8e, 0x3b, 0xf4, 0x80, 0x35, 0x0f, 0x25,
+		0xe0, 0x7e, 0x21, 0xc9, 0x47, 0xd1, 0x9e, 0x33, 0x76, 0xf0, 0x9b, 0x3c, 0x1e, 0x16, 0x17, 0x42,
+	}
+	salt := []byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
+	iv := []byte{10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21}
+	manualData := "manual-cookie=fake; demo=1"
+	expectedCT := []byte{
+		53, 101, 115, 141, 95, 211, 138, 38, 162, 245, 117, 156, 60, 177, 148, 113,
+		69, 66, 28, 170, 209, 135, 74, 182, 81, 39, 10, 29, 132, 206, 17, 15,
+		149, 250, 4, 144, 167, 110, 155, 56, 40, 79,
+	}
+	enc := base64.RawURLEncoding
+	sharedB64 := enc.EncodeToString(shared)
+	key := testHKDF([]byte(pairTestVectorCode+":"+sharedB64), salt, wereadPairHKDFInfo, 32)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The deterministic vector is a fixed expected value; it fails if the
+	// manual IKM derivation stops using the X25519 shared secret.
+	if ct := gcm.Seal(nil, iv, []byte(manualData), nil); !bytes.Equal(ct, expectedCT) {
+		t.Fatal("manual vector ciphertext changed")
+	}
+	alicePriv, err := ecdh.X25519().NewPrivateKey(mustHexBytes(t, "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobPubBytes := mustHexBytes(t, "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
+	bobPubB64 := enc.EncodeToString(bobPubBytes)
+	plain, err := openWereadPairManualClaim("AES-256-GCM", enc.EncodeToString(salt), enc.EncodeToString(iv), enc.EncodeToString(expectedCT), pairTestVectorCode, alicePriv, bobPubB64)
+	if err != nil || plain != manualData {
+		t.Fatalf("manual ECDH vector decrypt = %q err=%v", plain, err)
+	}
+	// Wrong server key, malformed spub, wrong code and the old code-only
+	// derivation must all fail closed.
+	alicePubB64 := enc.EncodeToString(alicePriv.PublicKey().Bytes())
+	badCases := []struct {
+		name string
+		code string
+		pub  string
+	}{
+		{"wrong server key", pairTestVectorCode, alicePubB64},
+		{"bad spub", pairTestVectorCode, "AAAA"},
+		{"wrong code", "839205", bobPubB64},
+	}
+	for _, tc := range badCases {
+		if got, err := openWereadPairManualClaim("AES-256-GCM", enc.EncodeToString(salt), enc.EncodeToString(iv), enc.EncodeToString(expectedCT), tc.code, alicePriv, tc.pub); err == nil {
+			t.Fatalf("%s decrypted to %q", tc.name, got)
+		}
+	}
+	if got, err := OpenWereadPairClaim("AES-256-GCM", enc.EncodeToString(salt), enc.EncodeToString(iv), enc.EncodeToString(expectedCT), pairTestVectorCode, ""); err == nil {
+		t.Fatalf("code-only derivation decrypted manual vector to %q", got)
+	}
 }

@@ -3,6 +3,7 @@ package com.simon.youtubereader.data
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.math.BigInteger
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
@@ -11,7 +12,12 @@ import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/** One-time LAN pairing with the Mac client: payload parsing, claim request and AES-256-GCM unsealing. */
+/**
+ * One-time LAN pairing with the Mac client: payload parsing, claim request and
+ * AES-256-GCM unsealing. Scanned claims key from the one-time token; manual
+ * claims add an ephemeral X25519 agreement so the 6-digit code alone cannot
+ * decrypt captured traffic offline.
+ */
 const val WEREAD_PAIR_SCHEME = "folio-pair"
 const val WEREAD_PAIR_VERSION = "v1"
 const val WEREAD_PAIR_SERVICE_TYPE = "_folio-pair._tcp"
@@ -189,6 +195,7 @@ class WereadPairingClient(
     private val transport: WereadPairTransport = UrlConnectionPairTransport(),
     private val now: () -> Long = { System.currentTimeMillis() },
     private val nonceGenerator: () -> String = ::randomWereadPairNonce,
+    private val ephemeralKeyGenerator: () -> ByteArray = ::randomWereadPairPrivateKey,
 ) {
     fun precheck(addr: String): WereadPairPrecheckResult {
         if (!isValidWereadPairAddress(addr)) {
@@ -228,7 +235,7 @@ class WereadPairingClient(
     fun claim(payload: WereadPairPayload): WereadPairClaimResult =
         claimWith(payload.addr, payload.id, payload.code, payload.exp)
 
-    /** Manual entry knows only the address and 6-digit code, so the listener identifies the session. */
+    /** Manual entry knows only the address and 6-digit code; it sends a fresh X25519 public key. */
     fun claimManual(addr: String, code: String): WereadPairClaimResult =
         claimWith(addr, "", code, 0L)
 
@@ -239,15 +246,25 @@ class WereadPairingClient(
             return WereadPairClaimResult.Failure(WereadPairErrorKind.INVALID_PAYLOAD)
         }
         if (exp > 0 && exp <= now() / 1000) return WereadPairClaimResult.Failure(WereadPairErrorKind.EXPIRED)
-        val body = JSONObject()
+        val manual = id.isEmpty()
+        val clientPrivate = if (manual) ephemeralKeyGenerator() else null
+        if (clientPrivate != null && clientPrivate.size != 32) {
+            return WereadPairClaimResult.Failure(WereadPairErrorKind.BAD_RESPONSE)
+        }
+        val json = JSONObject()
             .put("id", id)
             .put("code", code)
             .put("nonce", nonceGenerator())
-            .toString()
+        if (clientPrivate != null) {
+            val publicKey = wereadPairX25519PublicKey(clientPrivate)
+                ?: return WereadPairClaimResult.Failure(WereadPairErrorKind.BAD_RESPONSE)
+            json.put("pub", WereadPairBase64Url.encode(publicKey))
+        }
+        val body = json.toString()
         return try {
             val reply = transport.post("http://$addr$WEREAD_PAIR_CLAIM_PATH", body)
             when (reply.statusCode) {
-                200 -> parseClaim(reply.body, code, id)
+                200 -> parseClaim(reply.body, code, id, clientPrivate)
                 400 -> WereadPairClaimResult.Failure(WereadPairErrorKind.BAD_REQUEST)
                 403 -> {
                     val left = try {
@@ -268,17 +285,29 @@ class WereadPairingClient(
         }
     }
 
-    private fun parseClaim(body: String, code: String, id: String): WereadPairClaimResult {
+    private fun parseClaim(body: String, code: String, id: String, clientPrivate: ByteArray?): WereadPairClaimResult {
         val json = JSONObject(body)
         if (!json.optBoolean("ok")) return WereadPairClaimResult.Failure(WereadPairErrorKind.BAD_RESPONSE)
-        val cookie = openWereadPairClaim(
-            alg = json.optString("alg"),
-            saltB64 = json.optString("salt"),
-            ivB64 = json.optString("iv"),
-            ctB64 = json.optString("ct"),
-            code = code,
-            token = id,
-        ) ?: return WereadPairClaimResult.Failure(WereadPairErrorKind.BAD_RESPONSE)
+        val cookie = if (id.isEmpty()) {
+            openWereadPairManualClaim(
+                alg = json.optString("alg"),
+                saltB64 = json.optString("salt"),
+                ivB64 = json.optString("iv"),
+                ctB64 = json.optString("ct"),
+                code = code,
+                clientPrivate = clientPrivate,
+                serverPubB64 = json.optString("spub"),
+            )
+        } else {
+            openWereadPairClaim(
+                alg = json.optString("alg"),
+                saltB64 = json.optString("salt"),
+                ivB64 = json.optString("iv"),
+                ctB64 = json.optString("ct"),
+                code = code,
+                token = id,
+            )
+        } ?: return WereadPairClaimResult.Failure(WereadPairErrorKind.BAD_RESPONSE)
         if (cookie.isEmpty()) return WereadPairClaimResult.Failure(WereadPairErrorKind.BAD_RESPONSE)
         return WereadPairClaimResult.Success(cookie)
     }
@@ -288,6 +317,12 @@ private fun randomWereadPairNonce(): String {
     val bytes = ByteArray(16)
     SecureRandom().nextBytes(bytes)
     return WereadPairBase64Url.encode(bytes)
+}
+
+private fun randomWereadPairPrivateKey(): ByteArray {
+    val bytes = ByteArray(32)
+    SecureRandom().nextBytes(bytes)
+    return bytes
 }
 
 /** Raw URL-safe base64 without padding, matching Go's base64.RawURLEncoding. */
@@ -370,9 +405,9 @@ internal fun wereadPairHkdfSha256(ikm: ByteArray, salt: ByteArray, info: ByteArr
 }
 
 /**
- * Decrypt a claim response. The key is HKDF-SHA256 over `code:token` with the
- * fresh salt, the IV is 12 bytes and the token is the GCM additional data.
- * Manual claims carry no token, so both derive from the code alone.
+ * Decrypt a scanned-payload claim response. The key is HKDF-SHA256 over
+ * `code:token` with the fresh salt, the IV is 12 bytes and the token is the
+ * GCM additional data.
  */
 internal fun openWereadPairClaim(
     alg: String,
@@ -381,6 +416,38 @@ internal fun openWereadPairClaim(
     ctB64: String,
     code: String,
     token: String,
+): String? = openWereadPairCipher(alg, saltB64, ivB64, ctB64, "$code:$token", token)
+
+/**
+ * Decrypt a manual-entry claim response. The client private key and the
+ * server's `spub` produce the X25519 shared secret; HKDF-SHA256 mixes
+ * `code:base64url(shared)` with the fresh salt, and there is no GCM AAD.
+ */
+internal fun openWereadPairManualClaim(
+    alg: String,
+    saltB64: String,
+    ivB64: String,
+    ctB64: String,
+    code: String,
+    clientPrivate: ByteArray?,
+    serverPubB64: String,
+): String? {
+    if (clientPrivate == null || clientPrivate.size != 32) return null
+    val serverPub = WereadPairBase64Url.decode(serverPubB64) ?: return null
+    if (serverPub.size != 32) return null
+    val shared = wereadPairX25519(clientPrivate, serverPub) ?: return null
+    if (shared.all { it == 0.toByte() }) return null
+    val ikm = "$code:${WereadPairBase64Url.encode(shared)}"
+    return openWereadPairCipher(alg, saltB64, ivB64, ctB64, ikm, "")
+}
+
+private fun openWereadPairCipher(
+    alg: String,
+    saltB64: String,
+    ivB64: String,
+    ctB64: String,
+    ikm: String,
+    aad: String,
 ): String? {
     if (alg != WEREAD_PAIR_ALG) return null
     val salt = WereadPairBase64Url.decode(saltB64) ?: return null
@@ -389,7 +456,7 @@ internal fun openWereadPairClaim(
     if (salt.size != 16 || iv.size != 12 || ct.isEmpty()) return null
     return try {
         val key = wereadPairHkdfSha256(
-            ikm = "$code:$token".toByteArray(Charsets.UTF_8),
+            ikm = ikm.toByteArray(Charsets.UTF_8),
             salt = salt,
             info = WEREAD_PAIR_HKDF_INFO.toByteArray(Charsets.UTF_8),
             length = 32,
@@ -397,9 +464,84 @@ internal fun openWereadPairClaim(
         if (key.size != 32) return null
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
-        cipher.updateAAD(token.toByteArray(Charsets.UTF_8))
+        if (aad.isNotEmpty()) cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
         String(cipher.doFinal(ct), Charsets.UTF_8)
     } catch (_: Exception) {
         null
     }
+}
+
+private val WEREAD_PAIR_X25519_P: BigInteger = BigInteger.ONE.shiftLeft(255).subtract(BigInteger.valueOf(19))
+private val WEREAD_PAIR_X25519_A24: BigInteger = BigInteger.valueOf(121665)
+private val WEREAD_PAIR_X25519_BASE_POINT: ByteArray = ByteArray(32).also { it[0] = 9 }
+
+/** X25519 public key for a 32-byte private scalar; null for malformed input. */
+internal fun wereadPairX25519PublicKey(privateKey: ByteArray): ByteArray? =
+    wereadPairX25519(privateKey, WEREAD_PAIR_X25519_BASE_POINT)
+
+/**
+ * RFC 7748 X25519 scalar multiplication. A pure BigInteger implementation
+ * keeps pairing working on minSdk 24 where platform X25519 is not guaranteed.
+ */
+internal fun wereadPairX25519(scalar: ByteArray, uCoordinate: ByteArray): ByteArray? {
+    if (scalar.size != 32 || uCoordinate.size != 32) return null
+    val k = scalar.copyOf()
+    k[0] = (k[0].toInt() and 248).toByte()
+    k[31] = ((k[31].toInt() and 127) or 64).toByte()
+    val uCopy = uCoordinate.copyOf()
+    uCopy[31] = (uCopy[31].toInt() and 127).toByte()
+    val x1 = wereadPairDecodeLittleEndian(uCopy)
+    var x2 = BigInteger.ONE
+    var z2 = BigInteger.ZERO
+    var x3 = x1
+    var z3 = BigInteger.ONE
+    var swap = 0
+    for (t in 254 downTo 0) {
+        val kt = (k[t ushr 3].toInt() ushr (t and 7)) and 1
+        swap = swap xor kt
+        if (swap == 1) {
+            val tx = x2; x2 = x3; x3 = tx
+            val tz = z2; z2 = z3; z3 = tz
+        }
+        swap = kt
+        val a = x2.add(z2).mod(WEREAD_PAIR_X25519_P)
+        val aa = a.multiply(a).mod(WEREAD_PAIR_X25519_P)
+        val b = x2.subtract(z2).mod(WEREAD_PAIR_X25519_P)
+        val bb = b.multiply(b).mod(WEREAD_PAIR_X25519_P)
+        val e = aa.subtract(bb).mod(WEREAD_PAIR_X25519_P)
+        val c = x3.add(z3).mod(WEREAD_PAIR_X25519_P)
+        val d = x3.subtract(z3).mod(WEREAD_PAIR_X25519_P)
+        val da = d.multiply(a).mod(WEREAD_PAIR_X25519_P)
+        val cb = c.multiply(b).mod(WEREAD_PAIR_X25519_P)
+        val sum = da.add(cb).mod(WEREAD_PAIR_X25519_P)
+        val diff = da.subtract(cb).mod(WEREAD_PAIR_X25519_P)
+        x3 = sum.multiply(sum).mod(WEREAD_PAIR_X25519_P)
+        z3 = x1.multiply(diff.multiply(diff).mod(WEREAD_PAIR_X25519_P)).mod(WEREAD_PAIR_X25519_P)
+        x2 = aa.multiply(bb).mod(WEREAD_PAIR_X25519_P)
+        z2 = e.multiply(aa.add(WEREAD_PAIR_X25519_A24.multiply(e))).mod(WEREAD_PAIR_X25519_P)
+    }
+    if (swap == 1) {
+        val tx = x2; x2 = x3; x3 = tx
+        val tz = z2; z2 = z3; z3 = tz
+    }
+    val inverse = z2.modPow(WEREAD_PAIR_X25519_P.subtract(BigInteger.valueOf(2)), WEREAD_PAIR_X25519_P)
+    val result = x2.multiply(inverse).mod(WEREAD_PAIR_X25519_P)
+    return wereadPairEncodeLittleEndian(result)
+}
+
+private fun wereadPairDecodeLittleEndian(bytes: ByteArray): BigInteger {
+    val bigEndian = ByteArray(bytes.size)
+    for (i in bytes.indices) bigEndian[bytes.size - 1 - i] = bytes[i]
+    return BigInteger(1, bigEndian)
+}
+
+private fun wereadPairEncodeLittleEndian(value: BigInteger): ByteArray {
+    var v = value
+    val out = ByteArray(32)
+    val mask = BigInteger.valueOf(255)
+    for (i in 0 until 32) {
+        out[i] = v.and(mask).toByte()
+        v = v.shiftRight(8)
+    }
+    return out
 }

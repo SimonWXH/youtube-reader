@@ -3,6 +3,7 @@ package core
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/ecdh"
 	"crypto/hkdf"
 	"crypto/rand"
 	"crypto/sha256"
@@ -54,6 +55,7 @@ const (
 	wereadPairHKDFInfo     = "folio-pair-v1 aes-256-gcm"
 	wereadPairSaltBytes    = 16
 	wereadPairIVBytes      = 12
+	wereadPairPubBytes     = 32
 	wereadPairNonceMaxLen  = 128
 	wereadPairCloseGrace   = 200 * time.Millisecond
 	wereadPairReadTimeout  = 5 * time.Second
@@ -537,6 +539,10 @@ type wereadPairClaimRequest struct {
 	ID    string `json:"id"`
 	Code  string `json:"code"`
 	Nonce string `json:"nonce"`
+	// Pub is the client's ephemeral X25519 public key (raw URL-safe base64).
+	// It is required on the manual-entry path, where no session token exists,
+	// so a passive sniffer cannot brute-force the 6-digit code offline.
+	Pub string `json:"pub"`
 }
 
 func (s *WereadPairSession) handleClaim(w http.ResponseWriter, r *http.Request) {
@@ -554,6 +560,19 @@ func (s *WereadPairSession) handleClaim(w http.ResponseWriter, r *http.Request) 
 		writePairJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "bad_request"})
 		return
 	}
+	manual := req.ID == ""
+	var clientPub *ecdh.PublicKey
+	if manual {
+		pub, pubErr := decodeWereadPairPublicKey(req.Pub)
+		if pubErr != nil {
+			writePairJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "bad_request"})
+			return
+		}
+		clientPub = pub
+	} else if req.Pub != "" {
+		writePairJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "bad_request"})
+		return
+	}
 
 	s.mu.Lock()
 	if s.expired || !s.now().Before(s.expiresAt) {
@@ -568,9 +587,9 @@ func (s *WereadPairSession) handleClaim(w http.ResponseWriter, r *http.Request) 
 		writePairJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "gone"})
 		return
 	}
-	// An empty id is the manual-entry path: the listener already identifies
-	// the single session, so the 6-digit code and attempt limit guard it.
-	if req.ID != "" && subtle.ConstantTimeCompare([]byte(req.ID), []byte(s.token)) != 1 {
+	// An empty id is the manual-entry path: the listener identifies the single
+	// session, and the code plus attempt limit guard the online path.
+	if !manual && subtle.ConstantTimeCompare([]byte(req.ID), []byte(s.token)) != 1 {
 		s.mu.Unlock()
 		writePairJSON(w, http.StatusGone, map[string]any{"ok": false, "error": "gone"})
 		return
@@ -606,14 +625,43 @@ func (s *WereadPairSession) handleClaim(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	var serverPubB64 string
+	var shared []byte
+	if manual {
+		// Fresh X25519 key agreement per claim: the 6-digit code alone is not
+		// enough to derive the AES key, so a passive LAN sniffer cannot brute
+		// force captured ciphertext offline.
+		serverPriv, keyErr := ecdh.X25519().GenerateKey(rand.Reader)
+		if keyErr != nil {
+			s.mu.Lock()
+			s.claimInFlight = false
+			s.mu.Unlock()
+			writePairJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "server_error"})
+			return
+		}
+		shared, keyErr = serverPriv.ECDH(clientPub)
+		if keyErr != nil {
+			s.mu.Lock()
+			s.claimInFlight = false
+			s.mu.Unlock()
+			writePairJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "bad_request"})
+			return
+		}
+		serverPubB64 = base64.RawURLEncoding.EncodeToString(serverPriv.PublicKey().Bytes())
+	}
+
 	s.mu.Lock()
 	cookie, code, token := s.cookie, s.code, s.token
-	// A claim with no id is the manual-entry path, where the client only
-	// knows the 6-digit code: derive the key without the session token.
-	if req.ID == "" {
+	if manual {
 		token = ""
 	}
-	saltB64, ivB64, ctB64, sealErr := wereadPairSeal(cookie, code, token)
+	var saltB64, ivB64, ctB64 string
+	var sealErr error
+	if manual {
+		saltB64, ivB64, ctB64, sealErr = wereadPairSealWithShared(cookie, code, token, shared)
+	} else {
+		saltB64, ivB64, ctB64, sealErr = wereadPairSeal(cookie, code, token)
+	}
 	if sealErr == nil {
 		// Success consumes the session before the response leaves: any replay
 		// is rejected as gone and the listener closes once the reply is sent.
@@ -627,20 +675,49 @@ func (s *WereadPairSession) handleClaim(w http.ResponseWriter, r *http.Request) 
 		writePairJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "server_error"})
 		return
 	}
-	writePairJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"ok":   true,
 		"alg":  WereadPairAlgorithm,
 		"salt": saltB64,
 		"iv":   ivB64,
 		"ct":   ctB64,
-	})
+	}
+	if serverPubB64 != "" {
+		resp["spub"] = serverPubB64
+	}
+	writePairJSON(w, http.StatusOK, resp)
 	s.scheduleClose()
 }
 
-// OpenWereadPairClaim decrypts a claim response with the code and one-time
-// token the QR payload carried. Errors never include the ciphertext, code,
-// token or cookie.
+// OpenWereadPairClaim decrypts a scanned-payload claim response with the code
+// and one-time token the QR payload carried. Errors never include the
+// ciphertext, code, token or cookie.
 func OpenWereadPairClaim(alg, saltB64, ivB64, ctB64, code, token string) (string, error) {
+	return openWereadPairCipher(alg, saltB64, ivB64, ctB64, []byte(token), func(salt []byte) ([]byte, error) {
+		return wereadPairDeriveKey(code, token, nil, salt)
+	})
+}
+
+// openWereadPairManualClaim decrypts a manual-entry claim response using the
+// client's ephemeral X25519 private key and the server public key from spub.
+func openWereadPairManualClaim(alg, saltB64, ivB64, ctB64, code string, clientPriv *ecdh.PrivateKey, serverPubB64 string) (string, error) {
+	if clientPriv == nil {
+		return "", errors.New("invalid pairing key")
+	}
+	serverPub, err := decodeWereadPairPublicKey(serverPubB64)
+	if err != nil {
+		return "", errors.New("invalid pairing public key")
+	}
+	shared, err := clientPriv.ECDH(serverPub)
+	if err != nil {
+		return "", errors.New("invalid pairing key exchange")
+	}
+	return openWereadPairCipher(alg, saltB64, ivB64, ctB64, nil, func(salt []byte) ([]byte, error) {
+		return wereadPairDeriveKey(code, "", shared, salt)
+	})
+}
+
+func openWereadPairCipher(alg, saltB64, ivB64, ctB64 string, aad []byte, derive func(salt []byte) ([]byte, error)) (string, error) {
 	if alg != WereadPairAlgorithm {
 		return "", errors.New("unsupported pairing algorithm")
 	}
@@ -657,7 +734,7 @@ func OpenWereadPairClaim(alg, saltB64, ivB64, ctB64, code, token string) (string
 	if err != nil || len(ct) == 0 {
 		return "", errors.New("invalid pairing ciphertext")
 	}
-	key, err := wereadPairDeriveKey(code, token, salt)
+	key, err := derive(salt)
 	if err != nil {
 		return "", errors.New("invalid pairing key")
 	}
@@ -669,14 +746,26 @@ func OpenWereadPairClaim(alg, saltB64, ivB64, ctB64, code, token string) (string
 	if err != nil {
 		return "", errors.New("invalid pairing key")
 	}
-	plain, err := gcm.Open(nil, iv, ct, []byte(token))
+	plain, err := gcm.Open(nil, iv, ct, aad)
 	if err != nil {
 		return "", errors.New("pairing payload could not be decrypted")
 	}
 	return string(plain), nil
 }
 
+func decodeWereadPairPublicKey(raw string) (*ecdh.PublicKey, error) {
+	bytes, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil || len(bytes) != wereadPairPubBytes {
+		return nil, errors.New("invalid pairing public key")
+	}
+	return ecdh.X25519().NewPublicKey(bytes)
+}
+
 func wereadPairSeal(cookie, code, token string) (saltB64, ivB64, ctB64 string, err error) {
+	return wereadPairSealWithShared(cookie, code, token, nil)
+}
+
+func wereadPairSealWithShared(cookie, code, token string, shared []byte) (saltB64, ivB64, ctB64 string, err error) {
 	salt := make([]byte, wereadPairSaltBytes)
 	if _, err := rand.Read(salt); err != nil {
 		return "", "", "", errors.New("cannot generate pairing salt")
@@ -685,7 +774,7 @@ func wereadPairSeal(cookie, code, token string) (saltB64, ivB64, ctB64 string, e
 	if _, err := rand.Read(iv); err != nil {
 		return "", "", "", errors.New("cannot generate pairing iv")
 	}
-	key, err := wereadPairDeriveKey(code, token, salt)
+	key, err := wereadPairDeriveKey(code, token, shared, salt)
 	if err != nil {
 		return "", "", "", err
 	}
@@ -698,14 +787,23 @@ func wereadPairSeal(cookie, code, token string) (saltB64, ivB64, ctB64 string, e
 		return "", "", "", errors.New("cannot initialize pairing cipher")
 	}
 	// The token is the additional authenticated data, so a ciphertext cannot
-	// be replayed into another session.
-	ct := gcm.Seal(nil, iv, []byte(cookie), []byte(token))
+	// be replayed into another session. Manual claims have no token and rely
+	// on the ephemeral key agreement instead.
+	var aad []byte
+	if shared == nil {
+		aad = []byte(token)
+	}
+	ct := gcm.Seal(nil, iv, []byte(cookie), aad)
 	enc := base64.RawURLEncoding
 	return enc.EncodeToString(salt), enc.EncodeToString(iv), enc.EncodeToString(ct), nil
 }
 
-func wereadPairDeriveKey(code, token string, salt []byte) ([]byte, error) {
-	key, err := hkdf.Key(sha256.New, []byte(code+":"+token), salt, wereadPairHKDFInfo, 32)
+func wereadPairDeriveKey(code, token string, shared []byte, salt []byte) ([]byte, error) {
+	material := code + ":" + token
+	if len(shared) > 0 {
+		material = code + ":" + base64.RawURLEncoding.EncodeToString(shared)
+	}
+	key, err := hkdf.Key(sha256.New, []byte(material), salt, wereadPairHKDFInfo, 32)
 	if err != nil {
 		return nil, errors.New("cannot derive pairing key")
 	}

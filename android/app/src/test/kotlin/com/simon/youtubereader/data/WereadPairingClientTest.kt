@@ -1,5 +1,6 @@
 package com.simon.youtubereader.data
 
+import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,8 +43,6 @@ class WereadPairingClientTest {
     private val vectorToken = "aaaaaaaabbbbbbbbccccccccdddddddd"
     private val vectorCookie = "session=fake-qr-cookie; demo-vid=2002; demo-skey=demo-skey-2"
     private val vectorCt = "ezdhinFpgzH01CxtZzJb9DcwFPCgtRZGEAehjH7HuLAath9DKv8zgZYbdsiGJzSu3qKVWwnel5LkpmC95gE9M8iD5BTpkQpoGRO_jA"
-    private val manualCt = "HurVObYVz_c469bLMZW07Nfh0WN37VLF092aZ-eLF3F1YxLAIV30SSz9SHYkV4QTpnI"
-    private val manualCookie = "session=fake-manual-cookie; demo=1"
 
     @Test
     fun parsePayloadAcceptsCompleteLinkAndRejectsMalformedOnes() {
@@ -118,22 +117,111 @@ class WereadPairingClientTest {
     }
 
     @Test
-    fun manualClaimDecryptsCodeOnlyVectorWithoutToken() {
+    fun manualClaimUsesEphemeralX25519AndDecryptsCrossLanguageVector() {
+        val alicePriv = hex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+        val alicePub = hex("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
+        val bobPub = hex("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
+        val bobPubB64 = WereadPairBase64Url.encode(bobPub)
+        val manualCt = WereadPairBase64Url.encode(
+            intArrayOf(
+                53, 101, 115, 141, 95, 211, 138, 38, 162, 245, 117, 156, 60, 177, 148, 113,
+                69, 66, 28, 170, 209, 135, 74, 182, 81, 39, 10, 29, 132, 206, 17, 15,
+                149, 250, 4, 144, 167, 110, 155, 56, 40, 79,
+            ).map { it.toByte() }.toByteArray(),
+        )
         val transport = FakeTransport(postReply = { _, _ ->
             WereadPairHttpReply(
                 200,
-                """{"ok":true,"alg":"AES-256-GCM","salt":"$saltB64","iv":"$ivB64","ct":"$manualCt"}""",
+                """{"ok":true,"alg":"AES-256-GCM","salt":"$saltB64","iv":"$ivB64","ct":"$manualCt","spub":"$bobPubB64"}""",
             )
         })
-        val client = WereadPairingClient(transport, now = { 1_700_000_000_000L }, nonceGenerator = { "n" })
+        val client = WereadPairingClient(
+            transport,
+            now = { 1_700_000_000_000L },
+            nonceGenerator = { "n" },
+            ephemeralKeyGenerator = { alicePriv },
+        )
 
         val result = client.claimManual("192.168.1.24:54321", "839204")
 
         assertTrue("unexpected $result", result is WereadPairClaimResult.Success)
-        assertEquals(manualCookie, (result as WereadPairClaimResult.Success).cookie)
-        val body = transport.posts.single().second
-        assertTrue(body.contains("\"id\":\"\""))
-        assertTrue(body.contains("\"code\":\"839204\""))
+        assertEquals("manual-cookie=fake; demo=1", (result as WereadPairClaimResult.Success).cookie)
+        val bodyText = transport.posts.single().second
+        val body = JSONObject(bodyText)
+        assertEquals("", body.getString("id"))
+        assertEquals("839204", body.getString("code"))
+        assertEquals(WereadPairBase64Url.encode(alicePub), body.getString("pub"))
+        assertFalse(bodyText.contains("cookie"))
+
+        // A response without the server ephemeral key or with a different key
+        // fails closed instead of falling back to a code-only key.
+        fun manualClient(serverPub: String?, ct: String = manualCt) = WereadPairingClient(
+            FakeTransport(postReply = { _, _ ->
+                val spubField = if (serverPub == null) "" else ",\"spub\":\"$serverPub\""
+                WereadPairHttpReply(
+                    200,
+                    """{"ok":true,"alg":"AES-256-GCM","salt":"$saltB64","iv":"$ivB64","ct":"$ct"$spubField}""",
+                )
+            }),
+            now = { 1_700_000_000_000L },
+            nonceGenerator = { "n" },
+            ephemeralKeyGenerator = { alicePriv },
+        )
+        assertEquals(
+            WereadPairClaimResult.Failure(WereadPairErrorKind.BAD_RESPONSE),
+            manualClient(null).claimManual("192.168.1.24:54321", "839204"),
+        )
+        assertEquals(
+            WereadPairClaimResult.Failure(WereadPairErrorKind.BAD_RESPONSE),
+            manualClient(WereadPairBase64Url.encode(alicePub)).claimManual("192.168.1.24:54321", "839204"),
+        )
+        assertEquals(
+            WereadPairClaimResult.Failure(WereadPairErrorKind.BAD_RESPONSE),
+            manualClient(bobPubB64, ct = WereadPairBase64Url.encode(ByteArray(42) { 1 }))
+                .claimManual("192.168.1.24:54321", "839204"),
+        )
+        // The old code-only derivation cannot open the manual vector.
+        assertNull(openWereadPairClaim("AES-256-GCM", saltB64, ivB64, manualCt, "839204", ""))
+        assertNull(
+            openWereadPairManualClaim(
+                "AES-256-GCM", saltB64, ivB64, manualCt, "839204",
+                clientPrivate = alicePriv, serverPubB64 = WereadPairBase64Url.encode(alicePub),
+            ),
+        )
+        assertNull(
+            openWereadPairManualClaim(
+                "AES-256-GCM", saltB64, ivB64, manualCt, "839204",
+                clientPrivate = null, serverPubB64 = bobPubB64,
+            ),
+        )
+    }
+
+    @Test
+    fun x25519MatchesRfc7748VectorsAndKeyAgreement() {
+        assertArrayEquals(
+            hex("c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552"),
+            wereadPairX25519(
+                hex("a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4"),
+                hex("e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c"),
+            ),
+        )
+        assertArrayEquals(
+            hex("95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957"),
+            wereadPairX25519(
+                hex("4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d"),
+                hex("e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493"),
+            ),
+        )
+        val alicePriv = hex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+        val bobPriv = hex("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
+        val alicePub = wereadPairX25519PublicKey(alicePriv)!!
+        val bobPub = wereadPairX25519PublicKey(bobPriv)!!
+        assertArrayEquals(hex("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"), alicePub)
+        assertArrayEquals(hex("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f"), bobPub)
+        val shared = hex("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742")
+        assertArrayEquals(shared, wereadPairX25519(alicePriv, bobPub))
+        assertArrayEquals(shared, wereadPairX25519(bobPriv, alicePub))
+        assertNull(wereadPairX25519(ByteArray(31), ByteArray(32)))
     }
 
     @Test
