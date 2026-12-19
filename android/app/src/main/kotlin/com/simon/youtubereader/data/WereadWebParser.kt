@@ -140,7 +140,9 @@ object WereadWebParser {
         for (i in 0 until updated.length()) {
             val b = updated.optJSONObject(i) ?: continue
             val bookmarkId = flexString(b, "bookmarkId")
-            if (bookmarkId.isEmpty() || flexInt(b, "type") == 0) continue
+            // Some replies omit type on real highlights; only an explicit type 0 is a bookmark.
+            val hasType = b.has("type") && !b.isNull("type")
+            if (bookmarkId.isEmpty() || (hasType && flexInt(b, "type") == 0)) continue
             val chapterUid = flexString(b, "chapterUid")
             val noteBookId = flexString(b, "bookId").ifEmpty { bookId }
             out += WereadNote(

@@ -98,7 +98,7 @@ type wereadBookmarkEntry struct {
 	ChapterUID wereadFlexString `json:"chapterUid"`
 	MarkText   string           `json:"markText"`
 	CreateTime int64            `json:"createTime"`
-	Type       int              `json:"type"`
+	Type       *wereadFlexInt   `json:"type"`
 	Range      string           `json:"range"`
 	ColorStyle wereadFlexString `json:"colorStyle"`
 }
@@ -110,8 +110,8 @@ type wereadChapter struct {
 }
 
 // ParseWereadBookmarks decodes a /book/bookmarklist reply into highlight notes.
-// The gateway already filters bookmarks (type 0); a stray type 0 is skipped as
-// well so a bookmark can never be stored as a highlight.
+// Some web replies omit type on real highlights, so only an explicit type 0
+// (a bookmark) is skipped; a missing or non-zero type is kept.
 func ParseWereadBookmarks(bookID string, data []byte) ([]WereadNote, error) {
 	var payload wereadBookmarksPayload
 	if err := json.Unmarshal(data, &payload); err != nil {
@@ -123,7 +123,7 @@ func ParseWereadBookmarks(bookID string, data []byte) ([]WereadNote, error) {
 	}
 	notes := make([]WereadNote, 0, len(payload.Updated))
 	for _, b := range payload.Updated {
-		if b.BookmarkID == "" || b.Type == 0 {
+		if b.BookmarkID == "" || (b.Type != nil && int(*b.Type) == 0) {
 			continue
 		}
 		if b.BookID == "" {

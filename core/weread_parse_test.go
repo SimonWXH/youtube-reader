@@ -107,3 +107,32 @@ func TestParseWereadRejectsMalformedJSON(t *testing.T) {
 		t.Error("ParseWereadReviews accepted malformed JSON")
 	}
 }
+
+// Web bookmarklist replies can omit type on real highlights and send numeric
+// fields as strings; only an explicit type 0 marks a bookmark to skip.
+func TestParseWereadBookmarksKeepsHighlightsWithoutType(t *testing.T) {
+	notes, err := ParseWereadBookmarks("BK-TYPE", []byte(`{"updated":[
+		{"bookmarkId":"BM-NO-TYPE","chapterUid":1,"markText":"没有 type 的划线"},
+		{"bookmarkId":"BM-TYPE-1","type":1,"chapterUid":1,"markText":"type 为 1 的划线"},
+		{"bookmarkId":"BM-TYPE-STR","type":"1","chapterUid":1,"markText":"type 为字符串的划线"},
+		{"bookmarkId":"BM-BOOKMARK","type":0,"chapterUid":1,"markText":"书签"}
+	],"chapters":[{"chapterUid":1,"title":"第一章"}]}`))
+	if err != nil {
+		t.Fatalf("ParseWereadBookmarks: %v", err)
+	}
+	if len(notes) != 3 {
+		t.Fatalf("len(notes) = %d, want 3 highlights (explicit type 0 skipped): %+v", len(notes), notes)
+	}
+	byID := map[string]WereadNote{}
+	for _, n := range notes {
+		byID[n.ID] = n
+	}
+	for _, id := range []string{"hl:BM-NO-TYPE", "hl:BM-TYPE-1", "hl:BM-TYPE-STR"} {
+		if _, ok := byID[id]; !ok {
+			t.Fatalf("highlight %q missing: %+v", id, notes)
+		}
+	}
+	if _, ok := byID["hl:BM-BOOKMARK"]; ok {
+		t.Fatal("explicit type 0 bookmark was stored as a highlight")
+	}
+}

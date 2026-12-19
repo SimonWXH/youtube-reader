@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -245,5 +246,362 @@ func TestWereadShelfReadInfoAndPopularParsers(t *testing.T) {
 	}
 	if len(popular) != 1 || popular[0].MarkText != "高" || popular[0].ID != "pop:b1:b" {
 		t.Fatalf("popular = %+v", popular)
+	}
+}
+
+func TestWereadWebSyncRotatesSetCookieAndKeepsItLocal(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	const initial = "wr_skey=ROT-OLD-1; wr_vid=VID-1; wr_rt=RT-1"
+	const rotated = "wr_skey=ROT-NEW-2; wr_vid=VID-1; wr_rt=RT-1"
+	var mu sync.Mutex
+	var firstHits, rotatedHits int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		gotCookie := r.Header.Get("Cookie")
+		if r.URL.Path != "/api/user/notebook" {
+			if gotCookie != rotated {
+				t.Errorf("%s request did not use the rotated cookie", r.URL.Path)
+			} else {
+				rotatedHits++
+			}
+		}
+		switch r.URL.Path {
+		case "/api/user/notebook":
+			if gotCookie != initial {
+				t.Errorf("notebook request did not carry the initial cookie")
+			} else {
+				firstHits++
+			}
+			w.Header().Set("Set-Cookie", "wr_skey=ROT-NEW-2; Path=/; HttpOnly; Max-Age=3600")
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"books":[{"bookId":"b1","book":{"title":"书一","author":"作者一","cover":"https://img.example/1.jpg"},"noteCount":1,"sort":10}]}`)
+		case "/web/shelf/sync":
+			io.WriteString(w, `{"books":[{"bookId":"b1","title":"书一","author":"作者一","cover":"https://img.example/1.jpg","category":"文学-小说"}]}`)
+		case "/web/book/readinfo":
+			io.WriteString(w, `{"readingTime":60,"totalReadDay":1,"readingProgress":5}`)
+		case "/web/book/bookmarklist":
+			io.WriteString(w, `{"updated":[{"bookmarkId":"bm-1","bookId":"b1","chapterUid":1,"markText":"划线一","type":1,"range":"1-2"}],"chapters":[]}`)
+		case "/web/review/list":
+			io.WriteString(w, `{"reviews":[],"hasMore":0,"synckey":0}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	restore := SetWereadWebEndpoint(server.URL, server.Client())
+	defer restore()
+
+	if err := store.SetWereadCookie(ctx, initial); err != nil {
+		t.Fatal(err)
+	}
+	result, err := FetchAndStoreWereadCookie(ctx, store, initial, -1)
+	if err != nil {
+		t.Fatalf("FetchAndStoreWereadCookie: %v", err)
+	}
+	mu.Lock()
+	gotFirst, gotRotated := firstHits, rotatedHits
+	mu.Unlock()
+	if gotFirst != 1 || gotRotated != 4 {
+		t.Fatalf("request cookie counts first=%d rotated=%d, want 1 and 4", gotFirst, gotRotated)
+	}
+	if result.Books != 1 || result.Highlights != 1 {
+		t.Fatalf("result = %+v, want 1 book and 1 highlight", result)
+	}
+	if got := store.GetWereadCookie(ctx); got != rotated {
+		t.Fatal("stored cookie was not updated to the rotated value")
+	}
+}
+
+func TestWereadWebForbiddenUsesLightweightProbeAndNeverClearsCookie(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	const saved = "wr_skey=PROBE-KEY; wr_vid=VID-P"
+	if err := store.SetWereadCookie(ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+
+	// A single forbidden endpoint while the notebook probe succeeds is a
+	// transient refusal, not an expired cookie.
+	var mu sync.Mutex
+	notebookHits := 0
+	transient := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/user/notebook":
+			mu.Lock()
+			notebookHits++
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, `{"books":[]}`)
+		case "/web/shelf/sync":
+			http.Error(w, "forbidden", http.StatusForbidden)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	restore := SetWereadWebEndpoint(transient.URL, transient.Client())
+	_, err := SyncWereadWeb(ctx, store, saved, "", 0)
+	restore()
+	transient.Close()
+	if err == nil {
+		t.Fatal("forbidden shelf reply should return an error")
+	}
+	if errors.Is(err, ErrWereadCookieExpired) {
+		t.Fatalf("transient 403 classified as expired: %v", err)
+	}
+	mu.Lock()
+	hits := notebookHits
+	mu.Unlock()
+	if hits != 2 {
+		t.Fatalf("notebook probe hits = %d, want 2 (initial fetch plus one probe)", hits)
+	}
+	if got := store.GetWereadCookie(ctx); got != saved {
+		t.Fatal("stored cookie changed after a transient refusal")
+	}
+
+	// A 401 that the lightweight notebook probe also rejects is expired, and
+	// the stored cookie still stays on disk.
+	var mu2 sync.Mutex
+	rejectHits := 0
+	rejecting := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu2.Lock()
+		rejectHits++
+		mu2.Unlock()
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	restore = SetWereadWebEndpoint(rejecting.URL, rejecting.Client())
+	_, err = SyncWereadWeb(ctx, store, saved, "", 0)
+	restore()
+	rejecting.Close()
+	if !errors.Is(err, ErrWereadCookieExpired) {
+		t.Fatalf("error = %v, want ErrWereadCookieExpired after failed probe", err)
+	}
+	mu2.Lock()
+	gotHits := rejectHits
+	mu2.Unlock()
+	if gotHits != 2 {
+		t.Fatalf("expired probe hits = %d, want 2 (initial request plus probe)", gotHits)
+	}
+	if strings.Contains(err.Error(), "PROBE-KEY") {
+		t.Fatal("error echoed the cookie value")
+	}
+	if got := store.GetWereadCookie(ctx); got != saved {
+		t.Fatal("stored cookie was cleared or changed on expiry")
+	}
+}
+
+func TestWereadWebPartialBookFailureSavesOtherBooks(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	const fakeCookie = "wr_skey=PARTIAL-KEY; wr_vid=VID-P"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		bookID := r.URL.Query().Get("bookId")
+		switch r.URL.Path {
+		case "/api/user/notebook":
+			io.WriteString(w, `{"books":[
+				{"bookId":"b1","book":{"title":"书一","author":"作者一","cover":"https://img.example/1.jpg"},"noteCount":1,"sort":30},
+				{"bookId":"b2","book":{"title":"书二","author":"作者二","cover":"https://img.example/2.jpg"},"noteCount":1,"sort":20},
+				{"bookId":"b3","book":{"title":"书三","author":"作者三","cover":"https://img.example/3.jpg"},"noteCount":1,"sort":10}
+			]}`)
+		case "/web/shelf/sync":
+			io.WriteString(w, `{"books":[
+				{"bookId":"b1","title":"书一","author":"作者一","cover":"https://img.example/1.jpg","category":"文学-小说","readUpdateTime":30},
+				{"bookId":"b2","title":"书二","author":"作者二","cover":"https://img.example/2.jpg","category":"文学-小说","readUpdateTime":20},
+				{"bookId":"b3","title":"书三","author":"作者三","cover":"https://img.example/3.jpg","category":"文学-小说","readUpdateTime":10}
+			]}`)
+		case "/web/book/readinfo":
+			seconds := map[string]int{"b1": 100, "b2": 200, "b3": 300}[bookID]
+			fmt.Fprintf(w, `{"readingTime":%d,"totalReadDay":1,"readingProgress":5}`, seconds)
+		case "/web/book/bookmarklist":
+			if bookID == "b2" {
+				http.Error(w, "boom", http.StatusInternalServerError)
+				return
+			}
+			fmt.Fprintf(w, `{"updated":[{"bookmarkId":"bookmark-%s","bookId":"%s","chapterUid":1,"markText":"划线 %s","type":1,"range":"1-2"}],"chapters":[]}`, bookID, bookID, bookID)
+		case "/web/review/list":
+			io.WriteString(w, `{"reviews":[],"hasMore":0,"synckey":0}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	restore := SetWereadWebEndpoint(server.URL, server.Client())
+	defer restore()
+
+	if err := store.SaveWereadBooks(ctx, []WereadBook{{ID: NewWereadBookID("old"), BookID: "old", Title: "旧书", UpdatedAt: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveWereadNotes(ctx, []WereadNote{
+		{ID: NewWereadHighlightID("old-note"), BookID: "old", Kind: WereadHighlight, Content: "保留笔记", UpdatedAt: 1},
+		{ID: NewWereadHighlightID("b2-prev"), BookID: "b2", Kind: WereadHighlight, Content: "书二旧笔记", UpdatedAt: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := SyncWereadWeb(ctx, store, fakeCookie, "", -1)
+	if err != nil {
+		t.Fatalf("partial failure should not fail the whole pass: %v", err)
+	}
+	if out.FailedBooks != 1 {
+		t.Fatalf("FailedBooks = %d, want 1", out.FailedBooks)
+	}
+	books, err := store.ListWereadBooks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]WereadBook{}
+	for _, b := range books {
+		byID[b.BookID] = b
+	}
+	if len(byID) != 4 {
+		t.Fatalf("stored books = %d, want 4 (three shelf books plus old)", len(byID))
+	}
+	if byID["b1"].ReadingTime != 100 || byID["b3"].ReadingTime != 300 {
+		t.Fatalf("successful books lost stats: b1=%+v b3=%+v", byID["b1"], byID["b3"])
+	}
+	if byID["b2"].Title != "书二" {
+		t.Fatalf("failed book lost its shelf metadata: %+v", byID["b2"])
+	}
+	notes, err := store.ListWereadNotes(ctx, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byNote := map[string]WereadNote{}
+	for _, n := range notes {
+		byNote[n.ID] = n
+	}
+	if byNote["hl:bookmark-b1"].Content != "划线 b1" || byNote["hl:bookmark-b3"].Content != "划线 b3" {
+		t.Fatalf("successful books' highlights missing: %+v", byNote)
+	}
+	if _, ok := byNote["hl:bookmark-b2"]; ok {
+		t.Fatal("failed book's highlight should not be stored")
+	}
+	if byNote["hl:old-note"].Content != "保留笔记" || byNote["hl:b2-prev"].Content != "书二旧笔记" {
+		t.Fatalf("previous local notes were rolled back: %+v", byNote)
+	}
+}
+
+func TestWereadWebBackfillsCoverAndMetadataFromBookInfo(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	const fakeCookie = "wr_skey=COVER-KEY; wr_vid=VID-C"
+	var sawInfo bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/user/notebook":
+			io.WriteString(w, `{"books":[{"bookId":"b1","book":{"title":"","author":"","cover":""},"noteCount":1,"sort":10}]}`)
+		case "/web/shelf/sync":
+			io.WriteString(w, `{"books":[{"bookId":"b1","title":"","author":"","cover":"","category":"文学-小说","readUpdateTime":10}]}`)
+		case "/web/book/info":
+			sawInfo = true
+			if r.URL.Query().Get("bookId") != "b1" {
+				t.Errorf("book info bookId = %q, want b1", r.URL.Query().Get("bookId"))
+			}
+			io.WriteString(w, `{"bookId":"b1","title":"补全书名","author":"补全作者","cover":"https://img.example/backfill.jpg"}`)
+		case "/web/book/readinfo":
+			io.WriteString(w, `{"readingTime":60,"totalReadDay":1,"readingProgress":5}`)
+		case "/web/book/bookmarklist":
+			io.WriteString(w, `{"updated":[],"chapters":[]}`)
+		case "/web/review/list":
+			io.WriteString(w, `{"reviews":[],"hasMore":0,"synckey":0}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	restore := SetWereadWebEndpoint(server.URL, server.Client())
+	defer restore()
+
+	if _, err := SyncWereadWeb(ctx, store, fakeCookie, "", -1); err != nil {
+		t.Fatalf("SyncWereadWeb: %v", err)
+	}
+	if !sawInfo {
+		t.Fatal("missing cover did not trigger /web/book/info")
+	}
+	books, err := store.ListWereadBooks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(books) != 1 || books[0].CoverURL != "https://img.example/backfill.jpg" ||
+		books[0].Title != "补全书名" || books[0].Author != "补全作者" {
+		t.Fatalf("backfilled book = %+v", books)
+	}
+
+	title, author, cover, err := ParseWereadBookInfo([]byte(`{"book":{"title":"嵌套","author":"作者","cover":"https://img.example/nested.jpg"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if title != "嵌套" || author != "作者" || cover != "https://img.example/nested.jpg" {
+		t.Fatalf("nested book info = %q %q %q", title, author, cover)
+	}
+}
+
+func TestWereadWebTargetBookSyncsOnlySelectedBook(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	const fakeCookie = "wr_skey=TARGET-KEY; wr_vid=VID-T"
+	var mu sync.Mutex
+	detailHits := map[string]int{}
+	readInfoHits := map[string]int{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		bookID := r.URL.Query().Get("bookId")
+		switch r.URL.Path {
+		case "/api/user/notebook":
+			io.WriteString(w, `{"books":[
+				{"bookId":"b1","book":{"title":"书一","author":"作者一","cover":"https://img.example/1.jpg"},"noteCount":1,"sort":20},
+				{"bookId":"b2","book":{"title":"书二","author":"作者二","cover":"https://img.example/2.jpg"},"noteCount":1,"sort":10}
+			]}`)
+		case "/web/shelf/sync":
+			io.WriteString(w, `{"books":[
+				{"bookId":"b1","title":"书一","author":"作者一","cover":"https://img.example/1.jpg","category":"文学-小说","readUpdateTime":20},
+				{"bookId":"b2","title":"书二","author":"作者二","cover":"https://img.example/2.jpg","category":"文学-小说","readUpdateTime":10}
+			]}`)
+		case "/web/book/readinfo":
+			mu.Lock()
+			readInfoHits[bookID]++
+			mu.Unlock()
+			io.WriteString(w, `{"readingTime":120,"totalReadDay":2,"readingProgress":40}`)
+		case "/web/book/bookmarklist":
+			mu.Lock()
+			detailHits[bookID]++
+			mu.Unlock()
+			fmt.Fprintf(w, `{"updated":[{"bookmarkId":"target-%s","bookId":"%s","chapterUid":1,"markText":"目标划线 %s","type":1,"range":"1-2"}],"chapters":[]}`, bookID, bookID, bookID)
+		case "/web/review/list":
+			io.WriteString(w, `{"reviews":[],"hasMore":0,"synckey":0}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	restore := SetWereadWebEndpoint(server.URL, server.Client())
+	defer restore()
+
+	out, err := SyncWereadWeb(ctx, store, fakeCookie, "b2", 0)
+	if err != nil {
+		t.Fatalf("SyncWereadWeb target: %v", err)
+	}
+	if out.Result.Books != 2 {
+		t.Fatalf("result books = %d, want 2 shelf books", out.Result.Books)
+	}
+	mu.Lock()
+	gotDetail, gotReadInfo := detailHits, readInfoHits
+	mu.Unlock()
+	if gotDetail["b2"] != 1 || gotDetail["b1"] != 0 || gotReadInfo["b2"] != 1 || gotReadInfo["b1"] != 0 {
+		t.Fatalf("target sync hit wrong books: detail=%v readinfo=%v", gotDetail, gotReadInfo)
+	}
+	notes, err := store.ListWereadNotes(ctx, "b2", "")
+	if err != nil || len(notes) != 1 || notes[0].Content != "目标划线 b2" {
+		t.Fatalf("b2 notes = %+v err=%v", notes, err)
+	}
+	books, err := store.ListWereadBooks(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(books) != 2 {
+		t.Fatalf("stored books = %d, want 2", len(books))
 	}
 }
