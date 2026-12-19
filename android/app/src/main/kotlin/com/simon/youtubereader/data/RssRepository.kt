@@ -269,8 +269,9 @@ class RssRepository internal constructor(
             now - lastRefreshedAt >= AUTO_REFRESH_INTERVAL_MS
 
         /**
-         * Sorts [articles] unread-first, then newest-published-first (`publishedAtMillis DESC`),
-         * breaking ties by `id ASC`, and applies [unreadOnly] and [query] filters.
+         * Sorts [articles] newest-published-first (`publishedAtMillis DESC`), breaking ties by
+         * `id ASC`, and applies [unreadOnly] and [query] filters. Reading an article never moves
+         * it down the list; only [unreadOnly] hides read articles.
          */
         fun filterAndSort(
             articles: List<ArticleItem>,
@@ -292,8 +293,7 @@ class RssRepository internal constructor(
                         )
                 }
                 .sortedWith(
-                    compareBy<ArticleItem> { readIds.contains(it.id) }
-                        .thenByDescending { it.publishedAtMillis }
+                    compareByDescending<ArticleItem> { it.publishedAtMillis }
                         .thenBy { it.id },
                 )
                 .toList()

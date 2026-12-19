@@ -53,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -441,62 +442,76 @@ fun RssScreen(
     }
 
     if (showFeeds) {
-        ModalBottomSheet(onDismissRequest = { showFeeds = false }) {
-            Column(Modifier.fillMaxWidth().padding(24.dp)) {
-                Text(stringResource(R.string.rss_subscriptions), style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = newFeedUrl,
-                        onValueChange = { newFeedUrl = it },
-                        placeholder = { Text(stringResource(R.string.rss_add_feed_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = {
-                            val url = newFeedUrl.trim()
-                            if (url.isNotEmpty()) {
-                                onSubscribeFeed(url)
-                                newFeedUrl = ""
-                            }
-                        },
-                        enabled = newFeedUrl.isNotBlank(),
+        // The sheet holds groups and every subscription, so open it fully expanded and
+        // scroll through all rows instead of stopping at a half-height panel.
+        ModalBottomSheet(
+            onDismissRequest = { showFeeds = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            ) {
+                item(key = "feeds-title") {
+                    Text(stringResource(R.string.rss_subscriptions), style = MaterialTheme.typography.titleMedium)
+                }
+                item(key = "feeds-add") {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(stringResource(R.string.rss_add_feed))
+                        OutlinedTextField(
+                            value = newFeedUrl,
+                            onValueChange = { newFeedUrl = it },
+                            placeholder = { Text(stringResource(R.string.rss_add_feed_hint)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                val url = newFeedUrl.trim()
+                                if (url.isNotEmpty()) {
+                                    onSubscribeFeed(url)
+                                    newFeedUrl = ""
+                                }
+                            },
+                            enabled = newFeedUrl.isNotBlank(),
+                        ) {
+                            Text(stringResource(R.string.rss_add_feed))
+                        }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = newGroupName,
-                        onValueChange = { newGroupName = it },
-                        placeholder = { Text(stringResource(R.string.rss_new_group_hint)) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(
-                        onClick = {
-                            val name = newGroupName.trim()
-                            if (name.isNotEmpty()) {
-                                onCreateGroup(name)
-                                newGroupName = ""
-                            }
-                        },
-                        enabled = newGroupName.isNotBlank(),
+                item(key = "groups-add") {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(stringResource(R.string.rss_add_feed))
+                        OutlinedTextField(
+                            value = newGroupName,
+                            onValueChange = { newGroupName = it },
+                            placeholder = { Text(stringResource(R.string.rss_new_group_hint)) },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = {
+                                val name = newGroupName.trim()
+                                if (name.isNotEmpty()) {
+                                    onCreateGroup(name)
+                                    newGroupName = ""
+                                }
+                            },
+                            enabled = newGroupName.isNotBlank(),
+                        ) {
+                            Text(stringResource(R.string.rss_add_feed))
+                        }
                     }
                 }
-                groups.forEach { group ->
+                items(items = groups, key = { "group:${it.id}" }) { group ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -507,18 +522,22 @@ fun RssScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Text(stringResource(R.string.rss_feed_full_text_default), style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(12.dp))
+                item(key = "full-text-title") {
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.rss_feed_full_text_default), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(12.dp))
+                }
                 val feeds = state.snapshot?.feeds.orEmpty()
                 if (feeds.isEmpty()) {
-                    Text(
-                        stringResource(R.string.empty_rss_feeds_title),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    item(key = "feeds-empty") {
+                        Text(
+                            stringResource(R.string.empty_rss_feeds_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                feeds.forEach { feed ->
+                items(items = feeds, key = { "feed:${it.id}" }) { feed ->
                     val feedUnread = articles.filter { it.feedId == feed.id && !readIds.contains(it.id) }.map { it.id }
                     Row(
                         modifier = Modifier
@@ -577,7 +596,6 @@ fun RssScreen(
                         )
                     }
                 }
-                Spacer(Modifier.height(24.dp))
             }
         }
     }

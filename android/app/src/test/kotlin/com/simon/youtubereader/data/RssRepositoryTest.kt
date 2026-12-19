@@ -193,38 +193,46 @@ class RssRepositoryTest {
     }
 
     @Test
-    fun sortsUnreadFirstByPublishedDateAndMergesSyncReadState() {
+    fun allViewKeepsDateOrderWithReadArticlesInPlaceAndUnreadOnlyHidesThem() {
         val sync = SyncFile.parse(
             """
             {"schemaVersion":1,"deviceID":"mac","updatedAt":1000,
              "groups":{},"channels":{},"readStates":{},"favorites":{},
              "rss":{"schemaVersion":1,"deviceId":"mac","updatedAt":1000,
                "feeds":{"feed:1":{"id":"feed:1","title":"Feed One","feedUrl":"https://one.example.com/rss","updatedAt":1000}},
-               "readStates":{"art:feed:1:read-newest":{"mac":{"read":true,"updatedAt":900}}}}}
+               "readStates":{"art:feed:1:read-newest":{"mac":{"read":true,"updatedAt":900}},
+                 "art:feed:1:read-middle":{"mac":{"read":true,"updatedAt":900}}}}}
             """.trimIndent(),
         )
         val articles = listOf(
             ArticleItem("art:feed:1:read-newest", "Feed One", "Read Newest", publishedAtMillis = 3000L),
             ArticleItem("art:feed:1:unread-older", "Feed One", "Unread Older", publishedAtMillis = 1000L),
-            ArticleItem("art:feed:1:unread-newer", "Feed One", "Unread Newer", publishedAtMillis = 2000L),
+            ArticleItem("art:feed:1:read-middle", "Feed One", "Read Middle", publishedAtMillis = 2000L),
         )
 
+        // The PDF report says a read article vanished from ALL because it sank below every
+        // unread article, so ALL must keep pure newest-first order and leave read rows in place.
         val readIds = sync.snapshot().readArticleIds
         val allSorted = RssRepository.filterAndSort(articles, readIds, unreadOnly = false, query = "")
         assertEquals(
-            listOf("art:feed:1:unread-newer", "art:feed:1:unread-older", "art:feed:1:read-newest"),
+            listOf("art:feed:1:read-newest", "art:feed:1:read-middle", "art:feed:1:unread-older"),
             allSorted.map { it.id },
         )
 
         val unreadOnly = RssRepository.filterAndSort(articles, readIds, unreadOnly = true, query = "")
         assertEquals(
-            listOf("art:feed:1:unread-newer", "art:feed:1:unread-older"),
+            listOf("art:feed:1:unread-older"),
             unreadOnly.map { it.id },
         )
 
-        // Marking another article read on this device updates the sync file and filter immediately.
-        sync.markArticleRead("art:feed:1:unread-newer", "android01", 2000L)
+        // Marking the remaining unread article read on this device updates the sync file and filter immediately.
+        sync.markArticleRead("art:feed:1:unread-older", "android01", 2000L)
         val updatedUnread = RssRepository.filterAndSort(articles, sync.snapshot().readArticleIds, unreadOnly = true, query = "")
-        assertEquals(listOf("art:feed:1:unread-older"), updatedUnread.map { it.id })
+        assertEquals(emptyList<String>(), updatedUnread.map { it.id })
+        val updatedAll = RssRepository.filterAndSort(articles, sync.snapshot().readArticleIds, unreadOnly = false, query = "")
+        assertEquals(
+            listOf("art:feed:1:read-newest", "art:feed:1:read-middle", "art:feed:1:unread-older"),
+            updatedAll.map { it.id },
+        )
     }
 }
