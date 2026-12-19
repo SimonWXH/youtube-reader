@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.VideoItem
+import com.simon.youtubereader.data.youTubeThumbnailFallbacks
 import com.simon.youtubereader.ui.NetworkThumbnail
 import com.simon.youtubereader.ui.formatDuration
 import com.simon.youtubereader.ui.relativeTime
@@ -104,7 +105,7 @@ fun VideoDetailScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp),
         ) {
-            NetworkThumbnail(video.thumbnailUrl)
+            NetworkThumbnail(video.thumbnailUrl, fallbackUrls = youTubeThumbnailFallbacks(video.id))
             Spacer(Modifier.height(16.dp))
             Text(video.title, style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(12.dp))

@@ -6,6 +6,20 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
+/** A deterministic public thumbnail URL for a video, used when the API omits one. */
+fun youTubeThumbnailUrl(videoId: String, quality: String = "hqdefault.jpg"): String =
+    "https://i.ytimg.com/vi/$videoId/$quality"
+
+/**
+ * Fallback thumbnail files in descending quality. YouTube sometimes 404s the
+ * large still for new, live or region-restricted videos while the smaller
+ * files remain available, so the loader walks this list before giving up.
+ */
+fun youTubeThumbnailFallbacks(videoId: String): List<String> {
+    if (videoId.isBlank()) return emptyList()
+    return listOf("hqdefault.jpg", "mqdefault.jpg", "default.jpg").map { youTubeThumbnailUrl(videoId, it) }
+}
+
 /**
  * Minimal YouTube Data API v3 client mirroring core/youtube.go.
  * Only the endpoints needed for refresh/backfill are implemented.
@@ -62,12 +76,17 @@ open class YouTubeClient(
                 val rid = snippet.optJSONObject("resourceId") ?: JSONObject()
                 val videoId = content.optString("videoId").ifEmpty { rid.optString("videoId") }
                 if (videoId.isEmpty()) continue
+                val thumbs = snippet.optJSONObject("thumbnails") ?: JSONObject()
+                val thumb = listOf("high", "medium", "default")
+                    .mapNotNull { thumbs.optJSONObject(it)?.optString("url") }
+                    .firstOrNull { it.isNotBlank() }
+                    ?: youTubeThumbnailUrl(videoId)
                 videos += YouTubeVideo(
                     id = videoId,
                     title = snippet.optString("title"),
                     description = snippet.optString("description"),
                     publishedAt = snippet.optString("publishedAt"),
-                    thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
+                    thumbnailUrl = thumb,
                 )
             }
             PlaylistPage(videos = videos, nextPageToken = json.optString("nextPageToken"))
