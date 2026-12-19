@@ -81,6 +81,7 @@
     <string name="action_retry">Retry</string>
     <string name="action_refresh">Refresh</string>
     <string name="action_back">Back</string>
+    <string name="action_search">Search</string>
     <string name="loading_videos">Loading videos</string>
     <string name="loading_articles">Loading articles</string>
 
@@ -99,6 +100,7 @@
 
     <!-- Channel and group sheet -->
     <string name="sheet_channels_groups">Channels &amp; Groups</string>
+    <string name="sheet_all">All</string>
     <string name="sheet_all_unwatched">All Unwatched</string>
     <string name="sheet_groups">Groups</string>
     <string name="sheet_channels">Channels</string>
