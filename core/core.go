@@ -123,6 +123,15 @@ type Settings struct {
 	// medium step, so the reader always draws a whole type scale. It is a local
 	// UI preference like RSSListWidth and is never synced.
 	RSSReadingFontSize float32 `json:"rssReadingFontSize,omitempty"`
+	// AISummaryFontSize is the reading assistant summary card's text size in
+	// points, set by the Reading pane's numeric control. Zero takes the
+	// 14 pt default, two steps above the old 12 pt card body. It is a local
+	// UI preference and is never synced.
+	AISummaryFontSize float32 `json:"aiSummaryFontSize,omitempty"`
+	// AITranslationFontSize is the translated paragraph size in points, set
+	// by the Reading pane's numeric control. Zero takes the 16 pt default.
+	// It is a local UI preference and is never synced.
+	AITranslationFontSize float32 `json:"aiTranslationFontSize,omitempty"`
 	// ReadingFont is the family the reader picked in Settings for article text.
 	// Empty means the default chain: bundled Geist for Latin, then LXGW WenKai
 	// and Sarasa UI SC when installed, then the system font. It is a local UI

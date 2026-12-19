@@ -29,20 +29,21 @@ import (
 // colour, radius, spacing step, focus ring, and transition comes from the T0
 // token layer in ui/theme.go and ui/typography.go.
 const (
-	settingsWindowWidth  float32 = 520
-	settingsWindowHeight float32 = 540
-	settingsTitleBarH    float32 = 52
-	settingsPaneBarH     float32 = 40
-	settingsPaneInset    float32 = 16
-	settingsLabelColumn  float32 = 140
-	settingsControlH     float32 = 28
-	settingsAPIKeyWidth  float32 = 240
-	settingsAIKeyWidth   float32 = 204
-	settingsPopupWidth   float32 = 160
-	settingsSegmentH     float32 = 22
-	settingsStepperValue float32 = 40
-	settingsStepperStep  float32 = 26
-	settingsGlyph        float32 = 16
+	settingsWindowWidth   float32 = 520
+	settingsWindowHeight  float32 = 540
+	settingsTitleBarH     float32 = 52
+	settingsPaneBarH      float32 = 40
+	settingsPaneInset     float32 = 16
+	settingsLabelColumn   float32 = 140
+	settingsControlH      float32 = 28
+	settingsAPIKeyWidth   float32 = 240
+	settingsAIKeyWidth    float32 = 204
+	settingsPopupWidth    float32 = 160
+	settingsSegmentH      float32 = 22
+	settingsStepperValue  float32 = 40
+	settingsFontSizeValue float32 = 56
+	settingsStepperStep   float32 = 26
+	settingsGlyph         float32 = 16
 
 	// The Reading pane's controls: the font trigger and the fixed parts of its
 	// searchable font dialog.
@@ -357,6 +358,7 @@ type settingsWords struct {
 	readingFontHelper, readingFontPreview, readingFontSample                     string
 	readingFontDialogTitle, readingFontSearch, readingFontCancel, readingFontUse string
 	readingFontNoMatches, readingFontNote                                        string
+	textSizes, bodyTextSize, summaryTextSize, translationTextSize                string
 }
 
 // settingsCopy returns the Settings window's words in locale.
@@ -400,6 +402,10 @@ func settingsCopy(locale string) settingsWords {
 			readingFontCancel: "取消", readingFontUse: "使用此字体",
 			readingFontNoMatches: "没有匹配的字体",
 			readingFontNote:      "只影响 RSS 与稍后读的阅读正文；界面与代码字体保持不变。",
+			textSizes:            "字号",
+			bodyTextSize:         "正文字号",
+			summaryTextSize:      "总结字号",
+			translationTextSize:  "翻译字号",
 		}
 	}
 	return settingsWords{
@@ -440,6 +446,10 @@ func settingsCopy(locale string) settingsWords {
 		readingFontCancel: "Cancel", readingFontUse: "Use font",
 		readingFontNoMatches: "No matching fonts",
 		readingFontNote:      "Applies to RSS and Read Later reading text only; interface and code fonts stay unchanged.",
+		textSizes:            "Text sizes",
+		bodyTextSize:         "Body text size",
+		summaryTextSize:      "Summary size",
+		translationTextSize:  "Translation size",
 	}
 }
 
@@ -752,6 +762,52 @@ func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings
 		w.settingsHelper(c, t, words.readingFontHelper, false)
 	})
 
+	w.settingsDivider(c, t)
+	w.settingsSectionHeader(c, t, words.textSizes)
+	bodySize := int(mui.NormalizeArticleSize(settings.RSSReadingFontSize))
+	w.settingsRow(c, t, words.bodyTextSize, func() {
+		w.settingsFontSizeStepper(c, t, "settings-body-font-size", words.bodyTextSize, bodySize,
+			int(mui.ArticleSizes[0]), int(mui.ArticleSizes[len(mui.ArticleSizes)-1]), 2, func(next int) {
+				w.saveSettings(func(s *core.Settings) bool {
+					value := float32(next)
+					if s.RSSReadingFontSize == value {
+						return false
+					}
+					s.RSSReadingFontSize = value
+					return true
+				})
+			})
+	})
+	summarySize := normalizedAISummaryFontSize(settings.AISummaryFontSize)
+	w.settingsRow(c, t, words.summaryTextSize, func() {
+		w.settingsFontSizeStepper(c, t, "settings-summary-font-size", words.summaryTextSize, summarySize,
+			minAISummaryFontSize, maxAISummaryFontSize, 1, func(next int) {
+				w.saveSettings(func(s *core.Settings) bool {
+					value := float32(next)
+					if s.AISummaryFontSize == value {
+						return false
+					}
+					s.AISummaryFontSize = value
+					return true
+				})
+			})
+	})
+	translationSize := normalizedAITranslationFontSize(settings.AITranslationFontSize)
+	w.settingsRow(c, t, words.translationTextSize, func() {
+		w.settingsFontSizeStepper(c, t, "settings-translation-font-size", words.translationTextSize, translationSize,
+			minAITranslationFontSize, maxAITranslationFontSize, 1, func(next int) {
+				w.saveSettings(func(s *core.Settings) bool {
+					value := float32(next)
+					if s.AITranslationFontSize == value {
+						return false
+					}
+					s.AITranslationFontSize = value
+					return true
+				})
+			})
+	})
+
+	w.settingsDivider(c, t)
 	ui.Column(c).Key("settings-font-preview").FillWidth().Border(mui.Hairline, t.BorderSoft).
 		Radius(mui.RadiusNotice).Background(t.Surface).Padding(mui.Space(3)).Gap(mui.Space(1)).Children(func() {
 		mui.Secondary.Apply(ui.Text(c, words.readingFontPreview)).FontWeight(int(mui.Semibold)).TextColor(t.Muted).SingleLine()
@@ -1776,6 +1832,28 @@ func (w *Window) settingsStepper(c *ui.Context, t mui.Tokens, key string, value,
 		})
 		w.settingsStepperButton(c, t, key+"-plus", settingsCopy(c.Locale()).increase, settingsIconPlus, value < hi, func() {
 			onChange(clampValue(value + 1))
+		})
+	})
+}
+
+// settingsFontSizeStepper is the Reading pane's numeric point-size stepper:
+// the same two-arrow control as the grid's, with its value written in points.
+func (w *Window) settingsFontSizeStepper(c *ui.Context, t mui.Tokens, key, label string, value, lo, hi, step int, onChange func(int)) {
+	words := settingsCopy(c.Locale())
+	clampValue := func(v int) int { return clampInt(v, lo, hi) }
+	stepper := ui.Row(c).Width(2*settingsStepperStep+settingsFontSizeValue+2*mui.Hairline).
+		Height(settingsControlH).Shrink(0).AlignItems(ui.Center).
+		Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).Clip()
+	stepper.Children(func() {
+		w.settingsStepperButton(c, t, key+"-minus", words.decrease+" "+label, settingsIconMinus, value > lo, func() {
+			onChange(clampValue(value - step))
+		})
+		ui.Box(c).Width(settingsFontSizeValue).Height(settingsControlH).Center().
+			BorderStartWidth(mui.Hairline).BorderEndWidth(mui.Hairline).BorderColor(t.BorderSoft).Children(func() {
+			mui.Metadata.Apply(ui.Text(c, fmt.Sprintf("%d pt", value))).TextColor(t.Text)
+		})
+		w.settingsStepperButton(c, t, key+"-plus", words.increase+" "+label, settingsIconPlus, value < hi, func() {
+			onChange(clampValue(value + step))
 		})
 	})
 }

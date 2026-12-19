@@ -1987,10 +1987,7 @@ func TestRSSReaderSectionRailAbsent(t *testing.T) {
 		// and the lead above the first heading takes no accent, in the frame
 		// the click settles without asking for another.
 		largest := mui.ArticleSizes[len(mui.ArticleSizes)-1]
-		if err := tt.Click(rssTextSizeStepLabel(mui.ArticleStep(largest), largest, false)); err != nil {
-			t.Fatalf("choose the largest step: %v", err)
-		}
-		tt.Frame()
+		rssChooseTextSize(t, w, tt, largest)
 		rail = rssReaderTickRail(t, tt)
 		if w.rssReader.scroll.MaxY == 0 {
 			t.Fatalf("the article still fits after the largest step; this case needs it to scroll")

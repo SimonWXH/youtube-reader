@@ -1519,3 +1519,52 @@ func TestSettingsReadingFontCancelKeepsOldChoice(t *testing.T) {
 		t.Fatalf("cancelling changed the in-memory reading font to %q", got)
 	}
 }
+
+// TestSettingsReadingTextSizeSteppersPersist drives the Reading pane's three
+// numeric point-size steppers: each arrow change updates the stored setting
+// (in memory and settings.json), and the displayed value moves with it.
+func TestSettingsReadingTextSizeSteppersPersist(t *testing.T) {
+	a := settingsTestApp(t)
+	w, tt := settingsTester(t, a, settingsReading)
+	for _, want := range []string{"Body text size", "Summary size", "Translation size"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the Reading pane does not show the %q setting", want)
+		}
+	}
+	if !tt.HasText("16 pt") || !tt.HasText("14 pt") {
+		t.Fatal("the Reading pane does not show the default 16 pt body and 14 pt summary sizes")
+	}
+
+	if err := tt.Click("Increase Body text size"); err != nil {
+		t.Fatalf("increasing body size: %v", err)
+	}
+	tt.Frame()
+	if got := loadSettingsFile(t, a.Dir).RSSReadingFontSize; got != 18 {
+		t.Fatalf("body size saved as %v, want 18", got)
+	}
+	if !tt.HasText("18 pt") {
+		t.Fatal("the Reading pane does not show the new 18 pt body size")
+	}
+
+	if err := tt.Click("Increase Summary size"); err != nil {
+		t.Fatalf("increasing summary size: %v", err)
+	}
+	tt.Frame()
+	if got := loadSettingsFile(t, a.Dir).AISummaryFontSize; got != 15 {
+		t.Fatalf("summary size saved as %v, want 15", got)
+	}
+	if got := w.aiSummaryFontSize(); got != 15 {
+		t.Fatalf("summary rendering size = %v, want 15", got)
+	}
+
+	if err := tt.Click("Decrease Translation size"); err != nil {
+		t.Fatalf("decreasing translation size: %v", err)
+	}
+	tt.Frame()
+	if got := loadSettingsFile(t, a.Dir).AITranslationFontSize; got != 15 {
+		t.Fatalf("translation size saved as %v, want 15", got)
+	}
+	if got := w.aiTranslationFontSize(); got != 15 {
+		t.Fatalf("translation rendering size = %v, want 15", got)
+	}
+}

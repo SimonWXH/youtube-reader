@@ -553,3 +553,131 @@ func TestReadLaterAddLinkDialogAddsSelectedPage(t *testing.T) {
 		t.Fatal("the add link dialog stayed open after a successful add")
 	}
 }
+
+// TestRSSReaderSkipsTranslatingSimplifiedChineseArticleAndTitle covers Other-2
+// in the window: a Simplified Chinese article and title make no translation
+// request while the summary card still loads as normal.
+func TestRSSReaderSkipsTranslatingSimplifiedChineseArticleAndTitle(t *testing.T) {
+	a, w, stub := aiRootTestApp(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).UnixMilli()
+	feed := core.RSSFeed{ID: "feed-zh-reader", FeedURL: "https://feeds.example.com/zh.xml", Title: "中文频道", SiteURL: "https://feeds.example.com", UpdatedAt: now}
+	if err := a.Store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+	art := core.RSSArticle{
+		ID:          "art-zh-reader",
+		FeedID:      feed.ID,
+		Title:       "如何理解新的阅读体验",
+		Link:        "https://feeds.example.com/zh",
+		Author:      "作者",
+		PublishedAt: "2026-11-30T09:00:00Z",
+		ContentHTML: "<p>这是一个关于软件开发和阅读的文章，我们会讨论网络应用和视频频道的设计问题。</p><p>本地优先的阅读器让订阅列表和已读状态留在设备上。</p>",
+		Snippet:     "这是一个关于软件开发和阅读的文章。",
+		IsFullText:  true,
+		Blocks: []core.ArticleBlock{
+			{Type: core.BlockParagraph, Text: "这是一个关于软件开发和阅读的文章，我们会讨论网络应用和视频频道的设计问题。"},
+			{Type: core.BlockParagraph, Text: "本地优先的阅读器让订阅列表和已读状态留在设备上。"},
+		},
+		UpdatedAt: now,
+	}
+	if err := a.Store.SaveRSSArticles(ctx, []core.RSSArticle{art}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ReloadRSS(); err != nil {
+		t.Fatal(err)
+	}
+	w.onRefetchRSSArticle = func(context.Context, string) (core.RSSArticle, error) { return art, nil }
+	w.selectWorkspace(WorkspaceRSS)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.Frame()
+	w.selectRSSArticle(art.ID)
+	tt.Frame()
+	tt.Frame()
+
+	if summary, translate := stub.counts(); summary != 1 || translate != 0 {
+		t.Fatalf("AI requests summary=%d translate=%d, want 1 summary and 0 translations", summary, translate)
+	}
+	for _, want := range []string{art.Title, stub.summaryText, "这是一个关于软件开发和阅读的文章，我们会讨论网络应用和视频频道的设计问题。", "本地优先的阅读器让订阅列表和已读状态留在设备上。"} {
+		if !tt.HasText(want) {
+			t.Fatalf("the Simplified Chinese reader is missing %q; texts = %v", want, tt.Texts())
+		}
+	}
+}
+
+// TestRSSReaderSummaryAndTranslationFontSizesFollowSettings covers the
+// Reading pane's independent text sizes: the summary card prints larger by
+// default than the old 12 pt text, and raising the summary and translation
+// settings grows their rendered lines without changing the article text.
+func TestRSSReaderSummaryAndTranslationFontSizesFollowSettings(t *testing.T) {
+	a, w, stub := aiRootTestApp(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).UnixMilli()
+	feed := core.RSSFeed{ID: "feed-font-reader", FeedURL: "https://feeds.example.com/font.xml", Title: "Font Feed", SiteURL: "https://feeds.example.com", UpdatedAt: now}
+	if err := a.Store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+	art := core.RSSArticle{
+		ID:          "art-font-reader",
+		FeedID:      feed.ID,
+		Title:       "Polish Your Product",
+		Link:        "https://feeds.example.com/font",
+		PublishedAt: "2026-11-30T09:00:00Z",
+		ContentHTML: "<p>Most apps do not fail because they are broken.</p>",
+		IsFullText:  true,
+		Blocks:      []core.ArticleBlock{{Type: core.BlockParagraph, Text: "Most apps do not fail because they are broken."}},
+		UpdatedAt:   now,
+	}
+	if err := a.Store.SaveRSSArticles(ctx, []core.RSSArticle{art}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ReloadRSS(); err != nil {
+		t.Fatal(err)
+	}
+	w.onRefetchRSSArticle = func(context.Context, string) (core.RSSArticle, error) { return art, nil }
+	w.selectWorkspace(WorkspaceRSS)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.Frame()
+	w.selectRSSArticle(art.ID)
+	tt.Frame()
+	tt.Frame()
+
+	if got := w.aiSummaryFontSize(); got != defaultAISummaryFontSize {
+		t.Fatalf("default summary size = %v pt, want %v", got, defaultAISummaryFontSize)
+	}
+	if got := w.aiTranslationFontSize(); got != defaultAITranslationFontSize {
+		t.Fatalf("default translation size = %v pt, want %v", got, defaultAITranslationFontSize)
+	}
+	summaryBefore, ok := tt.Find(stub.summaryText)
+	if !ok {
+		t.Fatalf("summary text not found: %v", tt.Texts())
+	}
+	translation := rootTranslationFor("Most apps do not fail because they are broken.")
+	translationBefore, ok := tt.Find(translation)
+	if !ok {
+		t.Fatalf("translated paragraph not found: %v", tt.Texts())
+	}
+	if _, err := a.updateSettings(func(s *core.Settings) bool {
+		s.AISummaryFontSize = 22
+		s.AITranslationFontSize = 22
+		return true
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	summaryAfter, ok := tt.Find(stub.summaryText)
+	if !ok {
+		t.Fatalf("summary text missing after size change: %v", tt.Texts())
+	}
+	translationAfter, ok := tt.Find(translation)
+	if !ok {
+		t.Fatalf("translated paragraph missing after size change: %v", tt.Texts())
+	}
+	if summaryAfter.H <= summaryBefore.H {
+		t.Fatalf("summary line height did not grow: before %v, after %v", summaryBefore.H, summaryAfter.H)
+	}
+	if translationAfter.H <= translationBefore.H {
+		t.Fatalf("translation line height did not grow: before %v, after %v", translationBefore.H, translationAfter.H)
+	}
+}

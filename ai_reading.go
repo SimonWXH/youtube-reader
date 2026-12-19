@@ -325,6 +325,12 @@ func (w *Window) ensureAITitleTranslations(c *ui.Context, candidates []aiTitleCa
 		if w.ai.titleChecked[titleKeyFor(promptHash, title)] {
 			continue
 		}
+		if core.IsSimplifiedChineseText(title) {
+			// A Simplified Chinese title is already in the reader's language:
+			// never ask the provider to translate it onto itself.
+			w.ai.titleChecked[titleKeyFor(promptHash, title)] = true
+			continue
+		}
 		lookedUp = append(lookedUp, title)
 	}
 	var pending []string
@@ -445,8 +451,16 @@ func (w *Window) ensureAIBodyTranslation(c *ui.Context, kind, id string, blocks 
 	if len(texts) == 0 {
 		return
 	}
+	if core.IsSimplifiedChineseText(strings.Join(texts, "\n")) {
+		// The article is already Simplified Chinese; leave every paragraph as
+		// it stands and spend no provider request on translating it.
+		return
+	}
 	var missing []string
 	for _, text := range texts {
+		if core.IsSimplifiedChineseText(text) {
+			continue
+		}
 		if _, ok := w.ai.translations[aiTextKey(promptHash, text)]; !ok {
 			missing = append(missing, text)
 		}
@@ -506,6 +520,9 @@ func (w *Window) collectMissingBlockTexts(promptHash string, blocks []core.Artic
 			continue
 		}
 		seen[text] = true
+		if core.IsSimplifiedChineseText(text) {
+			continue
+		}
 		if _, ok := w.ai.translations[aiTextKey(promptHash, text)]; !ok {
 			missing = append(missing, text)
 		}

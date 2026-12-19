@@ -638,11 +638,10 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 		if readerWidth >= 560 {
 			w.aiModeControl(c, t)
 		}
-		w.rssTextSizeControl(c, t)
 	})
 	if readerWidth < 560 {
 		// On a narrow reader the translation switch gets its own row under
-		// the action bar so nothing overlaps the size control.
+		// the action bar so nothing overlaps the action controls.
 		modeRow := ui.Row(c.Key("read-later-mode-row")).FillWidth().Shrink(0).
 			Justify(ui.End).Padding(mui.Space(1), mui.Space(3.5))
 		modeRow.Children(func() { w.aiModeControl(c, t) })
