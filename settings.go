@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -157,7 +158,30 @@ type settingsWindow struct {
 	// result shown in the Reading pane ("", "checking", "ok", "error").
 	firefoxHealthState string
 	firefoxHealthErr   string
+	// aiModels holds each AI provider's fetched model catalog for this window;
+	// aiKeyFocused remembers which key fields held the focus last frame so a
+	// blurred field fetches at once, and aiModelTimers debounces a fetch while
+	// a key is typed. None of it is persisted.
+	aiModels      map[core.AIProviderID]aiModelState
+	aiKeyFocused  map[core.AIProviderID]bool
+	aiModelTimers map[core.AIProviderID]*time.Timer
 }
+
+// aiModelState is one provider's model catalog as the Settings window shows
+// it. fetching marks a request in flight; loaded marks a request for key that
+// finished, successfully when errText is empty.
+type aiModelState struct {
+	key      string
+	fetching bool
+	loaded   bool
+	models   []string
+	errText  string
+}
+
+// aiModelDebounce waits for typing in a provider's key field to settle before
+// fetching its model list, so a typed or pasted key makes one request. Tests
+// shorten it so the fetch runs at once.
+var aiModelDebounce = 350 * time.Millisecond
 
 // refreshChoices are the refresh intervals the popup offers, in minutes. Zero
 // is Manual: the app never refreshes on its own, while Refresh still does.
@@ -358,6 +382,8 @@ type settingsWords struct {
 	notificationsDenied, openSystemSettings, helperPrefix                        string
 	aiProvider, aiProviderHelper, aiActiveBadge                                  string
 	aiKeyHelper, aiKeyMissing, revealAIKey, hideAIKey                            string
+	aiModel, aiModelDefaultFmt, aiModelsLoading, aiModelsErrorFmt                string
+	aiModelsEmpty, aiModelsRetry, aiModelsNeedKey                                string
 	readingFont, readingFontDefault, readingFontChoose, readingFontReset         string
 	readingFontHelper, readingFontPreview, readingFontSample                     string
 	readingFontDialogTitle, readingFontSearch, readingFontCancel, readingFontUse string
@@ -404,7 +430,10 @@ func settingsCopy(locale string) settingsWords {
 			aiProvider: "当前 AI 来源", aiProviderHelper: "所有 AI 请求都发往选中的来源。", aiActiveBadge: "使用中",
 			aiKeyHelper: "仅保存在这台 Mac 上，不会同步或写入日志。", aiKeyMissing: "尚未填写 API 密钥。",
 			revealAIKey: "显示 AI 密钥", hideAIKey: "隐藏 AI 密钥",
-			readingFont: "阅读字体", readingFontDefault: "默认（Geist + 中文回落）",
+			aiModel: "模型", aiModelDefaultFmt: "默认（%s）", aiModelsLoading: "正在获取可用模型…",
+			aiModelsErrorFmt: "获取模型失败：%s", aiModelsEmpty: "该服务商未返回可用模型。", aiModelsRetry: "重试",
+			aiModelsNeedKey: "填写 API 密钥后可选模型。",
+			readingFont:     "阅读字体", readingFontDefault: "默认（Geist + 中文回落）",
 			readingFontChoose: "选择字体…", readingFontReset: "恢复默认",
 			readingFontHelper:      "默认用 Geist 显示英文；中文优先霞鹜文楷、更纱黑体，都没装时用系统字体。",
 			readingFontPreview:     "预览",
@@ -464,7 +493,10 @@ func settingsCopy(locale string) settingsWords {
 		aiProvider: "Active AI provider", aiProviderHelper: "Every AI request goes to the selected source.", aiActiveBadge: "Active",
 		aiKeyHelper: "Stored on this Mac only. Never synced or logged.", aiKeyMissing: "No API key saved yet.",
 		revealAIKey: "Reveal AI key", hideAIKey: "Hide AI key",
-		readingFont: "Reading font", readingFontDefault: "Default (Geist + Chinese fallback)",
+		aiModel: "Model", aiModelDefaultFmt: "Default (%s)", aiModelsLoading: "Fetching available models…",
+		aiModelsErrorFmt: "Could not fetch models: %s", aiModelsEmpty: "This provider returned no models.", aiModelsRetry: "Retry",
+		aiModelsNeedKey: "Add an API key to choose a model.",
+		readingFont:     "Reading font", readingFontDefault: "Default (Geist + Chinese fallback)",
 		readingFontChoose: "Choose font…", readingFontReset: "Reset to default",
 		readingFontHelper:      "Uses Geist for English; Chinese prefers LXGW WenKai, then Sarasa UI SC, falling back to the system font.",
 		readingFontPreview:     "Preview",
@@ -553,11 +585,13 @@ func (w *Window) openSettingsWindow() {
 		return
 	}
 	w.settingsWindow.win = win
+	w.prefetchAIModels()
 	win.OnClosed(func() {
 		// A window that is no longer the current one was already replaced.
 		if w.settingsWindow.win != win {
 			return
 		}
+		w.stopAIModelTimers()
 		w.settingsWindow = settingsWindow{}
 	})
 }
@@ -594,6 +628,118 @@ func (w *Window) refreshSettingsWindow() {
 	if win := w.settingsWindow.win; win != nil {
 		win.Invalidate()
 	}
+}
+
+// prefetchAIModels starts a model fetch for every provider that has a key, as
+// the Settings window opens, so the selectors list the saved model's provider
+// without the reader touching a field.
+func (w *Window) prefetchAIModels() {
+	settings := w.app.settingsSnapshot().AI
+	for _, provider := range []core.AIProviderID{core.AIProviderOpenCodeGo, core.AIProviderDeepSeek} {
+		if key := settings.APIKeyFor(provider); key != "" {
+			w.startAIModelFetch(provider, key, false)
+		}
+	}
+}
+
+// scheduleAIModelFetch debounces a model fetch after a key edit; an emptied
+// key forgets the catalog so the selector asks for a key again.
+func (w *Window) scheduleAIModelFetch(provider core.AIProviderID, key string) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		w.clearAIModelState(provider)
+		return
+	}
+	w.aiModelMu.Lock()
+	if w.settingsWindow.aiModelTimers == nil {
+		w.settingsWindow.aiModelTimers = map[core.AIProviderID]*time.Timer{}
+	}
+	if t := w.settingsWindow.aiModelTimers[provider]; t != nil {
+		t.Stop()
+	}
+	w.settingsWindow.aiModelTimers[provider] = time.AfterFunc(aiModelDebounce, func() {
+		w.startAIModelFetch(provider, key, false)
+	})
+	w.aiModelMu.Unlock()
+}
+
+// clearAIModelState forgets a provider's catalog, as when its key is erased.
+func (w *Window) clearAIModelState(provider core.AIProviderID) {
+	w.aiModelMu.Lock()
+	if t := w.settingsWindow.aiModelTimers[provider]; t != nil {
+		t.Stop()
+		delete(w.settingsWindow.aiModelTimers, provider)
+	}
+	delete(w.settingsWindow.aiModels, provider)
+	w.aiModelMu.Unlock()
+}
+
+// stopAIModelTimers cancels pending debounced fetches when the window closes.
+func (w *Window) stopAIModelTimers() {
+	w.aiModelMu.Lock()
+	for provider, t := range w.settingsWindow.aiModelTimers {
+		t.Stop()
+		delete(w.settingsWindow.aiModelTimers, provider)
+	}
+	w.aiModelMu.Unlock()
+}
+
+// aiModelState returns provider's catalog state for the current frame.
+func (w *Window) aiModelState(provider core.AIProviderID) aiModelState {
+	w.aiModelMu.Lock()
+	defer w.aiModelMu.Unlock()
+	return w.settingsWindow.aiModels[provider]
+}
+
+// startAIModelFetch asks provider for its model list off the frame and keeps
+// the answer for the selector. force retries a list already loaded, as the
+// Retry button does; an answer for a key that has since changed is dropped.
+func (w *Window) startAIModelFetch(provider core.AIProviderID, key string, force bool) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return
+	}
+	w.aiModelMu.Lock()
+	if w.settingsWindow.aiModels == nil {
+		w.settingsWindow.aiModels = map[core.AIProviderID]aiModelState{}
+	}
+	cur, ok := w.settingsWindow.aiModels[provider]
+	if ok && cur.key == key && (cur.fetching || (!force && cur.loaded && cur.errText == "")) {
+		w.aiModelMu.Unlock()
+		return
+	}
+	w.settingsWindow.aiModels[provider] = aiModelState{key: key, fetching: true}
+	w.aiModelMu.Unlock()
+	w.refreshSettingsWindow()
+
+	client := w.aiClientForWork()
+	settings := w.app.settingsSnapshot().AI
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		models, err := client.ListModels(ctx, settings, provider)
+		w.aiModelMu.Lock()
+		if latest, ok := w.settingsWindow.aiModels[provider]; ok && latest.key == key && latest.fetching {
+			state := aiModelState{key: key, loaded: true}
+			if err != nil {
+				state.errText = aiModelErrorText(err)
+			} else {
+				state.models = models
+			}
+			w.settingsWindow.aiModels[provider] = state
+		}
+		w.aiModelMu.Unlock()
+		w.refreshSettingsWindow()
+	}()
+}
+
+// aiModelErrorText trims a fetch error to the selector's two helper lines.
+func aiModelErrorText(err error) string {
+	text := strings.TrimSpace(err.Error())
+	if runes := []rune(text); len(runes) > 160 {
+		text = string(runes[:160]) + "…"
+	}
+	return text
 }
 
 // saveSettings applies a change made in the Settings window. Both windows
@@ -1346,6 +1492,14 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 				if !w.settingsWindow.revealAIKeys[provider] {
 					field.Password()
 				}
+				focused := field.Focused()
+				w.aiModelMu.Lock()
+				if w.settingsWindow.aiKeyFocused == nil {
+					w.settingsWindow.aiKeyFocused = map[core.AIProviderID]bool{}
+				}
+				wasFocused := w.settingsWindow.aiKeyFocused[provider]
+				w.settingsWindow.aiKeyFocused[provider] = focused
+				w.aiModelMu.Unlock()
 				if field.Changed() {
 					trimmed := strings.TrimSpace(key)
 					w.saveSettings(func(s *core.Settings) bool {
@@ -1359,6 +1513,11 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 						*target = trimmed
 						return true
 					})
+					w.scheduleAIModelFetch(provider, trimmed)
+				} else if wasFocused && !focused {
+					// Leaving the field asks for the list at once rather than
+					// after the typing debounce.
+					w.startAIModelFetch(provider, key, false)
 				}
 				revealed := w.settingsWindow.revealAIKeys[provider]
 				revealLabel, revealGlyph := words.revealAIKey, settingsIconEye
@@ -1381,16 +1540,88 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 					})
 				}
 			})
-			if strings.TrimSpace(key) == "" {
+			trimmedKey := strings.TrimSpace(key)
+			if trimmedKey == "" {
 				w.settingsHelper(c, t, words.aiKeyMissing, false)
-				return
+			} else {
+				w.settingsHelper(c, t, words.aiKeyHelper, false)
 			}
-			w.settingsHelper(c, t, words.aiKeyHelper, false)
+			w.settingsAIModelRow(c, t, words, settings.AI, provider, trimmedKey)
 		})
 	}
 
 	w.settingsDivider(c, t)
 	w.settingsTranslationSection(c, t, settings, words)
+}
+
+// settingsAIModelRow draws one provider's model selector under its key field:
+// a popup of the fetched model ids plus the provider's default, or the state
+// standing in its place (no key, fetching, error with Retry, empty list).
+func (w *Window) settingsAIModelRow(c *ui.Context, t mui.Tokens, words settingsWords, settingsAI core.AISettings, provider core.AIProviderID, key string) {
+	state := w.aiModelState(provider)
+	defaultLabel := fmt.Sprintf(words.aiModelDefaultFmt, core.DefaultAIModel(provider))
+	saved := settingsAI.ModelFor(provider)
+	selectedLabel := saved
+	if selectedLabel == "" {
+		selectedLabel = defaultLabel
+	}
+	ui.Column(c).Key("settings-ai-model:" + string(provider)).Gap(mui.Space(1)).Children(func() {
+		ui.Row(c).AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+			mui.Helper.Apply(ui.Text(c, words.aiModel)).TextColor(t.Muted).SingleLine()
+			switch {
+			case key == "":
+				mui.Helper.Apply(ui.Text(c, words.aiModelsNeedKey)).TextColor(t.Muted).SingleLine()
+				return
+			case state.fetching || !state.loaded:
+				ui.Spinner(c).Size(11, 11).TextColor(t.Muted)
+				mui.Helper.Apply(ui.Text(c, words.aiModelsLoading)).TextColor(t.Muted).SingleLine()
+				return
+			case state.errText != "" || len(state.models) == 0:
+				text, color := words.aiModelsEmpty, t.Muted
+				if state.errText != "" {
+					text, color = fmt.Sprintf(words.aiModelsErrorFmt, state.errText), t.Danger
+				}
+				mui.Helper.Apply(ui.Text(c, text)).TextColor(color).MaxLines(2).Wrap()
+				w.settingsButton(c, t, "settings-ai-models-retry:"+string(provider), words.aiModelsRetry, nil,
+					settingsButtonSecondary, true, words.aiModelsRetry+" · "+core.AIProviderName(provider), func() {
+						w.startAIModelFetch(provider, key, true)
+					})
+				return
+			}
+			choices := []settingsChoice{{value: defaultLabel, label: defaultLabel}}
+			seen := map[string]bool{}
+			for _, model := range state.models {
+				if seen[model] {
+					continue
+				}
+				seen[model] = true
+				choices = append(choices, settingsChoice{value: model, label: model})
+			}
+			if saved != "" && !seen[saved] {
+				// A saved model the provider stopped listing stays visible so
+				// the reader can see what is in use and pick another.
+				choices = append(choices, settingsChoice{value: saved, label: saved})
+			}
+			popup := w.settingsPopup(c, t, "settings-ai-model-select:"+string(provider), settingsAIKeyWidth, choices, &selectedLabel)
+			if popup.Changed() {
+				next := selectedLabel
+				if next == defaultLabel {
+					next = ""
+				}
+				w.saveSettings(func(s *core.Settings) bool {
+					target := &s.AI.OpenCodeGoModel
+					if provider == core.AIProviderDeepSeek {
+						target = &s.AI.DeepSeekModel
+					}
+					if strings.TrimSpace(*target) == next {
+						return false
+					}
+					*target = next
+					return true
+				})
+			}
+		})
+	})
 }
 
 // settingsTranslationSection is the API pane's translation controls: the

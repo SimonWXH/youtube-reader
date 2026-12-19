@@ -439,6 +439,7 @@ func translateBatch(ctx context.Context, client *AIClient, settings AISettings, 
 	}
 	temperature := 0.2
 	req := AIChatRequest{
+		Model: settings.ModelFor(settings.ActiveProvider()),
 		Messages: []AIMessage{
 			{Role: "system", Content: prompt},
 			{Role: "user", Content: string(payload)},
@@ -550,6 +551,7 @@ func SummarizeArticle(ctx context.Context, client *AIClient, store *Store, setti
 			}
 			noteTemp := 0.2
 			resp, err := client.Chat(ctx, settings, AIChatRequest{
+				Model: settings.ModelFor(settings.ActiveProvider()),
 				Messages: []AIMessage{
 					{Role: "system", Content: summaryNotesInstruction},
 					{Role: "user", Content: "标题：" + title + "\n\n正文段落：\n" + formatSummaryBlocks(part)},
@@ -577,6 +579,7 @@ func SummarizeArticle(ctx context.Context, client *AIClient, store *Store, setti
 	}
 	temperature := 0.3
 	resp, err := client.Chat(ctx, settings, AIChatRequest{
+		Model: settings.ModelFor(settings.ActiveProvider()),
 		Messages: []AIMessage{
 			{Role: "system", Content: summaryInstruction},
 			{Role: "user", Content: user},

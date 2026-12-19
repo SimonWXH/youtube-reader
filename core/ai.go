@@ -30,9 +30,13 @@ const (
 	// compatible Chat Completions endpoint translates every Go text model.
 	opencodeGoBaseURL = "https://opencode.ai/inference/go"
 	opencodeGoPath    = "/openai/v1/chat/completions"
+	// The Go gateway lists its models under the same OpenAI-compatible prefix;
+	// the bare /models path answers 404 there.
+	opencodeGoModelsPath = "/openai/v1/models"
 	// DeepSeek's OpenAI-compatible endpoint lives at the API root.
-	deepSeekBaseURL = "https://api.deepseek.com"
-	deepSeekPath    = "/chat/completions"
+	deepSeekBaseURL    = "https://api.deepseek.com"
+	deepSeekPath       = "/chat/completions"
+	deepSeekModelsPath = "/models"
 
 	defaultOpenCodeGoModel = "kimi-k3"
 	defaultDeepSeekModel   = "deepseek-chat"
@@ -53,6 +57,10 @@ type AISettings struct {
 	Provider         string `json:"provider,omitempty"`
 	OpenCodeGoAPIKey string `json:"openCodeGoApiKey,omitempty"`
 	DeepSeekAPIKey   string `json:"deepSeekApiKey,omitempty"`
+	// OpenCodeGoModel and DeepSeekModel are the model ids chosen in Settings
+	// from each provider's fetched model list. Empty uses DefaultAIModel.
+	OpenCodeGoModel string `json:"openCodeGoModel,omitempty"`
+	DeepSeekModel   string `json:"deepSeekModel,omitempty"`
 	// TranslationPrompt replaces the built-in technology translator
 	// instruction when set; empty uses DefaultTranslationPrompt.
 	TranslationPrompt string `json:"translationPrompt,omitempty"`
@@ -125,6 +133,19 @@ func (s AISettings) Configured(provider AIProviderID) bool {
 	return s.APIKeyFor(provider) != ""
 }
 
+// ModelFor returns the model id chosen for provider, trimmed; empty means
+// DefaultAIModel applies.
+func (s AISettings) ModelFor(provider AIProviderID) string {
+	switch provider {
+	case AIProviderDeepSeek:
+		return strings.TrimSpace(s.DeepSeekModel)
+	case AIProviderOpenCodeGo:
+		return strings.TrimSpace(s.OpenCodeGoModel)
+	default:
+		return ""
+	}
+}
+
 // ErrAIMissingAPIKey is returned when the selected provider has no key. It
 // names the provider only, never a key value.
 var ErrAIMissingAPIKey = errors.New("AI provider API key is missing")
@@ -139,7 +160,8 @@ type AIMessage struct {
 }
 
 // AIChatRequest is the provider-neutral chat request. Provider empty follows
-// the active provider in settings; Model empty uses the provider's default.
+// the active provider in settings; Model empty uses that provider's model from
+// settings, then its built-in default.
 type AIChatRequest struct {
 	Provider    AIProviderID `json:"-"`
 	Model       string       `json:"model,omitempty"`
@@ -268,6 +290,108 @@ func (c *AIClient) baseURL(provider AIProviderID) (string, string, error) {
 	}
 }
 
+func (c *AIClient) modelsURL(provider AIProviderID) (string, string, error) {
+	switch provider {
+	case AIProviderOpenCodeGo:
+		return c.openCodeGoBase, opencodeGoModelsPath, nil
+	case AIProviderDeepSeek:
+		return c.deepSeekBase, deepSeekModelsPath, nil
+	default:
+		return "", "", ErrAIUnknownProvider
+	}
+}
+
+// aiModelsResponseBody is the OpenAI-compatible model list. OpenCode Go adds
+// human names and a type per entry; its non-chat entries (embedding, decision)
+// cannot answer a chat request and are left out.
+type aiModelsResponseBody struct {
+	Data []struct {
+		ID   string `json:"id"`
+		Type string `json:"type"`
+	} `json:"data"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// ListModels returns the chat model ids provider offers through its
+// OpenAI-compatible /models endpoint, in the order the provider lists them.
+// Provider empty asks the active provider. Errors never include the API key.
+func (c *AIClient) ListModels(ctx context.Context, settings AISettings, provider AIProviderID) ([]string, error) {
+	if c == nil {
+		c = NewAIClient()
+	}
+	if provider == "" {
+		provider = settings.ActiveProvider()
+	}
+	base, path, err := c.modelsURL(provider)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %q", ErrAIUnknownProvider, provider)
+	}
+	key := settings.APIKeyFor(provider)
+	if key == "" {
+		return nil, fmt.Errorf("%w: %s", ErrAIMissingAPIKey, AIProviderName(provider))
+	}
+	endpoint := strings.TrimRight(base, "/") + path
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, fmt.Errorf("build %s models request: %w", AIProviderName(provider), err)
+	}
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+key)
+
+	client := c.client
+	if client == nil {
+		client = &http.Client{Timeout: 60 * time.Second}
+	}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("%s models request failed: %s", AIProviderName(provider), redactAIKey(err.Error(), key))
+	}
+	defer resp.Body.Close()
+
+	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+	if readErr != nil {
+		return nil, fmt.Errorf("read %s models response: %s", AIProviderName(provider), redactAIKey(readErr.Error(), key))
+	}
+	var parsed aiModelsResponseBody
+	parseErr := json.Unmarshal(raw, &parsed)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		message := ""
+		if parseErr == nil && parsed.Error != nil {
+			message = strings.TrimSpace(parsed.Error.Message)
+		}
+		if message == "" {
+			message = strings.TrimSpace(string(raw))
+		}
+		if len(message) > 400 {
+			message = message[:400]
+		}
+		if message == "" {
+			message = http.StatusText(resp.StatusCode)
+		}
+		return nil, fmt.Errorf("%s models returned HTTP %d: %s", AIProviderName(provider), resp.StatusCode, redactAIKey(message, key))
+	}
+	if parseErr != nil {
+		return nil, fmt.Errorf("decode %s models response: %s", AIProviderName(provider), redactAIKey(parseErr.Error(), key))
+	}
+	if parsed.Error != nil && parsed.Error.Message != "" {
+		return nil, fmt.Errorf("%s error: %s", AIProviderName(provider), redactAIKey(parsed.Error.Message, key))
+	}
+	models := make([]string, 0, len(parsed.Data))
+	seen := make(map[string]bool, len(parsed.Data))
+	for _, entry := range parsed.Data {
+		id := strings.TrimSpace(entry.ID)
+		kind := strings.ToLower(strings.TrimSpace(entry.Type))
+		if id == "" || (kind != "" && kind != "chat") || seen[id] {
+			continue
+		}
+		seen[id] = true
+		models = append(models, id)
+	}
+	return models, nil
+}
+
 type aiChatMessage struct {
 	Role    string `json:"role"`
 	Content string `json:"content"`
@@ -318,6 +442,9 @@ func (c *AIClient) Chat(ctx context.Context, settings AISettings, req AIChatRequ
 	}
 
 	model := strings.TrimSpace(req.Model)
+	if model == "" {
+		model = settings.ModelFor(provider)
+	}
 	if model == "" {
 		model = DefaultAIModel(provider)
 	}

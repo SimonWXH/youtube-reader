@@ -20,6 +20,7 @@ enum class AiProviderId(
     val defaultModel: String,
     val defaultBaseUrl: String,
     val chatPath: String,
+    val modelsPath: String,
 ) {
     OPENCODE_GO(
         wireName = "opencode-go",
@@ -27,6 +28,9 @@ enum class AiProviderId(
         defaultModel = "kimi-k3",
         defaultBaseUrl = "https://opencode.ai/inference/go",
         chatPath = "/openai/v1/chat/completions",
+        // The Go gateway lists its models under the same OpenAI-compatible
+        // prefix; the bare /models path answers 404 there.
+        modelsPath = "/openai/v1/models",
     ),
     DEEPSEEK(
         wireName = "deepseek",
@@ -34,6 +38,7 @@ enum class AiProviderId(
         defaultModel = "deepseek-chat",
         defaultBaseUrl = "https://api.deepseek.com",
         chatPath = "/chat/completions",
+        modelsPath = "/models",
     ),
     ;
 
@@ -56,6 +61,9 @@ data class AiSettings(
     val translationPrompt: String = "",
     val autoTranslateTitles: Boolean = true,
     val autoTranslateBody: Boolean = true,
+    /** Model ids chosen in Settings from each provider's fetched list; empty uses the provider default. */
+    val openCodeGoModel: String = "",
+    val deepSeekModel: String = "",
 ) {
     fun apiKeyFor(target: AiProviderId = provider): String = when (target) {
         AiProviderId.OPENCODE_GO -> openCodeGoApiKey.trim()
@@ -63,6 +71,11 @@ data class AiSettings(
     }
 
     fun isConfigured(target: AiProviderId = provider): Boolean = apiKeyFor(target).isNotEmpty()
+
+    fun modelFor(target: AiProviderId = provider): String = when (target) {
+        AiProviderId.OPENCODE_GO -> openCodeGoModel.trim()
+        AiProviderId.DEEPSEEK -> deepSeekModel.trim()
+    }
 }
 
 /** SharedPreferences-backed store for [AiSettings]. Never synced across devices. */
@@ -76,6 +89,8 @@ class AiSettingsStore(context: Context) {
         translationPrompt = prefs.getString(KEY_TRANSLATION_PROMPT, "").orEmpty(),
         autoTranslateTitles = prefs.getBoolean(KEY_AUTO_TRANSLATE_TITLES, true),
         autoTranslateBody = prefs.getBoolean(KEY_AUTO_TRANSLATE_BODY, true),
+        openCodeGoModel = prefs.getString(KEY_OPENCODE_GO_MODEL, "").orEmpty(),
+        deepSeekModel = prefs.getString(KEY_DEEPSEEK_MODEL, "").orEmpty(),
     )
 
     fun save(settings: AiSettings) {
@@ -86,6 +101,8 @@ class AiSettingsStore(context: Context) {
             .putString(KEY_TRANSLATION_PROMPT, settings.translationPrompt)
             .putBoolean(KEY_AUTO_TRANSLATE_TITLES, settings.autoTranslateTitles)
             .putBoolean(KEY_AUTO_TRANSLATE_BODY, settings.autoTranslateBody)
+            .putString(KEY_OPENCODE_GO_MODEL, settings.openCodeGoModel.trim())
+            .putString(KEY_DEEPSEEK_MODEL, settings.deepSeekModel.trim())
             .apply()
     }
 
@@ -97,6 +114,8 @@ class AiSettingsStore(context: Context) {
         private const val KEY_TRANSLATION_PROMPT = "translation_prompt"
         private const val KEY_AUTO_TRANSLATE_TITLES = "auto_translate_titles"
         private const val KEY_AUTO_TRANSLATE_BODY = "auto_translate_body"
+        private const val KEY_OPENCODE_GO_MODEL = "opencode_go_model"
+        private const val KEY_DEEPSEEK_MODEL = "deepseek_model"
     }
 }
 
@@ -332,6 +351,14 @@ class AiException(message: String) : Exception(message)
 interface AiTransport {
     fun postJson(url: String, headers: Map<String, String>, jsonBody: String): HttpResult
 
+    /**
+     * GETs [url] and returns its status and body. Test transports that only
+     * answer chat requests may leave this unimplemented; [AiClient.listModels]
+     * reports the refusal as an [AiException].
+     */
+    fun getJson(url: String, headers: Map<String, String>): HttpResult =
+        throw AiException("GET is not supported by this transport")
+
     data class HttpResult(
         val code: Int,
         val body: String,
@@ -359,13 +386,35 @@ class HttpAiTransport(
             connection.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
                 writer.write(jsonBody)
             }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            AiTransport.HttpResult(code = code, body = text)
+            readHttpResult(connection)
         } finally {
             connection.disconnect()
         }
+    }
+
+    override fun getJson(url: String, headers: Map<String, String>): AiTransport.HttpResult {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+            doInput = true
+            setRequestProperty("Accept", "application/json")
+            for ((k, v) in headers) {
+                setRequestProperty(k, v)
+            }
+        }
+        return try {
+            readHttpResult(connection)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun readHttpResult(connection: HttpURLConnection): AiTransport.HttpResult {
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+        return AiTransport.HttpResult(code = code, body = text)
     }
 }
 
@@ -392,7 +441,9 @@ open class AiClient(
         if (key.isEmpty()) throw AiMissingKeyException(provider)
         if (messages.isEmpty()) throw AiException("AI request has no messages")
 
-        val resolvedModel = model.trim().ifEmpty { provider.defaultModel }
+        val resolvedModel = model.trim()
+            .ifEmpty { settings.modelFor(provider) }
+            .ifEmpty { provider.defaultModel }
         val payload = JSONObject().apply {
             put("model", resolvedModel)
             put("stream", false)
@@ -461,6 +512,67 @@ open class AiClient(
             content = content,
             finishReason = first.optString("finish_reason"),
         )
+    }
+
+    /**
+     * Asks [provider] (default [AiSettings.provider]) for the chat model ids its
+     * OpenAI-compatible `/models` endpoint lists, in the provider's order.
+     * Non-chat entries such as OpenCode Go's embedding models are left out.
+     * Errors never include the API key.
+     */
+    open suspend fun listModels(
+        settings: AiSettings,
+        explicitProvider: AiProviderId? = null,
+    ): List<String> = withContext(Dispatchers.IO) {
+        val provider = explicitProvider ?: settings.provider
+        val key = settings.apiKeyFor(provider)
+        if (key.isEmpty()) throw AiMissingKeyException(provider)
+        val base = when (provider) {
+            AiProviderId.OPENCODE_GO -> openCodeGoBaseUrl
+            AiProviderId.DEEPSEEK -> deepSeekBaseUrl
+        }.trimEnd('/')
+        val endpoint = "$base${provider.modelsPath}"
+        val headers = LinkedHashMap<String, String>().apply {
+            put("Authorization", "Bearer $key")
+        }
+        val result = try {
+            transport.getJson(endpoint, headers)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw AiException("${provider.displayName} models request failed: ${redactKey(e.message.orEmpty(), key)}")
+        }
+        val parsed = try {
+            JSONObject(result.body)
+        } catch (_: Exception) {
+            null
+        }
+        if (result.code !in 200..299) {
+            val apiMsg = parsed?.optJSONObject("error")?.optString("message")?.trim().orEmpty()
+            val detail = apiMsg.ifEmpty { result.body.trim().take(400) }.ifEmpty { "HTTP ${result.code}" }
+            throw AiException("${provider.displayName} models returned HTTP ${result.code}: ${redactKey(detail, key)}")
+        }
+        if (parsed == null) {
+            throw AiException("Invalid ${provider.displayName} models response")
+        }
+        val errObj = parsed.optJSONObject("error")
+        if (errObj != null && errObj.optString("message").isNotBlank()) {
+            throw AiException("${provider.displayName} error: ${redactKey(errObj.optString("message"), key)}")
+        }
+        val data = parsed.optJSONArray("data")
+            ?: throw AiException("Invalid ${provider.displayName} models response")
+        val models = ArrayList<String>(data.length())
+        val seen = HashSet<String>()
+        for (i in 0 until data.length()) {
+            val entry = data.optJSONObject(i) ?: continue
+            val id = entry.optString("id").trim()
+            if (id.isEmpty()) continue
+            val kind = entry.optString("type").trim().lowercase()
+            if (kind.isNotEmpty() && kind != "chat") continue
+            if (!seen.add(id)) continue
+            models += id
+        }
+        models
     }
 
     /**
