@@ -96,6 +96,29 @@ func TestReadLaterReaderDrawsOutlineRailAndHighlightSpans(t *testing.T) {
 			t.Fatalf("reader missing %q; texts=%v", want, tt.Texts())
 		}
 	}
+	// Both rails sit a clear gap inside the reading pane's edges.
+	body, ok := tt.AccessByRole(ui.RoleGroup, "Article body")
+	if !ok {
+		t.Fatal("the read later body has no accessible group")
+	}
+	outlineRail, ok := tt.AccessByRole(ui.RoleGroup, readLaterOutlineLabel(false))
+	if !ok {
+		t.Fatal("the read later outline rail has no accessible group")
+	}
+	highlightRail, ok := tt.AccessByRole(ui.RoleGroup, readLaterHighlightRailLabel(false))
+	if !ok {
+		t.Fatal("the read later highlight rail has no accessible group")
+	}
+	if got := outlineRail.Bounds.X; got != body.Bounds.X+readLaterRailEdgeGap {
+		t.Fatalf("the outline rail starts at %v, want %v pt inside the body's left edge %v",
+			got, readLaterRailEdgeGap, body.Bounds.X)
+	}
+	if img := tt.Image(); img != nil {
+		if want := float32(img.Bounds().Dx()) - readLaterRailEdgeGap; highlightRail.Bounds.X+highlightRail.Bounds.W != want {
+			t.Fatalf("the highlight rail ends at %v, want %v (%v pt inside the pane's right edge)",
+				highlightRail.Bounds.X+highlightRail.Bounds.W, want, readLaterRailEdgeGap)
+		}
+	}
 	// The outline includes level-1 headings, not just the RSS parser's level-2.
 	exLoaded := w.readLater.loaded[item.ID]
 	if exLoaded == nil {

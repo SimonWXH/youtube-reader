@@ -24,15 +24,20 @@ import (
 // for.
 const (
 	rssTickRailWidth float32 = 24
-	rssTickPitch     float32 = 8 // the distance between two neighbouring marks' centres
-	rssTickPad       float32 = 6 // room above the first mark and below the last
-	rssTickInsetX    float32 = 3 // room between a mark's end and the pane edge
-	rssTickInactiveW float32 = 12
-	rssTickInactiveH float32 = 2
-	rssTickHoverW    float32 = 16
-	rssTickHoverH    float32 = 3
-	rssTickActiveW   float32 = 18
-	rssTickActiveH   float32 = 4
+	// rssTickRailEdgeGap keeps the marks off the reader pane's trailing edge,
+	// where the system scroller used to run under them; the reading column and
+	// the header reserve the lane plus this gap so their measure stays aligned.
+	rssTickRailEdgeGap float32 = 8
+	rssTickLaneWidth   float32 = rssTickRailWidth + rssTickRailEdgeGap
+	rssTickPitch       float32 = 8 // the distance between two neighbouring marks' centres
+	rssTickPad         float32 = 6 // room above the first mark and below the last
+	rssTickInsetX      float32 = 3 // room between a mark's end and the pane edge
+	rssTickInactiveW   float32 = 12
+	rssTickInactiveH   float32 = 2
+	rssTickHoverW      float32 = 16
+	rssTickHoverH      float32 = 3
+	rssTickActiveW     float32 = 18
+	rssTickActiveH     float32 = 4
 	// The track the marks sit in is as tall as they are plus their padding, then
 	// held between a tenth and a quarter of the reading viewport - deliberately
 	// the scrolling body's height and not the whole window's, because the rail
@@ -271,7 +276,7 @@ func rssReaderPadding(available, size float32) float32 {
 // rssReadingWidth is the text column's width inside a reader: what the side
 // padding leaves, capped at the step's 36 em measure by the centring.
 func rssReadingWidth(readerWidth, size float32) float32 {
-	available := readerWidth - rssTickRailWidth
+	available := readerWidth - rssTickLaneWidth
 	return max(available-2*rssReaderPadding(available, size), 0)
 }
 
@@ -612,6 +617,7 @@ func (w *Window) rssReaderPane(c *ui.Context, t mui.Tokens) {
 					w.rssReaderBody(c, t, *art, blocks, feedView)
 				})
 				w.rssTickRail(c, t, blocks)
+				ui.Box(c.Key("rss-ticks-edge-gap")).Width(rssTickRailEdgeGap).Shrink(0)
 			})
 		})
 	})
@@ -678,7 +684,7 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 		feedName = art.FeedID
 	}
 
-	gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickRailWidth, w.readingType().Body.Size)
+	gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickLaneWidth, w.readingType().Body.Size)
 	now := time.Now()
 	if w.app != nil {
 		now = w.app.clockNow()
@@ -691,7 +697,7 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 
 	head := ui.Column(c.Key("rss-reader-header")).Shrink(0).FillWidth().
-		Padding(mui.Space(3), rssTickRailWidth+gutter, mui.Space(3), gutter).Gap(mui.Space(1)).
+		Padding(mui.Space(3), rssTickLaneWidth+gutter, mui.Space(3), gutter).Gap(mui.Space(1)).
 		Role(ui.RoleGroup).Label("Article header")
 	head.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
@@ -1156,9 +1162,10 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 	// kept falls back to its summary and says so.
 	missingFeedBody := feedView && strings.TrimSpace(art.FeedContentHTML) == ""
 	degraded := !art.IsFullText || missingFeedBody || len(blocks) == 0
-	gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickRailWidth, scale.Body.Size)
+	gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickLaneWidth, scale.Body.Size)
 
 	body := ui.Scroll(c.Key("rss-reader-body:"+art.ID)).Grow(1).MinHeight(0).Clip().
+		Scrollbars(false).
 		TrackScroll(&st.scroll).
 		Padding(mui.Space(5), gutter, mui.Space(8)+mui.ScrollBottomInset, gutter).
 		Role(ui.RoleGroup).Label("Article body")

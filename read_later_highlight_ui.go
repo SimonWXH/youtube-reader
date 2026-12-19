@@ -213,11 +213,11 @@ func (w *Window) readLaterOutlineRail(c *ui.Context, t mui.Tokens, item core.Rea
 	st.outlineHover = -1
 	outline := readLaterOutlineSections(blocks)
 	if len(outline) == 0 {
-		ui.Box(c.Key("read-later-outline-rail")).Absolute().Left(0).Top(0).Bottom(0).Width(readLaterRailWidth).Shrink(0)
+		ui.Box(c.Key("read-later-outline-rail")).Absolute().Left(readLaterRailEdgeGap).Top(0).Bottom(0).Width(readLaterRailWidth).Shrink(0)
 		return
 	}
 	zh := localeIsChinese(c.Locale())
-	rail := ui.Column(c.Key("read-later-outline-rail")).Absolute().Left(0).Top(0).Bottom(0).
+	rail := ui.Column(c.Key("read-later-outline-rail")).Absolute().Left(readLaterRailEdgeGap).Top(0).Bottom(0).
 		Width(readLaterRailWidth).Shrink(0).Role(ui.RoleGroup).Label(readLaterOutlineLabel(zh))
 	if st.outlineTickCount > 0 {
 		if x, y, over := rail.PointerPosition(); over {
