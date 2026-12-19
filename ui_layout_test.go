@@ -14,6 +14,7 @@ import (
 
 func TestFitFilterStrip(t *testing.T) {
 	const checkbox, countText float32 = 93, 48
+	const channelMenuWidth, channelMenuIcon float32 = 160, 36
 	tests := []struct {
 		inner     float32
 		channel   float32

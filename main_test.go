@@ -87,8 +87,8 @@ func TestNotificationClickHandlerDoesNotRouteWithoutAChannelID(t *testing.T) {
 	}
 }
 
-// chromeWindow is the frame zone A owns: a 52 pt toolbar, a 44 pt content
-// strip, and a grid behind them.
+// chromeWindow is the frame zone A owns: the 40 pt unified top bar, the 48 pt
+// rail, and the grid behind them.
 func chromeWindow(t *testing.T) *Window {
 	t.Helper()
 	channels := []core.Channel{
@@ -130,53 +130,12 @@ func chromeControl(t *testing.T, tt *ui.Tester, name string) ui.AccessInfo {
 	return ui.AccessInfo{}
 }
 
-// unwatchedGlyph returns the box the collapsed Unwatched control draws its
-// 16 pt glyph in.
-func unwatchedGlyph(t *testing.T, tt *ui.Tester) ui.Rect {
-	t.Helper()
-	for _, name := range []string{"Unwatched off", "Unwatched on"} {
-		if r, ok := tt.Find(name); ok {
-			if r.W != toolbarGlyph || r.H != toolbarGlyph {
-				t.Fatalf("%s glyph is %v, want the %v pt icon", name, r, toolbarGlyph)
-			}
-			return r
-		}
-	}
-	t.Fatal("the collapsed Unwatched control draws no glyph")
-	return ui.Rect{}
-}
-
-// unwatchedShape reads the drawn glyph's shape from the frame: whether the
-// box's top edge and the check's stroke carry ink. It samples pixels rather
-// than the label assigned beside the glyph, so drawing the check while the
-// filter is off cannot pass as the empty box.
-func unwatchedShape(t *testing.T, tt *ui.Tester) (box, check bool) {
-	t.Helper()
-	r := unwatchedGlyph(t, tt)
-	img := tt.Image()
-	// The box's empty lower-right interior is the reference for no ink.
-	blank := img.RGBAAt(int(r.X)+11, int(r.Y)+11)
-	ink := func(x, y int) bool {
-		c := img.RGBAAt(int(r.X)+x, int(r.Y)+y)
-		dist := 0
-		for _, pair := range [][2]uint8{{c.R, blank.R}, {c.G, blank.G}, {c.B, blank.B}} {
-			d := int(pair[0]) - int(pair[1])
-			if d < 0 {
-				d = -d
-			}
-			dist += d
-		}
-		return dist > 120
-	}
-	// The box's top edge at x=8 is inked in both states; the check's second
-	// segment crosses the box's centre at the (8, 8) pixel.
-	return ink(8, 2), ink(8, 8)
-}
-
 // TestToolbarChrome checks the 40 pt full-width unified top bar (folio
 // wordmark, sidebar toggle, and overflow menu), the 48 pt rail positioned
-// cleanly beneath it with no embedded app icon, and the 44 pt content strip
-// below the top bar. Refresh sits at the bottom of the navigation rail.
+// cleanly beneath it with no embedded app icon, and the Videos page without a
+// filter strip: the content pane starts at the top bar's lower edge, and the
+// search field sits in the pinned sidebar header between Library and All
+// videos.
 func TestToolbarChrome(t *testing.T) {
 	for _, size := range [][2]int{{1280, 808}, {960, 640}} {
 		width := float32(size[0])
@@ -215,208 +174,78 @@ func TestToolbarChrome(t *testing.T) {
 			t.Fatalf("%dx%d: old app icon image is still drawn inside the rail", size[0], size[1])
 		}
 
-		strip := chromeControl(t, tt, "Video filters").Bounds
-		if strip.Y != 40 || strip.X+strip.W != width || strip.H != 44 {
-			t.Fatalf("%dx%d: filter strip at %v, want y=40 h=44 to the window's right edge (%v)", size[0], size[1], strip, width)
+		// No 44 pt filter strip: the grid's first row starts right under the
+		// top bar, where the strip used to push it down.
+		if _, ok := tt.AccessByRole(ui.RoleGroup, "Video filters"); ok {
+			t.Fatalf("%dx%d: the removed video filter strip still draws", size[0], size[1])
 		}
-		for _, label := range []string{"All channels", "Search videos", "Unwatched"} {
-			if !tt.HasText(label) {
-				t.Fatalf("%dx%d: filter strip has no %q", size[0], size[1], label)
+		settings := w.app.settingsSnapshot()
+		metrics := gridCardMetrics(w.contentWidth-2*mui.Space(4)-gridScrollbarReserve, mui.Space(2), settings.MaxGridColumns)
+		wantTitleY := toolbarHeight + mui.Space(4) + metrics.Width*gridThumbAspect + mui.Space(2)
+		first, ok := tt.Find("First video")
+		if !ok {
+			t.Fatalf("%dx%d: first video title missing: %q", size[0], size[1], tt.Texts())
+		}
+		if abs(first.Y-wantTitleY) > 8 {
+			t.Fatalf("%dx%d: first title at y=%v, want %v with the grid starting under the top bar", size[0], size[1], first.Y, wantTitleY)
+		}
+		for _, gone := range []string{"All channels", "Video filters"} {
+			if tt.HasText(gone) {
+				t.Fatalf("%dx%d: removed filter control %q is still on screen: %q", size[0], size[1], gone, tt.Texts())
 			}
 		}
-		if role := chromeControl(t, tt, "Unwatched").Role; role != ui.RoleCheckBox {
-			t.Fatalf("%dx%d: Unwatched role = %v, want a check box", size[0], size[1], role)
+		if _, ok := tt.AccessByRole(ui.RoleCheckBox, "Unwatched"); ok {
+			t.Fatalf("%dx%d: the removed Unwatched filter check box is still on screen", size[0], size[1])
 		}
-		if !tt.HasText("3 videos") {
-			t.Fatalf("%dx%d: count missing: %q", size[0], size[1], tt.Texts())
+
+		library, ok := tt.Find("Library")
+		if !ok {
+			t.Fatalf("%dx%d: sidebar Library heading missing: %q", size[0], size[1], tt.Texts())
+		}
+		search, ok := tt.Find("Search videos")
+		if !ok {
+			t.Fatalf("%dx%d: sidebar search field missing: %q", size[0], size[1], tt.Texts())
+		}
+		allVideos := chromeControl(t, tt, "All videos").Bounds
+		sidebarRight := float32(railWidth + defaultSidebarWidth)
+		if search.H != toolbarControl {
+			t.Fatalf("%dx%d: sidebar search field is %v pt tall, want %v", size[0], size[1], search.H, toolbarControl)
+		}
+		if search.X < railWidth || search.X+search.W > sidebarRight {
+			t.Fatalf("%dx%d: sidebar search %v leaves the sidebar [%v, %v]", size[0], size[1], search, railWidth, sidebarRight)
+		}
+		if search.Y < library.Y+library.H || search.Y+search.H > allVideos.Y {
+			t.Fatalf("%dx%d: search %v is not between Library %v and All videos %v", size[0], size[1], search, library, allVideos)
 		}
 	}
 }
 
-// TestContentStripKeepsControlsWithFloatingDetailPane checks the filter strip
-// keeps all four controls on one line at the 960 pt minimum while the floating
-// detail panel is open: the panel overlays the grid without taking width, so
-// the strip keeps its full width and its controls stay expanded.
-func TestContentStripKeepsControlsWithFloatingDetailPane(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		width        int
-		detailsWidth float32
-		query        string
-		count        string
-		channel      float32
-		search       float32
-		collapsed    bool
-	}{
-		{name: "design width", width: 1280, count: "3 videos", channel: channelMenuWidth, search: searchFieldWidth},
-		{name: "minimum width", width: 960, count: "3 videos", channel: channelMenuWidth, search: searchFieldWidth},
-		{name: "minimum width, widest drawer", width: 960, count: "3 videos", detailsWidth: maxDetailsWidth, channel: channelMenuWidth, search: searchFieldWidth},
-		{name: "minimum width, typed query", width: 960, query: "First", count: "1 video", channel: channelMenuWidth, search: searchFieldWidth},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := chromeWindow(t)
-			w.app.SelectedVideoID = "v1"
-			w.app.Search = tc.query
-			if tc.detailsWidth > 0 {
-				w.app.Settings.DetailsWidth = tc.detailsWidth
-			}
-			tt := ui.NewTester(w.shell, tc.width, 808)
-			tt.Frame()
-
-			strip := chromeControl(t, tt, "Video filters").Bounds
-			var channel ui.Rect
-			if tc.channel < channelMenuWidth {
-				control := chromeControl(t, tt, "Channel filter")
-				if control.Bounds.W != tc.channel {
-					t.Fatalf("channel is %v wide, want the collapsed %v", control.Bounds.W, tc.channel)
-				}
-				if control.Description != "All channels" {
-					t.Fatalf("collapsed channel's tooltip is %q, want the selected channel", control.Description)
-				}
-				channel = control.Bounds
-			} else {
-				if !tt.HasText("All channels") {
-					t.Fatalf("expanded channel has no label: %q", tt.Texts())
-				}
-				channel = chromeControl(t, tt, "All channels").Bounds
-			}
-			search, ok := tt.Find("Search videos")
-			if !ok {
-				t.Fatal("no search field")
-			}
-			unwatched := chromeControl(t, tt, "Unwatched")
-			count := chromeControl(t, tt, tc.count).Bounds
-
-			if search.W != tc.search {
-				t.Fatalf("search is %v wide, want %v", search.W, tc.search)
-			}
-			if unwatched.Role != ui.RoleCheckBox {
-				t.Fatalf("Unwatched role = %v, want a check box", unwatched.Role)
-			}
-			if tc.collapsed != (unwatched.Bounds.W == toolbarControl) {
-				t.Fatalf("Unwatched is %v wide, collapsed want %v", unwatched.Bounds, tc.collapsed)
-			}
-			if count.W <= toolbarControl {
-				t.Fatalf("count is %v, want visible digits", count)
-			}
-			for _, box := range []ui.Rect{channel, search, unwatched.Bounds, count} {
-				if box.X < strip.X || box.X+box.W > strip.X+strip.W ||
-					box.Y < strip.Y || box.Y+box.H > strip.Y+strip.H {
-					t.Fatalf("%v leaves the strip %v", box, strip)
-				}
-			}
-			if channel.X+channel.W > search.X || search.X+search.W > unwatched.Bounds.X ||
-				unwatched.Bounds.X+unwatched.Bounds.W > count.X {
-				t.Fatalf("filter controls overlap: %v %v %v %v", channel, search, unwatched.Bounds, count)
-			}
-			if right := strip.X + strip.W - mui.Space(4); count.X+count.W < right-mui.Space(2) {
-				t.Fatalf("count ends at %v, strip's right inset is %v", count.X+count.W, right)
-			}
-			if tc.query != "" {
-				clear := chromeControl(t, tt, "Clear").Bounds
-				if clear.X < search.X || clear.X+clear.W > search.X+search.W {
-					t.Fatalf("clear button %v leaves the search field %v", clear, search)
-				}
-				if clear.X+clear.W > unwatched.Bounds.X {
-					t.Fatalf("clear button %v runs into the Unwatched check box %v", clear, unwatched.Bounds)
-				}
-			}
-		})
-	}
-}
-
-// TestCollapsedChannelFilterCarriesTheChoiceInItsTooltip checks the chevron
-// form at a narrow width: it is the 36 pt glyph, names the chosen channel in
-// its tooltip, and its menu changes the filter like the expanded select.
-func TestCollapsedChannelFilterCarriesTheChoiceInItsTooltip(t *testing.T) {
+// TestRailSearchExpandsSidebarAndFocusesSearch checks the rail's search
+// shortcut on Videos brings a folded sidebar back and puts the keyboard focus
+// in the sidebar's search field.
+func TestRailSearchExpandsSidebarAndFocusesSearch(t *testing.T) {
 	w := chromeWindow(t)
-	// A narrow synthetic window exercises the collapsed glyph form; the
-	// floating panel no longer squeezes the strip at the 960 pt minimum.
-	tt := ui.NewTester(w.shell, 700, 808)
+	w.sidebarHidden = true
+	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
-
-	channel := chromeControl(t, tt, "Channel filter")
-	if channel.Bounds.W != channelMenuIcon {
-		t.Fatalf("collapsed channel is %v wide, want %v", channel.Bounds.W, channelMenuIcon)
+	if tt.HasText("Search videos") {
+		t.Fatalf("folded sidebar still drew its search field: %q", tt.Texts())
 	}
-	if channel.Description != "All channels" {
-		t.Fatalf("collapsed channel's tooltip is %q, want All channels", channel.Description)
-	}
-	if err := tt.Click("Channel filter"); err != nil {
-		t.Fatalf("open the channel menu: %v", err)
-	}
-	if err := tt.ChooseMenuItem("X調查"); err != nil {
-		t.Fatalf("choose a channel: %v", err)
+	if err := tt.Click("Search"); err != nil {
+		t.Fatalf("click rail search: %v", err)
 	}
 	tt.Frame()
-	if w.app.ChannelFilter != "ch-1" {
-		t.Fatalf("choosing X調查 set the filter to %q", w.app.ChannelFilter)
+	if w.sidebarHidden {
+		t.Fatal("rail search did not expand the folded sidebar")
 	}
-	if got := chromeControl(t, tt, "Channel filter").Description; got != "X調查" {
-		t.Fatalf("collapsed channel's tooltip after choosing is %q, want X調查", got)
+	if !tt.HasText("Search videos") {
+		t.Fatalf("expanded sidebar has no search field: %q", tt.Texts())
 	}
-	if !tt.HasText("1 video") {
-		t.Fatalf("filtered count is %q", tt.Texts())
+	if !tt.Focused("Search videos") {
+		t.Fatalf("rail search left focus on %q, want the sidebar search field", focusedName(tt))
 	}
-}
-
-// TestCollapsedUnwatchedToggleFilters checks the collapsed Unwatched control
-// keeps the check box's role and activation: a click and Space toggle the
-// filter and the count follows, and the drawn glyph shows the state in
-// greyscale terms, an empty box while off and a check while on.
-func TestCollapsedUnwatchedToggleFilters(t *testing.T) {
-	w := chromeWindow(t)
-	w.app.Sync.ReadStates = map[string]map[string]core.ReadRecord{
-		"v2": {"device": {VideoID: "v2", Read: true}},
-		"v3": {"device": {VideoID: "v3", Read: true}},
-	}
-	// A narrow synthetic window exercises the collapsed check box; the
-	// floating panel no longer squeezes the strip at the 960 pt minimum.
-	tt := ui.NewTester(w.shell, 600, 808)
-	tt.Frame()
-
-	box := chromeControl(t, tt, "Unwatched")
-	if box.Bounds.W != toolbarControl || box.Role != ui.RoleCheckBox {
-		t.Fatalf("Unwatched is %v in role %v, want the collapsed check box", box.Bounds, box.Role)
-	}
-	if box.Checked {
-		t.Fatal("collapsed check box reports checked while the filter is off")
-	}
-	if boxInk, checkInk := unwatchedShape(t, tt); !boxInk || checkInk {
-		t.Fatalf("Unwatched off draws box %v check %v, want the empty box", boxInk, checkInk)
-	}
-	if !tt.HasText("3 videos") {
-		t.Fatalf("count before filtering is %q", tt.Texts())
-	}
-	if err := tt.Click("Unwatched"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
-	if !w.app.UnreadOnly {
-		t.Fatal("clicking the collapsed check box did not enable the filter")
-	}
-	if box = chromeControl(t, tt, "Unwatched"); !box.Checked {
-		t.Fatal("collapsed check box does not report checked while the filter is on")
-	}
-	if boxInk, checkInk := unwatchedShape(t, tt); !boxInk || !checkInk {
-		t.Fatalf("Unwatched on draws box %v check %v, want the check", boxInk, checkInk)
-	}
-	if !tt.HasText("1 video") {
-		t.Fatalf("count after filtering is %q", tt.Texts())
-	}
-	tt.Key(0, ui.KeySpace)
-	tt.Frame()
-	if w.app.UnreadOnly {
-		t.Fatal("Space did not clear the collapsed check box")
-	}
-	if box = chromeControl(t, tt, "Unwatched"); box.Checked {
-		t.Fatal("collapsed check box reports checked after Space cleared it")
-	}
-	if boxInk, checkInk := unwatchedShape(t, tt); !boxInk || checkInk {
-		t.Fatalf("Unwatched after clearing draws box %v check %v, want the empty box", boxInk, checkInk)
-	}
-	if !tt.HasText("3 videos") {
-		t.Fatalf("count after clearing is %q", tt.Texts())
+	if w.focusSearch {
+		t.Fatal("focusSearch was not consumed by the sidebar search field")
 	}
 }
 
@@ -694,7 +523,7 @@ func TestToolbarKeyboardOrder(t *testing.T) {
 	if !tt.Focused("More") {
 		t.Fatalf("Right reached %q, want More", focusedName(tt))
 	}
-	order := []string{"Search", "Videos", "RSS", "Read Later", "WeChat Notes", "Refresh", "Quick Add", "Settings", "All videos"}
+	order := []string{"Search", "Videos", "RSS", "Read Later", "WeChat Notes", "Refresh", "Quick Add", "Settings", "Search videos", "All videos"}
 	for i, want := range order {
 		tt.Key(0, ui.KeyTab)
 		if !tt.Focused(want) {

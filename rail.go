@@ -44,7 +44,14 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 			key: "rail-search", label: searchLabel, tooltip: searchTip,
 			disabled: active == WorkspaceWeChatNotes,
 			glyph:    "magnifyingglass",
-			onClick:  func() { w.focusSearch = true },
+			onClick: func() {
+				// On Videos the search field lives in the sidebar, so the
+				// shortcut brings a folded sidebar back before focusing it.
+				if active == WorkspaceVideos {
+					w.setSidebarHidden(false)
+				}
+				w.focusSearch = true
+			},
 		})
 
 		ui.Column(c).Height(mui.Space(2)).Shrink(0)

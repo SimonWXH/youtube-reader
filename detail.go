@@ -469,9 +469,9 @@ func (w *Window) setSidebarWidth(width, detailShown, total float32) {
 
 // detailOverlay draws the floating detail panel over the content: the panel
 // sliding in from beyond the right edge with the jelly overshoot, its resize
-// grip, and the outside-press dismissal. It stays non-modal so the toolbar,
-// sidebar and filter strip keep working while the panel is open; a press
-// anywhere outside the panel or its seam closes it.
+// grip, and the outside-press dismissal. It stays non-modal so the toolbar
+// and sidebar keep working while the panel is open; a press anywhere outside
+// the panel or its seam closes it.
 func (w *Window) detailOverlay(c *ui.Context, t mui.Tokens, progress, width, total float32) {
 	d := &w.detail
 	words := detailCopy(c.Locale())
@@ -500,9 +500,9 @@ func (w *Window) detailOverlay(c *ui.Context, t mui.Tokens, progress, width, tot
 		line := w.detailsSplitter(c, t, width, total)
 		grip := w.detailsSplitterGrip(c, t, line, width, total)
 
-		// A press on the grid closes the panel; presses on the toolbar,
-		// sidebar and filter strip keep their own action, and a press on the
-		// seam beside the panel resizes instead of dismissing.
+		// A press on the grid closes the panel; presses on the toolbar and
+		// sidebar keep their own action, and a press on the seam beside the
+		// panel resizes instead of dismissing.
 		onSeam := line.PressedInside() || grip.PressedInside()
 		onContent := w.contentPane.PressedInside()
 		if (onContent && !onSeam && panel.PressedOutside()) || panel.OverlayShortcut(0, ui.KeyEscape) {

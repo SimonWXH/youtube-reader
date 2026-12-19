@@ -83,103 +83,120 @@ func (w *Window) videosSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) 
 	var drag groupDragFrame
 	var chDrag channelDragFrame
 
-	// The list clips at its own edge, so a row scrolled past the last
-	// visible one stops at the column edge instead of painting past it. The
-	// scroll container is keyed and tracked per workspace, so switching
+	// The Library heading and search field stay pinned at the top of the
+	// sidebar; only the destination and channel list scrolls beneath them.
+	// The scroll container is keyed and tracked per workspace, so switching
 	// pages keeps each page's own scroll place.
-	ui.Scroll(c.Key("videos-sidebar-scroll")).Grow(1).MinHeight(0).Clip().
-		TrackScroll(w.workspaceSidebarScroll(WorkspaceVideos)).
-		Padding(0, mui.Space(2), mui.Space(2)+mui.ScrollBottomInset).Children(func() {
-		sectionHeader(c, t, libraryHeader(c.Locale()))
-		nav.row(c, t, mui.SidebarRow{
-			Key: "all", Label: allVideosLabel(c.Locale()), Symbol: "play.rectangle", Count: fmt.Sprintf("%d", counts.total),
-			Selected: w.app.Selected == "all",
-			OnClick: func() {
-				if w.renamingGroupID != "" {
-					w.commitRenameGroup(w.renamingGroupID, w.renamingGroupName)
+	sidebar.Children(func() {
+		pinned := ui.Column(c.Key("videos-sidebar-pinned")).FillWidth().Shrink(0).
+			Padding(0, mui.Space(2))
+		pinned.Children(func() {
+			sectionHeader(c, t, libraryHeader(c.Locale()))
+			ui.Column(c.Key("videos-sidebar-search")).FillWidth().Shrink(0).
+				Padding(mui.Space(0.5), 0, mui.Space(1.5)).Children(func() {
+				label := searchVideosLabel(c.Locale())
+				field := ui.SearchField(c.Key("search"), &w.app.Search).
+					FillWidth().Height(toolbarControl).FontSize(mui.Control.Size).
+					Placeholder(label).Label(label)
+				if w.focusSearch {
+					w.focusSearch = false
+					field.Focus()
 				}
-				w.app.SelectDestination("all")
-			},
+			})
 		})
-		nav.row(c, t, mui.SidebarRow{
-			Key: "favorites", Label: favoritesLabel(c.Locale()), Symbol: "star", Count: fmt.Sprintf("%d", counts.favorites),
-			Selected: w.app.Selected == "favorites",
-			OnClick: func() {
-				if w.renamingGroupID != "" {
-					w.commitRenameGroup(w.renamingGroupID, w.renamingGroupName)
-				}
-				w.app.SelectDestination("favorites")
-			},
-		})
-		for i, g := range w.app.Groups {
-			w.groupSection(c, t, g, i, nav, counts, &drag, &chDrag)
-		}
-		grouped := groupedChannelIDs(w.app.Groups)
-		ungrouped := make([]core.Channel, 0, len(w.app.Channels))
-		for _, ch := range w.app.Channels {
-			if !grouped[ch.ID] {
-				ungrouped = append(ungrouped, ch)
-			}
-		}
-
-		channelDragActive := chDrag.alive || w.channelDraggingID != ""
-
-		if len(w.app.Channels) == 0 {
-			mui.SidebarEmpty(c, t, func() { w.importOPML(c) })
-		} else if len(ungrouped) > 0 {
-			ungroupedBlock := ui.Column(c.Key("ungrouped-block")).FillWidth()
-			draggedChan, chanOver := ui.DragOver[channelDrag](ungroupedBlock)
-			droppedChan, chanDropped := ui.Drop[channelDrag](ungroupedBlock)
-			if chanDropped && !w.channelIsUngrouped(droppedChan.ID) {
-				w.moveChannelToGroup(c, droppedChan.ID, "")
-			}
-			dropHover := chanOver && !w.channelIsUngrouped(draggedChan.ID)
-
-			ungroupedBlock.Children(func() {
-				if dropHover {
-					w.renderUngroupedDropRow(c, t, true)
-				} else {
-					sectionHeader(c, t, ungroupedHeader(c.Locale()))
-				}
-				for _, ch := range ungrouped {
-					ch := ch
-					row := nav.row(c, t, mui.SidebarRow{
-						Key: "all-channels:" + ch.ID, Label: ch.Title, Channel: true, Avatar: ch.AvatarURL,
-						Count:    fmt.Sprintf("%d", counts.perChannel[ch.ID]),
-						Selected: w.app.Selected == "channel:"+ch.ID,
-						OnClick: func() {
-							if w.renamingGroupID != "" {
-								w.commitRenameGroup(w.renamingGroupID, w.renamingGroupName)
-							}
-							w.app.SelectDestination("channel:" + ch.ID)
-						},
-						OnContextMenu: func(m *ui.Menu) {
-							if m.Item(unsubscribeMenuLabel(c.Locale())).Chosen() {
-								w.confirmUnsubscribeChannel(c, ch)
-							}
-						},
-					})
-					row.Drag(channelDrag{ID: ch.ID})
-					if row.Dragging() {
-						chDrag.alive = true
-						chDrag.channelID = ch.ID
-						row.Opacity(0.4)
+		ui.Scroll(c.Key("videos-sidebar-scroll")).Grow(1).MinHeight(0).Clip().
+			TrackScroll(w.workspaceSidebarScroll(WorkspaceVideos)).
+			Padding(mui.FocusRingGap+mui.FocusRing, mui.Space(2), mui.Space(2)+mui.ScrollBottomInset).Children(func() {
+			nav.row(c, t, mui.SidebarRow{
+				Key: "all", Label: allVideosLabel(c.Locale()), Symbol: "play.rectangle", Count: fmt.Sprintf("%d", counts.total),
+				Selected: w.app.Selected == "all",
+				OnClick: func() {
+					if w.renamingGroupID != "" {
+						w.commitRenameGroup(w.renamingGroupID, w.renamingGroupName)
 					}
-				}
+					w.app.SelectDestination("all")
+				},
 			})
-		} else if channelDragActive {
-			ungroupedStrip := ui.Column(c.Key("ungrouped-drop-strip")).FillWidth()
-			draggedChan, chanOver := ui.DragOver[channelDrag](ungroupedStrip)
-			droppedChan, chanDropped := ui.Drop[channelDrag](ungroupedStrip)
-			if chanDropped && !w.channelIsUngrouped(droppedChan.ID) {
-				w.moveChannelToGroup(c, droppedChan.ID, "")
+			nav.row(c, t, mui.SidebarRow{
+				Key: "favorites", Label: favoritesLabel(c.Locale()), Symbol: "star", Count: fmt.Sprintf("%d", counts.favorites),
+				Selected: w.app.Selected == "favorites",
+				OnClick: func() {
+					if w.renamingGroupID != "" {
+						w.commitRenameGroup(w.renamingGroupID, w.renamingGroupName)
+					}
+					w.app.SelectDestination("favorites")
+				},
+			})
+			for i, g := range w.app.Groups {
+				w.groupSection(c, t, g, i, nav, counts, &drag, &chDrag)
 			}
-			dropHover := chanOver && !w.channelIsUngrouped(draggedChan.ID)
+			grouped := groupedChannelIDs(w.app.Groups)
+			ungrouped := make([]core.Channel, 0, len(w.app.Channels))
+			for _, ch := range w.app.Channels {
+				if !grouped[ch.ID] {
+					ungrouped = append(ungrouped, ch)
+				}
+			}
 
-			ungroupedStrip.Children(func() {
-				w.renderUngroupedDropRow(c, t, dropHover)
-			})
-		}
+			channelDragActive := chDrag.alive || w.channelDraggingID != ""
+
+			if len(w.app.Channels) == 0 {
+				mui.SidebarEmpty(c, t, func() { w.importOPML(c) })
+			} else if len(ungrouped) > 0 {
+				ungroupedBlock := ui.Column(c.Key("ungrouped-block")).FillWidth()
+				draggedChan, chanOver := ui.DragOver[channelDrag](ungroupedBlock)
+				droppedChan, chanDropped := ui.Drop[channelDrag](ungroupedBlock)
+				if chanDropped && !w.channelIsUngrouped(droppedChan.ID) {
+					w.moveChannelToGroup(c, droppedChan.ID, "")
+				}
+				dropHover := chanOver && !w.channelIsUngrouped(draggedChan.ID)
+
+				ungroupedBlock.Children(func() {
+					if dropHover {
+						w.renderUngroupedDropRow(c, t, true)
+					} else {
+						sectionHeader(c, t, ungroupedHeader(c.Locale()))
+					}
+					for _, ch := range ungrouped {
+						ch := ch
+						row := nav.row(c, t, mui.SidebarRow{
+							Key: "all-channels:" + ch.ID, Label: ch.Title, Channel: true, Avatar: ch.AvatarURL,
+							Count:    fmt.Sprintf("%d", counts.perChannel[ch.ID]),
+							Selected: w.app.Selected == "channel:"+ch.ID,
+							OnClick: func() {
+								if w.renamingGroupID != "" {
+									w.commitRenameGroup(w.renamingGroupID, w.renamingGroupName)
+								}
+								w.app.SelectDestination("channel:" + ch.ID)
+							},
+							OnContextMenu: func(m *ui.Menu) {
+								if m.Item(unsubscribeMenuLabel(c.Locale())).Chosen() {
+									w.confirmUnsubscribeChannel(c, ch)
+								}
+							},
+						})
+						row.Drag(channelDrag{ID: ch.ID})
+						if row.Dragging() {
+							chDrag.alive = true
+							chDrag.channelID = ch.ID
+							row.Opacity(0.4)
+						}
+					}
+				})
+			} else if channelDragActive {
+				ungroupedStrip := ui.Column(c.Key("ungrouped-drop-strip")).FillWidth()
+				draggedChan, chanOver := ui.DragOver[channelDrag](ungroupedStrip)
+				droppedChan, chanDropped := ui.Drop[channelDrag](ungroupedStrip)
+				if chanDropped && !w.channelIsUngrouped(droppedChan.ID) {
+					w.moveChannelToGroup(c, droppedChan.ID, "")
+				}
+				dropHover := chanOver && !w.channelIsUngrouped(draggedChan.ID)
+
+				ungroupedStrip.Children(func() {
+					w.renderUngroupedDropRow(c, t, dropHover)
+				})
+			}
+		})
 	})
 	w.settleGroupDrag(c, &drag)
 	if chDrag.alive {

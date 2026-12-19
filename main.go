@@ -168,7 +168,7 @@ type Window struct {
 	sidebarHidden bool
 	// contentPane is the video content column built this frame, so the
 	// floating detail panel can tell a press on the grid from one on the
-	// toolbar, sidebar or filter strip.
+	// toolbar or sidebar.
 	contentPane ui.Element
 	// activeWorkspace is the currently displayed workspace.
 	activeWorkspace string
@@ -602,7 +602,6 @@ func plural(n int) string {
 
 func (w *Window) content(c *ui.Context, t mui.Tokens) {
 	ui.Column(c).Grow(1).MinWidth(0).Background(t.App).Children(func() {
-		w.contentStrip(c, t)
 		in := w.contentPaneInput()
 		switch mui.ContentPaneState(in) {
 		case mui.PaneLoading:
@@ -620,8 +619,8 @@ func (w *Window) content(c *ui.Context, t mui.Tokens) {
 }
 
 // contentPaneInput reads the content pane's state from the app. One function
-// builds the input for the pane and its strip, so the empty state, the
-// skeleton, and the toolbar's refresh control never disagree.
+// builds the input for the pane, so the empty state, the skeleton, and the
+// refresh control never disagree.
 func (w *Window) contentPaneInput() mui.PaneInput {
 	settings := w.app.settingsSnapshot()
 	counts := w.sidebarCounts()
@@ -645,9 +644,9 @@ func (w *Window) contentPaneInput() mui.PaneInput {
 }
 
 // destinationCount is how many videos the selected destination holds before
-// the filter bar, the same count its sidebar row shows. It is what tells an
-// empty destination apart from one the filters hide, and what keeps Favorites
-// from drawing the initial-load skeleton while the library refreshes.
+// the search and filters, the same count its sidebar row shows. It is what
+// tells an empty destination apart from one the filters hide, and what keeps
+// Favorites from drawing the initial-load skeleton while the library refreshes.
 func (w *Window) destinationCount(counts sidebarCounts) int {
 	switch {
 	case w.app.Selected == "favorites":
@@ -679,8 +678,8 @@ func destinationID(selected, prefix string) string {
 }
 
 // emptyPane draws the pane's empty state for its destination. The action is
-// the one step that moves the reader forward: settings, the importer, a
-// cleared filter bar, or a refresh, and the refresh face stays visible and
+// the one step that moves the reader forward: settings, the importer, clearing
+// the search and filters, or a refresh, and the refresh face stays visible and
 // disabled while it cannot run.
 func (w *Window) emptyPane(c *ui.Context, t mui.Tokens, in mui.PaneInput) {
 	// An empty library with a destination to show clears a selection that is no
@@ -740,23 +739,54 @@ func (w *Window) emptyChannelPane(c *ui.Context, in mui.PaneInput, spec *mui.Emp
 	spec.ActionDisabled, spec.ActionTooltip = w.historyDisabledReason(c.Locale())
 }
 
+// loadingBarHeight and loadingSpinnerSize are the compact status row at the
+// top of the first load: a 14 pt spinner beside 12 pt Medium status copy, with
+// the 28 pt Cancel action at the trailing edge, all inside one 36 pt row.
+const (
+	loadingBarHeight   float32 = 36
+	loadingSpinnerSize float32 = 14
+)
+
 // loadingPane draws the first load. The cards keep the real grid's geometry.
-// The Cancel that ends it sits in the strip above, which is this pane's header,
-// so the skeleton itself carries no control and no spinner.
+// A compact status row across the top of the grid carries the one spinner,
+// the status copy and the Cancel that ends the load, so the skeleton itself
+// stays free of controls and spinners.
 func (w *Window) loadingPane(c *ui.Context, t mui.Tokens) {
 	gap := c.Theme().Space(2)
 	padding := mui.Space(4)
 	metrics := gridCardMetrics(w.gridContentWidth(padding)-gridScrollbarReserve, gap, w.app.settingsSnapshot().MaxGridColumns)
-	ui.Column(c).Grow(1).Padding(padding).AlignItems(ui.Start).Children(func() {
-		mui.SkeletonGrid(c, t, mui.SkeletonSpec{
-			Count:       mui.SkeletonCards,
-			Columns:     metrics.Columns,
-			CardWidth:   metrics.Width,
-			CardHeight:  metrics.Height,
-			ThumbHeight: metrics.Width * gridThumbAspect,
-			Gap:         gap,
+	locale := c.Locale()
+	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Start).Children(func() {
+		status := ui.Row(c.Key("loading-status-bar")).Height(loadingBarHeight).Shrink(0).FillWidth().
+			Padding(mui.Space(3), mui.Space(6), 0, mui.Space(4)).AlignItems(ui.Center).Gap(mui.Space(2))
+		status.Children(func() {
+			ui.Spinner(c).Size(loadingSpinnerSize, loadingSpinnerSize).TextColor(t.Muted).
+				Label(loadingStatusLabel(locale))
+			mui.Secondary.Apply(ui.Text(c, loadingStatusLabel(locale))).FontWeight(int(mui.Medium)).
+				TextColor(t.Muted).SingleLine()
+			ui.Spacer(c)
+			mui.PaneAction(c, t, "loading-cancel", mui.LoadingCancelLabelIn(locale), false, false, "", w.cancelRefreshRun)
+		})
+		ui.Column(c).Grow(1).FillWidth().Padding(padding).AlignItems(ui.Start).Children(func() {
+			mui.SkeletonGrid(c, t, mui.SkeletonSpec{
+				Count:       mui.SkeletonCards,
+				Columns:     metrics.Columns,
+				CardWidth:   metrics.Width,
+				CardHeight:  metrics.Height,
+				ThumbHeight: metrics.Width * gridThumbAspect,
+				Gap:         gap,
+			})
 		})
 	})
+}
+
+// loadingStatusLabel names the status row over the first load in the reader's
+// language.
+func loadingStatusLabel(locale string) string {
+	if localeIsChinese(locale) {
+		return "正在刷新视频…"
+	}
+	return "Loading videos…"
 }
 
 // errorPane draws the last refresh's failure inside the pane. It appears only

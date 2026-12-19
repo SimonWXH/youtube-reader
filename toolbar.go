@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -14,16 +13,15 @@ import (
 
 // The window chrome uses a unified full-width 40 pt top bar drawn over the
 // hidden-inset title bar (traffic lights, folio brand, sidebar toggle, and
-// overflow menu) and a 44 pt list filter strip below it. Toolbar controls are
-// 28 pt with 16 pt glyphs and no bezel; their spacing comes from the shared
-// 4 pt ladder in ui/theme.go.
+// overflow menu). Toolbar controls are 28 pt with 16 pt glyphs and no bezel;
+// their spacing comes from the shared 4 pt ladder in ui/theme.go. The RSS
+// workspace's 44 pt filter strip still shares contentStripHeight and
+// fitFilterStrip with the 200 pt search field and its 124 pt minimum.
 const (
 	toolbarHeight      float32 = 40
 	toolbarControl     float32 = 28
 	toolbarGlyph       float32 = 16
 	contentStripHeight float32 = 44
-	channelMenuWidth   float32 = 160
-	channelMenuIcon    float32 = 36
 	searchFieldWidth   float32 = 200
 	searchFieldMin     float32 = 124
 )
@@ -32,11 +30,9 @@ const (
 // shared pane states. The control's own label names the command; the glyph
 // is decoration and carries a stable name for frame tests.
 const (
-	toolbarSymbolSidebar     = "sidebar.left"
-	toolbarSymbolRefresh     = "arrow.clockwise"
-	toolbarSymbolMore        = "ellipsis.circle"
-	toolbarSymbolUnwatched   = "square"
-	toolbarSymbolUnwatchedOn = "checkmark.square"
+	toolbarSymbolSidebar = "sidebar.left"
+	toolbarSymbolRefresh = "arrow.clockwise"
+	toolbarSymbolMore    = "ellipsis.circle"
 )
 
 // toolbarWords are the toolbar, overflow menu, and menu bar commands in the
@@ -291,133 +287,6 @@ func (w *Window) exportFavorites(c *ui.Context) {
 	w.refreshSettingsWindow()
 }
 
-// contentStrip is the 44 pt list filter: the channel drop-down, the search
-// field, the unwatched check box, and the count of what is shown, right
-// aligned in tabular figures. While the content pane loads its first cards,
-// the count's place holds Cancel instead: this strip is the pane's header, so
-// the one control that ends the load belongs here and the skeleton stays free
-// of buttons and spinners.
-func (w *Window) contentStrip(c *ui.Context, t mui.Tokens) {
-	locale := c.Locale()
-	zh := localeIsChinese(locale)
-	allChannels, unwatched := "All channels", "Unwatched"
-	if zh {
-		allChannels, unwatched = "全部频道", "未看"
-	}
-	loading := mui.ContentPaneState(w.contentPaneInput()) == mui.PaneLoading
-	options := []string{allChannels}
-	ids := []string{""}
-	for _, ch := range w.app.Channels {
-		options = append(options, ch.Title)
-		ids = append(ids, ch.ID)
-	}
-	selected := allChannels
-	for i, id := range ids {
-		if id == w.app.ChannelFilter {
-			selected = options[i]
-		}
-	}
-	n := len(w.app.VisibleVideos())
-	count := fmt.Sprintf("%d video%s", n, plural(n))
-	if zh {
-		count = fmt.Sprintf("%d 个视频", n)
-	}
-	labelWidth, _ := c.MeasureText(0, ui.Span{Text: unwatched, Size: mui.Control.Size, Weight: int(mui.Control.Weight)})
-	countWidth, _ := c.MeasureText(0, ui.Span{Text: count, Size: mui.Metadata.Size, Weight: int(mui.Metadata.Weight)})
-	trailingWidth := countWidth + 2
-	if loading {
-		// The trailing item is the Cancel button: its label plus the action's
-		// horizontal padding and hairline.
-		cancelWidth, _ := c.MeasureText(0, ui.Span{Text: mui.LoadingCancelLabelIn(locale), Size: mui.Control.Size, Weight: int(mui.Control.Weight)})
-		trailingWidth = cancelWidth + 2*mui.Space(3) + 2*mui.Hairline
-	}
-	checkboxWidth := mui.Space(4) + mui.Space(2) + labelWidth
-	available := w.contentWidth
-	if available <= 0 {
-		available = windowWidth(c)
-	}
-	channelWidth, searchWidth, gap, collapsed := fitFilterStrip(
-		max(0, available-2*mui.Space(4)), channelMenuWidth, checkboxWidth, toolbarControl, trailingWidth, 4,
-	)
-	strip := ui.Row(c).Height(contentStripHeight).Shrink(0).FillWidth().
-		Padding(0, mui.Space(4)).AlignItems(ui.Center).Gap(gap).
-		Role(ui.RoleGroup).Label(filterGroupLabel(locale))
-	strip.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
-	})
-	strip.Children(func() {
-		if channelWidth < channelMenuWidth {
-			channel := ui.PopoverMenuButton(c.Key("channel-filter"), "", func(m *ui.Menu) {
-				for i, label := range options {
-					if m.Item(label).Radio(label == selected).Chosen() {
-						w.app.ChannelFilter = ids[i]
-					}
-				}
-			})
-			channel.Size(channelWidth, toolbarControl).
-				MinWidth(channelWidth).MaxWidth(channelWidth).Shrink(0).Padding(0).
-				Background(ui.Color{}).Border(0, ui.Color{}).
-				Label(channelFilterLabel(locale)).Tooltip(selected).
-				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Cursor(ui.CursorPointer)
-			channel.Draw(func(p *ui.Painter, r ui.Rect) {
-				if channel.Pressed() || channel.Hovered() {
-					p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
-				}
-			})
-		} else {
-			channel := ui.Select(c.Key("channel-filter"), &selected, options).
-				Width(channelWidth).MinWidth(channelWidth).MaxWidth(channelWidth).Shrink(0).
-				Height(toolbarControl).Padding(0, mui.Space(3)).FontSize(mui.Control.Size).
-				Tooltip(selected)
-			if channel.Changed() {
-				for i, label := range options {
-					if label == selected {
-						w.app.ChannelFilter = ids[i]
-					}
-				}
-			}
-		}
-		searchField := ui.SearchField(c.Key("search"), &w.app.Search).
-			Width(searchWidth).MinWidth(searchWidth).MaxWidth(searchWidth).Shrink(0).
-			Height(toolbarControl).FontSize(mui.Control.Size).Label(searchVideosLabel(locale))
-		if w.focusSearch {
-			w.focusSearch = false
-			searchField.Focus()
-		}
-		if collapsed {
-			box := ui.CheckboxBase(c.Key("unwatched"), &w.app.UnreadOnly).
-				Size(toolbarControl, toolbarControl).Center().Shrink(0).
-				Label(unwatched).Tooltip(unwatched).
-				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
-				Cursor(ui.CursorPointer)
-			face := t.Muted
-			glyph, state := toolbarSymbolUnwatched, unwatchedStateLabel(locale, false)
-			if w.app.UnreadOnly {
-				face, glyph, state = t.Accent, toolbarSymbolUnwatchedOn, unwatchedStateLabel(locale, true)
-			}
-			box.Draw(func(p *ui.Painter, r ui.Rect) {
-				if box.Pressed() || box.Hovered() {
-					p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
-				}
-			})
-			box.Children(func() {
-				sfsymbols.Symbol(c, glyph).Size(toolbarGlyph).
-					Color(face).Element.Role(ui.RoleNone).Label(state)
-			})
-		} else {
-			ui.Checkbox(c.Key("unwatched"), &w.app.UnreadOnly, unwatched).
-				Shrink(0).FontSize(mui.Control.Size).Label(unwatched)
-		}
-		ui.Spacer(c)
-		if loading {
-			mui.PaneAction(c, t, "loading-cancel", mui.LoadingCancelLabelIn(locale), false, false, "", w.cancelRefreshRun)
-			return
-		}
-		mui.Metadata.Apply(ui.Text(c, count)).
-			TextColor(t.Muted).SingleLine().Shrink(0)
-	})
-}
-
 // fitFilterStrip gives the filter controls their widths for the room the row
 // has: the search field shrinks first, but never below the width its contents
 // need, then a channel menu collapses to its glyph form, then the check box
@@ -446,7 +315,7 @@ func fitFilterStrip(inner, channel, checkbox, checkboxIcon, count float32, gaps 
 	}
 	deficit = shrink(deficit, &search, searchFieldMin)
 	if deficit > 0 && channelWidth > 0 {
-		channelWidth = channelMenuIcon
+		channelWidth = 36 // the channel menu's collapsed glyph width
 		deficit = need() - inner
 	}
 	if deficit > 0 && checkboxIcon > 0 {
@@ -461,41 +330,12 @@ func fitFilterStrip(inner, channel, checkbox, checkboxIcon, count float32, gaps 
 	return channelWidth, search, gap, collapsed
 }
 
-// filterGroupLabel, channelFilterLabel, searchVideosLabel, and
-// unwatchedStateLabel name the filter strip's controls in the reader's
-// language.
-func filterGroupLabel(locale string) string {
-	if localeIsChinese(locale) {
-		return "视频筛选"
-	}
-	return "Video filters"
-}
-
-func channelFilterLabel(locale string) string {
-	if localeIsChinese(locale) {
-		return "频道筛选"
-	}
-	return "Channel filter"
-}
-
+// searchVideosLabel names the video search field in the reader's language.
 func searchVideosLabel(locale string) string {
 	if localeIsChinese(locale) {
 		return "搜索视频"
 	}
 	return "Search videos"
-}
-
-func unwatchedStateLabel(locale string, on bool) string {
-	if localeIsChinese(locale) {
-		if on {
-			return "仅看未看"
-		}
-		return "未看筛选关闭"
-	}
-	if on {
-		return "Unwatched on"
-	}
-	return "Unwatched off"
 }
 
 func (w *Window) title() string { return w.titleIn("en") }
