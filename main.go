@@ -230,16 +230,32 @@ type Window struct {
 	readLaterFetch func(ctx context.Context, id string) (core.ReadLaterExtraction, error)
 	addLinkDialog  addLinkDialogState
 
-	// WeRead workspace UI state: the cookie login panel, the review search
+	// inShell is true while shell(c) is rendering the window frame so workspace
+	// modals are mounted once at window level when running in the shell and
+	// still work when unit tests render w.view directly.
+	inShell bool
+
+	// WeRead workspace UI state: the cookie/QR login modal, the review search
 	// and calendar selection, and the old-quote rotation counter.
-	wereadCookieInput    string
-	wereadLoginOpen      bool
-	wereadLoginErr       string
-	wereadCookieFocus    bool
-	wereadReviewSearch   string
-	wereadRecallOffset   int
-	wereadPopularLoading bool
-	wereadPopularErr     string
+	wereadCookieInput        string
+	wereadLoginOpen          bool
+	wereadLoginTab           string
+	wereadLoginErr           string
+	wereadCookieFocus        bool
+	wereadQRStatus           string
+	wereadQRErr              string
+	wereadQRSession          *mygo.Session
+	wereadQRWebView          *mygo.WebView
+	wereadQRChildWin         *mygo.Window
+	wereadQROff              []func()
+	wereadQRStop             chan struct{}
+	wereadQRChecking         bool
+	wereadQRSubmitting       bool
+	wereadQRLastFailedCookie string
+	wereadReviewSearch       string
+	wereadRecallOffset       int
+	wereadPopularLoading     bool
+	wereadPopularErr         string
 	// rssShareMenuOpen is the reader header's share menu's open flag, which the
 	// button owns so its pressed face stays painted while the menu shows.
 	rssShareMenuOpen bool

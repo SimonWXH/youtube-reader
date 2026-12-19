@@ -75,6 +75,10 @@ func toolbarCopy(locale string) toolbarWords {
 	}
 }
 
+func (w *Window) anyModalOpen() bool {
+	return w.addDialog.open || w.addRSSDialog.open || w.addLinkDialog.open || w.wereadLoginOpen
+}
+
 // shell is the window root: the full-width unified top bar across the top, then
 // the navigation rail and the panes beneath it. The top bar owns the top-left
 // corner where the macOS traffic lights sit, so the rail sits cleanly below it
@@ -84,7 +88,10 @@ func (w *Window) shell(c *ui.Context) {
 	t := c.Theme()
 	tokens := mui.NewTokens(t, t.Dark)
 	w.frame = c
-	w.railShown = true
+	w.inShell = true
+	defer func() { w.inShell = false }()
+	maximized := w.readLaterMaximized()
+	w.railShown = !maximized
 	for _, toast := range w.pendingToasts {
 		c.AddToast(toast)
 	}
@@ -93,14 +100,17 @@ func (w *Window) shell(c *ui.Context) {
 	root.Children(func() {
 		w.toolbar(c, tokens)
 		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			w.rail(c, tokens)
+			if !maximized {
+				w.rail(c, tokens)
+			}
 			ui.Column(c).Grow(1).MinWidth(0).Children(func() { w.view(c) })
 		})
-		// The add-subscription, add-RSS, add-link and drop panels are modal
-		// surfaces over the whole window, rail and toolbar included.
+		// The add-subscription, add-RSS, add-link, WeRead login and drop panels
+		// are modal surfaces over the whole window, rail and toolbar included.
 		w.addDialogModal(c, tokens)
 		w.addRSSDialogModal(c, tokens)
 		w.addLinkModal(c, tokens)
+		w.wereadLoginModal(c, tokens)
 		if root.FileDragOver() {
 			w.readLaterDropOverlay(c, tokens)
 		}

@@ -195,6 +195,10 @@ func (w *Window) selectWorkspace(target string) {
 		w.commitRenameRSSFeed(w.renamingRSSFeedID, w.renamingRSSFeedName)
 	}
 	w.saveWorkspaceState(w.activeWorkspace)
+	if w.activeWorkspace == WorkspaceReadLater && target != WorkspaceReadLater {
+		w.readLater.maximized = false
+		w.readLater.headerPeek = false
+	}
 	w.activeWorkspace = target
 	if w.app != nil {
 		_ = w.app.SetActiveWorkspace(target)

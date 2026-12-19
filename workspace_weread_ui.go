@@ -61,10 +61,6 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 		w.wereadNav(c, t, zh)
 		main := ui.Column(c.Key("weread-main")).Grow(1).MinWidth(0).Background(t.App)
 		main.Children(func() {
-			if w.wereadLoginOpen {
-				w.wereadLoginPanel(c, t, zh)
-				return
-			}
 			scroll := ui.Scroll(c.Key("weread-main-scroll")).Grow(1).MinHeight(0).Clip().
 				TrackScroll(w.wereadContentScroll()).
 				Padding(wereadMainPadY, wereadMainPadX)
@@ -96,6 +92,9 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 			})
 		})
 	})
+	if !w.inShell {
+		w.wereadLoginModal(c, t)
+	}
 }
 
 func (w *Window) wereadNav(c *ui.Context, t mui.Tokens, zh bool) {
@@ -138,10 +137,7 @@ func (w *Window) wereadNav(c *ui.Context, t mui.Tokens, zh bool) {
 			})
 		})
 		if user.Clicked() {
-			w.wereadLoginOpen = true
-			w.wereadLoginErr = ""
-			w.wereadCookieFocus = true
-			w.invalidateMainWindow()
+			w.openWereadLogin()
 		}
 
 		tab := wereadTabKey(w.app.WereadTab)
@@ -260,11 +256,8 @@ func (w *Window) wereadNotice(c *ui.Context, t mui.Tokens, zh bool, text string,
 				mui.Control.Apply(ui.Text(c, relogin)).TextColor(t.AccentText).SingleLine()
 			})
 			if btn.Clicked() {
-				w.wereadLoginOpen = true
-				w.wereadLoginErr = ""
 				w.wereadCookieInput = ""
-				w.wereadCookieFocus = true
-				w.invalidateMainWindow()
+				w.openWereadLogin()
 			}
 		})
 	}
@@ -291,91 +284,8 @@ func (w *Window) wereadEmptyState(c *ui.Context, t mui.Tokens, zh bool) {
 			mui.Control.Apply(ui.Text(c, button)).TextColor(t.AccentText).SingleLine()
 		})
 		if btn.Clicked() {
-			w.wereadLoginOpen = true
-			w.wereadLoginErr = ""
-			w.wereadCookieFocus = true
-			w.invalidateMainWindow()
+			w.openWereadLogin()
 		}
-	})
-}
-
-func (w *Window) wereadLoginPanel(c *ui.Context, t mui.Tokens, zh bool) {
-	title := "Log in with web cookie"
-	if zh {
-		title = "网页版 Cookie 登录"
-	}
-	help := "Open weread.qq.com in a browser, sign in, then copy the Cookie request header (fields such as wr_skey and wr_vid are enough) and paste it below. The cookie stays on this Mac and is never written to logs or synced."
-	if zh {
-		help = "在浏览器打开 weread.qq.com 并登录，复制请求头里的 Cookie（包含 wr_skey、wr_vid 等字段即可），粘贴到下方。Cookie 只保存在这台 Mac 上，不会写入日志或同步。"
-	}
-	label := "Web cookie"
-	if zh {
-		label = "网页版 Cookie"
-	}
-	submit := "Log in and sync"
-	if zh {
-		submit = "登录并同步"
-	}
-	if w.app.WereadSyncing {
-		submit = "Syncing…"
-		if zh {
-			submit = "同步中…"
-		}
-	}
-	ui.Column(c.Key("weread-login")).Grow(1).MinHeight(0).Center().AlignItems(ui.Center).
-		Padding(mui.Space(6), mui.Space(4)).Children(func() {
-		card := ui.Column(c.Key("weread-login-card")).Width(460).MaxWidth(460).
-			Padding(mui.Space(5), mui.Space(5)).Gap(mui.Space(2)).Radius(mui.RadiusCard).
-			Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
-		card.Children(func() {
-			mui.SectionHeader.Apply(ui.Text(c, title)).TextColor(t.Text).SingleLine()
-			ui.Text(c, help).FontSize(12).TextColor(t.Muted).Wrap()
-			ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(t.Text).SingleLine()
-			field := ui.TextInput(c.Key("weread-cookie-input"), &w.wereadCookieInput).Height(34).
-				PaddingX(mui.Space(2)).Radius(mui.RadiusControl).Background(t.SurfaceAlt).
-				Border(mui.Hairline, t.Border).TextColor(t.Text).FontSize(12.5)
-			mui.Control.Apply(field)
-			if w.wereadCookieFocus {
-				w.wereadCookieFocus = false
-				field.Focus()
-			}
-			field.OnSubmit(func() { w.startWereadCookieLogin() })
-			errText := w.wereadLoginErr
-			if errText == "" {
-				errText = w.app.WereadSyncError
-			}
-			if errText != "" {
-				ui.Text(c, errText).FontSize(11.5).TextColor(t.Danger).Wrap()
-			}
-			row := ui.Row(c).Gap(mui.Space(2)).Padding(mui.Space(2), 0, 0, 0)
-			row.Children(func() {
-				cancelLabel := "Cancel"
-				if zh {
-					cancelLabel = "取消"
-				}
-				back := ui.ButtonBase(c.Key("weread-login-cancel")).Height(30).Padding(0, mui.Space(3)).
-					Radius(mui.RadiusControl).Label(cancelLabel).Cursor(ui.CursorPointer).
-					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				back.Children(func() {
-					mui.Control.Apply(ui.Text(c, cancelLabel)).TextColor(t.Muted).SingleLine()
-				})
-				if back.Clicked() {
-					w.wereadLoginOpen = false
-					w.wereadLoginErr = ""
-					w.wereadCookieInput = ""
-					w.invalidateMainWindow()
-				}
-				login := ui.ButtonBase(c.Key("weread-login-submit")).Height(30).Padding(0, mui.Space(3)).
-					Radius(mui.RadiusControl).Background(t.Accent).Label(submit).Cursor(ui.CursorPointer).
-					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				login.Children(func() {
-					mui.Control.Apply(ui.Text(c, submit)).TextColor(t.AccentText).SingleLine()
-				})
-				if login.Clicked() && !w.app.WereadSyncing {
-					w.startWereadCookieLogin()
-				}
-			})
-		})
 	})
 }
 
@@ -416,10 +326,7 @@ func (w *Window) startWereadSavedSync() {
 		return
 	}
 	if !w.app.WereadLoggedIn {
-		w.wereadLoginOpen = true
-		w.wereadLoginErr = ""
-		w.wereadCookieFocus = true
-		w.invalidateMainWindow()
+		w.openWereadLogin()
 		return
 	}
 	w.app.WereadSyncing = true
@@ -433,7 +340,7 @@ func (w *Window) startWereadSavedSync() {
 			if err != nil {
 				w.app.WereadSyncError = err.Error()
 				if errors.Is(err, errWereadCookieMissing) || strings.Contains(err.Error(), "expired") {
-					w.wereadLoginOpen = true
+					w.openWereadLogin()
 					w.wereadLoginErr = err.Error()
 				}
 			} else {

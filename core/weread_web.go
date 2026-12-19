@@ -23,7 +23,7 @@ var (
 )
 
 const (
-	wereadWebUserAgent       = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
+	WereadWebUserAgent       = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
 	wereadWebMaxReplyBytes   = 8 << 20
 	wereadCookieDetailLimit  = 60
 	wereadCookieConcurrency  = 4
@@ -89,7 +89,7 @@ func (c *wereadWebClient) get(ctx context.Context, path string, query url.Values
 		return nil, fmt.Errorf("weread web request %s: %w", path, err)
 	}
 	req.Header.Set("Cookie", c.cookie)
-	req.Header.Set("User-Agent", wereadWebUserAgent)
+	req.Header.Set("User-Agent", WereadWebUserAgent)
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
 	req.Header.Set("Referer", c.baseURL+"/")

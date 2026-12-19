@@ -20,6 +20,11 @@ const (
 	readLaterListMaxWidth     float32 = 360
 	readLaterReaderMinWidth   float32 = 320
 	readLaterHeaderHeight     float32 = 44
+	readLaterHeaderHideDelta  float32 = 16
+	readLaterHeaderHideMinY   float32 = 40
+	readLaterHeaderShowDelta  float32 = 10
+	readLaterHeaderTopResetY  float32 = 12
+	readLaterHeaderPeekZone   float32 = 14
 	readLaterFetchTimeout             = 45 * time.Second
 	readLaterAddLinkWidth     float32 = 420
 	readLaterAddLinkPadding   float32 = 20
@@ -72,6 +77,80 @@ type readLaterUIState struct {
 
 	// Highlights panel open state.
 	highlightsOpen bool
+
+	// Immersive reading state: maximized hides both the article list and the
+	// navigation rail; headerHidden folds the reader header on downward scroll
+	// and headerPeek reveals it temporarily when the pointer nears the top edge.
+	maximized         bool
+	headerHidden      bool
+	headerLastScrollY float32
+	headerPeek        bool
+}
+
+// readLaterMaximized reports whether Read Later is in the full-viewport
+// maximized reading mode. Other workspaces never stay maximized.
+func (w *Window) readLaterMaximized() bool {
+	return w != nil && w.activeWorkspaceName() == WorkspaceReadLater && w.readLater.maximized
+}
+
+func (w *Window) readLaterShortcutReady(c *ui.Context) bool {
+	if w.app == nil || w.activeWorkspaceName() != WorkspaceReadLater {
+		return false
+	}
+	if c != nil && c.FocusTakesText() {
+		return false
+	}
+	return !w.anyModalOpen()
+}
+
+func (w *Window) toggleReadLaterMaximize(c *ui.Context) {
+	w.readLater.maximized = !w.readLater.maximized
+	w.readLater.headerPeek = false
+	if c != nil {
+		c.Invalidate()
+	}
+}
+
+// updateReadLaterHeaderVisibility updates whether the reader header should
+// auto-hide from the vertical scroll offset. Downward scrolling past the
+// threshold hides the bar once below the top band; upward scrolling or
+// returning near the top brings it back.
+func updateReadLaterHeaderVisibility(scrollY, lastScrollY float32, hidden bool) (bool, float32) {
+	if scrollY < 0 {
+		scrollY = 0
+	}
+	if scrollY <= readLaterHeaderTopResetY {
+		return false, scrollY
+	}
+	delta := scrollY - lastScrollY
+	if !hidden {
+		if delta > readLaterHeaderHideDelta && scrollY > readLaterHeaderHideMinY {
+			return true, scrollY
+		}
+		if delta < 0 {
+			return false, scrollY
+		}
+		return false, lastScrollY
+	}
+	if delta < -readLaterHeaderShowDelta {
+		return false, scrollY
+	}
+	if delta > 0 {
+		return true, scrollY
+	}
+	return true, lastScrollY
+}
+
+// updateReadLaterHeaderPeek updates the temporary header reveal when the
+// pointer enters the top peek band or leaves the revealed header height.
+func updateReadLaterHeaderPeek(headerHidden, peeking, inside bool, pointerY float32) bool {
+	if !headerHidden {
+		return false
+	}
+	if !peeking {
+		return inside && pointerY >= 0 && pointerY <= readLaterHeaderPeekZone
+	}
+	return inside && pointerY >= 0 && pointerY <= readLaterHeaderHeight
 }
 
 // addLinkDialogState is the rail quick add's small "Add link" panel.
@@ -119,19 +198,43 @@ func readLaterListWidthFor(rowWidth float32) float32 {
 }
 
 // readLaterMainArea lays out the two columns of the Read Later workspace: the
-// searchable list on the left and the full reading view on the right.
+// searchable list on the left and the full reading view on the right. When
+// maximized, both the list column and the navigation rail fold away so the
+// reader takes the full window width.
 func (w *Window) readLaterMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
-	listWidth := readLaterListWidthFor(rowWidth)
-	readerWidth := max(rowWidth-listWidth-splitDividerWidth(), 0)
+	c.OnWindowShortcut(0, ui.KeyEnter, func() {
+		if w.readLaterShortcutReady(c) && !c.ShortcutRepeated() {
+			w.toggleReadLaterMaximize(c)
+		}
+	})
+	c.OnWindowShortcut(0, ui.KeyEscape, func() {
+		if w.readLaterShortcutReady(c) && w.readLater.maximized && !c.ShortcutRepeated() {
+			w.readLater.maximized = false
+			w.readLater.headerPeek = false
+			if c != nil {
+				c.Invalidate()
+			}
+		}
+	})
+
+	maximized := w.readLaterMaximized()
+	listWidth := float32(0)
+	readerWidth := max(rowWidth, 0)
+	if !maximized {
+		listWidth = readLaterListWidthFor(rowWidth)
+		readerWidth = max(rowWidth-listWidth-splitDividerWidth(), 0)
+	}
 	w.contentWidth = listWidth
 	w.gridAvailableWidth = listWidth
 
 	ui.Row(c.Key("read-later-main")).Fill().AlignItems(ui.Stretch).Children(func() {
-		ui.Column(c).Width(listWidth).Shrink(0).MinWidth(0).Children(func() {
-			w.readLaterListColumn(c, t)
-		})
-		divider := ui.Box(c.Key("read-later-divider")).Width(splitDividerWidth()).FillHeight()
-		divider.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(r, t.Border, 0) })
+		if !maximized {
+			ui.Column(c).Width(listWidth).Shrink(0).MinWidth(0).Children(func() {
+				w.readLaterListColumn(c, t)
+			})
+			divider := ui.Box(c.Key("read-later-divider")).Width(splitDividerWidth()).FillHeight()
+			divider.Draw(func(p *ui.Painter, r ui.Rect) { p.Fill(r, t.Border, 0) })
+		}
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			w.readLaterReaderColumn(c, t, readerWidth)
 		})
@@ -388,6 +491,9 @@ func (w *Window) selectReadLaterItem(c *ui.Context, id string) {
 		w.readLater.scroll.Y = 0
 		w.readLater.bodyScroll.X = 0
 		w.readLater.bodyScroll.Y = 0
+		w.readLater.headerHidden = false
+		w.readLater.headerLastScrollY = 0
+		w.readLater.headerPeek = false
 		w.readLater.blocks = nil
 		w.readLater.viewport = ui.Rect{}
 		w.readLater.pendingItem = ""
@@ -592,10 +698,30 @@ func (w *Window) readLaterReaderColumn(c *ui.Context, t mui.Tokens, readerWidth 
 		return
 	}
 	ex := w.ensureReadLaterExtraction(item.ID)
+	hasBody := ex != nil && ex.Succeeded()
+	if !hasBody {
+		w.readLater.headerHidden = false
+		w.readLater.headerPeek = false
+	} else {
+		w.readLater.headerHidden, w.readLater.headerLastScrollY = updateReadLaterHeaderVisibility(
+			w.readLater.bodyScroll.Y, w.readLater.headerLastScrollY, w.readLater.headerHidden,
+		)
+	}
 
-	ui.Column(c.Key("read-later-reader")).Fill().Background(t.App).Children(func() {
-		w.readLaterReaderHeader(c, t, *item)
-		if ex == nil || !ex.Succeeded() {
+	readerCol := ui.Column(c.Key("read-later-reader")).Fill().Background(t.App)
+	if hasBody && w.readLater.headerHidden {
+		_, py, inside := readerCol.PointerPosition()
+		w.readLater.headerPeek = updateReadLaterHeaderPeek(w.readLater.headerHidden, w.readLater.headerPeek, inside, py)
+	} else {
+		w.readLater.headerPeek = false
+	}
+	showHeader := !hasBody || !w.readLater.headerHidden || w.readLater.headerPeek
+
+	readerCol.Children(func() {
+		if showHeader {
+			w.readLaterReaderHeader(c, t, *item)
+		}
+		if !hasBody {
 			w.readLaterBodyNotice(c, t, *item)
 			return
 		}
@@ -664,6 +790,17 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 					},
 				})
 			}
+			maxLabel, maxGlyph := words.maximize, "arrow.up.left.and.arrow.down.right"
+			if w.readLater.maximized {
+				maxLabel, maxGlyph = words.restore, "arrow.down.right.and.arrow.up.left"
+			}
+			w.rssHeaderAction(c, t, rssHeaderActionSpec{
+				key: "read-later-maximize", label: maxLabel, glyph: maxGlyph,
+				on: w.readLater.maximized,
+				onClick: func() {
+					w.toggleReadLaterMaximize(c)
+				},
+			})
 			w.rssHeaderAction(c, t, rssHeaderActionSpec{
 				key: "read-later-delete", label: words.delete, glyph: "trash",
 				onClick: func() {
@@ -689,14 +826,14 @@ func starGlyph(starred bool) string {
 }
 
 type readLaterHeaderWords struct {
-	star, unstar, open, refetch, delete, highlights string
+	star, unstar, open, refetch, delete, highlights, maximize, restore string
 }
 
 func readLaterCopy(zh bool) readLaterHeaderWords {
 	if zh {
-		return readLaterHeaderWords{star: "收藏", unstar: "取消收藏", open: "在浏览器中打开", refetch: "重新抓取正文", delete: "删除", highlights: "高亮"}
+		return readLaterHeaderWords{star: "收藏", unstar: "取消收藏", open: "在浏览器中打开", refetch: "重新抓取正文", delete: "删除", highlights: "高亮", maximize: "最大化阅读", restore: "还原视图"}
 	}
-	return readLaterHeaderWords{star: "Star", unstar: "Unstar", open: "Open in Browser", refetch: "Refetch", delete: "Delete", highlights: "Highlights"}
+	return readLaterHeaderWords{star: "Star", unstar: "Unstar", open: "Open in Browser", refetch: "Refetch", delete: "Delete", highlights: "Highlights", maximize: "Maximize reading", restore: "Exit maximize"}
 }
 
 // readLaterBodyNotice is the reader's state while the body is on its way or
@@ -791,6 +928,7 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 			scope := ui.Column(c.Key("read-later-selectable:" + item.ID)).Fill().MinWidth(0).MinHeight(0).Clip().Selectable()
 			scope.Children(func() {
 				scroll := ui.Scroll(c.Key("read-later-body:"+item.ID)).Grow(1).MinHeight(0).Clip().
+					Scrollbars(false).
 					TrackScroll(&st.bodyScroll).
 					Padding(mui.Space(5), gutter+readLaterRailWidth, mui.Space(8)+mui.ScrollBottomInset, gutter).
 					Role(ui.RoleGroup).Label("Article body")
