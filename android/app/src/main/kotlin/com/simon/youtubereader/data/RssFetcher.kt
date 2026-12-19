@@ -1,13 +1,14 @@
 package com.simon.youtubereader.data
 
-import com.simon.youtubereader.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.MalformedURLException
 import java.net.URL
+import java.util.zip.GZIPInputStream
 
 sealed interface FeedFetchOutcome {
     data class Updated(
@@ -43,25 +44,60 @@ class HttpRssTransport(
     private val connectTimeoutMs: Int = 15_000,
     private val readTimeoutMs: Int = 20_000,
     private val maxBodyBytes: Int = 10 * 1024 * 1024,
+    private val maxRetries: Int = MAX_RETRIES,
+    private val retryBaseDelayMs: Long = RETRY_BASE_DELAY_MS,
 ) : RssTransport {
 
-    private val userAgent = "YouTubeReader-Android/${BuildConfig.VERSION_NAME} (RSS)"
-
     override fun get(url: String, etag: String?, lastModified: String?): RssTransport.HttpResult {
+        var attempt = 0
+        while (true) {
+            try {
+                val result = getFollowingRedirects(
+                    url = url,
+                    etag = etag,
+                    lastModified = lastModified,
+                    closeConnection = attempt > 0,
+                )
+                if (isRetryableStatus(result.code) && attempt < maxRetries) {
+                    sleepBeforeRetry(attempt)
+                    attempt++
+                    continue
+                }
+                return result
+            } catch (e: IOException) {
+                if (!isRetryableException(e) || attempt >= maxRetries) throw e
+                sleepBeforeRetry(attempt)
+                attempt++
+            }
+        }
+    }
+
+    private fun getFollowingRedirects(
+        url: String,
+        etag: String?,
+        lastModified: String?,
+        closeConnection: Boolean,
+    ): RssTransport.HttpResult {
         var currentUrl = url
         var redirects = 0
         while (true) {
-            val connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = false
-                requestMethod = "GET"
-                connectTimeout = connectTimeoutMs
-                readTimeout = readTimeoutMs
-                setRequestProperty("User-Agent", userAgent)
-                setRequestProperty("Accept", "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8")
-                if (!etag.isNullOrBlank()) setRequestProperty("If-None-Match", etag)
-                if (!lastModified.isNullOrBlank()) setRequestProperty("If-Modified-Since", lastModified)
-            }
+            var connection: HttpURLConnection? = null
             try {
+                connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    requestMethod = "GET"
+                    connectTimeout = connectTimeoutMs
+                    readTimeout = readTimeoutMs
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    setRequestProperty("Accept", ACCEPT)
+                    setRequestProperty("Accept-Language", ACCEPT_LANGUAGE)
+                    setRequestProperty("Accept-Encoding", "gzip")
+                    // A retry must not reuse the stale pooled connection that just
+                    // failed, so ask for a fresh one on every attempt after the first.
+                    if (closeConnection) setRequestProperty("Connection", "close")
+                    if (!etag.isNullOrBlank()) setRequestProperty("If-None-Match", etag)
+                    if (!lastModified.isNullOrBlank()) setRequestProperty("If-Modified-Since", lastModified)
+                }
                 val code = connection.responseCode
                 if (code in 301..308 && code != 304) {
                     val location = connection.getHeaderField("Location")?.trim()
@@ -81,7 +117,15 @@ class HttpRssTransport(
                     )
                 }
                 val body = if (code in 200..299) {
-                    readLimited(connection.inputStream, maxBodyBytes)
+                    val raw = connection.inputStream
+                    // HttpURLConnection on Android does not transparently gunzip
+                    // once Accept-Encoding is set explicitly, so decode it here.
+                    val stream = if (isGzipEncoded(connection.contentEncoding)) {
+                        GZIPInputStream(raw)
+                    } else {
+                        raw
+                    }
+                    readLimited(stream, maxBodyBytes)
                 } else {
                     null
                 }
@@ -93,7 +137,7 @@ class HttpRssTransport(
                     charset = declaredCharset(connection.contentType),
                 )
             } finally {
-                connection.disconnect()
+                connection?.disconnect()
             }
         }
     }
@@ -108,12 +152,43 @@ class HttpRssTransport(
                 if (n <= 0) break
                 total += n
                 if (total > maxBytes) {
-                    throw IOException("Feed exceeds maximum size (${maxBytes / (1024 * 1024)} MB)")
+                    throw FeedTooLargeException("Feed exceeds maximum size (${maxBytes / (1024 * 1024)} MB)")
                 }
                 out.write(buf, 0, n)
             }
         }
         return out.toByteArray()
+    }
+
+    private fun isGzipEncoded(contentEncoding: String?): Boolean {
+        if (contentEncoding.isNullOrBlank()) return false
+        return contentEncoding.split(',').any { token ->
+            val value = token.trim().lowercase()
+            value == "gzip" || value == "x-gzip"
+        }
+    }
+
+    private fun isRetryableStatus(code: Int): Boolean =
+        code == HttpURLConnection.HTTP_CLIENT_TIMEOUT ||
+            code == 425 ||
+            code == 429 ||
+            code == HttpURLConnection.HTTP_INTERNAL_ERROR ||
+            code == HttpURLConnection.HTTP_BAD_GATEWAY ||
+            code == HttpURLConnection.HTTP_UNAVAILABLE ||
+            code == HttpURLConnection.HTTP_GATEWAY_TIMEOUT
+
+    private fun isRetryableException(e: IOException): Boolean =
+        e !is FeedTooLargeException && e !is MalformedURLException
+
+    private fun sleepBeforeRetry(attempt: Int) {
+        if (retryBaseDelayMs <= 0) return
+        val delayMs = retryBaseDelayMs shl attempt.coerceAtMost(8)
+        try {
+            Thread.sleep(delayMs)
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IOException("Interrupted during RSS retry", e)
+        }
     }
 
     /** The `charset` parameter of the response `Content-Type`, if the server declared one. */
@@ -127,8 +202,15 @@ class HttpRssTransport(
         return null
     }
 
+    private class FeedTooLargeException(message: String) : IOException(message)
+
     companion object {
+        const val USER_AGENT = "YouTubeReader/1.0 (+https://github.com/SimonWXH/youtube-reader)"
+        const val ACCEPT = "application/atom+xml, application/rss+xml, application/json, text/xml, application/xml, */*"
+        const val ACCEPT_LANGUAGE = "zh-CN,zh;q=0.9,en;q=0.8"
         private const val MAX_REDIRECTS = 5
+        private const val MAX_RETRIES = 2
+        private const val RETRY_BASE_DELAY_MS = 50L
     }
 }
 
