@@ -195,6 +195,8 @@
     <string name="settings_api_key_hint">粘贴密钥</string>
     <string name="settings_api_key_missing">尚未设置密钥</string>
     <string name="settings_api_key_set">密钥已设置</string>
+    <string name="settings_api_key_refreshing">正在刷新视频…</string>
+    <string name="videos_refresh_failed">刷新视频失败，请检查密钥与网络。</string>
     <string name="settings_refresh_interval">刷新间隔</string>
     <string name="refresh_interval_60">1 小时</string>
     <string name="refresh_interval_180">3 小时</string>

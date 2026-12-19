@@ -238,6 +238,15 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 	if s, _ := stub.counts(); s != 1 {
 		t.Fatalf("summary requests after more frames = %d, want the cached 1", s)
 	}
+	originalBox, ok := tt.Find("Most apps do not fail because they are broken.")
+	translatedBox, okTranslated := tt.Find("大多数应用并不是因为坏了才失败。")
+	if !ok || !okTranslated {
+		t.Fatalf("missing paragraph boxes: original=%v translated=%v", ok, okTranslated)
+	}
+	if translatedBox.X < originalBox.X+12 {
+		t.Fatalf("translation text starts at x=%v, original at x=%v; want the accent bar separated by 12 pt",
+			translatedBox.X, originalBox.X)
+	}
 	if err := tt.Click("Translation"); err != nil {
 		t.Fatalf("click Translation mode: %v", err)
 	}

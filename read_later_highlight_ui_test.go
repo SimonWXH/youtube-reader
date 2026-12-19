@@ -105,16 +105,30 @@ func TestReadLaterReaderDrawsOutlineRailAndHighlightSpans(t *testing.T) {
 	if len(outline) != 2 || outline[0].Heading != "Opening Heading" || outline[1].Heading != "Second Section" {
 		t.Fatalf("outline = %+v, want both h1 and h2", outline)
 	}
-	// Highlight spans paint the selected run with a background.
-	fill := ui.Hex("#ffe680")
-	spans := readLaterHighlightSpans("The quick fox", []core.ReadLaterHighlightRange{{Block: 0, Start: 4, End: 9}}, fill)
-	if len(spans) != 3 || spans[0].Text != "The " || spans[1].Text != "quick" || spans[1].Background != fill || spans[2].Text != " fox" {
-		t.Fatalf("spans = %+v", spans)
+	// Highlight runs keep their owner so a painted passage can be clicked off.
+	runs := readLaterHighlightRuns("The quick fox", []core.ReadLaterHighlight{
+		{ID: "hl:1", Ranges: []core.ReadLaterHighlightRange{{Block: 0, Start: 4, End: 9}}},
+	}, 0)
+	if len(runs) != 3 || runs[0].Text != "The " || runs[1].Text != "quick" || runs[1].HighlightID != "hl:1" || runs[2].Text != " fox" {
+		t.Fatalf("runs = %+v", runs)
 	}
 	// The right rail marks the highlight in bright yellow.
 	tokens := mui.NewTokens(ui.LightTheme(), false)
 	if readLaterHighlightMark(tokens) == (ui.Color{}) {
 		t.Fatal("highlight rail mark colour is empty")
+	}
+	// Clicking the highlighted words removes the highlight again.
+	if len(a.ReadLaterHighlightsFor(item.ID)) != 1 {
+		t.Fatalf("highlights before click = %+v", a.ReadLaterHighlightsFor(item.ID))
+	}
+	quick, ok := tt.Find("quick")
+	if !ok {
+		t.Fatalf("highlighted run has no clickable box; texts=%v", tt.Texts())
+	}
+	tt.ClickAt(quick.X+quick.W/2, quick.Y+quick.H/2)
+	tt.Frame()
+	if got := a.ReadLaterHighlightsFor(item.ID); len(got) != 0 {
+		t.Fatalf("clicking a highlighted run left highlights: %+v", got)
 	}
 }
 
@@ -169,9 +183,15 @@ func TestCaptureReadLaterSelectionBuildsRangesAndDismisses(t *testing.T) {
 	if len(w.readLater.pendingRanges) != 0 {
 		t.Fatal("dismissed selection was offered again")
 	}
-	// Clearing the selection resets the dismissal.
+	// Clearing the selection resets the dismissal and removes the pending pill.
+	w.readLater.pendingItem = "item-1"
+	w.readLater.pendingRanges = []core.ReadLaterHighlightRange{{Block: 0, Start: 4, End: 9}}
+	w.readLater.pendingQuote = "quick"
 	w.captureReadLaterSelection("item-1", nil, map[uint64]int{11: 0, 22: 1})
 	if w.readLater.dismissedSelection != "" {
 		t.Fatal("empty selection did not clear dismissal")
+	}
+	if w.readLater.pendingItem != "" || len(w.readLater.pendingRanges) != 0 || w.readLater.pendingQuote != "" {
+		t.Fatalf("empty selection left pending pill state: %+v", w.readLater)
 	}
 }

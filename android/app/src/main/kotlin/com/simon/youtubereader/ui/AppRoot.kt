@@ -84,6 +84,7 @@ import com.simon.youtubereader.data.YouTubeVideoStore
 import com.simon.youtubereader.data.backfillChannel
 import com.simon.youtubereader.data.isQuotaPaused
 import com.simon.youtubereader.data.mergeHistoryVideos
+import com.simon.youtubereader.data.refreshYouTubeChannels
 import com.simon.youtubereader.data.uploadsPlaylistId
 import com.simon.youtubereader.ui.rss.ArticleDetailScreen
 import com.simon.youtubereader.ui.rss.RssScreen
@@ -200,6 +201,7 @@ fun AppRoot(
     var historyByChannel by remember { mutableStateOf<Map<String, ChannelHistoryState>>(emptyMap()) }
     var backfillUi by remember { mutableStateOf<Map<String, ChannelBackfillUi>>(emptyMap()) }
     var streamVideos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var youTubeRefreshing by remember { mutableStateOf(false) }
     var cachedRss by remember { mutableStateOf(RssCacheSnapshot(emptyList(), emptyList())) }
     var rssRefreshing by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -356,6 +358,24 @@ fun AppRoot(
                 reason = result.message
                 status = Status.Error
             }
+        }
+    }
+
+    suspend fun refreshYouTube() {
+        if (youTubeRefreshing) return
+        youTubeRefreshing = true
+        try {
+            val outcome = refreshYouTubeChannels(context.applicationContext)
+            streamVideos = youTubeVideoStore.load()
+            if (outcome.errors.isNotEmpty()) {
+                snackbarHostState.showSnackbar(resources.getString(R.string.videos_refresh_failed))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            snackbarHostState.showSnackbar(resources.getString(R.string.videos_refresh_failed))
+        } finally {
+            youTubeRefreshing = false
         }
     }
 
@@ -770,6 +790,8 @@ fun AppRoot(
                     onRecreate = onRecreate,
                     onOpenCustomizeBottomBar = { showCustomize = true },
                     onBack = { closeSettings() },
+                    youTubeRefreshing = youTubeRefreshing,
+                    onYouTubeApiKeyChanged = { scope.launch { refreshYouTube() } },
                     onAiSettingsChanged = { updated ->
                         val prevHash = AiReadingDefaults.translationPromptHash(aiSettings.translationPrompt)
                         val nextHash = AiReadingDefaults.translationPromptHash(updated.translationPrompt)
@@ -806,7 +828,12 @@ fun AppRoot(
                             detailVideoId = it
                         },
                         onChooseFolder = onPickFolder,
-                        onRefresh = { scope.launch { reload() } },
+                        onRefresh = {
+                            scope.launch {
+                                reload()
+                                refreshYouTube()
+                            }
+                        },
                         onQueryChange = { videoQuery = it },
                         onUnreadOnlyChange = { videoUnreadOnly = it },
                         onClearFilters = { videoQuery = ""; videoUnreadOnly = false },

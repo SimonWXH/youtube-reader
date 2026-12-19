@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -188,22 +189,41 @@ private object ThumbnailCache {
     private val bitmaps = object : android.util.LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
     }
-    private val failed = android.util.LruCache<String, Boolean>(256)
 
     fun get(url: String): android.graphics.Bitmap? = bitmaps.get(url)
-
-    fun isFailed(url: String): Boolean = failed.get(url) == true
 
     fun put(url: String, bitmap: android.graphics.Bitmap) {
         bitmaps.put(url, bitmap)
     }
+}
 
-    fun markFailed(url: String) {
-        failed.put(url, true)
+private fun loadNetworkBitmap(url: String): android.graphics.Bitmap? {
+    val connection = try {
+        (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 4000
+            readTimeout = 4000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "YouTubeReader-Android")
+            setRequestProperty("Accept", "image/*,*/*;q=0.8")
+        }
+    } catch (_: Exception) {
+        return null
+    }
+    return try {
+        if (connection.responseCode !in 200..299) return null
+        connection.inputStream.use { BitmapFactory.decodeStream(it) }
+    } catch (_: Exception) {
+        null
+    } finally {
+        connection.disconnect()
     }
 }
 
-/** Decode a remote image once per URL, shared by thumbnails and channel avatars. */
+/**
+ * Decode a remote image once per shown URL, shared by thumbnails and channel
+ * avatars. A failed attempt is not cached as a permanent verdict: one short
+ * retry covers a transient drop, and a recycled row tries again.
+ */
 @Composable
 internal fun rememberNetworkBitmap(url: String): State<android.graphics.Bitmap?> =
     produceState<android.graphics.Bitmap?>(initialValue = ThumbnailCache.get(url), url) {
@@ -213,30 +233,18 @@ internal fun rememberNetworkBitmap(url: String): State<android.graphics.Bitmap?>
             return@produceState
         }
         value = null
-        if (url.isBlank() || ThumbnailCache.isFailed(url)) return@produceState
+        if (url.isBlank()) return@produceState
         val loaded = withContext(Dispatchers.IO) {
-            val connection = try {
-                (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 4000
-                    setRequestProperty("User-Agent", "YouTubeReader-Android")
-                }
-            } catch (_: Exception) {
-                null
-            } ?: return@withContext null
-            try {
-                if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
-                connection.inputStream.use { BitmapFactory.decodeStream(it) }
-            } catch (_: Exception) {
-                null
-            } finally {
-                connection.disconnect()
+            var result: android.graphics.Bitmap? = null
+            for (attempt in 0 until 2) {
+                result = loadNetworkBitmap(url)
+                if (result != null || attempt == 1) break
+                delay(300)
             }
+            result
         }
         if (loaded != null) {
             ThumbnailCache.put(url, loaded)
-        } else {
-            ThumbnailCache.markFailed(url)
         }
         value = loaded
     }

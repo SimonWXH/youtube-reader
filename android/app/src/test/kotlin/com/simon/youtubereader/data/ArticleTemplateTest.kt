@@ -45,6 +45,7 @@ class ArticleTemplateTest {
         assertTrue(doc.contains("border-inline-start: 3px solid var(--accent)"))
         assertTrue(doc.contains("font-size: 0.9375em"))
         assertTrue(doc.contains("padding: 8px 11px"))
+        assertTrue(doc.contains("padding: 0 10px"))
         assertTrue(doc.contains("prefers-color-scheme: dark"))
     }
 
@@ -166,5 +167,7 @@ class ArticleTemplateTest {
         )
         assertTrue(wide.contains("font-size: 15px"))
         assertTrue(wide.contains("max-width: 48em"))
+        assertTrue(wide.contains("padding: 0 4px"))
+        assertTrue(narrow.contains("padding: 0 20px"))
     }
 }

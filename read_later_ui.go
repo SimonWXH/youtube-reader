@@ -829,11 +829,10 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 							key := "read-later-block:" + item.ID + ":" + strconv.Itoa(i)
 							i := i
 							block := block
-							ranges := readLaterBlockRanges(highlights, i, readLaterBlockText(block))
 							var textID uint64
 							wrapped := w.articleBlockWithTranslation(c, t, key, block, scale, promptHash, func() ui.Element {
 								var el ui.Element
-								el, textID = w.readLaterBlock(c, t, item, block, i, scale, imageWidth, ranges)
+								el, textID = w.readLaterBlock(c, t, item, block, i, scale, imageWidth, highlights)
 								return el
 							})
 							bounds[i] = wrapped.LayoutBounds()
@@ -903,18 +902,31 @@ func (w *Window) readLaterOriginalLink(c *ui.Context, t mui.Tokens, item core.Re
 // scale. It mirrors the RSS reader's blocks so a saved page reads the same as
 // an RSS article. The second return value is the selectable text element's
 // id, which maps a drag selection back to this block's index; an image has
-// none. Highlight ranges paint as span backgrounds over that same text.
-func (w *Window) readLaterBlock(c *ui.Context, t mui.Tokens, item core.ReadLaterItem, block core.ArticleBlock, index int, scale mui.ArticleType, readerWidth float32, ranges []core.ReadLaterHighlightRange) (ui.Element, uint64) {
+// none. Highlighted runs paint their own background and carry a click that
+// removes that highlight.
+func (w *Window) readLaterBlock(c *ui.Context, t mui.Tokens, item core.ReadLaterItem, block core.ArticleBlock, index int, scale mui.ArticleType, readerWidth float32, highlights []core.ReadLaterHighlight) (ui.Element, uint64) {
 	key := "read-later-block:" + item.ID + ":" + strconv.Itoa(index)
 	text := readLaterBlockText(block)
 	fill := readLaterHighlightFill(t)
 	renderText := func(style mui.TextStyle, color ui.Color, href string) (ui.Element, uint64) {
-		if len(ranges) == 0 {
+		runs := readLaterHighlightRuns(text, highlights, index)
+		if len(runs) == 1 && runs[0].HighlightID == "" {
 			el := style.Apply(ui.Text(c, text)).TextColor(color).Key(href).Wrap()
 			return el, el.ID()
 		}
-		el := style.Apply(ui.RichText(c, readLaterHighlightSpans(text, ranges, fill)...)).
-			TextColor(color).Key(href).Wrap()
+		el := style.Apply(ui.RichText(c)).TextColor(color).Key(href).Wrap()
+		el.Children(func() {
+			for _, run := range runs {
+				run := run
+				part := ui.Text(c, run.Text)
+				if run.HighlightID != "" {
+					id := run.HighlightID
+					part.Background(fill).Cursor(ui.CursorPointer).OnClick(func() {
+						w.deleteReadLaterHighlight(c, id)
+					})
+				}
+			}
+		})
 		return el, el.ID()
 	}
 	switch block.Type {

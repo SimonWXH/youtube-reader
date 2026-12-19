@@ -268,7 +268,8 @@ func (w *Window) articleBlockWithTranslation(c *ui.Context, t mui.Tokens, key st
 	// Build the translation row directly with its text child: mygo lays out
 	// children in the closure, so the text is created there.
 	makeTranslated := func() ui.Element {
-		row := ui.Row(c.Key(key + ":ai-translation")).FillWidth().Gap(mui.Space(2)).AlignItems(ui.Start).Unselectable()
+		row := ui.Row(c.Key(key+":ai-translation")).FillWidth().
+			Padding(0, 0, 0, mui.Space(3)).AlignItems(ui.Start).Unselectable()
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Fill(ui.Rect{X: r.X, Y: r.Y + 3, W: 2, H: max(r.H-6, 0)}, t.Accent, 1)
 		})

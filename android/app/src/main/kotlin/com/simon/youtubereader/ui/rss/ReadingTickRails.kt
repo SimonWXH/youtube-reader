@@ -8,8 +8,8 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -62,8 +63,17 @@ data class HighlightTick(
     val quote: String,
 )
 
+/** A resolved right-rail touch target: a highlight when nearby, otherwise a scroll fraction. */
+data class RightRailTarget(
+    val key: String,
+    val fraction: Float,
+    val highlight: HighlightTick?,
+    val label: String,
+)
+
 internal object ReadingTickMath {
     const val DEFAULT_TICK_COUNT = 9
+    const val RAIL_TRACK_INSET_FRACTION = 0.06f
 
     fun activeTickIndex(fraction: Float, count: Int): Int {
         if (count <= 1) return 0
@@ -91,14 +101,76 @@ internal object ReadingTickMath {
         val best = highlights.minByOrNull { abs(it.fraction - fraction) } ?: return null
         return if (abs(best.fraction - fraction) <= tolerance) best else null
     }
+
+    fun activeOutlineIndex(outline: List<OutlineTick>, fraction: Float): Int {
+        if (outline.isEmpty()) return -1
+        var best = 0
+        for (i in outline.indices) {
+            if (outline[i].fraction <= fraction + 0.02f) best = i
+        }
+        return best
+    }
+
+    fun nearestOutlineIndex(outline: List<OutlineTick>, fraction: Float): Int {
+        if (outline.isEmpty()) return -1
+        var best = 0
+        var bestDelta = abs(outline[0].fraction - fraction)
+        for (i in 1 until outline.size) {
+            val delta = abs(outline[i].fraction - fraction)
+            if (delta < bestDelta) {
+                best = i
+                bestDelta = delta
+            }
+        }
+        return best
+    }
+
+    fun rightTarget(highlightTicks: List<HighlightTick>, fraction: Float): RightRailTarget {
+        val frac = fraction.coerceIn(0f, 1f)
+        val nearest = nearestHighlight(highlightTicks, frac)
+        if (nearest != null) {
+            val pct = (nearest.fraction * 100f).roundToInt()
+            val quote = nearest.quote.trim().replace(Regex("\\s+"), " ")
+            val short = if (quote.length > 14) quote.take(14) + "…" else quote
+            val label = if (short.isBlank()) "$pct%" else "$short · $pct%"
+            return RightRailTarget("hl:${nearest.id}", nearest.fraction, nearest, label)
+        }
+        val pct = (frac * 100f).roundToInt()
+        return RightRailTarget("f:$pct", frac, null, "$pct%")
+    }
+}
+
+internal const val TICK_RAIL_AUTO_HIDE_MS = 1500L
+internal const val TICK_RAIL_TIP_HOLD_MS = 1600L
+
+/**
+ * Visibility of both tick rails: hidden after the article loads, shown while
+ * the reader scrolls or touches a rail, and hidden again after scrolling and
+ * the preview bubble go idle.
+ */
+internal class TickRailVisibility {
+    var visible by mutableStateOf(false)
+        private set
+
+    fun onScrollStarted() {
+        visible = true
+    }
+
+    fun onInteraction() {
+        visible = true
+    }
+
+    fun onIdle() {
+        visible = false
+    }
 }
 
 /**
- * Dual centered tick progress rails with three-state interaction:
- * 1) Hidden with [AnimatedVisibility] while actively scrolling.
- * 2) Settled in an unobtrusive light gray once scrolling stops.
- * 3) Transitions to normal default/accent color when touched or tapped, without
- *    claiming system edge-back gesture exclusion.
+ * Dual centered tick rails: the left rail marks only real outline headings
+ * at their document positions and previews a section name before committing
+ * a jump (drag to preview, release to jump, or tap twice); the right rail is
+ * the fixed progress scale with saved highlights. Both stay hidden by
+ * default, appear while scrolling, and auto-hide after scrolling stops.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -113,28 +185,68 @@ fun BoxScope.ReadingTickRails(
     rightLabel: String,
     modifier: Modifier = Modifier,
 ) {
-    var scrollStoppedVisible by remember { mutableStateOf(true) }
+    val visibility = remember { TickRailVisibility() }
     var touched by remember { mutableStateOf(false) }
-    var touchReleaseTick by remember { mutableIntStateOf(0) }
+    var touchTick by remember { mutableIntStateOf(0) }
     var tipText by remember { mutableStateOf("") }
     var tipOnRight by remember { mutableStateOf(true) }
+    var previewLeftIndex by remember { mutableIntStateOf(-1) }
+    var armedLeftIndex by remember { mutableIntStateOf(-1) }
+    var armedRightKey by remember { mutableStateOf("") }
 
-    LaunchedEffect(isScrolling) {
+    LaunchedEffect(isScrolling, touched) {
         if (isScrolling) {
-            scrollStoppedVisible = false
-            touched = false
-        } else {
-            delay(320L)
-            scrollStoppedVisible = true
+            visibility.onScrollStarted()
+        } else if (touched) {
+            visibility.onInteraction()
+        } else if (visibility.visible) {
+            delay(TICK_RAIL_AUTO_HIDE_MS)
+            visibility.onIdle()
+            tipText = ""
+            previewLeftIndex = -1
+            armedLeftIndex = -1
+            armedRightKey = ""
         }
     }
 
-    LaunchedEffect(touched, touchReleaseTick) {
+    LaunchedEffect(touched, touchTick) {
         if (touched) {
-            delay(1600L)
+            delay(TICK_RAIL_TIP_HOLD_MS)
             touched = false
             tipText = ""
+            previewLeftIndex = -1
+            armedLeftIndex = -1
+            armedRightKey = ""
         }
+    }
+
+    fun markTouched(onRight: Boolean) {
+        touched = true
+        touchTick++
+        tipOnRight = onRight
+        visibility.onInteraction()
+    }
+
+    fun previewLeft(idx: Int, height: Float) {
+        val tick = outlineTicks.getOrNull(idx) ?: return
+        previewLeftIndex = idx
+        markTouched(false)
+        tipText = tick.label.ifBlank { "${(tick.fraction * 100f).roundToInt()}%" }
+    }
+
+    fun jumpLeft(idx: Int) {
+        val tick = outlineTicks.getOrNull(idx) ?: return
+        if (tick.block >= 0) onJumpToBlock(tick.block, null) else onJumpToFraction(tick.fraction)
+    }
+
+    fun previewRight(target: RightRailTarget) {
+        markTouched(true)
+        tipText = target.label
+    }
+
+    fun commitRight(target: RightRailTarget) {
+        val highlight = target.highlight
+        if (highlight != null) onJumpToBlock(highlight.block, highlight.id) else onJumpToFraction(target.fraction)
     }
 
     val dark = isSystemInDarkTheme()
@@ -168,160 +280,153 @@ fun BoxScope.ReadingTickRails(
         label = "tick-highlight-color",
     )
 
-    val visible = !isScrolling && scrollStoppedVisible
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
-
-    val leftCount = if (outlineTicks.isNotEmpty()) {
-        outlineTicks.size.coerceIn(3, 15)
-    } else {
-        ReadingTickMath.DEFAULT_TICK_COUNT
-    }
-    val activeOutlineIndex = if (outlineTicks.isNotEmpty()) {
-        var best = 0
-        for (i in outlineTicks.indices) {
-            if (outlineTicks[i].fraction <= scrollFraction + 0.02f) best = i
-        }
-        ((best.toFloat() / (outlineTicks.size - 1).coerceAtLeast(1)) * (leftCount - 1))
-            .roundToInt().coerceIn(0, leftCount - 1)
-    } else {
-        ReadingTickMath.activeTickIndex(scrollFraction, leftCount)
-    }
+    val activeOutlineIndex = ReadingTickMath.activeOutlineIndex(outlineTicks, scrollFraction)
     val rightCount = ReadingTickMath.DEFAULT_TICK_COUNT
     val activeRightIndex = ReadingTickMath.activeTickIndex(scrollFraction, rightCount)
 
-    fun handleLeftInteraction(y: Float, height: Float) {
-        touched = true
-        touchReleaseTick++
-        tipOnRight = false
-        val inset = height * 0.06f
-        if (outlineTicks.isNotEmpty()) {
-            val tickIdx = ReadingTickMath.tickIndexForY(y, height, inset, leftCount)
-            val outlineIdx = if (leftCount <= 1) 0 else {
-                ((tickIdx.toFloat() / (leftCount - 1)) * (outlineTicks.size - 1))
-                    .roundToInt().coerceIn(0, outlineTicks.lastIndex)
-            }
-            val entry = outlineTicks[outlineIdx]
-            tipText = entry.label
-            if (entry.block >= 0) {
-                onJumpToBlock(entry.block, null)
-            } else {
-                onJumpToFraction(entry.fraction)
-            }
-        } else {
-            val frac = ReadingTickMath.fractionForY(y, height, inset)
-            tipText = "${(frac * 100f).roundToInt()}%"
-            onJumpToFraction(frac)
-        }
-    }
-
-    fun handleRightInteraction(y: Float, height: Float) {
-        touched = true
-        touchReleaseTick++
-        tipOnRight = true
-        val inset = height * 0.06f
-        val frac = ReadingTickMath.fractionForY(y, height, inset)
-        val nearestHl = ReadingTickMath.nearestHighlight(highlightTicks, frac)
-        if (nearestHl != null) {
-            val pct = (nearestHl.fraction * 100f).roundToInt()
-            tipText = "${nearestHl.quote.take(14)}${if (nearestHl.quote.length > 14) "…" else ""} · $pct%"
-            onJumpToBlock(nearestHl.block, nearestHl.id)
-        } else {
-            tipText = "${(frac * 100f).roundToInt()}%"
-            onJumpToFraction(frac)
-        }
-    }
-
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(effects) + scaleIn(initialScale = 0.94f),
-        exit = fadeOut(effects) + scaleOut(targetScale = 0.94f),
-        modifier = modifier
-            .align(Alignment.CenterStart)
-            .padding(start = 6.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .width(24.dp)
-                .height(196.dp)
-                .semantics { contentDescription = leftLabel }
-                .pointerInput(outlineTicks, leftCount) {
-                    detectTapGestures(
-                        onPress = { offset ->
-                            handleLeftInteraction(offset.y, size.height.toFloat())
-                            tryAwaitRelease()
-                            touchReleaseTick++
-                        },
-                    )
-                }
-                .pointerInput(outlineTicks, leftCount) {
-                    detectVerticalDragGestures(
-                        onDragStart = { offset -> handleLeftInteraction(offset.y, size.height.toFloat()) },
-                        onVerticalDrag = { change, _ ->
-                            handleLeftInteraction(change.position.y, size.height.toFloat())
-                        },
-                        onDragEnd = { touchReleaseTick++ },
-                    )
-                },
+    if (outlineTicks.isNotEmpty()) {
+        AnimatedVisibility(
+            visible = visibility.visible,
+            enter = fadeIn(effects) + scaleIn(initialScale = 0.94f),
+            exit = fadeOut(effects) + scaleOut(targetScale = 0.94f),
+            modifier = modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 8.dp),
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val inset = size.height * 0.06f
-                val trackH = (size.height - 2f * inset).coerceAtLeast(1f)
-                val step = if (leftCount > 1) trackH / (leftCount - 1) else 0f
-                for (i in 0 until leftCount) {
-                    val isCurrent = i == activeOutlineIndex
-                    val w = if (isCurrent) 15.dp.toPx() else 8.dp.toPx()
-                    val h = if (isCurrent) 3.dp.toPx() else 2.dp.toPx()
-                    val y = inset + i * step - h / 2f
-                    drawRoundRect(
-                        color = if (isCurrent) activeTickColor else regularTickColor,
-                        topLeft = Offset(0f, y),
-                        size = Size(w, h),
-                        cornerRadius = CornerRadius(h / 2f, h / 2f),
-                    )
+            Box(
+                modifier = Modifier
+                    .width(28.dp)
+                    .height(196.dp)
+                    .semantics { contentDescription = leftLabel }
+                    .pointerInput(outlineTicks) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val height = size.height.toFloat()
+                            fun indexAt(y: Float): Int {
+                                val frac = ReadingTickMath.fractionForY(
+                                    y, height, height * ReadingTickMath.RAIL_TRACK_INSET_FRACTION,
+                                )
+                                return ReadingTickMath.nearestOutlineIndex(outlineTicks, frac)
+                            }
+                            fun updatePreview(y: Float) {
+                                previewLeft(indexAt(y), height)
+                            }
+                            updatePreview(down.position.y)
+                            var dragged = false
+                            var lastY = down.position.y
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.positionChanged()) {
+                                    lastY = change.position.y
+                                    if (!dragged && abs(lastY - down.position.y) > viewConfiguration.touchSlop) {
+                                        dragged = true
+                                        armedLeftIndex = -1
+                                    }
+                                    updatePreview(lastY)
+                                    if (dragged) change.consume()
+                                }
+                                if (!change.pressed) {
+                                    val idx = indexAt(lastY)
+                                    if (idx >= 0) {
+                                        if (dragged) {
+                                            jumpLeft(idx)
+                                        } else if (armedLeftIndex == idx) {
+                                            jumpLeft(idx)
+                                            armedLeftIndex = -1
+                                        } else {
+                                            armedLeftIndex = idx
+                                        }
+                                    }
+                                    break
+                                }
+                            }
+                        }
+                    },
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val inset = size.height * ReadingTickMath.RAIL_TRACK_INSET_FRACTION
+                    val trackH = (size.height - 2f * inset).coerceAtLeast(1f)
+                    outlineTicks.forEachIndexed { i, tick ->
+                        val lit = i == activeOutlineIndex || (touched && !tipOnRight && i == previewLeftIndex)
+                        val w = if (lit) 16.dp.toPx() else 9.dp.toPx()
+                        val h = if (lit) 3.dp.toPx() else 2.dp.toPx()
+                        val y = (inset + tick.fraction.coerceIn(0f, 1f) * trackH - h / 2f)
+                            .coerceIn(0f, size.height - h)
+                        drawRoundRect(
+                            color = if (lit) activeTickColor else regularTickColor,
+                            topLeft = Offset(0f, y),
+                            size = Size(w, h),
+                            cornerRadius = CornerRadius(h / 2f, h / 2f),
+                        )
+                    }
                 }
             }
         }
     }
 
     AnimatedVisibility(
-        visible = visible,
+        visible = visibility.visible,
         enter = fadeIn(effects) + scaleIn(initialScale = 0.94f),
         exit = fadeOut(effects) + scaleOut(targetScale = 0.94f),
         modifier = modifier
             .align(Alignment.CenterEnd)
-            .padding(end = 6.dp),
+            .padding(end = 8.dp),
     ) {
         Box(
             modifier = Modifier
-                .width(24.dp)
+                .width(28.dp)
                 .height(196.dp)
                 .semantics { contentDescription = rightLabel }
                 .pointerInput(highlightTicks) {
-                    detectTapGestures(
-                        onPress = { offset ->
-                            handleRightInteraction(offset.y, size.height.toFloat())
-                            tryAwaitRelease()
-                            touchReleaseTick++
-                        },
-                    )
-                }
-                .pointerInput(highlightTicks) {
-                    detectVerticalDragGestures(
-                        onDragStart = { offset -> handleRightInteraction(offset.y, size.height.toFloat()) },
-                        onVerticalDrag = { change, _ ->
-                            handleRightInteraction(change.position.y, size.height.toFloat())
-                        },
-                        onDragEnd = { touchReleaseTick++ },
-                    )
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val height = size.height.toFloat()
+                        fun targetAt(y: Float): RightRailTarget {
+                            val frac = ReadingTickMath.fractionForY(
+                                y, height, height * ReadingTickMath.RAIL_TRACK_INSET_FRACTION,
+                            )
+                            return ReadingTickMath.rightTarget(highlightTicks, frac)
+                        }
+                        previewRight(targetAt(down.position.y))
+                        var dragged = false
+                        var lastY = down.position.y
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.positionChanged()) {
+                                lastY = change.position.y
+                                if (!dragged && abs(lastY - down.position.y) > viewConfiguration.touchSlop) {
+                                    dragged = true
+                                    armedRightKey = ""
+                                }
+                                previewRight(targetAt(lastY))
+                                if (dragged) change.consume()
+                            }
+                            if (!change.pressed) {
+                                val target = targetAt(lastY)
+                                if (dragged) {
+                                    commitRight(target)
+                                } else if (armedRightKey == target.key) {
+                                    commitRight(target)
+                                    armedRightKey = ""
+                                } else {
+                                    armedRightKey = target.key
+                                }
+                                break
+                            }
+                        }
+                    }
                 },
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val inset = size.height * 0.06f
+                val inset = size.height * ReadingTickMath.RAIL_TRACK_INSET_FRACTION
                 val trackH = (size.height - 2f * inset).coerceAtLeast(1f)
                 val step = if (rightCount > 1) trackH / (rightCount - 1) else 0f
                 for (i in 0 until rightCount) {
                     val isCurrent = i == activeRightIndex
-                    val w = if (isCurrent) 15.dp.toPx() else 8.dp.toPx()
+                    val w = if (isCurrent) 14.dp.toPx() else 7.dp.toPx()
                     val h = if (isCurrent) 3.dp.toPx() else 2.dp.toPx()
                     val y = inset + i * step - h / 2f
                     drawRoundRect(
@@ -348,7 +453,7 @@ fun BoxScope.ReadingTickRails(
     }
 
     AnimatedVisibility(
-        visible = visible && touched && tipText.isNotBlank(),
+        visible = visibility.visible && touched && tipText.isNotBlank(),
         enter = fadeIn(effects),
         exit = fadeOut(effects),
         modifier = Modifier

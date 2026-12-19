@@ -195,6 +195,8 @@
     <string name="settings_api_key_hint">Paste your API key</string>
     <string name="settings_api_key_set">API key set</string>
     <string name="settings_api_key_missing">No API key set</string>
+    <string name="settings_api_key_refreshing">Refreshing videos…</string>
+    <string name="videos_refresh_failed">Could not refresh videos. Check the API key and connection.</string>
     <string name="settings_refresh_interval">Refresh interval</string>
     <string name="refresh_interval_60">1 hour</string>
     <string name="refresh_interval_180">3 hours</string>
