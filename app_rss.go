@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/simon/youtube-reader/core"
@@ -673,7 +674,10 @@ func (a *App) FetchRSSFeed(ctx context.Context, feedID string) (*core.FetchFeedR
 		return nil, fmt.Errorf("feed %q not found", feedID)
 	}
 
-	fetcher := core.NewRSSFetcher(a.Store)
+	fetcher := core.NewRSSFetcher(a.Store,
+		core.WithCoverFetch(true),
+		core.WithCoverHTTPClient(a.rssArticleClient()),
+	)
 	return fetcher.FetchFeed(ctx, *feed)
 }
 
@@ -682,8 +686,57 @@ func (a *App) FetchAllRSSFeeds(ctx context.Context, force bool) ([]core.FetchFee
 	if a.Store == nil {
 		return nil, errors.New("store not initialized")
 	}
-	fetcher := core.NewRSSFetcher(a.Store)
+	fetcher := core.NewRSSFetcher(a.Store,
+		core.WithCoverFetch(true),
+		core.WithCoverHTTPClient(a.rssArticleClient()),
+	)
 	return fetcher.FetchAllFeeds(ctx, force)
+}
+
+// rssCoverBackfillStarted keeps the old-library cover backfill to one run per
+// App, so later subscription publishes neither repeat it nor spawn extra
+// workers.
+var rssCoverBackfillStarted sync.Map
+
+// StartRSSCoverBackfill queues the one-time old-library backfill off the main
+// thread. Articles saved before covers were fetched have an empty hero_image
+// and cover_checked at zero, which is exactly the queue BackfillRSSCovers
+// drains in bounded batches; a second launch resumes any article the first
+// could not reach or fetch.
+func (a *App) StartRSSCoverBackfill() {
+	if a == nil || a.Store == nil {
+		return
+	}
+	if _, loaded := rssCoverBackfillStarted.LoadOrStore(a, struct{}{}); loaded {
+		return
+	}
+	go func() {
+		_ = a.BackfillRSSCovers(context.Background())
+	}()
+}
+
+// BackfillRSSCovers checks every stored article that has no cover yet and has
+// not been checked, feed by feed, in batches of at most 20 articles with 4
+// concurrent page reads. A transient failure stays unchecked for a later
+// launch or refresh.
+func (a *App) BackfillRSSCovers(ctx context.Context) error {
+	if a.Store == nil {
+		return errors.New("store not initialized")
+	}
+	feeds, err := a.Store.ListRSSFeeds(ctx, false)
+	if err != nil {
+		return err
+	}
+	client := a.rssArticleClient()
+	for _, feed := range feeds {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if _, err := core.BackfillRSSCovers(ctx, a.Store, feed, core.RSSCoverOptions{Client: client}); err != nil {
+			log.Printf("rss cover backfill for %s: %v", feed.ID, err)
+		}
+	}
+	return nil
 }
 
 var sharedRSSHTTPClient = &http.Client{Timeout: core.DefaultRSSTimeout}
@@ -1122,6 +1175,9 @@ func (a *App) publishRSSSubscriptions() (bool, error) {
 // without waiting for the next save. A file that already carries this device's
 // list is left alone.
 func (a *App) PublishRSSSubscriptions() error {
+	// The launch that publishes the subscription list is also the moment the
+	// old library's cover-less articles are queued once for their backfill.
+	a.StartRSSCoverBackfill()
 	changed, err := a.publishRSSSubscriptions()
 	if err != nil || !changed {
 		return err

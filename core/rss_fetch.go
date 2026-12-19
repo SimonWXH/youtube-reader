@@ -94,6 +94,45 @@ func WithExtractFullText(extract bool) RSSFetcherOption {
 	}
 }
 
+// WithCoverFetch enables or disables fetching article covers from article
+// pages after a refresh saves articles. It is opt-in so tests and callers that
+// only parse a feed stay off the network beyond the feed itself.
+func WithCoverFetch(enabled bool) RSSFetcherOption {
+	return func(f *RSSFetcher) {
+		f.coverFetch = enabled
+	}
+}
+
+// WithCoverHTTPClient sets the HTTP client used for cover page and homepage
+// requests.
+func WithCoverHTTPClient(client *http.Client) RSSFetcherOption {
+	return func(f *RSSFetcher) {
+		if client != nil {
+			f.coverClient = client
+		}
+	}
+}
+
+// WithCoverMaxPerFeed sets how many cover-less articles one refresh checks for
+// a single feed.
+func WithCoverMaxPerFeed(n int) RSSFetcherOption {
+	return func(f *RSSFetcher) {
+		if n > 0 {
+			f.coverMaxPerFeed = n
+		}
+	}
+}
+
+// WithCoverConcurrency sets how many article pages are read at once while
+// fetching covers.
+func WithCoverConcurrency(c int) RSSFetcherOption {
+	return func(f *RSSFetcher) {
+		if c > 0 {
+			f.coverConcurrency = c
+		}
+	}
+}
+
 // WithRetention configures retention cleanup thresholds.
 func WithRetention(maxArticles int, maxAge time.Duration) RSSFetcherOption {
 	return func(f *RSSFetcher) {
@@ -118,6 +157,10 @@ type RSSFetcher struct {
 	extractFullText      bool
 	retentionMaxArticles int
 	retentionMaxAge      time.Duration
+	coverFetch           bool
+	coverClient          *http.Client
+	coverMaxPerFeed      int
+	coverConcurrency     int
 }
 
 var defaultRSSHTTPClient = &http.Client{Timeout: DefaultRSSTimeout}
@@ -134,6 +177,9 @@ func NewRSSFetcher(store *Store, opts ...RSSFetcherOption) *RSSFetcher {
 		extractFullText:      false,
 		retentionMaxArticles: DefaultRSSRetentionMaxArticles,
 		retentionMaxAge:      DefaultRSSRetentionMaxAge,
+		coverFetch:           false,
+		coverMaxPerFeed:      DefaultRSSCoverMaxPerFeed,
+		coverConcurrency:     DefaultRSSCoverConcurrency,
 	}
 	for _, opt := range opts {
 		opt(f)
@@ -409,6 +455,16 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 		return res, err
 	}
 	res.ItemsSaved = len(articles)
+
+	// Articles whose feed carried no image get one check of their page after
+	// the feed's articles are safely stored.
+	if f.coverFetch && len(articles) > 0 {
+		_, _ = FillRSSCovers(ctx, f.store, feed, RSSCoverOptions{
+			Client:      f.coverClient,
+			MaxPerFeed:  f.coverMaxPerFeed,
+			Concurrency: f.coverConcurrency,
+		})
+	}
 
 	// Clean up old read articles according to retention limits
 	_, _ = f.store.CleanOldRSSArticles(ctx, feed.ID, f.retentionMaxArticles, f.retentionMaxAge, time.Now())
