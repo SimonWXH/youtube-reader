@@ -26,6 +26,13 @@ func TestImageTransportResolvesRefererByHost(t *testing.T) {
 		want string
 	}{
 		{"the article's own picture", sspaiPicture, "https://sspai.com/"},
+		{"sspai static favicon host", "https://cdn-static.sspai.com/favicon/sspai.ico", "https://sspai.com/"},
+		{"sspai cdn host", "https://cdn.sspai.com/2026/a.png", "https://sspai.com/"},
+		{"landian image cdn", "https://img.lancdn.com/landian/2026/12/156157.avif", "https://www.landian.news/"},
+		{"landian static cdn", "https://static.lancdn.com/landian/v4.0.1/images/favicon.png", "https://www.landian.news/"},
+		{"tw93 image cdn", "https://cdn.tw93.fun/notes/1.jpg", "https://weekly.tw93.fun/"},
+		{"tw93 fliggy cdn", "https://cdn.fliggy.com/cb98c3f6.jpg", "https://weekly.tw93.fun/"},
+		{"wechat article image", "https://mmbiz.qpic.cn/mmbiz_png/abc/0", "https://mp.weixin.qq.com/"},
 		{"host casing", "https://CDNFILE.SSPAI.COM/a.jpeg", "https://sspai.com/"},
 		{"an explicit port", "https://cdnfile.sspai.com:443/a.jpeg", "https://sspai.com/"},
 		{"plain http", "http://cdnfile.sspai.com/a.jpeg", "https://sspai.com/"},

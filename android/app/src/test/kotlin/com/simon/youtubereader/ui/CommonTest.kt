@@ -32,4 +32,14 @@ class CommonTest {
         assertEquals("12:34", formatDuration("12:34"))
         assertEquals("", formatDuration(""))
     }
+
+    @Test
+    fun resolvesImageReferersForGuardedHosts() {
+        assertEquals("https://sspai.com/", refererForImageUrl("https://cdnfile.sspai.com/a.jpg"))
+        assertEquals("https://www.landian.news/", refererForImageUrl("https://img.lancdn.com/landian/2026/12/156157.avif"))
+        assertEquals("https://weekly.tw93.fun/", refererForImageUrl("https://cdn.tw93.fun/notes/1.jpg"))
+        assertEquals("https://weekly.tw93.fun/", refererForImageUrl("https://cdn.fliggy.com/cb98c3f6.jpg"))
+        assertEquals("https://mp.weixin.qq.com/", refererForImageUrl("https://mmbiz.qpic.cn/mmbiz_png/abc/0"))
+        assertEquals(null, refererForImageUrl("https://images.unsplash.com/photo.jpg"))
+    }
 }

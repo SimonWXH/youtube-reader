@@ -197,14 +197,37 @@ private object ThumbnailCache {
     }
 }
 
+private val IMAGE_REFERERS = mapOf(
+    "cdnfile.sspai.com" to "https://sspai.com/",
+    "cdn.sspai.com" to "https://sspai.com/",
+    "cdn-static.sspai.com" to "https://sspai.com/",
+    "img.lancdn.com" to "https://www.landian.news/",
+    "static.lancdn.com" to "https://www.landian.news/",
+    "cdn.tw93.fun" to "https://weekly.tw93.fun/",
+    "cdn.fliggy.com" to "https://weekly.tw93.fun/",
+    "mmbiz.qpic.cn" to "https://mp.weixin.qq.com/",
+    "mmbiz.qlogo.cn" to "https://mp.weixin.qq.com/",
+)
+
+internal fun refererForImageUrl(rawUrl: String): String? = try {
+    val host = URL(rawUrl).host?.lowercase().orEmpty()
+    IMAGE_REFERERS[host]
+} catch (_: Exception) {
+    null
+}
+
 private fun loadNetworkBitmap(url: String): android.graphics.Bitmap? {
     val connection = try {
         (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 4000
-            readTimeout = 4000
+            connectTimeout = 6000
+            readTimeout = 8000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "YouTubeReader-Android")
-            setRequestProperty("Accept", "image/*,*/*;q=0.8")
+            setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            )
+            setRequestProperty("Accept", "image/webp,image/png,image/jpeg,image/gif,image/*,*/*;q=0.8")
+            refererForImageUrl(url)?.let { setRequestProperty("Referer", it) }
         }
     } catch (_: Exception) {
         return null

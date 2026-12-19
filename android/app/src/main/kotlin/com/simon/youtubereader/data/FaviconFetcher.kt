@@ -79,7 +79,8 @@ class HttpFaviconTransport(
 
     companion object {
         private const val MAX_REDIRECTS = 4
-        private const val USER_AGENT = "YouTubeReader-Android (Favicon)"
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }
 }
 
@@ -93,10 +94,21 @@ class HttpFaviconTransport(
 class FaviconFetcher(
     private val transport: FaviconTransport = HttpFaviconTransport(),
 ) {
-    suspend fun discoverFaviconUrl(feedUrl: String, siteUrl: String): String = withContext(Dispatchers.IO) {
+    suspend fun discoverFaviconUrl(feedUrl: String, siteUrl: String, feedImageUrl: String = ""): String =
+        withContext(Dispatchers.IO) {
+            val direct = discoverDirectFaviconUrl(feedUrl, siteUrl)
+            if (direct.isNotEmpty()) return@withContext direct
+            val cleanFeedImage = feedImageUrl.trim()
+            if (isHttpUrl(cleanFeedImage)) return@withContext cleanFeedImage
+            discoverFallbackFaviconUrl(siteUrl.ifBlank { feedUrl })
+        }
+
+    internal fun discoverDirectFaviconUrl(feedUrl: String, siteUrl: String): String {
         val pageUrl = originPage(feedUrl, siteUrl)
-        if (pageUrl.isEmpty()) return@withContext ""
+        if (pageUrl.isEmpty()) return ""
         var baseUrl = pageUrl
+        var htmlCandidates = emptyList<String>()
+        var ogFallback = ""
         try {
             val res = transport.get(
                 url = pageUrl,
@@ -107,22 +119,49 @@ class FaviconFetcher(
             val ctype = res.contentType?.lowercase().orEmpty()
             if (res.code in 200..299 && (ctype.isEmpty() || ctype.contains("html"))) {
                 val html = res.body.toString(Charsets.UTF_8)
-                val found = faviconFromHtml(html, baseUrl)
-                if (found.isNotEmpty()) return@withContext found
+                htmlCandidates = faviconCandidatesFromHtml(html, baseUrl)
+                ogFallback = metaImageFromHtml(html, baseUrl)
             }
         } catch (_: Exception) {
-            // Fall through to root /favicon.ico probe.
+            // Fall through to root path probes.
         }
 
-        val root = rootUrl(baseUrl) ?: rootUrl(pageUrl) ?: return@withContext ""
-        val candidate = "$root/favicon.ico"
-        return@withContext if (isUsableImage(candidate)) candidate else ""
+        val seen = HashSet<String>()
+        for (candidate in htmlCandidates) {
+            if (seen.add(candidate) && isUsableImage(candidate)) return candidate
+        }
+
+        val root = rootUrl(baseUrl) ?: rootUrl(pageUrl)
+        if (root != null) {
+            for (path in ROOT_ICON_CANDIDATES) {
+                val candidate = "$root$path"
+                if (seen.add(candidate) && isUsableImage(candidate)) return candidate
+            }
+        }
+        if (ogFallback.isNotEmpty() && seen.add(ogFallback) && isUsableImage(ogFallback)) {
+            return ogFallback
+        }
+        return ""
+    }
+
+    internal fun discoverFallbackFaviconUrl(pageUrl: String): String {
+        val host = fallbackHost(pageUrl)
+        if (host.isEmpty()) return ""
+        val encodedPath = java.net.URLEncoder.encode(host, "UTF-8").replace("+", "%20")
+        val candidates = listOf(
+            "https://icons.duckduckgo.com/ip3/$encodedPath.ico",
+            "https://www.google.com/s2/favicons?domain=$encodedPath&sz=128",
+        )
+        for (candidate in candidates) {
+            if (isUsableImage(candidate)) return candidate
+        }
+        return ""
     }
 
     private fun isUsableImage(url: String): Boolean = try {
         val res = transport.get(
             url = url,
-            accept = "image/avif,image/webp,image/png,image/svg+xml,image/*,*/*;q=0.5",
+            accept = "image/webp,image/png,image/jpeg,image/svg+xml,image/*,*/*;q=0.5",
             maxBytes = 512,
         )
         res.code in 200..299 && looksLikeImage(res.body, res.contentType)
@@ -132,6 +171,31 @@ class FaviconFetcher(
 
     companion object {
         private const val PAGE_MAX_BYTES = 512 * 1024
+        private val ROOT_ICON_CANDIDATES = listOf(
+            "/apple-touch-icon.png",
+            "/apple-touch-icon-precomposed.png",
+            "/favicon.png",
+            "/favicon.svg",
+            "/favicon.ico",
+        )
+
+        internal fun fallbackHost(rawUrl: String): String {
+            return try {
+                val uri = URI(rawUrl.trim())
+                val scheme = uri.scheme?.lowercase() ?: return ""
+                if (scheme != "http" && scheme != "https") return ""
+                val host = uri.host?.lowercase()?.trim().orEmpty()
+                if (host.isEmpty() || host == "localhost" || host.endsWith(".local") || !host.contains('.')) {
+                    return ""
+                }
+                if (host.contains(':') || Regex("""^\d+\.\d+\.\d+\.\d+$""").matches(host)) {
+                    return ""
+                }
+                host
+            } catch (_: Exception) {
+                ""
+            }
+        }
 
         internal fun originPage(feedUrl: String, siteUrl: String): String {
             val site = siteUrl.trim()
@@ -153,11 +217,14 @@ class FaviconFetcher(
             }
         }
 
-        internal fun faviconFromHtml(html: String, baseUrl: String): String {
-            if (html.isBlank()) return ""
+        internal fun faviconFromHtml(html: String, baseUrl: String): String =
+            faviconCandidatesFromHtml(html, baseUrl).firstOrNull().orEmpty()
+
+        internal fun faviconCandidatesFromHtml(html: String, baseUrl: String): List<String> {
+            if (html.isBlank()) return emptyList()
             val doc = HtmlNode.parse(html)
-            var best = ""
-            var bestScore = 0
+            val scored = mutableListOf<Triple<String, Int, Int>>()
+            var order = 0
             for (link in doc.findAll("link")) {
                 val rel = link.attrs["rel"].orEmpty()
                 val href = link.attrs["href"]?.trim().orEmpty()
@@ -165,15 +232,50 @@ class FaviconFetcher(
                 var score = relScore(rel)
                 if (score == 0) continue
                 link.attrs["sizes"]?.let { score += sizesBonus(it) }
-                if (score > bestScore) {
-                    val resolved = resolveUrl(baseUrl, href)
-                    if (isHttpUrl(resolved)) {
-                        best = resolved
-                        bestScore = score
-                    }
-                }
+                val resolved = resolveUrl(baseUrl, href)
+                if (!isHttpUrl(resolved)) continue
+                score += formatBonus(resolved, link.attrs["type"].orEmpty())
+                scored += Triple(resolved, score, order++)
             }
-            return best
+            return scored
+                .sortedWith(compareByDescending<Triple<String, Int, Int>> { it.second }.thenBy { it.third })
+                .map { it.first }
+                .distinct()
+        }
+
+        internal fun metaImageFromHtml(html: String, baseUrl: String): String {
+            if (html.isBlank()) return ""
+            val doc = HtmlNode.parse(html)
+            val metas = doc.findAll("meta")
+            val targets = listOf(
+                "property" to "og:image",
+                "property" to "og:image:url",
+                "name" to "twitter:image",
+                "name" to "twitter:image:src",
+            )
+            for ((attr, key) in targets) {
+                val hit = metas.firstOrNull { it.attrs[attr]?.equals(key, ignoreCase = true) == true }
+                    ?.attrs?.get("content")?.trim().orEmpty()
+                if (hit.isEmpty()) continue
+                val resolved = resolveUrl(baseUrl, hit)
+                if (isHttpUrl(resolved)) return resolved
+            }
+            return ""
+        }
+
+        private fun formatBonus(resolvedUrl: String, mimeType: String): Int {
+            val mt = mimeType.lowercase()
+            if (mt.contains("svg") || mt.contains("png") || mt.contains("webp")) return 2
+            val path = try {
+                URI(resolvedUrl).path.orEmpty().lowercase()
+            } catch (_: Exception) {
+                resolvedUrl.lowercase()
+            }
+            return when {
+                path.endsWith(".png") || path.endsWith(".svg") || path.endsWith(".webp") ||
+                    path.endsWith(".jpg") || path.endsWith(".jpeg") || path.endsWith(".gif") -> 2
+                else -> 0
+            }
         }
 
         private fun relScore(rel: String): Int {
@@ -183,6 +285,9 @@ class FaviconFetcher(
             }
             for (t in tokens) {
                 if (t == "icon") return 50
+            }
+            for (t in tokens) {
+                if (t == "mask-icon") return 30
             }
             return 0
         }

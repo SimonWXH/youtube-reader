@@ -205,6 +205,12 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 	// 304 NOT MODIFIED: Conditional request hit - ZERO re-parsing, ZERO data written
 	// ==================================================================================
 	if resp.StatusCode == http.StatusNotModified {
+		if feed.AvatarURL == "" {
+			origin := faviconOriginPage(feed.FeedURL, feed.SiteURL)
+			if favicon := DiscoverFaviconURL(ctx, f.client, origin); favicon != "" {
+				feed.AvatarURL = favicon
+			}
+		}
 		feed.FailureCount = 0
 		feed.LastError = ""
 		feed.LastFetchedAt = now
@@ -257,12 +263,14 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 		feedBase = feed.SiteURL
 	}
 	if feed.AvatarURL == "" {
-		if favicon := DiscoverFaviconURL(ctx, f.client, faviconOriginPage(feed.FeedURL, feed.SiteURL)); favicon != "" {
+		origin := faviconOriginPage(feed.FeedURL, feed.SiteURL)
+		if favicon := DiscoverDirectFaviconURL(ctx, f.client, origin); favicon != "" {
 			feed.AvatarURL = favicon
+		} else if parsed.Image != nil && parsed.Image.URL != "" {
+			feed.AvatarURL = resolveAssetURL(feedBase, parsed.Image.URL)
+		} else if fallback := DiscoverFallbackFaviconURL(ctx, f.client, origin); fallback != "" {
+			feed.AvatarURL = fallback
 		}
-	}
-	if feed.AvatarURL == "" && parsed.Image != nil && parsed.Image.URL != "" {
-		feed.AvatarURL = resolveAssetURL(feedBase, parsed.Image.URL)
 	}
 	feed.FailureCount = 0
 	feed.LastError = ""

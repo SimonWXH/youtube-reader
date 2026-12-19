@@ -161,4 +161,35 @@ class ReadLaterModelsTest {
         assertEquals(3, ReadLaterIdentity.estimateWordCount("one two three"))
         assertEquals(0, ReadLaterIdentity.estimateWordCount("   "))
     }
+
+    @Test
+    fun thumbnailUrlRoundTripsAndDefaultsEmptyForLegacyJson() {
+        val article = ArticleItem(
+            id = "art:1",
+            sourceTitle = "SSPAI",
+            title = "Cover post",
+            feedId = "feed:1",
+            link = "https://sspai.com/post/1",
+            author = "Author",
+            publishedAt = "2026-12-19T00:00:00Z",
+            publishedAtMillis = 1000L,
+            summary = "summary",
+            heroImageUrl = "https://cdnfile.sspai.com/cover.jpg",
+        )
+        val item = ReadLaterIdentity.fromRssArticle(article, now = 1000L)!!
+        assertEquals("https://cdnfile.sspai.com/cover.jpg", item.thumbnailUrl)
+        val roundTripped = ReadLaterItem.fromJson(item.id, JSONObject(item.toJson().toString()))!!
+        assertEquals("https://cdnfile.sspai.com/cover.jpg", roundTripped.thumbnailUrl)
+
+        val legacy = JSONObject("""{"id":"later:old","url":"https://example.com/old","title":"Old","source":"manual","createdAt":1,"updatedAt":1}""")
+        val parsedLegacy = ReadLaterItem.fromJson("later:old", legacy)!!
+        assertEquals("", parsedLegacy.thumbnailUrl)
+
+        val csv = ReadLaterImport.parse(
+            "raindrop.csv",
+            "id,title,url,cover,created\n1,Test,https://example.com/rd,https://example.com/cover.png,2026-12-19T00:00:00Z\n",
+            now = 2000L,
+        )!!
+        assertEquals("https://example.com/cover.png", csv.items.single().thumbnailUrl)
+    }
 }

@@ -170,6 +170,9 @@ func TestResolveRSSSourceIncludesSiteFavicon(t *testing.T) {
 		case "/":
 			w.Header().Set("Content-Type", "text/html")
 			_, _ = io.WriteString(w, `<html><head><link rel="shortcut icon" href="/fav.png"></head></html>`)
+		case "/fav.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png1x1)
 		default:
 			http.NotFound(w, r)
 		}
@@ -187,3 +190,150 @@ func TestResolveRSSSourceIncludesSiteFavicon(t *testing.T) {
 		t.Fatalf("unexpected feed URL %q", res.Feed.FeedURL)
 	}
 }
+
+func TestDiscoverFaviconPrefersPNGOverICOAndFallsBackToOGImage(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/tie":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<html><head>
+<link rel="icon" href="/favicon.ico">
+<link rel="icon" type="image/png" href="/favicon.png">
+</head></html>`)
+		case "/favicon.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png1x1)
+		case "/dead":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<html><head>
+<link rel="apple-touch-icon" href="/missing-apple.png">
+<link rel="icon" type="image/png" href="/live-icon.png">
+</head></html>`)
+		case "/live-icon.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png1x1)
+		case "/og":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<html><head><meta property="og:image" content="/cover.png"></head></html>`)
+		case "/cover.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png1x1)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	if got := DiscoverDirectFaviconURL(context.Background(), ts.Client(), ts.URL+"/tie"); got != ts.URL+"/favicon.png" {
+		t.Fatalf("tie = %q, want %q", got, ts.URL+"/favicon.png")
+	}
+	if got := DiscoverDirectFaviconURL(context.Background(), ts.Client(), ts.URL+"/dead"); got != ts.URL+"/live-icon.png" {
+		t.Fatalf("dead declaration = %q, want fallback %q", got, ts.URL+"/live-icon.png")
+	}
+	ogServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/og":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<html><head><meta property="og:image" content="/cover.png"></head></html>`)
+		case "/cover.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png1x1)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ogServer.Close()
+	if got := DiscoverDirectFaviconURL(context.Background(), ogServer.Client(), ogServer.URL+"/og"); got != ogServer.URL+"/cover.png" {
+		t.Fatalf("og = %q, want %q", got, ogServer.URL+"/cover.png")
+	}
+}
+
+func TestDiscoverFaviconProbesMultipleRootPaths(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<html><head></head></html>`)
+		case "/apple-touch-icon.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png1x1)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	if got := DiscoverDirectFaviconURL(context.Background(), ts.Client(), ts.URL+"/"); got != ts.URL+"/apple-touch-icon.png" {
+		t.Fatalf("root multi-probe = %q, want %q", got, ts.URL+"/apple-touch-icon.png")
+	}
+}
+
+func TestDiscoverFallbackFaviconUsesDuckDuckGoAndSkipsLocalHosts(t *testing.T) {
+	if got := DiscoverFallbackFaviconURL(context.Background(), http.DefaultClient, "http://127.0.0.1:8080/"); got != "" {
+		t.Fatalf("loopback fallback = %q, want empty", got)
+	}
+	if got := DiscoverFallbackFaviconURL(context.Background(), http.DefaultClient, "http://localhost:3000/"); got != "" {
+		t.Fatalf("localhost fallback = %q, want empty", got)
+	}
+
+	client := &http.Client{Transport: rtFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() == "https://icons.duckduckgo.com/ip3/example.com.ico" {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"image/png"}},
+				Body:       io.NopCloser(strings.NewReader(string(png1x1))),
+				Request:    req,
+			}, nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusNotFound,
+			Header:     http.Header{},
+			Body:       io.NopCloser(strings.NewReader("")),
+			Request:    req,
+		}, nil
+	})}
+	got := DiscoverFaviconURL(context.Background(), client, "https://example.com/")
+	if want := "https://icons.duckduckgo.com/ip3/example.com.ico"; got != want {
+		t.Fatalf("fallback = %q, want %q", got, want)
+	}
+}
+
+func TestFetchFeedDiscoversFaviconOn304WhenMissing(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/feed.xml":
+			w.WriteHeader(http.StatusNotModified)
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			_, _ = io.WriteString(w, `<html><head><link rel="icon" href="/icon.png"></head></html>`)
+		case "/icon.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png1x1)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	feed := RSSFeed{ID: "feed:304", FeedURL: ts.URL + "/feed.xml", SiteURL: ts.URL + "/", ETag: `"v1"`, UpdatedAt: time.Now().UnixMilli()}
+	if err := store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+	fetcher := NewRSSFetcher(store, WithHTTPClient(ts.Client()), WithExtractFullText(false))
+	res, err := fetcher.FetchFeed(ctx, feed)
+	if err != nil || !res.NotModified {
+		t.Fatalf("FetchFeed 304 = %+v, %v", res, err)
+	}
+	stored, _ := store.GetRSSFeed(ctx, feed.ID)
+	if stored == nil || stored.AvatarURL != ts.URL+"/icon.png" {
+		t.Fatalf("AvatarURL after 304 = %+v, want %s", stored, ts.URL+"/icon.png")
+	}
+}
+
+type rtFunc func(*http.Request) (*http.Response, error)
+
+func (f rtFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

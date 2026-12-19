@@ -10,12 +10,13 @@ import (
 )
 
 const readLaterUpsertSQL = `INSERT INTO read_later_items(
-	id, url, title, source, source_ref, starred, starred_at,
+	id, url, title, thumbnail_url, source, source_ref, starred, starred_at,
 	created_at, updated_at, deleted, deleted_at
-) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT(id) DO UPDATE SET
 	url=excluded.url,
 	title=COALESCE(NULLIF(excluded.title, ''), read_later_items.title),
+	thumbnail_url=COALESCE(NULLIF(excluded.thumbnail_url, ''), read_later_items.thumbnail_url),
 	source=excluded.source,
 	source_ref=COALESCE(NULLIF(excluded.source_ref, ''), read_later_items.source_ref),
 	starred=excluded.starred,
@@ -39,7 +40,7 @@ func readLaterUpsert(item ReadLaterItem) sqlite.Statement {
 		item.UpdatedAt = item.CreatedAt
 	}
 	return sqlite.Statement{SQL: readLaterUpsertSQL, Args: []any{
-		item.ID, item.URL, item.Title, string(item.Source), item.SourceRef,
+		item.ID, item.URL, item.Title, item.ThumbnailURL, string(item.Source), item.SourceRef,
 		boolInt(item.Starred), item.StarredAt,
 		item.CreatedAt, item.UpdatedAt, boolInt(item.Deleted), item.DeletedAt,
 	}}
@@ -75,21 +76,22 @@ func (s *Store) SaveReadLaterItems(ctx context.Context, items []ReadLaterItem) e
 	return err
 }
 
-const readLaterColumns = `id, url, title, source, source_ref, starred, starred_at, created_at, updated_at, deleted, deleted_at`
+const readLaterColumns = `id, url, title, thumbnail_url, source, source_ref, starred, starred_at, created_at, updated_at, deleted, deleted_at`
 
 func rowToReadLaterItem(r []any) ReadLaterItem {
 	var item ReadLaterItem
 	item.ID, _ = r[0].(string)
 	item.URL, _ = r[1].(string)
 	item.Title, _ = r[2].(string)
-	item.Source = ReadLaterSource(stringFromAny(r[3]))
-	item.SourceRef, _ = r[4].(string)
-	item.Starred = intFromAnyBool(r[5])
-	item.StarredAt, _ = int64FromAny(r[6])
-	item.CreatedAt, _ = int64FromAny(r[7])
-	item.UpdatedAt, _ = int64FromAny(r[8])
-	item.Deleted = intFromAnyBool(r[9])
-	item.DeletedAt, _ = int64FromAny(r[10])
+	item.ThumbnailURL, _ = r[3].(string)
+	item.Source = ReadLaterSource(stringFromAny(r[4]))
+	item.SourceRef, _ = r[5].(string)
+	item.Starred = intFromAnyBool(r[6])
+	item.StarredAt, _ = int64FromAny(r[7])
+	item.CreatedAt, _ = int64FromAny(r[8])
+	item.UpdatedAt, _ = int64FromAny(r[9])
+	item.Deleted = intFromAnyBool(r[10])
+	item.DeletedAt, _ = int64FromAny(r[11])
 	return item
 }
 

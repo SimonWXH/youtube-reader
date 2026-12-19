@@ -32,34 +32,36 @@ func IsReadLaterSource(s ReadLaterSource) bool {
 // source (an RSS article may later disappear from its feed). Full page bodies
 // are local-only and loaded on demand; only the metadata below is synchronized.
 type ReadLaterItem struct {
-	ID        string          `json:"id"`                  // "later:" + sha256(canonicalURL)[:16]
-	URL       string          `json:"url"`                 // Canonical URL that identifies the page
-	Title     string          `json:"title"`               // Title shown in the local list
-	Source    ReadLaterSource `json:"source"`              // raindrop, rss or manual
-	SourceRef string          `json:"sourceRef,omitempty"` // Origin's own id: Raindrop link, RSS article id, or empty
-	Starred   bool            `json:"starred"`             // Star / favorite, no read or archive state exists
-	StarredAt int64           `json:"starredAt,omitempty"` // Milliseconds, kept across devices
-	CreatedAt int64           `json:"createdAt"`           // Milliseconds, first save time
-	UpdatedAt int64           `json:"updatedAt"`           // Milliseconds, last metadata change
-	Deleted   bool            `json:"deleted,omitempty"`   // Tombstone, so an older peer cannot revive the item
-	DeletedAt int64           `json:"deletedAt,omitempty"` // Milliseconds
+	ID           string          `json:"id"`                     // "later:" + sha256(canonicalURL)[:16]
+	URL          string          `json:"url"`                    // Canonical URL that identifies the page
+	Title        string          `json:"title"`                  // Title shown in the local list
+	ThumbnailURL string          `json:"thumbnailUrl,omitempty"` // Optional cover/lead image URL shown in lists
+	Source       ReadLaterSource `json:"source"`                 // raindrop, rss or manual
+	SourceRef    string          `json:"sourceRef,omitempty"`    // Origin's own id: Raindrop link, RSS article id, or empty
+	Starred      bool            `json:"starred"`                // Star / favorite, no read or archive state exists
+	StarredAt    int64           `json:"starredAt,omitempty"`    // Milliseconds, kept across devices
+	CreatedAt    int64           `json:"createdAt"`              // Milliseconds, first save time
+	UpdatedAt    int64           `json:"updatedAt"`              // Milliseconds, last metadata change
+	Deleted      bool            `json:"deleted,omitempty"`      // Tombstone, so an older peer cannot revive the item
+	DeletedAt    int64           `json:"deletedAt,omitempty"`    // Milliseconds
 }
 
 // SyncRecord is the row put in the sync file: the metadata a peer needs to
 // show, star or delete the item. No article body or parsed block is ever added.
 func (i ReadLaterItem) SyncRecord() ReadLaterItem {
 	return ReadLaterItem{
-		ID:        i.ID,
-		URL:       i.URL,
-		Title:     i.Title,
-		Source:    i.Source,
-		SourceRef: i.SourceRef,
-		Starred:   i.Starred,
-		StarredAt: i.StarredAt,
-		CreatedAt: i.CreatedAt,
-		UpdatedAt: i.UpdatedAt,
-		Deleted:   i.Deleted,
-		DeletedAt: i.DeletedAt,
+		ID:           i.ID,
+		URL:          i.URL,
+		Title:        i.Title,
+		ThumbnailURL: i.ThumbnailURL,
+		Source:       i.Source,
+		SourceRef:    i.SourceRef,
+		Starred:      i.Starred,
+		StarredAt:    i.StarredAt,
+		CreatedAt:    i.CreatedAt,
+		UpdatedAt:    i.UpdatedAt,
+		Deleted:      i.Deleted,
+		DeletedAt:    i.DeletedAt,
 	}
 }
 

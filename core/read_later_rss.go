@@ -23,7 +23,14 @@ func ReadLaterItemFromRSSArticle(article RSSArticle, now int64) (ReadLaterItem, 
 	if ref == "" && strings.TrimSpace(article.FeedID) != "" {
 		ref = ArticleID(article.FeedID, ArticleDeduplicationKey(article.GUID, article.Link, article.Title))
 	}
-	return NewReadLaterItem(article.Link, article.Title, ReadLaterSourceRSS, ref, now)
+	item, ok := NewReadLaterItem(article.Link, article.Title, ReadLaterSourceRSS, ref, now)
+	if !ok {
+		return ReadLaterItem{}, false
+	}
+	if thumb := strings.TrimSpace(article.HeroImage); thumb != "" && isHTTPURL(thumb) {
+		item.ThumbnailURL = thumb
+	}
+	return item, true
 }
 
 // SendRSSArticleToReadLater saves one stored RSS article as a read-later

@@ -1,8 +1,11 @@
 package core
 
 import (
+	"bytes"
+	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -12,6 +15,13 @@ import (
 // rather than hold the frame forever.
 const DefaultImageTimeout = 15 * time.Second
 
+const avifMaxInputBytes = 20 << 20
+
+// DefaultImageUserAgent identifies image fetches as a standard desktop browser
+// so CDNs that reject Go's default user agent still serve article pictures and
+// favicons.
+const DefaultImageUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
 // imageReferers is the per-source header table a picture's host can require. A
 // CDN that guards against hotlinking refuses a request that arrives without a
 // Referer and serves it to one that names a site: sspai's picture CDN answers
@@ -19,7 +29,15 @@ const DefaultImageTimeout = 15 * time.Second
 // its pictures need a reader to claim sspai's own address. A host that is
 // missing from the table is sent no Referer, as before.
 var imageReferers = map[string]string{
-	"cdnfile.sspai.com": "https://sspai.com/",
+	"cdnfile.sspai.com":    "https://sspai.com/",
+	"cdn.sspai.com":        "https://sspai.com/",
+	"cdn-static.sspai.com": "https://sspai.com/",
+	"img.lancdn.com":       "https://www.landian.news/",
+	"static.lancdn.com":    "https://www.landian.news/",
+	"cdn.tw93.fun":         "https://weekly.tw93.fun/",
+	"cdn.fliggy.com":       "https://weekly.tw93.fun/",
+	"mmbiz.qpic.cn":        "https://mp.weixin.qq.com/",
+	"mmbiz.qlogo.cn":       "https://mp.weixin.qq.com/",
 }
 
 // NewImageClient is the HTTP client the app downloads pictures with: it sends
@@ -50,22 +68,83 @@ type imageTransport struct {
 func (t *imageTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	res, err := t.send(req)
 	if err == nil || !replayable(req) {
-		return res, err
+		return maybeTranscodeAVIF(req, res), err
 	}
-	return t.send(req)
+	res, err = t.send(req)
+	return maybeTranscodeAVIF(req, res), err
 }
 
 // send makes one attempt: the request with its Referer rule applied, or the
 // request as it stands when its host has no rule or it already names a site.
 func (t *imageTransport) send(req *http.Request) (*http.Response, error) {
 	next := req
+	needClone := false
+	referer := ""
 	if req.Header.Get("Referer") == "" {
-		if referer := t.refererFor(req.URL); referer != "" {
-			next = req.Clone(req.Context())
+		if r := t.refererFor(req.URL); r != "" {
+			referer = r
+			needClone = true
+		}
+	}
+	needUA := req.Header.Get("User-Agent") == ""
+	needAccept := req.Header.Get("Accept") == ""
+	if needClone || needUA || needAccept {
+		next = req.Clone(req.Context())
+		if referer != "" {
 			next.Header.Set("Referer", referer)
+		}
+		if needUA {
+			next.Header.Set("User-Agent", DefaultImageUserAgent)
+		}
+		if needAccept {
+			next.Header.Set("Accept", "image/webp,image/png,image/jpeg,image/gif,image/svg+xml,image/*;q=0.5")
 		}
 	}
 	return t.base.RoundTrip(next)
+}
+
+func maybeTranscodeAVIF(req *http.Request, res *http.Response) *http.Response {
+	if res == nil || res.Body == nil || res.StatusCode != http.StatusOK {
+		return res
+	}
+	contentType := strings.ToLower(strings.TrimSpace(strings.SplitN(res.Header.Get("Content-Type"), ";", 2)[0]))
+	urlPath := ""
+	if req != nil && req.URL != nil {
+		urlPath = strings.ToLower(req.URL.Path)
+	}
+	looksAVIFHeader := contentType == "image/avif" || strings.HasSuffix(urlPath, ".avif")
+	if !looksAVIFHeader {
+		return res
+	}
+	raw, err := io.ReadAll(io.LimitReader(res.Body, avifMaxInputBytes+1))
+	_ = res.Body.Close()
+	if err != nil {
+		res.Body = io.NopCloser(bytes.NewReader(raw))
+		return res
+	}
+	if !isAVIFBytes(raw) {
+		res.Body = io.NopCloser(bytes.NewReader(raw))
+		return res
+	}
+	if converted, ok := convertAVIFToPNG(req.Context(), raw); ok {
+		res.Body = io.NopCloser(bytes.NewReader(converted))
+		res.ContentLength = int64(len(converted))
+		res.Header = res.Header.Clone()
+		res.Header.Set("Content-Type", "image/png")
+		res.Header.Set("Content-Length", strconv.Itoa(len(converted)))
+		res.Header.Del("Content-Encoding")
+		return res
+	}
+	res.Body = io.NopCloser(bytes.NewReader(raw))
+	return res
+}
+
+func isAVIFBytes(data []byte) bool {
+	if len(data) < 12 || string(data[4:8]) != "ftyp" {
+		return false
+	}
+	brand := string(data[8:12])
+	return brand == "avif" || brand == "avis" || brand == "mif1"
 }
 
 // refererFor returns the Referer a picture's address must claim, or "" when its

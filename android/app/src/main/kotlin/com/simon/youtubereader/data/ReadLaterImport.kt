@@ -97,6 +97,7 @@ object ReadLaterImport {
         }
         val urlIdx = col["url"] ?: return null
         val titleIdx = col["title"] ?: -1
+        val coverIdx = col["cover"] ?: -1
         val excerptIdx = col["excerpt"] ?: -1
         val createdIdx = col["created"] ?: -1
         val favIdx = col["favorite"] ?: -1
@@ -121,6 +122,7 @@ object ReadLaterImport {
                 rawUrl = canonical,
                 title = title,
                 source = ReadLaterSource.RAINDROP,
+                thumbnailUrl = field(coverIdx),
                 now = created,
             ) ?: continue
             items += if (starred) base.copy(starred = true, starredAt = created) else base

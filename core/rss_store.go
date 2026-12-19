@@ -413,14 +413,23 @@ func (s *Store) SaveRSSArticleExtraction(ctx context.Context, e RSSArticleExtrac
 		// The extracted body is parsed once here so the reader can render it
 		// from blocks after a restart, without fetching the page again.
 		blocks := ParseHTMLBlocksWithBase(e.SanitizedHTML, e.BaseURL)
+		heroImage := strings.TrimSpace(e.LeadImageURL)
+		if heroImage == "" {
+			heroImage = firstBlockImageURL(blocks)
+		}
+		if heroImage == "" {
+			heroImage = ExtractHeroImage(e.SanitizedHTML)
+		}
+		heroImage = resolveAssetURL(e.BaseURL, heroImage)
 		stmts = append(stmts, sqlite.Statement{
 			SQL: `UPDATE rss_articles SET
 				rendered_html=?, rendered_source=?, base_url=?, template_version=?, extractor_version=?,
-				blocks_json=?, is_full_text=1, updated_at=MAX(updated_at, ?)
+				blocks_json=?, hero_image=COALESCE(NULLIF(hero_image, ''), ?),
+				is_full_text=1, updated_at=MAX(updated_at, ?)
 			WHERE id=?`,
 			Args: []any{
 				e.SanitizedHTML, string(ArticleContentStateExtracted), e.BaseURL, ArticleTemplateVersion,
-				e.ExtractorVersion, EncodeBlocksJSON(blocks), e.FetchedAt, e.ArticleID,
+				e.ExtractorVersion, EncodeBlocksJSON(blocks), heroImage, e.FetchedAt, e.ArticleID,
 			},
 		})
 	}
