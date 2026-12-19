@@ -45,7 +45,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.VerticalDragHandle
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -153,6 +152,7 @@ fun VideosScreen(
                                         stringResource(R.string.search_hint),
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = 4.dp),
                                     )
                                 }
                                 innerTextField()
@@ -325,7 +325,6 @@ fun VideosScreen(
                     .padding(horizontal = 16.dp),
             ) {
                 item {
-                    VerticalDragHandle()
                     Text(
                         stringResource(R.string.sheet_channels_groups),
                         style = MaterialTheme.typography.titleLarge,
