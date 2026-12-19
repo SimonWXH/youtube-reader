@@ -26,6 +26,17 @@ const (
 // change made right before quitting reaches the next launch too.
 var mainWindowFrameSaveDelay = 500 * time.Millisecond
 
+// The main window's unified top bar is toolbarHeight tall and carries the
+// macOS traffic lights. Each button's frame is 14 pt square; placing its
+// top-left corner this far from the window's top and leading edges centres
+// the three buttons vertically in the bar and keeps them 14 pt from the
+// leading edge.
+const (
+	trafficLightFrameSize = 14
+	trafficLightInsetX    = 14
+	trafficLightInsetY    = (int(toolbarHeight) - trafficLightFrameSize) / 2
+)
+
 // mainWindowFrameAfterFunc schedules the settled frame's write. Tests replace
 // it to run the write when they choose instead of after a real delay.
 var mainWindowFrameAfterFunc = time.AfterFunc
@@ -75,12 +86,13 @@ func boundedFrameSize(width, height int) (int, int) {
 func mainWindowOptions(settings core.Settings, displays []mygo.Display) mygo.WindowOptions {
 	f := frameFromSettings(settings)
 	options := mygo.WindowOptions{
-		Title:         "folio",
-		Width:         f.Width,
-		Height:        f.Height,
-		MinWidth:      minMainWindowWidth,
-		MinHeight:     minMainWindowHeight,
-		TitleBarStyle: mygo.TitleBarHiddenInset,
+		Title:                "folio",
+		Width:                f.Width,
+		Height:               f.Height,
+		MinWidth:             minMainWindowWidth,
+		MinHeight:            minMainWindowHeight,
+		TitleBarStyle:        mygo.TitleBarHiddenInset,
+		TrafficLightPosition: &mygo.Point{X: trafficLightInsetX, Y: trafficLightInsetY},
 	}
 	if !f.positioned() {
 		return options

@@ -539,8 +539,8 @@ func TestWorkspaceDockStateCues(t *testing.T) {
 // opens its tooltip to the right of the slot (anchored side-to-side and
 // vertically centered), and that Escape and pointer press dismiss it.
 func TestWorkspaceDockTooltipOpensBesideSlot(t *testing.T) {
-	if mui.WorkspaceIconSize != 18 {
-		t.Fatalf("WorkspaceIconSize = %v, want 18", mui.WorkspaceIconSize)
+	if mui.WorkspaceIconSize != 15 {
+		t.Fatalf("WorkspaceIconSize = %v, want 15", mui.WorkspaceIconSize)
 	}
 	_, w := setupWorkspaceTestApp(t)
 	tt := ui.NewTester(w.shell, 1280, 808)

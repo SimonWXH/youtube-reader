@@ -21,8 +21,10 @@ const (
 // source paths fill their design boxes to very different degrees (Video is
 // about 61% tall, 微信读书 about 69%, RSS and 稍后读 100%), so a glyph is
 // normalized by its own bounds instead of by the design viewBox: otherwise the
-// four would look visibly unequal and one of them would grow past the slot.
-const WorkspaceIconSize float32 = 18
+// four would look visibly unequal and one of them would grow past the slot. At
+// 15 pt the filled silhouettes read the same weight as the 18 pt SF Symbols
+// beside them in the rail.
+const WorkspaceIconSize float32 = 15
 
 // The four d attributes, verbatim from the open-source icon set the captain
 // supplied.

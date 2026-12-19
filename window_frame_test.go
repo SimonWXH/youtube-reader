@@ -63,6 +63,18 @@ func TestMainWindowOptionsDefaults(t *testing.T) {
 	if options.Title != "folio" || options.TitleBarStyle != mygo.TitleBarHiddenInset {
 		t.Fatalf("window chrome = %q, %v", options.Title, options.TitleBarStyle)
 	}
+	if options.TrafficLightPosition == nil {
+		t.Fatal("traffic lights left at the title bar default; want them centred in the 40 pt top bar")
+	}
+	lights := *options.TrafficLightPosition
+	// The buttons are 14 pt square; centring them in the 40 pt top bar puts
+	// their top-left corner at y=13, and the leading inset is 14 pt.
+	if lights.X != 14 || lights.Y != 13 {
+		t.Fatalf("traffic light position = (%d, %d), want (14, 13)", lights.X, lights.Y)
+	}
+	if centre := lights.Y + 14/2; centre != 20 {
+		t.Fatalf("traffic light centre y = %d, want 20 in the 40 pt top bar", centre)
+	}
 }
 
 func TestMainWindowOptionsRestoresSavedFrame(t *testing.T) {
