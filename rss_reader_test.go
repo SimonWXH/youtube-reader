@@ -684,8 +684,10 @@ func TestRSSReaderColumnAndImageSizing(t *testing.T) {
 	if got := rssReadingColumnFor(16); got != 576 {
 		t.Fatalf("medium column cap = %v, want 36 em of 576 pt", got)
 	}
-	if got := rssReadingWidth(618, 16); got != 498 {
-		t.Fatalf("narrow column = %v, want 498 pt inside two 48 pt paddings", got)
+	// The lane takes its 24 pt rail plus the 8 pt edge gap before the 48 pt
+	// paddings, so a 618 pt reader keeps a 490 pt text column.
+	if got := rssReadingWidth(618, 16); got != 490 {
+		t.Fatalf("narrow column = %v, want 490 pt inside the rail lane and two 48 pt paddings", got)
 	}
 	if got := rssReadingWidth(1000, 16); got != 576 {
 		t.Fatalf("wide column = %v, want the 576 pt measure", got)
@@ -1338,6 +1340,16 @@ func TestRSSReaderSectionsMarkTheArticle(t *testing.T) {
 	if rail.H != w.rssReader.viewport.H {
 		t.Fatalf("the lane is %v tall, the reading viewport %v; the clamp band is measured against this height, not the window's",
 			rail.H, w.rssReader.viewport.H)
+	}
+	// The rail sits a clear gap inside the reader pane's trailing edge rather
+	// than on it.
+	header, ok := tt.AccessByRole(ui.RoleGroup, "Article header")
+	if !ok {
+		t.Fatal("the reader header has no accessible group")
+	}
+	if want := header.Bounds.X + header.Bounds.W - rssTickRailEdgeGap; rail.X+rail.W != want {
+		t.Fatalf("the lane ends at %v, want %v (%v pt inside the pane's trailing edge)",
+			rail.X+rail.W, want, rssTickRailEdgeGap)
 	}
 	marks := rssReaderSectionMarks(t, rail, len(sections))
 	if len(marks) != len(sections) {

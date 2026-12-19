@@ -90,9 +90,10 @@ func TestRSSReadingScaleRedrawsTheBody(t *testing.T) {
 	}
 	// The shipped default window lays the reader out at 618 pt: 1280 less the
 	// 260 pt sidebar, the 400 pt list, and two 1 pt dividers. Its 24 pt rail
-	// and 48 pt side padding leave a 498 pt column, under every step's 36 em
-	// measure, so the pane caps the column at every size.
-	column := float32(1280 - 260 - 1 - 400 - 1 - 24 - 2*48)
+	// with its 8 pt edge gap and 48 pt side padding leave a 490 pt column,
+	// under every step's 36 em measure, so the pane caps the column at every
+	// size.
+	column := float32(1280 - 260 - 1 - 400 - 1 - 32 - 2*48)
 	paragraph := func() (height, width float32) {
 		return w.rssReader.blocks[1].H, w.rssReader.blocks[1].W
 	}
@@ -187,8 +188,9 @@ func TestRSSReadingColumnNarrowsWithTheWindow(t *testing.T) {
 	if got := w.rssLayout.readerWidth; got != 320 {
 		t.Fatalf("the minimum window lays the reader out at %v pt, want its 320 pt minimum", got)
 	}
-	// The reader's 24 pt section rail and 48 pt side padding leave its column.
-	want := float32(320 - 24 - 2*48)
+	// The reader's 24 pt section rail, its 8 pt edge gap and 48 pt side
+	// padding leave its column.
+	want := float32(320 - 32 - 2*48)
 	if want >= 36*16 {
 		t.Fatalf("the narrow window leaves a %v pt column, want under the medium step's 576 pt measure", want)
 	}
@@ -298,9 +300,9 @@ func TestRSSHeaderKeepsActionsAndMetadataInsideTheReader(t *testing.T) {
 					t.Fatalf("the reader header still exposes size step %q", info.Name)
 				}
 			}
-			gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickRailWidth, w.readingType().Body.Size)
+			gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickLaneWidth, w.readingType().Body.Size)
 			contentLeft := header.Bounds.X + gutter
-			contentRight := header.Bounds.X + header.Bounds.W - rssTickRailWidth - gutter
+			contentRight := header.Bounds.X + header.Bounds.W - rssTickLaneWidth - gutter
 			actions := rssHeaderActionsArea(t, tt)
 			if actions.X < contentLeft || actions.X+actions.W > contentRight {
 				t.Fatalf("the action pill %v overhangs the header's content box %v..%v", actions, contentLeft, contentRight)

@@ -910,8 +910,8 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 	}
 	titleTranslation := w.aiLookupTranslation(promptHash, item.Title)
 
-	gutter := rssReaderPadding(readerWidth-2*readLaterRailWidth, scale.Body.Size)
-	imageWidth := max(readerWidth-readLaterRailWidth, readLaterRailWidth)
+	gutter := rssReaderPadding(readerWidth-2*readLaterRailLaneWidth, scale.Body.Size)
+	imageWidth := max(readerWidth-readLaterRailWidth-2*readLaterRailEdgeGap, readLaterRailWidth)
 	now := time.Now()
 	if w.app != nil {
 		now = w.app.clockNow()
@@ -930,7 +930,7 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 				scroll := ui.Scroll(c.Key("read-later-body:"+item.ID)).Grow(1).MinHeight(0).Clip().
 					Scrollbars(false).
 					TrackScroll(&st.bodyScroll).
-					Padding(mui.Space(5), gutter+readLaterRailWidth, mui.Space(8)+mui.ScrollBottomInset, gutter).
+					Padding(mui.Space(5), gutter+readLaterRailLaneWidth, mui.Space(8)+mui.ScrollBottomInset, gutter).
 					Role(ui.RoleGroup).Label("Article body")
 				scroll.Children(func() {
 					ui.Column(c.Key("read-later-content:" + item.ID)).FillWidth().Gap(scale.BlockGap).Children(func() {
@@ -1003,6 +1003,7 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 		// The right rail is built after the body so its geometry reads this
 		// frame's block bounds rather than the previous frame's.
 		w.readLaterHighlightRail(c, t, item, ex.Blocks, highlights)
+		ui.Box(c.Key("read-later-highlight-edge-gap")).Width(readLaterRailEdgeGap).Shrink(0)
 		if st.pendingItem == item.ID && len(st.pendingRanges) > 0 {
 			w.readLaterSelectionPill(c, t, item, readerWidth)
 		}

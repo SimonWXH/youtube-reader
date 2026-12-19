@@ -19,6 +19,8 @@ import (
 // built per mark, so an article with a long outline still costs one paint.
 const (
 	readLaterRailWidth       float32 = rssTickRailWidth
+	readLaterRailEdgeGap     float32 = rssTickRailEdgeGap
+	readLaterRailLaneWidth   float32 = readLaterRailWidth + readLaterRailEdgeGap
 	readLaterTrackInsetY     float32 = 12
 	readLaterPreviewWidth    float32 = 250
 	readLaterPreviewGap      float32 = 8
