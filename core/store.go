@@ -53,7 +53,7 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 		`CREATE TABLE IF NOT EXISTS rss_notes (id TEXT PRIMARY KEY, article_id TEXT NOT NULL, paragraph_index INTEGER NOT NULL, paragraph_hash TEXT, selected_text TEXT, note_text TEXT, updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE INDEX IF NOT EXISTS idx_rss_notes_article_id ON rss_notes(article_id)`,
 		`CREATE TABLE IF NOT EXISTS rss_read_states (article_id TEXT NOT NULL, device_id TEXT NOT NULL, read INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(article_id, device_id))`,
-		`CREATE TABLE IF NOT EXISTS read_later_items (id TEXT PRIMARY KEY, url TEXT NOT NULL, title TEXT, source TEXT NOT NULL, source_ref TEXT, starred INTEGER NOT NULL DEFAULT 0, starred_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE TABLE IF NOT EXISTS read_later_items (id TEXT PRIMARY KEY, url TEXT NOT NULL, title TEXT, thumbnail_url TEXT, source TEXT NOT NULL, source_ref TEXT, starred INTEGER NOT NULL DEFAULT 0, starred_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE INDEX IF NOT EXISTS idx_read_later_items_deleted ON read_later_items(deleted, updated_at DESC)`,
 		`CREATE TABLE IF NOT EXISTS read_later_highlights (id TEXT PRIMARY KEY, item_id TEXT NOT NULL, ranges_json TEXT NOT NULL, quote TEXT, color TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE INDEX IF NOT EXISTS idx_read_later_highlights_item ON read_later_highlights(item_id, deleted, updated_at DESC)`,
@@ -100,6 +100,7 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 		{"weread_books", "total_read_day", "total_read_day INTEGER NOT NULL DEFAULT 0"},
 		{"weread_books", "finished", "finished INTEGER NOT NULL DEFAULT 0"},
 		{"weread_books", "last_read_date", "last_read_date INTEGER NOT NULL DEFAULT 0"},
+		{"read_later_items", "thumbnail_url", "thumbnail_url TEXT"},
 	} {
 		if err := s.ensureColumn(ctx, column[0], column[1], column[2]); err != nil {
 			db.Close()

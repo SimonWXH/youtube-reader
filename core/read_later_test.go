@@ -169,6 +169,81 @@ func TestReadLaterStoreMigratesOlderDatabase(t *testing.T) {
 	}
 }
 
+func TestReadLaterThumbnailRoundTripAndMigration(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "old-rl.sqlite")
+	db, err := sqlite.Open(ctx, path, sqlite.OpenOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pre-thumbnail schema.
+	_, err = db.Execute(ctx, `CREATE TABLE read_later_items (id TEXT PRIMARY KEY, url TEXT NOT NULL, title TEXT, source TEXT NOT NULL, source_ref TEXT, starred INTEGER NOT NULL DEFAULT 0, starred_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, deleted_at INTEGER NOT NULL DEFAULT 0)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Execute(ctx, `INSERT INTO read_later_items(id,url,title,source,created_at,updated_at) VALUES('later:legacy','https://example.com/old','Old','manual',10,10)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	store, err := OpenStore(ctx, path)
+	if err != nil {
+		t.Fatalf("OpenStore migrate: %v", err)
+	}
+	defer store.Close()
+
+	legacy, err := store.GetReadLaterItem(ctx, "later:legacy")
+	if err != nil || legacy == nil || legacy.ThumbnailURL != "" {
+		t.Fatalf("legacy item = %+v, %v", legacy, err)
+	}
+
+	item, ok := ReadLaterItemFromRSSArticle(RSSArticle{
+		ID:        "art:1",
+		Link:      "https://sspai.com/post/12345",
+		Title:     "Post with cover",
+		HeroImage: "https://cdnfile.sspai.com/cover.jpg",
+	}, 1000)
+	if !ok || item.ThumbnailURL != "https://cdnfile.sspai.com/cover.jpg" {
+		t.Fatalf("from RSS = %+v, ok=%v", item, ok)
+	}
+	if err := store.SaveReadLaterItem(ctx, item); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.GetReadLaterItem(ctx, item.ID)
+	if err != nil || got == nil || got.ThumbnailURL != item.ThumbnailURL {
+		t.Fatalf("stored item = %+v, %v", got, err)
+	}
+	if rec := got.SyncRecord(); rec.ThumbnailURL != item.ThumbnailURL {
+		t.Fatalf("SyncRecord lost thumbnailUrl: %+v", rec)
+	}
+
+	// Extraction backfill for items saved without a thumbnail.
+	if err := store.SaveReadLaterExtraction(ctx, ReadLaterExtraction{
+		ItemID:        "later:legacy",
+		URL:           "https://example.com/old",
+		SanitizedHTML: "<p>hello</p>",
+		LeadImageURL:  "https://example.com/lead.png",
+		FetchedAt:     2000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	thumbs := store.ListReadLaterExtractionThumbnails(ctx)
+	if thumbs["later:legacy"] != "https://example.com/lead.png" {
+		t.Fatalf("thumbs = %+v", thumbs)
+	}
+
+	// Raindrop CSV cover column.
+	parsed, err := ParseReadLaterExport("raindrop.csv", []byte("id,title,url,cover,created\n1,Test,https://example.com/rd,https://example.com/rd-cover.jpg,2026-12-19T00:00:00Z\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported := ReadLaterItemsFromImport(parsed.Entries, 3000)
+	if len(imported) != 1 || imported[0].ThumbnailURL != "https://example.com/rd-cover.jpg" {
+		t.Fatalf("imported = %+v", imported)
+	}
+}
+
 func TestReadLaterSyncStatePublishAndMerge(t *testing.T) {
 	a := NewReadLaterSyncState()
 	b := NewReadLaterSyncState()

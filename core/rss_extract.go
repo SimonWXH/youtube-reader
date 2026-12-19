@@ -117,7 +117,8 @@ func isSnippetBreakTag(tag string) bool {
 	return false
 }
 
-// ExtractHeroImage scans HTML for the first valid image source.
+// ExtractHeroImage scans HTML for the first valid image source, preferring
+// lazy-loaded attributes before src so placeholder GIFs are skipped.
 func ExtractHeroImage(htmlContent string) string {
 	if htmlContent == "" {
 		return ""
@@ -126,12 +127,23 @@ func ExtractHeroImage(htmlContent string) string {
 	if err != nil {
 		return ""
 	}
-	firstImg := doc.Find("img").First()
-	if firstImg.Length() > 0 {
-		src, _ := firstImg.Attr("src")
-		return strings.TrimSpace(src)
-	}
-	return ""
+	found := ""
+	doc.Find("img").EachWithBreak(func(_ int, img *goquery.Selection) bool {
+		for _, attr := range []string{"data-lazy-src", "data-src", "data-original", "src"} {
+			v := strings.TrimSpace(img.AttrOr(attr, ""))
+			if v == "" || strings.HasPrefix(strings.ToLower(v), "data:") {
+				continue
+			}
+			lower := strings.ToLower(v)
+			if strings.Contains(lower, "loading.webp") || strings.Contains(lower, "placeholder.") || strings.Contains(lower, "1x1.") {
+				continue
+			}
+			found = v
+			return false
+		}
+		return true
+	})
+	return found
 }
 
 // ParseHTMLBlocks converts an HTML document or snippet into a slice of structured ArticleBlocks.

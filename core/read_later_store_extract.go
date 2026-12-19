@@ -163,13 +163,64 @@ func (s *Store) ExtractAndSaveReadLater(ctx context.Context, client *http.Client
 		// Reuse it under this item id too, so callers can find it by item.
 		existing.ItemID = item.ID
 		_ = s.SaveReadLaterExtraction(ctx, *existing)
+		s.backfillReadLaterThumbnail(ctx, item.ID, *existing)
 		return *existing, nil
 	}
 	record := ExtractReadLater(ctx, client, *item)
 	if err := s.SaveReadLaterExtraction(ctx, record); err != nil {
 		return record, err
 	}
+	if record.Succeeded() {
+		s.backfillReadLaterThumbnail(ctx, item.ID, record)
+	}
 	return record, nil
+}
+
+func (s *Store) backfillReadLaterThumbnail(ctx context.Context, itemID string, e ReadLaterExtraction) {
+	thumb := strings.TrimSpace(e.LeadImageURL)
+	if thumb == "" {
+		thumb = firstBlockImageURL(e.Blocks)
+	}
+	if thumb == "" {
+		thumb = ExtractHeroImage(e.SanitizedHTML)
+	}
+	if thumb != "" && e.BaseURL != "" {
+		thumb = resolveAssetURL(e.BaseURL, thumb)
+	}
+	if thumb == "" || !isHTTPURL(thumb) {
+		return
+	}
+	_, _ = s.db.Execute(ctx,
+		`UPDATE read_later_items SET thumbnail_url = COALESCE(NULLIF(thumbnail_url, ''), ?) WHERE id = ?`,
+		thumb, itemID,
+	)
+}
+
+// ListReadLaterExtractionThumbnails returns item_id -> lead_image_url for saved
+// extractions so items saved before thumbnail_url existed still display covers.
+func (s *Store) ListReadLaterExtractionThumbnails(ctx context.Context) map[string]string {
+	rows, err := s.db.Query(ctx, `SELECT name FROM sqlite_master WHERE type='table' AND name='read_later_extractions'`)
+	if err != nil || len(rows.Values) == 0 {
+		return nil
+	}
+	rows, err = s.db.Query(ctx, `SELECT item_id, lead_image_url, base_url FROM read_later_extractions WHERE COALESCE(lead_image_url, '') != ''`)
+	if err != nil || len(rows.Values) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(rows.Values))
+	for _, r := range rows.Values {
+		id, _ := r[0].(string)
+		img, _ := r[1].(string)
+		base, _ := r[2].(string)
+		if id == "" {
+			continue
+		}
+		img = resolveAssetURL(base, strings.TrimSpace(img))
+		if img != "" && isHTTPURL(img) {
+			out[id] = img
+		}
+	}
+	return out
 }
 
 // HasReadLaterExtraction reports whether a successful extraction exists.

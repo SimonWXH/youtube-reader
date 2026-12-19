@@ -28,6 +28,7 @@ data class ReadLaterItem(
     val url: String,
     val title: String,
     val source: ReadLaterSource,
+    val thumbnailUrl: String = "",
     val sourceRef: String = "",
     val starred: Boolean = false,
     val starredAt: Long = 0L,
@@ -60,6 +61,7 @@ data class ReadLaterItem(
         put("id", id)
         put("url", url)
         put("title", title)
+        if (thumbnailUrl.isNotEmpty()) put("thumbnailUrl", thumbnailUrl)
         put("source", source.wireValue)
         if (sourceRef.isNotEmpty()) put("sourceRef", sourceRef)
         put("starred", starred)
@@ -80,6 +82,7 @@ data class ReadLaterItem(
                 id = id,
                 url = url,
                 title = obj.optString("title", "").trim(),
+                thumbnailUrl = obj.optString("thumbnailUrl", "").trim(),
                 source = source,
                 sourceRef = obj.optString("sourceRef", "").trim(),
                 starred = obj.optBoolean("starred", false),
@@ -224,16 +227,19 @@ object ReadLaterIdentity {
         title: String,
         source: ReadLaterSource,
         sourceRef: String = "",
+        thumbnailUrl: String = "",
         now: Long = System.currentTimeMillis(),
     ): ReadLaterItem? {
         val canonical = RssIdentity.canonicalUrl(rawUrl)
         if (canonical.isEmpty() || !isHttpUrl(canonical)) return null
         val stamp = if (now > 0L) now else System.currentTimeMillis()
         val cleanTitle = title.trim().ifEmpty { hostOf(canonical).ifEmpty { canonical } }
+        val cleanThumb = thumbnailUrl.trim().takeIf { isHttpUrl(it) }.orEmpty()
         return ReadLaterItem(
             id = itemId(canonical),
             url = canonical,
             title = cleanTitle,
+            thumbnailUrl = cleanThumb,
             source = source,
             sourceRef = sourceRef.trim(),
             createdAt = stamp,
@@ -249,6 +255,7 @@ object ReadLaterIdentity {
             title = article.title,
             source = ReadLaterSource.RSS,
             sourceRef = article.id,
+            thumbnailUrl = article.heroImageUrl,
             now = now,
         )
     }

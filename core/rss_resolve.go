@@ -96,9 +96,13 @@ func ResolveRSSSource(ctx context.Context, client *http.Client, inputURL string)
 			siteURL = resolveAssetURL(feedURL, siteURL)
 		}
 
-		avatarURL := DiscoverFaviconURL(ctx, client, faviconOriginPage(feedURL, siteURL))
+		origin := faviconOriginPage(feedURL, siteURL)
+		avatarURL := DiscoverDirectFaviconURL(ctx, client, origin)
 		if avatarURL == "" && parsed.Image != nil && parsed.Image.URL != "" {
 			avatarURL = resolveAssetURL(feedURL, parsed.Image.URL)
+		}
+		if avatarURL == "" {
+			avatarURL = DiscoverFallbackFaviconURL(ctx, client, origin)
 		}
 
 		feedID := FeedID(CanonicalURL(feedURL))

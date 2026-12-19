@@ -85,6 +85,7 @@ import com.simon.youtubereader.ui.Status
 import com.simon.youtubereader.ui.WorkspaceUiState
 import com.simon.youtubereader.ui.pressFeedback
 import com.simon.youtubereader.ui.relativeTime
+import com.simon.youtubereader.ui.rss.ArticleThumbnail
 import com.simon.youtubereader.ui.rss.FeedIcon
 import androidx.compose.ui.graphics.Color
 import java.text.SimpleDateFormat
@@ -150,6 +151,7 @@ fun ReadLaterScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     refreshing: Boolean = false,
+    thumbnailsByItem: Map<String, String> = emptyMap(),
     translatedTitles: Map<String, String> = emptyMap(),
     onRequestTitleTranslations: (List<String>) -> Unit = {},
 ) {
@@ -407,6 +409,7 @@ fun ReadLaterScreen(
                             val itemHighlights = highlightsByItem[item.id].orEmpty()
                             ReadLaterItemCard(
                                 item = item,
+                                thumbnailUrl = item.thumbnailUrl.ifBlank { thumbnailsByItem[item.id].orEmpty() },
                                 highlightCount = itemHighlights.size,
                                 noteCount = itemHighlights.count { it.note.isNotBlank() },
                                 cachedOffline = cachedItemIds.contains(item.id),
@@ -532,6 +535,7 @@ private fun sourceBadgeColors(source: ReadLaterSource): Pair<Color, Color> {
 @Composable
 private fun ReadLaterItemCard(
     item: ReadLaterItem,
+    thumbnailUrl: String,
     highlightCount: Int,
     noteCount: Int,
     cachedOffline: Boolean,
@@ -730,42 +734,54 @@ private fun ReadLaterItemCard(
                 }
             }
 
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                Text(
-                    text = item.title.ifBlank { host },
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        lineBreak = LineBreak.Paragraph,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (translatedTitle.isNotBlank() && translatedTitle != item.title) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     Text(
-                        text = translatedTitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        text = item.title.ifBlank { host },
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            lineBreak = LineBreak.Paragraph,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (translatedTitle.isNotBlank() && translatedTitle != item.title) {
+                        Text(
+                            text = translatedTitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    val subtitle = if (cachedOffline) {
+                        "${item.url.removePrefix("https://").removePrefix("http://")} · ${stringResource(R.string.read_later_cached_offline)}"
+                    } else {
+                        item.url.removePrefix("https://").removePrefix("http://")
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                val subtitle = if (cachedOffline) {
-                    "${item.url.removePrefix("https://").removePrefix("http://")} · ${stringResource(R.string.read_later_cached_offline)}"
-                } else {
-                    item.url.removePrefix("https://").removePrefix("http://")
-                }
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                ArticleThumbnail(
+                    heroImageUrl = thumbnailUrl,
+                    feedAvatarUrl = faviconUrl,
+                    feedSeed = host,
+                    feedTitle = host,
                 )
             }
         }

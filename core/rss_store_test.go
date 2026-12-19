@@ -1460,6 +1460,9 @@ func TestSaveRSSArticleExtractionKeepsFeedBodyAndSurvivesRestart(t *testing.T) {
 		if *meta != record {
 			t.Fatalf("%s: extraction metadata changed: got %+v, want %+v", tag, *meta, record)
 		}
+		if page.LeadImageURL != "" && art.HeroImage != page.LeadImageURL {
+			t.Fatalf("%s: hero_image was not backfilled from extraction: got %q, want %q", tag, art.HeroImage, page.LeadImageURL)
+		}
 	}
 	assertPersisted("same store")
 

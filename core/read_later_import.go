@@ -23,6 +23,7 @@ import (
 type ReadLaterImportEntry struct {
 	Title     string
 	URL       string
+	CoverURL  string
 	Excerpt   string
 	Note      string
 	Folder    string
@@ -114,6 +115,7 @@ func parseRaindropCSV(data []byte) (ReadLaterImport, error) {
 		return ReadLaterImport{}, errors.New("the CSV has no url column")
 	}
 	titleIdx := col["title"]
+	coverIdx, hasCover := col["cover"]
 	excerptIdx := col["excerpt"]
 	noteIdx := col["note"]
 	folderIdx := col["folder"]
@@ -141,9 +143,16 @@ func parseRaindropCSV(data []byte) (ReadLaterImport, error) {
 			result.Skipped++
 			continue
 		}
+		cover := ""
+		if hasCover {
+			if rawCover := field(coverIdx); isHTTPURL(rawCover) {
+				cover = rawCover
+			}
+		}
 		entry := ReadLaterImportEntry{
 			Title:     field(titleIdx),
 			URL:       rawURL,
+			CoverURL:  cover,
 			Excerpt:   field(excerptIdx),
 			Note:      field(noteIdx),
 			Folder:    field(folderIdx),
@@ -287,6 +296,9 @@ func ReadLaterItemsFromImport(entries []ReadLaterImportEntry, now int64) []ReadL
 		item, ok := NewReadLaterItem(canonical, title, ReadLaterSourceRaindrop, "", created)
 		if !ok {
 			continue
+		}
+		if cover := strings.TrimSpace(entry.CoverURL); isHTTPURL(cover) {
+			item.ThumbnailURL = cover
 		}
 		if entry.Starred {
 			item.Starred = true

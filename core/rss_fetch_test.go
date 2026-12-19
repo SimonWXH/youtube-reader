@@ -353,14 +353,17 @@ func TestFetch304NotModifiedNoParsing(t *testing.T) {
 	client := &http.Client{
 		Transport: &mockTransport{
 			roundTripFunc: func(req *http.Request) (*http.Response, error) {
-				// Verify conditional headers are passed accurately
-				if req.Header.Get("If-None-Match") != `"etag-cache-99"` {
-					t.Errorf("If-None-Match missing or wrong: %q", req.Header.Get("If-None-Match"))
+				// Verify conditional headers are passed on the feed request itself;
+				// a 304 on a feed with no avatar yet may also probe for a favicon.
+				if req.URL.String() == feed.FeedURL {
+					if req.Header.Get("If-None-Match") != `"etag-cache-99"` {
+						t.Errorf("If-None-Match missing or wrong: %q", req.Header.Get("If-None-Match"))
+					}
+					if req.Header.Get("If-Modified-Since") != "Wed, 21 Oct 2025 07:28:00 GMT" {
+						t.Errorf("If-Modified-Since missing or wrong: %q", req.Header.Get("If-Modified-Since"))
+					}
+					requestChecked = true
 				}
-				if req.Header.Get("If-Modified-Since") != "Wed, 21 Oct 2025 07:28:00 GMT" {
-					t.Errorf("If-Modified-Since missing or wrong: %q", req.Header.Get("If-Modified-Since"))
-				}
-				requestChecked = true
 				return &http.Response{
 					StatusCode: http.StatusNotModified,
 					Status:     "304 Not Modified",

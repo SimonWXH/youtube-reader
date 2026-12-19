@@ -334,9 +334,12 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 			if host != "" {
 				iconURL = "https://" + host + "/favicon.ico"
 			}
-			ui.Column(c).Width(20).Padding(2, 0, 0, 0).Children(func() {
-				mui.FeedIconSeeded(c, t, iconURL, iconSeed, iconSeed, 18)
-			})
+			thumbURL := strings.TrimSpace(item.ThumbnailURL)
+			if thumbURL == "" {
+				if ex := w.readLater.loaded[item.ID]; ex != nil {
+					thumbURL = strings.TrimSpace(ex.LeadImageURL)
+				}
+			}
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				titleColor := t.Text
 				if selected {
@@ -351,17 +354,21 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 				if translated != "" && translated != item.Title {
 					ui.Text(c, translated).FontSize(11).TextColor(t.Muted).MaxLines(1).Wrap()
 				}
-				meta := host
-				if date != "" {
-					if meta != "" {
-						meta += " · "
+				ui.Row(c).FillWidth().Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+					mui.FeedIconSeeded(c, t, iconURL, iconSeed, iconSeed, 14)
+					meta := host
+					if date != "" {
+						if meta != "" {
+							meta += " · "
+						}
+						meta += date
 					}
-					meta += date
-				}
-				if meta != "" {
-					mui.Metadata.Apply(ui.Text(c, meta)).TextColor(t.Muted).SingleLine()
-				}
+					if meta != "" {
+						mui.Metadata.Apply(ui.Text(c, meta)).TextColor(t.Muted).SingleLine().Grow(1)
+					}
+				})
 			})
+			mui.ArticleThumbnail(c, t, thumbURL, iconURL, iconSeed, iconSeed, item.Title, mui.ArticleThumbnailWidth, mui.ArticleThumbnailHeight)
 		})
 	})
 
@@ -486,32 +493,37 @@ func (w *Window) applyReadLaterFetch(id string, ex core.ReadLaterExtraction, err
 		copyEx := ex
 		st.loaded[id] = &copyEx
 		delete(st.failed, id)
-		w.backfillReadLaterTitle(id, ex.Title)
+		w.backfillReadLaterMetadata(id, ex)
 	}
 	w.invalidateMainWindow()
 }
 
-// backfillReadLaterTitle gives an item imported without a real title (a
-// manual link, or an export row with none) the page's own title once the
-// body fetch knows it.
-func (w *Window) backfillReadLaterTitle(id, title string) {
+// backfillReadLaterMetadata gives an item imported without a real title or
+// thumbnail the page's own title and lead image once the body fetch knows them.
+func (w *Window) backfillReadLaterMetadata(id string, ex core.ReadLaterExtraction) {
 	if w.app == nil {
-		return
-	}
-	title = strings.TrimSpace(title)
-	if title == "" {
 		return
 	}
 	item := w.app.ReadLaterItemByID(id)
 	if item == nil {
 		return
 	}
+	next := *item
+	changed := false
+	title := strings.TrimSpace(ex.Title)
 	host := readLaterHost(item.URL)
-	if item.Title != "" && item.Title != host && item.Title != item.URL {
+	if title != "" && (item.Title == "" || item.Title == host || item.Title == item.URL) {
+		next.Title = title
+		changed = true
+	}
+	thumb := strings.TrimSpace(ex.LeadImageURL)
+	if thumb != "" && strings.TrimSpace(item.ThumbnailURL) == "" && strings.HasPrefix(strings.ToLower(thumb), "http") {
+		next.ThumbnailURL = thumb
+		changed = true
+	}
+	if !changed {
 		return
 	}
-	next := *item
-	next.Title = title
 	next.UpdatedAt = max(next.UpdatedAt, w.app.clockNow().UnixMilli())
 	if err := w.app.Store.SaveReadLaterItem(context.Background(), next); err != nil {
 		return

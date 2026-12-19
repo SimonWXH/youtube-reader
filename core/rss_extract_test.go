@@ -278,6 +278,10 @@ func TestExtractHeroImage(t *testing.T) {
 	if got != "https://example.com/lead.jpg" {
 		t.Fatalf("ExtractHeroImage got %q; want https://example.com/lead.jpg", got)
 	}
+	lazy := `<img src="https://static.lancdn.com/landian/public/images/loading.webp" data-src="https://img.lancdn.com/landian/2026/12/156157.avif" alt="real">`
+	if got := ExtractHeroImage(lazy); got != "https://img.lancdn.com/landian/2026/12/156157.avif" {
+		t.Fatalf("ExtractHeroImage(lazy) = %q, want data-src AVIF URL", got)
+	}
 }
 
 func TestExtractFullTextSuccess(t *testing.T) {

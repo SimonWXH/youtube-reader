@@ -941,6 +941,9 @@ fun AppRoot(
                         onChooseFolder = onPickFolder,
                         onOpenSettings = { showSettings = true },
                         refreshing = readLaterRefreshing,
+                        thumbnailsByItem = readLaterExtractions
+                            .mapValues { it.value.leadImageUrl }
+                            .filterValues { it.isNotBlank() },
                         translatedTitles = if (aiSettings.autoTranslateTitles && aiSettings.isConfigured()) {
                             translatedTitles
                         } else {

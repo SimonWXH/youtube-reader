@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -18,12 +20,29 @@ const (
 	faviconProbeTime = 8 * time.Second
 )
 
-// DiscoverFaviconURL finds a site's icon: the largest icon declared in the
-// page's <link rel="icon"> family, otherwise the conventional /favicon.ico at
-// the site root. It returns "" when the page is unreachable or declares no
-// usable icon. Errors are deliberately swallowed by callers: a missing icon
-// must never fail a feed fetch.
+var faviconRootCandidates = []string{
+	"/apple-touch-icon.png",
+	"/apple-touch-icon-precomposed.png",
+	"/favicon.png",
+	"/favicon.svg",
+	"/favicon.ico",
+}
+
+// DiscoverFaviconURL finds a site's icon by probing the site directly first
+// (HTML link declarations, og:image, and common root icon paths) and falling
+// back to third-party favicon services when direct discovery finds nothing.
+// It returns "" when no usable icon is found.
 func DiscoverFaviconURL(ctx context.Context, client *http.Client, pageURL string) string {
+	if found := DiscoverDirectFaviconURL(ctx, client, pageURL); found != "" {
+		return found
+	}
+	return DiscoverFallbackFaviconURL(ctx, client, pageURL)
+}
+
+// DiscoverDirectFaviconURL probes only the site itself for an icon: HTML
+// <link rel> declarations (apple-touch-icon, icon, shortcut icon, mask-icon),
+// social preview metadata (og:image, twitter:image), and common root paths.
+func DiscoverDirectFaviconURL(ctx context.Context, client *http.Client, pageURL string) string {
 	data, ok := faviconPageSource(pageURL)
 	if !ok {
 		return ""
@@ -38,40 +57,100 @@ func DiscoverFaviconURL(ctx context.Context, client *http.Client, pageURL string
 	if err != nil {
 		return ""
 	}
-	req.Header.Set("User-Agent", DefaultRSSUserAgent)
+	req.Header.Set("User-Agent", DefaultImageUserAgent)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5")
 
-	resp, err := client.Do(req)
-	if err != nil {
-		return ""
-	}
-	defer resp.Body.Close()
-
 	base := data.pageURL
-	if resp.Request != nil && resp.Request.URL != nil {
-		base = resp.Request.URL.String()
-	}
-	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		contentType := strings.ToLower(resp.Header.Get("Content-Type"))
-		if contentType == "" || strings.Contains(contentType, "html") {
-			doc, parseErr := goquery.NewDocumentFromReader(io.LimitReader(resp.Body, faviconPageBytes))
-			if parseErr == nil {
-				if found := faviconFromDocument(doc, base); found != "" {
-					return found
+	var htmlCandidates []string
+	ogFallback := ""
+	resp, err := client.Do(req)
+	if err == nil {
+		defer resp.Body.Close()
+		if resp.Request != nil && resp.Request.URL != nil {
+			base = resp.Request.URL.String()
+		}
+		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+			contentType := strings.ToLower(resp.Header.Get("Content-Type"))
+			if contentType == "" || strings.Contains(contentType, "html") {
+				doc, parseErr := goquery.NewDocumentFromReader(io.LimitReader(resp.Body, faviconPageBytes))
+				if parseErr == nil {
+					htmlCandidates = faviconCandidatesFromDocument(doc, base)
+					ogFallback = metaImageFromDocument(doc, base)
 				}
 			}
 		}
 	}
 
+	seen := make(map[string]bool, len(htmlCandidates)+len(faviconRootCandidates))
+	for _, candidate := range htmlCandidates {
+		if seen[candidate] {
+			continue
+		}
+		seen[candidate] = true
+		if isUsableFavicon(ctx, client, candidate) {
+			return candidate
+		}
+	}
+
 	root, ok := faviconRootURL(base)
 	if !ok {
-		return ""
+		root, ok = faviconRootURL(data.pageURL)
 	}
-	candidate := root + "/favicon.ico"
-	if isUsableFavicon(ctx, client, candidate) {
-		return candidate
+	if ok {
+		for _, path := range faviconRootCandidates {
+			candidate := root + path
+			if seen[candidate] {
+				continue
+			}
+			seen[candidate] = true
+			if isUsableFavicon(ctx, client, candidate) {
+				return candidate
+			}
+		}
+	}
+	if ogFallback != "" && !seen[ogFallback] && isUsableFavicon(ctx, client, ogFallback) {
+		return ogFallback
 	}
 	return ""
+}
+
+// DiscoverFallbackFaviconURL probes public favicon services for a site's host
+// after direct probing and any RSS feed image both failed. Local/loopback hosts
+// are skipped so tests and intranet sites never leak hostnames to third parties.
+func DiscoverFallbackFaviconURL(ctx context.Context, client *http.Client, pageURL string) string {
+	host := faviconFallbackHost(pageURL)
+	if host == "" {
+		return ""
+	}
+	if client == nil {
+		client = &http.Client{Timeout: faviconProbeTime}
+	}
+	escaped := url.QueryEscape(host)
+	candidates := []string{
+		"https://icons.duckduckgo.com/ip3/" + url.PathEscape(host) + ".ico",
+		"https://www.google.com/s2/favicons?domain=" + escaped + "&sz=128",
+	}
+	for _, candidate := range candidates {
+		if isUsableFavicon(ctx, client, candidate) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func faviconFallbackHost(rawURL string) string {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".local") || !strings.Contains(host, ".") {
+		return ""
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ""
+	}
+	return host
 }
 
 type faviconPage struct {
@@ -92,15 +171,20 @@ func faviconPageSource(pageURL string) (faviconPage, bool) {
 	return faviconPage{pageURL: pageURL}, true
 }
 
-// faviconFromDocument returns the best declared icon href, resolved against
-// base. Apple touch icons are preferred for their square, high-resolution
-// artwork; ordinary icon rel values follow in document order.
-func faviconFromDocument(doc *goquery.Document, base string) string {
+// faviconCandidatesFromDocument returns declared icon hrefs sorted by score
+// descending so callers can skip dead 404 declarations and keep the best live
+// icon.
+func faviconCandidatesFromDocument(doc *goquery.Document, base string) []string {
 	if doc == nil {
-		return ""
+		return nil
 	}
-	best := ""
-	bestScore := 0
+	type scored struct {
+		url   string
+		score int
+		order int
+	}
+	var list []scored
+	order := 0
 	doc.Find("link[rel]").Each(func(_ int, s *goquery.Selection) {
 		rel, _ := s.Attr("rel")
 		href, _ := s.Attr("href")
@@ -115,15 +199,52 @@ func faviconFromDocument(doc *goquery.Document, base string) string {
 		if sizes, ok := s.Attr("sizes"); ok {
 			score += faviconSizesBonus(sizes)
 		}
-		if score > bestScore {
-			resolved := resolveAssetURL(base, href)
-			if resolved != "" && isHTTPURL(resolved) {
-				best = resolved
-				bestScore = score
-			}
+		resolved := resolveAssetURL(base, href)
+		if resolved == "" || !isHTTPURL(resolved) {
+			return
 		}
+		score += faviconFormatBonus(resolved, s.AttrOr("type", ""))
+		list = append(list, scored{url: resolved, score: score, order: order})
+		order++
 	})
-	return best
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].score != list[j].score {
+			return list[i].score > list[j].score
+		}
+		return list[i].order < list[j].order
+	})
+	out := make([]string, 0, len(list))
+	seen := make(map[string]bool, len(list))
+	for _, item := range list {
+		if !seen[item.url] {
+			seen[item.url] = true
+			out = append(out, item.url)
+		}
+	}
+	return out
+}
+
+func metaImageFromDocument(doc *goquery.Document, base string) string {
+	if doc == nil {
+		return ""
+	}
+	selectors := []string{
+		`meta[property="og:image"]`,
+		`meta[property="og:image:url"]`,
+		`meta[name="twitter:image"]`,
+		`meta[name="twitter:image:src"]`,
+	}
+	for _, sel := range selectors {
+		raw := strings.TrimSpace(doc.Find(sel).First().AttrOr("content", ""))
+		if raw == "" {
+			continue
+		}
+		resolved := resolveAssetURL(base, raw)
+		if resolved != "" && isHTTPURL(resolved) {
+			return resolved
+		}
+	}
+	return ""
 }
 
 func faviconRelScore(rel string) int {
@@ -139,7 +260,35 @@ func faviconRelScore(rel string) int {
 			return 50
 		}
 	}
+	for _, token := range tokens {
+		if token == "mask-icon" {
+			return 30
+		}
+	}
 	return 0
+}
+
+func faviconFormatBonus(resolvedURL, mimeType string) int {
+	mt := strings.ToLower(mimeType)
+	if strings.Contains(mt, "svg") || strings.Contains(mt, "png") || strings.Contains(mt, "webp") {
+		return 2
+	}
+	u, err := url.Parse(resolvedURL)
+	if err != nil {
+		return 0
+	}
+	path := strings.ToLower(u.Path)
+	switch {
+	case strings.HasSuffix(path, ".png"),
+		strings.HasSuffix(path, ".svg"),
+		strings.HasSuffix(path, ".webp"),
+		strings.HasSuffix(path, ".jpg"),
+		strings.HasSuffix(path, ".jpeg"),
+		strings.HasSuffix(path, ".gif"):
+		return 2
+	default:
+		return 0
+	}
 }
 
 func faviconSizesBonus(sizes string) int {
@@ -205,8 +354,8 @@ func isUsableFavicon(ctx context.Context, client *http.Client, candidate string)
 	if err != nil {
 		return false
 	}
-	req.Header.Set("User-Agent", DefaultRSSUserAgent)
-	req.Header.Set("Accept", "image/avif,image/webp,image/png,image/svg+xml,image/*,*/*;q=0.5")
+	req.Header.Set("User-Agent", DefaultImageUserAgent)
+	req.Header.Set("Accept", "image/webp,image/png,image/jpeg,image/svg+xml,image/*,*/*;q=0.5")
 	resp, err := client.Do(req)
 	if err != nil {
 		return false

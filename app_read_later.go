@@ -38,6 +38,15 @@ func (a *App) ReloadReadLater() error {
 	if err != nil {
 		return err
 	}
+	if thumbs := a.Store.ListReadLaterExtractionThumbnails(context.Background()); len(thumbs) > 0 {
+		for i := range items {
+			if strings.TrimSpace(items[i].ThumbnailURL) == "" {
+				if u := thumbs[items[i].ID]; u != "" {
+					items[i].ThumbnailURL = u
+				}
+			}
+		}
+	}
 	a.ReadLaterItems = items
 	highlights, err := a.Store.ListReadLaterHighlights(context.Background(), "")
 	if err != nil {
