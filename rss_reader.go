@@ -62,10 +62,6 @@ const (
 	// separator never shrink to a stub: enough for the opening of a short
 	// feed title.
 	rssHeaderFeedMin float32 = 56
-	// The text size control in the reader's header reuses the settings panes'
-	// segmented-control metrics, the track and chip filling the header's 28 pt
-	// control height, and keeps its own padding for the single-letter segments.
-	rssTextSizePadX float32 = 7
 )
 
 // rssLayoutState is the RSS workspace's three-column split: the article list
@@ -143,56 +139,21 @@ func newRSSReaderState(articleID string) rssReaderState {
 	return rssReaderState{articleID: articleID, active: -1, hover: -1, jump: -1}
 }
 
-// rssTypeState is the reading view's typography: the body size the reader
-// draws with, read from local settings once so the header's size control, the
-// body, and a relaunch all draw the same page.
-type rssTypeState struct {
-	seeded bool
-	size   float32
-}
-
-// readingType is the type scale the reading view draws with: the stored step,
-// or the middle rung while nothing has been read yet, so a reader always has
-// a whole scale.
+// readingType is the type scale the reading view draws with: the local body
+// size preference (normalized to the offered ladder, 16 pt when unset) and
+// the chosen reading family. Reading local settings every frame lets a size
+// change in the Settings window redraw an open article without a relaunch.
 func (w *Window) readingType() mui.ArticleType {
+	size := mui.DefaultArticleSize
 	selected := ""
 	if w.app != nil {
-		selected = w.app.settingsSnapshot().ReadingFont
-	}
-	return mui.ArticleTypeForSizeWithFamily(w.rssType.size, mui.ReadingFontFamily(selected))
-}
-
-// seedRSSReadingType restores the reading view's body size from local
-// settings once, so the size control and a relaunch read the same value.
-func (w *Window) seedRSSReadingType(pref float32) {
-	if w.rssType.seeded {
-		return
-	}
-	w.rssType.seeded = true
-	w.rssType.size = mui.NormalizeArticleSize(pref)
-}
-
-// setRSSReadingSize switches the reading view to the rung nearest size and
-// saves it at once, because the size control has no drag to settle.
-func (w *Window) setRSSReadingSize(size float32) {
-	size = mui.NormalizeArticleSize(size)
-	if w.rssType.size == size {
-		return
-	}
-	w.rssType.size = size
-	w.persistRSSReadingSize(size)
-}
-
-// persistRSSReadingSize writes the reader's body size to local settings.
-func (w *Window) persistRSSReadingSize(size float32) {
-	size = mui.NormalizeArticleSize(size)
-	_, _ = w.app.updateSettings(func(s *core.Settings) bool {
-		if s.RSSReadingFontSize == size {
-			return false
+		settings := w.app.settingsSnapshot()
+		if settings.RSSReadingFontSize > 0 {
+			size = mui.NormalizeArticleSize(settings.RSSReadingFontSize)
 		}
-		s.RSSReadingFontSize = size
-		return true
-	})
+		selected = settings.ReadingFont
+	}
+	return mui.ArticleTypeForSizeWithFamily(size, mui.ReadingFontFamily(selected))
 }
 
 // clampRSSListWidth keeps the article list inside its 260-480 range, with zero
@@ -699,9 +660,10 @@ func rssHeaderActionsLabel(zh bool) string {
 	return "Article actions"
 }
 
-// rssReaderHeader is the fixed article header: the action group and size
-// control on its first rows, its title, then the metadata line beneath the
-// title in the order feed icon, feed name, author, relative time.
+// rssReaderHeader is the fixed article header: the action group (and the
+// translation switch when configured) on its first rows, its title, then the
+// metadata line beneath the title in the order feed icon, feed name, author,
+// relative time.
 func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticle) {
 	feed := core.RSSFeed{ID: art.FeedID}
 	if w.app != nil {
@@ -728,12 +690,8 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 	rowGap := mui.Space(2)
 	pillWidth := rssHeaderActionsWidth()
-	sizeWidth := rssTextSizeControlWidth(c)
 	modeWidth := w.aiModeControlWidth(c)
-	if modeWidth > 0 {
-		modeWidth += rowGap
-	}
-	sizeOnFirstRow := pillWidth+2*rowGap+modeWidth+sizeWidth <= content
+	modeOnFirstRow := modeWidth == 0 || pillWidth+2*rowGap+modeWidth <= content
 
 	head := ui.Column(c.Key("rss-reader-header")).Shrink(0).FillWidth().
 		Padding(mui.Space(3), rssTickRailWidth+gutter, mui.Space(3), gutter).Gap(mui.Space(1)).
@@ -745,20 +703,15 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(rowGap).Children(func() {
 			w.rssHeaderActions(c, t, art)
 			ui.Spacer(c)
-			if sizeOnFirstRow && modeWidth > 0 {
+			if modeOnFirstRow {
 				w.aiModeControl(c, t)
-			}
-			if sizeOnFirstRow {
-				w.rssTextSizeControl(c, t)
 			}
 		})
-		if !sizeOnFirstRow {
-			// A reader too narrow for the pill, the translation switch and the
-			// size control together gives them their own trailing-aligned row
-			// beneath it.
+		if !modeOnFirstRow {
+			// A reader too narrow for the pill and the translation switch
+			// together gives the switch its own trailing-aligned row beneath it.
 			ui.Row(c).FillWidth().Justify(ui.End).AlignItems(ui.Center).Gap(rowGap).Children(func() {
 				w.aiModeControl(c, t)
-				w.rssTextSizeControl(c, t)
 			})
 		}
 		w.readingType().Title.Apply(ui.Text(c, art.Title)).TextColor(t.Text).MaxLines(3).Wrap()
@@ -791,76 +744,6 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	})
 }
 
-// rssTextSizeTitle labels the size control as a whole, for the pointer and the
-// accessibility tree.
-func rssTextSizeTitle(zh bool) string {
-	if zh {
-		return "字号"
-	}
-	return "Text Size"
-}
-
-// rssTextSizeNames name the five body sizes, smallest first, as the size
-// control offers them to the pointer: the article stylesheet's five steps,
-// named as the reader it follows names them.
-var rssTextSizeNames = [...]struct{ en, zh string }{
-	{"Small Text", "小号文字"},
-	{"Default Text", "默认字号"},
-	{"Large Text", "大号文字"},
-	{"X-Large Text", "特大字号"},
-	{"XX-Large Text", "超大字号"},
-}
-
-// rssTextSizeStepLabel names one step of the size control: its place on the
-// ladder and the size it sets.
-func rssTextSizeStepLabel(index int, size float32, zh bool) string {
-	name := rssTextSizeNames[0].en
-	if index >= 0 && index < len(rssTextSizeNames) {
-		name = rssTextSizeNames[index].en
-		if zh {
-			name = rssTextSizeNames[index].zh
-		}
-	}
-	return name + " · " + strconv.Itoa(int(size)) + " pt"
-}
-
-// rssTextSizeControl is the reader's body size control: one segment per
-// offered size, each carrying its own A so the ladder reads as a growing
-// letter, and the chosen step raised on the track's surface as the settings
-// panes' control is. Changing the step re-draws the whole page at the new
-// scale in the same frame and saves the choice.
-func (w *Window) rssTextSizeControl(c *ui.Context, t mui.Tokens) {
-	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
-	selected := mui.ArticleStep(w.readingType().Body.Size)
-	parts := ui.SegmentedBase(c.Key("rss-text-size"), &selected, len(mui.ArticleSizes))
-	track := parts.Track.Height(settingsControlH).Shrink(0).Padding(settingsSegmentInset).Gap(settingsSegmentGap).
-		Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
-		AlignItems(ui.Center).Label(rssTextSizeTitle(zh))
-	track.Children(func() {
-		for i, size := range mui.ArticleSizes {
-			label := rssTextSizeStepLabel(i, size, zh)
-			segment := parts.Segment(i).Height(settingsSegmentH).Padding(0, rssTextSizePadX).
-				Radius(settingsSegmentRadius).Center().FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
-				Label(label).Tooltip(label)
-			glyph := rssTextSizeGlyph(size)
-			if i == selected {
-				segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
-				segment.Children(func() {
-					glyph.Apply(ui.Text(c, "A")).TextColor(t.Text).SingleLine()
-				})
-				continue
-			}
-			segment.Background(t.SurfaceAlt)
-			segment.Children(func() {
-				glyph.Apply(ui.Text(c, "A")).TextColor(t.Muted).SingleLine()
-			})
-		}
-	})
-	if track.Changed() {
-		w.setRSSReadingSize(mui.ArticleSizes[selected])
-	}
-}
-
 // rssHeaderActionsWidth is the action pill's own width: its border and
 // horizontal padding around six 24 pt boxes and the 1.5 pt optical space
 // between them.
@@ -876,23 +759,6 @@ func rssTextWidth(c *ui.Context, style mui.TextStyle, text string) float32 {
 		span.Features = "tnum"
 	}
 	width, _ := c.MeasureText(0, span)
-	return width
-}
-
-// rssTextSizeGlyph is the A one size segment draws, its line box the chip's
-// inner height so the letter sits inside the segment's border.
-func rssTextSizeGlyph(size float32) mui.TextStyle {
-	return mui.TextStyle{Size: size, LineHeight: settingsSegmentH - 2*mui.Hairline, Weight: mui.Medium}
-}
-
-// rssTextSizeControlWidth is the size control's width: the track's border,
-// inset, and gaps, and one padded segment per offered size drawing its own A,
-// with the chosen segment's border on top.
-func rssTextSizeControlWidth(c *ui.Context) float32 {
-	width := 2*mui.Hairline + 2*settingsSegmentInset + float32(len(mui.ArticleSizes)-1)*settingsSegmentGap + 2*mui.Hairline
-	for _, size := range mui.ArticleSizes {
-		width += rssTextWidth(c, rssTextSizeGlyph(size), "A") + 2*rssTextSizePadX
-	}
 	return width
 }
 

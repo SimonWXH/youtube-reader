@@ -4,7 +4,6 @@ import (
 	"context"
 	"image"
 	"math"
-	"sort"
 	"strings"
 	"testing"
 
@@ -13,18 +12,21 @@ import (
 	mui "github.com/simon/youtube-reader/ui"
 )
 
-// rssTextSizeSegments returns the reader's size control segments in visual
-// order, as assistive technology sees them.
-func rssTextSizeSegments(t *testing.T, tt *ui.Tester) []ui.AccessInfo {
+// rssChooseTextSize changes the reader's body size through the local settings
+// update the Settings window uses, then lays the open article out again.
+func rssChooseTextSize(t *testing.T, w *Window, tt *ui.Tester, size float32) {
 	t.Helper()
-	var segments []ui.AccessInfo
-	for _, info := range tt.AccessAll() {
-		if info.Segment {
-			segments = append(segments, info)
+	if _, err := w.app.updateSettings(func(s *core.Settings) bool {
+		if s.RSSReadingFontSize == size {
+			return false
 		}
+		s.RSSReadingFontSize = size
+		return true
+	}); err != nil {
+		t.Fatalf("save reading size %v: %v", size, err)
 	}
-	sort.Slice(segments, func(i, j int) bool { return segments[i].Bounds.X < segments[j].Bounds.X })
-	return segments
+	tt.Frame()
+	tt.Frame()
 }
 
 // rssHeaderNode returns the box of the header's node named name, so a test can
@@ -44,78 +46,29 @@ func rssHeaderNode(t *testing.T, tt *ui.Tester, header ui.Rect, name string) (ui
 	return ui.Rect{}, false
 }
 
-// TestRSSTextSizeControlStepsAndPersists walks the reader's five body sizes
-// through the header control: the medium step on a first read, each segment
-// named by the size it sets, the page re-drawn at the chosen step, the choice
-// written to settings.json, and a relaunch reading it back.
-func TestRSSTextSizeControlStepsAndPersists(t *testing.T) {
+// TestRSSReadingSizeFollowsSettingsAndDefaultsTo16 covers the body size moved
+// into Settings: a first read opens at 16 pt, every Settings update redraws
+// the open reader at that point size, persists to settings.json, and a
+// relaunch reads the last choice back.
+func TestRSSReadingSizeFollowsSettingsAndDefaultsTo16(t *testing.T) {
 	a, w, tt := rssReaderTestWindow(t)
 	openRSSReaderTickArticle(t, tt)
-
-	// A reader who never chose starts on the article stylesheet's medium step,
-	// not the middle of the five.
 	if got := w.readingType().Body.Size; got != 16 || got != mui.DefaultArticleSize {
 		t.Fatalf("a first read opens at %v pt, want the default %v", got, mui.DefaultArticleSize)
 	}
-	segments := rssTextSizeSegments(t, tt)
-	wantNames := [5]string{
-		"Small Text · 14 pt",
-		"Default Text · 16 pt",
-		"Large Text · 18 pt",
-		"X-Large Text · 20 pt",
-		"XX-Large Text · 22 pt",
-	}
-	if len(segments) != len(wantNames) {
-		t.Fatalf("the size control has %d segments, want %d", len(segments), len(wantNames))
-	}
-	for i, segment := range segments {
-		if want := wantNames[i]; segment.Name != want {
-			t.Fatalf("segment %d is named %q, want %q", i, segment.Name, want)
+	for _, size := range []float32{14, 18, 22, 16, 20} {
+		rssChooseTextSize(t, w, tt, size)
+		if got := w.readingType().Body.Size; got != size {
+			t.Fatalf("after saving %v pt the reader draws at %v pt", size, got)
 		}
-		if got := segment.Checked; got != (i == 1) {
-			t.Fatalf("segment %d checked = %v, want only the medium step", i, got)
+		if got := a.settingsSnapshot().RSSReadingFontSize; got != size {
+			t.Fatalf("saved font size = %v, want %v", got, size)
+		}
+		if disk := loadSettingsFile(t, a.Dir); disk.RSSReadingFontSize != size {
+			t.Fatalf("settings.json font size = %v, want %v", disk.RSSReadingFontSize, size)
 		}
 	}
-
-	// The smallest step: the page re-draws smaller in the same frame and the
-	// choice is saved, in memory and on disk.
-	if err := tt.Click(segments[0].Name); err != nil {
-		t.Fatalf("click the smallest step: %v", err)
-	}
-	tt.Frame()
-	if got := w.readingType().Body.Size; got != 14 {
-		t.Fatalf("after choosing the smallest step the reader draws at %v pt, want 14", got)
-	}
-	if got := a.settingsSnapshot().RSSReadingFontSize; got != 14 {
-		t.Fatalf("saved font size = %v, want 14", got)
-	}
-	disk := loadSettingsFile(t, a.Dir)
-	if disk.RSSReadingFontSize != 14 {
-		t.Fatalf("settings.json font size = %v, want 14", disk.RSSReadingFontSize)
-	}
-	if segments := rssTextSizeSegments(t, tt); !segments[0].Checked || segments[1].Checked {
-		t.Fatalf("the control still shows the medium step chosen: %+v", segments)
-	}
-
-	// The two largest steps the three-step ladder never reached are one click
-	// each, and each one lands on its own size.
-	for _, step := range []struct {
-		index int
-		size  float32
-	}{{3, 20}, {4, 22}} {
-		if err := tt.Click(rssTextSizeStepLabel(step.index, step.size, false)); err != nil {
-			t.Fatalf("click the %v pt step: %v", step.size, err)
-		}
-		tt.Frame()
-		if got := w.readingType().Body.Size; got != step.size {
-			t.Fatalf("after choosing %v pt the reader draws at %v pt", step.size, got)
-		}
-		if got := loadSettingsFile(t, a.Dir).RSSReadingFontSize; got != step.size {
-			t.Fatalf("settings.json font size after the %v pt step = %v", step.size, got)
-		}
-	}
-
-	// A relaunch reads the last choice back.
+	rssChooseTextSize(t, w, tt, 22)
 	a.Settings = loadSettingsFile(t, a.Dir)
 	reopened := &Window{app: a, selectedIndex: new(int)}
 	reopened.selectWorkspace(WorkspaceRSS)
@@ -145,10 +98,7 @@ func TestRSSReadingScaleRedrawsTheBody(t *testing.T) {
 	}
 	var heights []float32
 	for _, size := range []float32{14, 16, 18, 20, 22} {
-		if err := tt.Click(rssTextSizeStepLabel(mui.ArticleStep(size), size, false)); err != nil {
-			t.Fatalf("choose %v pt: %v", size, err)
-		}
-		tt.Frame()
+		rssChooseTextSize(t, w, tt, size)
 		height, width := paragraph()
 		if width != column {
 			t.Fatalf("%v pt: paragraph width = %v, want the %v pt column", size, width, column)
@@ -191,10 +141,7 @@ func TestRSSReadingMeasureFollowsTheStep(t *testing.T) {
 	}{
 		{14, 504}, {16, 576}, {18, 648}, {20, 720}, {22, 792},
 	} {
-		if err := tt.Click(rssTextSizeStepLabel(mui.ArticleStep(tc.size), tc.size, false)); err != nil {
-			t.Fatalf("choose %v pt: %v", tc.size, err)
-		}
-		tt.Frame()
+		rssChooseTextSize(t, w, tt, tc.size)
 		if got := w.rssReader.blocks[0].W; got != tc.measure {
 			t.Fatalf("%v pt: column = %v, want the 36 em measure of %v", tc.size, got, tc.measure)
 		}
@@ -214,12 +161,9 @@ func TestRSSReadingMeasureFollowsTheStep(t *testing.T) {
 // scope survives the body's rebuild at a new type step: words still drag and
 // copy at the largest size, not just at the default the page opened with.
 func TestRSSTextSizeKeepsBodySelectable(t *testing.T) {
-	_, _, tt := rssReaderTestWindow(t)
+	_, w, tt := rssReaderTestWindow(t)
 	openRSSReaderTickArticle(t, tt)
-	if err := tt.Click(rssTextSizeStepLabel(mui.ArticleStep(22), 22, false)); err != nil {
-		t.Fatalf("choose the largest text step: %v", err)
-	}
-	tt.Frame()
+	rssChooseTextSize(t, w, tt, 22)
 
 	copied := rssDragCopyText(t, tt,
 		"For a decade the open web's newsreading protocol was treated as plumbing: invisible, unglamorous, and assumed to be behind us. The feeds kept working anyway.",
@@ -313,24 +257,23 @@ func TestRSSReaderBodyRhythm(t *testing.T) {
 	}
 }
 
-// TestRSSHeaderSizeControlFitsTheReader checks the control never leaves the
-// header's content box: the size control trails the action pill on its row
-// when both fit, and a reader too narrow for them moves the control to its
-// own trailing row. The title sits above the metadata line, whose order is
-// feed icon, feed name, author and relative time.
-func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
+// TestRSSHeaderKeepsActionsAndMetadataInsideTheReader checks the article
+// header no longer draws the removed A A A A A size control: the action pill
+// stays inside the header's content box at every width and the title and
+// metadata line keep their order (feed icon, feed name, author, relative
+// time).
+func TestRSSHeaderKeepsActionsAndMetadataInsideTheReader(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		width     int
-		sidebar   float32
-		list      float32
-		reader    float32
-		sizeBelow bool
+		name    string
+		width   int
+		sidebar float32
+		list    float32
+		reader  float32
 	}{
 		{name: "default window", width: 1280, sidebar: defaultSidebarWidth, list: defaultRSSListWidth, reader: 618},
 		{name: "widest reader", width: 1280, sidebar: minSidebarWidth, list: minRSSListWidth, reader: 798},
 		{name: "band under an inline row", width: 1250, sidebar: maxSidebarWidth, list: maxRSSListWidth, reader: 448},
-		{name: "minimum window", width: 960, sidebar: maxSidebarWidth, list: maxRSSListWidth, reader: rssReaderMinWidth, sizeBelow: true},
+		{name: "minimum window", width: 960, sidebar: maxSidebarWidth, list: maxRSSListWidth, reader: rssReaderMinWidth},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a, w := rssReaderTestApp(t)
@@ -347,43 +290,20 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 			if !ok {
 				t.Fatal("the reader header has no accessible group")
 			}
-			segments := rssTextSizeSegments(t, tt)
-			if len(segments) != 5 {
-				t.Fatalf("the size control has %d segments, want the five steps", len(segments))
+			if _, ok := tt.AccessByRole(ui.RoleRadioGroup, "Text Size"); ok {
+				t.Fatal("the reader header still draws the removed text size control")
 			}
-			track, ok := rssHeaderNode(t, tt, header.Bounds, "Text Size")
-			if !ok {
-				t.Fatal("the size control has no track")
-			}
-			if track.H != 28 {
-				t.Fatalf("the size control's track is %v tall, want the header's 28 pt control height", track.H)
+			for _, info := range tt.AccessAll() {
+				if info.Name == "Small Text · 14 pt" || info.Name == "XX-Large Text · 22 pt" {
+					t.Fatalf("the reader header still exposes size step %q", info.Name)
+				}
 			}
 			gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickRailWidth, w.readingType().Body.Size)
 			contentLeft := header.Bounds.X + gutter
 			contentRight := header.Bounds.X + header.Bounds.W - rssTickRailWidth - gutter
 			actions := rssHeaderActionsArea(t, tt)
-			sizeSharesPillRow := track.Y < actions.Y+actions.H && track.Y+track.H > actions.Y
-			if sizeSharesPillRow == tc.sizeBelow {
-				t.Fatalf("the size control shares the pill's row = %v, want its own row = %v", sizeSharesPillRow, tc.sizeBelow)
-			}
 			if actions.X < contentLeft || actions.X+actions.W > contentRight {
 				t.Fatalf("the action pill %v overhangs the header's content box %v..%v", actions, contentLeft, contentRight)
-			}
-			if track.X < contentLeft || track.X+track.W > contentRight {
-				t.Fatalf("the size control %v overhangs the header's content box %v..%v", track, contentLeft, contentRight)
-			}
-			for i, segment := range segments {
-				box := segment.Bounds
-				if box.X < contentLeft || box.X+box.W > contentRight {
-					t.Fatalf("segment %d at %v overhangs the header's content box %v..%v", i, box, contentLeft, contentRight)
-				}
-				if box.H != 22 || box.Y != track.Y+3 {
-					t.Fatalf("segment %d at %v does not fill the track's 2 pt inset and 1 pt border, want y %v, height 22",
-						i, box, track.Y+3)
-				}
-				if box.Y < header.Bounds.Y || box.Y+box.H > header.Bounds.Y+header.Bounds.H {
-					t.Fatalf("segment %d at %v leaves the header %v", i, box, header.Bounds)
-				}
 			}
 
 			title, ok := rssHeaderNode(t, tt, header.Bounds, "The Quiet Return of the Open Feed")
@@ -406,8 +326,6 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 			if !ok {
 				t.Fatal("the header draws no relative time")
 			}
-			// The title leads; the metadata line sits under it, starting with
-			// the feed icon and reading icon -> feed name -> author -> time.
 			for _, box := range []ui.Rect{icon, feed, author, relative} {
 				if box.Y < title.Y {
 					t.Fatalf("metadata %v sits above the title %v", box, title)
@@ -420,7 +338,7 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 			for i := 1; i < len(order); i++ {
 				prev, cur := order[i-1], order[i]
 				if cur.Y > prev.Y+prev.H {
-					continue // wrapped to the next metadata line, still in order
+					continue
 				}
 				if cur.X < prev.X+prev.W {
 					t.Fatalf("metadata item %d at %v precedes item %d at %v", i, cur, i-1, prev)
@@ -429,61 +347,6 @@ func TestRSSHeaderSizeControlFitsTheReader(t *testing.T) {
 			rssHeaderFeedBox(t, tt, header.Bounds)
 		})
 	}
-
-	t.Run("every row fits its controls and keeps the metadata order", func(t *testing.T) {
-		_, w := rssReaderTestApp(t)
-		// Hold the header in its fetching face for every width.
-		w.rssFullText = rssFullTextStatus{articleID: "art-reader", phase: rssFullTextFetching}
-		for width := 1100; width <= 1200; width += 2 {
-			tt := ui.NewTester(w.view, width, 808)
-			tt.Frame()
-			openRSSReaderTickArticle(t, tt)
-			tt.Frame()
-			header, ok := tt.AccessByRole(ui.RoleGroup, "Article header")
-			if !ok {
-				t.Fatal("the reader header has no accessible group")
-			}
-			segments := rssTextSizeSegments(t, tt)
-			if len(segments) != 5 {
-				t.Fatalf("%d pt: the size control has %d segments, want the five steps", width, len(segments))
-			}
-			if got := rssHeaderAction(t, tt, "Fetching…").Bounds; got.W != 24 {
-				t.Fatalf("%d pt: the fetching action is %v pt wide, want the reference's 24 pt box", width, got.W)
-			}
-			actions := rssHeaderActionsArea(t, tt)
-			if got := rssHeaderAction(t, tt, "Fetching…").Bounds; got.Y < actions.Y || got.Y+got.H > actions.Y+actions.H {
-				t.Fatalf("%d pt: the fetching action %v does not sit inside the pill %v", width, got, actions)
-			}
-			gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickRailWidth, w.readingType().Body.Size)
-			contentLeft := header.Bounds.X + gutter
-			contentRight := header.Bounds.X + header.Bounds.W - rssTickRailWidth - gutter
-			track, ok := rssHeaderNode(t, tt, header.Bounds, "Text Size")
-			if !ok {
-				t.Fatalf("%d pt: the header draws no text size control", width)
-			}
-			for _, box := range []ui.Rect{actions, track} {
-				if box.X < contentLeft || box.X+box.W > contentRight {
-					t.Fatalf("%d pt: %v overhangs the header's content box %v..%v", width, box, contentLeft, contentRight)
-				}
-			}
-			for i, segment := range segments {
-				if box := segment.Bounds; box.X < contentLeft || box.X+box.W > contentRight {
-					t.Fatalf("%d pt: segment %d at %v overhangs the header's content box %v..%v",
-						width, i, box, contentLeft, contentRight)
-				}
-			}
-			for name, want := range map[string]string{
-				"Feed icon": "Feed icon", "The Long Read": "The Long Read",
-				"Ada Lovelace": "Ada Lovelace", "8d ago": "8d ago",
-			} {
-				box, ok := rssHeaderNode(t, tt, header.Bounds, name)
-				if !ok || box.W <= 0 {
-					t.Fatalf("%d pt: the header draws no %q", width, want)
-				}
-			}
-			rssHeaderFeedBox(t, tt, header.Bounds)
-		}
-	})
 }
 
 // TestRSSHeaderShortFeedTitleDrawsSnug covers a short feed name: its box stays
@@ -566,27 +429,6 @@ func rssHeaderFeedBox(t *testing.T, tt *ui.Tester, header ui.Rect) {
 	}
 }
 
-// TestRSSReadingSizeBilingualNames checks the size control speaks both
-// languages, as the reader's other chrome does.
-func TestRSSReadingSizeBilingualNames(t *testing.T) {
-	_, _, tt := rssReaderTestWindow(t)
-	tt.SetLocale("zh")
-	openRSSReaderTickArticle(t, tt)
-	segments := rssTextSizeSegments(t, tt)
-	wantNames := [5]string{"小号文字 · 14 pt", "默认字号 · 16 pt", "大号文字 · 18 pt", "特大字号 · 20 pt", "超大字号 · 22 pt"}
-	if len(segments) != len(wantNames) {
-		t.Fatalf("the size control has %d segments, want %d", len(segments), len(wantNames))
-	}
-	for i, segment := range segments {
-		if want := wantNames[i]; segment.Name != want {
-			t.Fatalf("segment %d is named %q, want %q", i, segment.Name, want)
-		}
-	}
-	if _, ok := tt.AccessByRole(ui.RoleRadioGroup, "字号"); !ok {
-		t.Fatalf("the size control has no Chinese group name, texts = %v", tt.Texts())
-	}
-}
-
 // rssBlockInk is the painted extent of one laid-out body block in the last
 // frame: the pixels of the block's own box that differ from the page behind
 // them, which is how much room the block's text actually took. Two blocks
@@ -648,10 +490,7 @@ func TestRSSHeadingLevelsRenderDistinctly(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			art := core.RSSArticle{ID: "art-headings-" + tc.name, Title: "Heading Steps", IsFullText: true, Blocks: blocks}
 			_, w, tt := rssReaderScopedWindow(t, art)
-			if err := tt.Click(rssTextSizeStepLabel(mui.ArticleStep(tc.size), tc.size, false)); err != nil {
-				t.Fatalf("choose the %v pt step: %v", tc.size, err)
-			}
-			tt.Frame()
+			rssChooseTextSize(t, w, tt, tc.size)
 			if got := w.readingType().Body.Size; got != tc.size {
 				t.Fatalf("the reader draws at %v pt, want %v", got, tc.size)
 			}

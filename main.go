@@ -210,9 +210,6 @@ type Window struct {
 	// reading view's scroll and paragraph-tick state.
 	rssLayout rssLayoutState
 	rssReader rssReaderState
-	// rssType is the reading view's type scale, the body size control's
-	// choice restored from local settings.
-	rssType rssTypeState
 	// rssFullText is the phase the reader shows for the open article's
 	// full-text fetch, and rssFullTextFetcher the queue every automatic fetch
 	// and every retry goes through.

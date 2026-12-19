@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"strings"
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
@@ -16,6 +17,57 @@ var (
 	aiSummaryGradientTo   = ui.Hex("#f07fb5")
 	aiSummarySparkInk     = ui.Hex("#8a63ff")
 )
+
+// The reading assistant's independent text sizes, set by number in Reading
+// settings. The summary card opens at 14 pt, two steps above the old 12 pt
+// body; translated paragraphs default to the 16 pt article body.
+const (
+	defaultAISummaryFontSize     = 14
+	minAISummaryFontSize         = 11
+	maxAISummaryFontSize         = 24
+	defaultAITranslationFontSize = 16
+	minAITranslationFontSize     = 11
+	maxAITranslationFontSize     = 24
+)
+
+func normalizedFontPoint(value float32, fallback, minimum, maximum int) int {
+	if value <= 0 || math.IsNaN(float64(value)) || math.IsInf(float64(value), 0) {
+		return fallback
+	}
+	return int(clamp(float32(math.Round(float64(value))), float32(minimum), float32(maximum)))
+}
+
+func normalizedAISummaryFontSize(value float32) int {
+	return normalizedFontPoint(value, defaultAISummaryFontSize, minAISummaryFontSize, maxAISummaryFontSize)
+}
+
+func normalizedAITranslationFontSize(value float32) int {
+	return normalizedFontPoint(value, defaultAITranslationFontSize, minAITranslationFontSize, maxAITranslationFontSize)
+}
+
+// scaledReadingStyle sets a reading role to an exact point size on the
+// article stylesheet's 1.6 leading, keeping the role's family and weight.
+func scaledReadingStyle(base mui.TextStyle, size float32) mui.TextStyle {
+	base.Size = size
+	base.LineHeight = float32(math.Round(float64(size)*1.6*2) / 2)
+	return base
+}
+
+func (w *Window) aiSummaryFontSize() float32 {
+	value := float32(0)
+	if w.app != nil {
+		value = w.app.settingsSnapshot().AISummaryFontSize
+	}
+	return float32(normalizedAISummaryFontSize(value))
+}
+
+func (w *Window) aiTranslationFontSize() float32 {
+	value := float32(0)
+	if w.app != nil {
+		value = w.app.settingsSnapshot().AITranslationFontSize
+	}
+	return float32(normalizedAITranslationFontSize(value))
+}
 
 func aiCopy(locale string) (tag, regenerate, regenerating, failed, retry, original, bilingual, translated, titleLabel string) {
 	if localeIsChinese(locale) {
@@ -116,8 +168,8 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 
 		switch {
 		case e.text != "":
-			mui.Secondary.Apply(ui.Text(c, strings.TrimSpace(e.text))).
-				TextColor(t.Text).Wrap().FixedLineHeight(20)
+			scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.Text(c, strings.TrimSpace(e.text))).
+				TextColor(t.Text).Wrap()
 			if e.loading {
 				mui.Helper.Apply(ui.Text(c, regenerating)).TextColor(t.Muted).SingleLine()
 			}
@@ -222,11 +274,11 @@ func (w *Window) articleBlockWithTranslation(c *ui.Context, t mui.Tokens, key st
 		})
 		row.Children(func() {
 			txt := ui.Text(c, translated)
+			style := scaledReadingStyle(scale.Body, w.aiTranslationFontSize())
 			if block.Type == core.BlockHeading {
-				scale.Body.Apply(txt).FontWeight(int(mui.Semibold)).TextColor(t.Text).Wrap().Grow(1)
-			} else {
-				scale.Body.Apply(txt).TextColor(t.Text).Wrap().Grow(1)
+				style.Weight = mui.Semibold
 			}
+			style.Apply(txt).TextColor(t.Text).Wrap().Grow(1)
 		})
 		return row
 	}
