@@ -99,6 +99,19 @@ func (w *Window) aiSettings() core.AISettings {
 	return w.app.settingsSnapshot().AI
 }
 
+// aiDisplayMode is what the open article shows now: the original text while
+// the reader's translation switch is off, otherwise the display preference
+// saved in Settings (bilingual by default, translated only when chosen there).
+func (w *Window) aiDisplayMode() aiTranslationMode {
+	if w.aiTranslationOff {
+		return aiTranslateOff
+	}
+	if w.aiSettings().TranslationOnly() {
+		return aiTranslateOnly
+	}
+	return aiTranslateBilingual
+}
+
 // aiConfigured reports whether the active provider has a key, which is what
 // turns the assistant on: no key means no request and no spinner.
 func (w *Window) aiConfigured() bool {
@@ -413,7 +426,7 @@ func translatableBlockText(block core.ArticleBlock) (string, bool) {
 // back from the original view), never for the whole list. Paragraphs already
 // in the local cache are filled in before anything is sent.
 func (w *Window) ensureAIBodyTranslation(c *ui.Context, kind, id string, blocks []core.ArticleBlock) {
-	if w.app == nil || w.app.Store == nil || id == "" || w.aiMode == aiTranslateOff {
+	if w.app == nil || w.app.Store == nil || id == "" || w.aiDisplayMode() == aiTranslateOff {
 		return
 	}
 	cfg := w.aiSettings()

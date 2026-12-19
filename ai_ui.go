@@ -69,11 +69,11 @@ func (w *Window) aiTranslationFontSize() float32 {
 	return float32(normalizedAITranslationFontSize(value))
 }
 
-func aiCopy(locale string) (tag, regenerate, regenerating, failed, retry, original, bilingual, translated, titleLabel string) {
+func aiCopy(locale string) (tag, regenerate, regenerating, failed, retry string) {
 	if localeIsChinese(locale) {
-		return "AI 总结", "重新生成", "正在重新生成…", "总结生成失败", "重试", "原文", "双语", "译文", "翻译模式"
+		return "AI 总结", "重新生成", "正在重新生成…", "总结生成失败", "重试"
 	}
-	return "AI Summary", "Regenerate", "Regenerating…", "Summary failed", "Retry", "Original", "Bilingual", "Translation", "Translation mode"
+	return "AI Summary", "Regenerate", "Regenerating…", "Summary failed", "Retry"
 }
 
 // articleBlocksPlainText is the prose the reading assistant summarizes: the
@@ -107,7 +107,7 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 	if e == nil {
 		return ui.Element{}
 	}
-	tag, regen, regenerating, failedLabel, retryLabel, _, _, _, _ := aiCopy(c.Locale())
+	tag, regen, regenerating, failedLabel, retryLabel := aiCopy(c.Locale())
 
 	card := ui.Column(c.Key("ai-summary-card:"+kind+":"+id)).FillWidth().
 		Radius(mui.RadiusNotice).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
@@ -204,52 +204,36 @@ func itoa(n int) string {
 	return string(buf[i:])
 }
 
-// aiModeControl is the reader header's translation switch: original only,
-// bilingual (the default), or translation only. It only exists while a
-// provider key is configured, so a reader without the assistant sees no dead
-// control.
-func (w *Window) aiModeControl(c *ui.Context, t mui.Tokens) ui.Element {
+// aiTranslateToggle is the reader header's single translation switch: the
+// translate glyph sits lit in the accent tint while the article shows its
+// translation, and muted while it shows the original text. What lit shows is
+// the display preference saved in Settings (bilingual by default, translated
+// only when chosen there). It only exists while a provider key is configured,
+// so a reader without the assistant sees no dead control.
+func (w *Window) aiTranslateToggle(c *ui.Context, t mui.Tokens) ui.Element {
 	if w.app == nil || !w.aiConfigured() {
 		return ui.Element{}
 	}
-	_, _, _, _, _, original, bilingual, translated, title := aiCopy(c.Locale())
-	modes := []aiTranslationMode{aiTranslateOff, aiTranslateBilingual, aiTranslateOnly}
-	labels := []string{original, bilingual, translated}
-	selected := 0
-	for i, mode := range modes {
-		if mode == w.aiMode {
-			selected = i
+	on := !w.aiTranslationOff
+	label, tip := "Translation", "Show original"
+	if localeIsChinese(c.Locale()) {
+		label, tip = "翻译", "显示原文"
+	}
+	if !on {
+		if localeIsChinese(c.Locale()) {
+			tip = "显示译文"
+		} else {
+			tip = "Show translation"
 		}
 	}
-
-	parts := ui.SegmentedBase(c.Key("ai-translate-mode"), &selected, len(modes))
-	track := parts.Track.Height(settingsControlH).Shrink(0).Padding(settingsSegmentInset).Gap(settingsSegmentGap).
-		Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
-		AlignItems(ui.Center).Label(title)
-	track.Children(func() {
-		for i := range modes {
-			label := labels[i]
-			segment := parts.Segment(i).Height(settingsSegmentH).Padding(0, settingsSegmentPadX).
-				Radius(settingsSegmentRadius).Center().FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
-				Label(label).Tooltip(label)
-			if i == selected {
-				segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
-				segment.Children(func() {
-					mui.Secondary.Apply(ui.Text(c, label)).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
-				})
-				continue
-			}
-			segment.Background(t.SurfaceAlt)
-			segment.Children(func() {
-				mui.Secondary.Apply(ui.Text(c, label)).TextColor(t.Muted).SingleLine()
-			})
-		}
+	el := w.rssHeaderAction(c, t, rssHeaderActionSpec{
+		key: "ai-translate-toggle", label: label, glyph: "translate", on: on, tooltip: tip,
+		onClick: func() {
+			w.aiTranslationOff = !w.aiTranslationOff
+			w.invalidateMainWindow()
+		},
 	})
-	if track.Changed() && selected >= 0 && int(selected) < len(modes) {
-		w.aiMode = modes[selected]
-		w.invalidateMainWindow()
-	}
-	return track
+	return el.AccessSelected(on)
 }
 
 // articleBlockWithTranslation wraps one rendered block with its cached
@@ -258,7 +242,8 @@ func (w *Window) aiModeControl(c *ui.Context, t mui.Tokens) ui.Element {
 // images and tables pass straight through.
 func (w *Window) articleBlockWithTranslation(c *ui.Context, t mui.Tokens, key string, block core.ArticleBlock, scale mui.ArticleType, promptHash string, original func() ui.Element) ui.Element {
 	text, ok := translatableBlockText(block)
-	if !ok || w.aiMode == aiTranslateOff {
+	mode := w.aiDisplayMode()
+	if !ok || mode == aiTranslateOff {
 		return original()
 	}
 	translated := w.aiLookupTranslation(promptHash, text)
@@ -283,7 +268,7 @@ func (w *Window) articleBlockWithTranslation(c *ui.Context, t mui.Tokens, key st
 		})
 		return row
 	}
-	if w.aiMode == aiTranslateOnly {
+	if mode == aiTranslateOnly {
 		return makeTranslated()
 	}
 	col := ui.Column(c.Key(key + ":bilingual")).FillWidth().Gap(mui.Space(1))
@@ -298,7 +283,7 @@ func (w *Window) articleBlockWithTranslation(c *ui.Context, t mui.Tokens, key st
 // a body translation failed: it names the failure and offers Retry, which
 // clears the recorded failure so the next frame asks again.
 func (w *Window) aiTranslateErrorNotice(c *ui.Context, t mui.Tokens, kind, id string) ui.Element {
-	if w.app == nil || !w.aiConfigured() || w.aiMode == aiTranslateOff {
+	if w.app == nil || !w.aiConfigured() || w.aiDisplayMode() == aiTranslateOff {
 		return ui.Element{}
 	}
 	msg := w.aiBodyTranslationError(kind, id)
@@ -329,20 +314,4 @@ func (w *Window) aiTranslateErrorNotice(c *ui.Context, t mui.Tokens, kind, id st
 		}
 	})
 	return row
-}
-
-// aiModeControlWidth measures the translation switch so the RSS reader header
-// can decide whether it fits on the action row beside the text size control.
-// Zero when the assistant is not configured and the control is not drawn.
-func (w *Window) aiModeControlWidth(c *ui.Context) float32 {
-	if w.app == nil || !w.aiConfigured() {
-		return 0
-	}
-	_, _, _, _, _, original, bilingual, translated, _ := aiCopy(c.Locale())
-	labels := []string{original, bilingual, translated}
-	width := 2*mui.Hairline + 2*settingsSegmentInset + float32(len(labels)-1)*settingsSegmentGap
-	for _, label := range labels {
-		width += rssTextWidth(c, mui.Secondary, label) + 2*settingsSegmentPadX + 2*mui.Hairline
-	}
-	return width
 }

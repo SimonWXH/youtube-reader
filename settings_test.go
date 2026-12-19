@@ -1568,3 +1568,28 @@ func TestSettingsReadingTextSizeSteppersPersist(t *testing.T) {
 		t.Fatalf("translation rendering size = %v, want 15", got)
 	}
 }
+
+// TestSettingsReadingTranslationDisplayPersists checks the Reading pane's
+// translation display preference: it defaults to Bilingual, persists
+// Translated only to settings.json, and switches back to Bilingual.
+func TestSettingsReadingTranslationDisplayPersists(t *testing.T) {
+	a := settingsTestApp(t)
+	_, tt := settingsTester(t, a, settingsReading)
+	if !tt.HasText("Translation display") || !tt.HasText("Bilingual") || !tt.HasText("Translated only") {
+		t.Fatalf("Reading pane is missing translation display control: %v", tt.Texts())
+	}
+	if err := tt.Click("Translated only"); err != nil {
+		t.Fatalf("clicking Translated only: %v", err)
+	}
+	tt.Frame()
+	if got := loadSettingsFile(t, a.Dir).AI.TranslationDisplay; got != core.TranslationDisplayTranslatedOnly {
+		t.Fatalf("saved translationDisplay = %q, want %q", got, core.TranslationDisplayTranslatedOnly)
+	}
+	if err := tt.Click("Bilingual"); err != nil {
+		t.Fatalf("clicking Bilingual: %v", err)
+	}
+	tt.Frame()
+	if got := loadSettingsFile(t, a.Dir).AI.TranslationDisplay; got != core.TranslationDisplayBilingual {
+		t.Fatalf("saved translationDisplay = %q, want %q", got, core.TranslationDisplayBilingual)
+	}
+}

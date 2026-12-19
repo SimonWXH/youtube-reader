@@ -233,3 +233,30 @@ func TestAISettingsActiveDefaultsAndKeys(t *testing.T) {
 		t.Fatalf("OpenCode key = %q, want trimmed key", got)
 	}
 }
+
+// TestAITranslationDisplayCompatibility checks the Reading pane's translation
+// display preference: an older settings file without the field reads as
+// bilingual, the translated-only value is honoured, and an unknown value falls
+// back to bilingual instead of hiding the original.
+func TestAITranslationDisplayCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"older file", `{}`, false},
+		{"bilingual", `{"translationDisplay":"bilingual"}`, false},
+		{"translated only", `{"translationDisplay":"translated"}`, true},
+		{"unknown value", `{"translationDisplay":"other"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var s AISettings
+			if err := json.Unmarshal([]byte(tc.raw), &s); err != nil {
+				t.Fatalf("unmarshal %s: %v", tc.raw, err)
+			}
+			if got := s.TranslationOnly(); got != tc.want {
+				t.Fatalf("TranslationOnly() = %v, want %v for %s", got, tc.want, tc.raw)
+			}
+		})
+	}
+}
