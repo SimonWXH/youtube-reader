@@ -153,6 +153,10 @@ type settingsWindow struct {
 	fontPickerOpen bool
 	fontQuery      string
 	fontPick       string
+	// firefoxHealthState holds the last in-session loopback receiver check
+	// result shown in the Reading pane ("", "checking", "ok", "error").
+	firefoxHealthState string
+	firefoxHealthErr   string
 }
 
 // refreshChoices are the refresh intervals the popup offers, in minutes. Zero
@@ -361,6 +365,11 @@ type settingsWords struct {
 	textSizes, bodyTextSize, summaryTextSize, translationTextSize                string
 	translationDisplay, translationDisplayBilingual, translationDisplayOnly      string
 	translationDisplayHelper                                                     string
+	firefoxExtSection, firefoxExtBadge, firefoxExtSummary                        string
+	firefoxExtStep1, firefoxExtStep2, firefoxExtStep3                            string
+	firefoxExtReveal, firefoxExtCopyPath, firefoxExtCheckReceiver                string
+	firefoxExtPathCopied, firefoxExtRevealFailed                                 string
+	firefoxExtHealthChecking, firefoxExtHealthOK, firefoxExtHealthErrFmt         string
 }
 
 // settingsCopy returns the Settings window's words in locale.
@@ -410,6 +419,20 @@ func settingsCopy(locale string) settingsWords {
 			translationTextSize:  "翻译字号",
 			translationDisplay:   "翻译显示偏好", translationDisplayBilingual: "双语显示", translationDisplayOnly: "仅显示译文",
 			translationDisplayHelper: "工具栏里的翻译开关点亮时按此偏好显示，熄灭时显示原文。",
+			firefoxExtSection:        "Firefox 稍后读扩展",
+			firefoxExtBadge:          "v" + firefoxExtensionVersion + " · 已签名",
+			firefoxExtSummary:        "安装包已随应用内嵌，脱离源码目录也能一键定位到已签名的 .xpi 文件。",
+			firefoxExtStep1:          "1. 点击下方「在 Finder 中定位」，找到已签名的 .xpi 安装包。",
+			firefoxExtStep2:          "2. 把 .xpi 文件拖入标准 Firefox 窗口（或在 about:addons 齿轮菜单选择「从文件安装附加组件」）。",
+			firefoxExtStep3:          "3. 安装后点击工具栏图标，即可把当前网页保存到稍后读。",
+			firefoxExtReveal:         "在 Finder 中定位",
+			firefoxExtCopyPath:       "复制路径",
+			firefoxExtCheckReceiver:  "检测本机接收端",
+			firefoxExtPathCopied:     "已复制扩展路径",
+			firefoxExtRevealFailed:   "定位扩展失败：",
+			firefoxExtHealthChecking: "正在检测本机接收端…",
+			firefoxExtHealthOK:       "接收端运行正常（127.0.0.1:17832）",
+			firefoxExtHealthErrFmt:   "接收端未响应：%s",
 		}
 	}
 	return settingsWords{
@@ -456,6 +479,20 @@ func settingsCopy(locale string) settingsWords {
 		translationTextSize:  "Translation size",
 		translationDisplay:   "Translation display", translationDisplayBilingual: "Bilingual", translationDisplayOnly: "Translated only",
 		translationDisplayHelper: "When the toolbar translate icon is on, articles follow this preference; when off, they show the original text.",
+		firefoxExtSection:        "Firefox Read Later Extension",
+		firefoxExtBadge:          "v" + firefoxExtensionVersion + " · Mozilla signed",
+		firefoxExtSummary:        "The signed .xpi package is bundled inside folio, so you can reveal it even outside the source repo.",
+		firefoxExtStep1:          "1. Click Reveal in Finder below to locate the signed .xpi package.",
+		firefoxExtStep2:          "2. Drag the .xpi into a standard Firefox window (or use about:addons → gear → Install Add-on From File).",
+		firefoxExtStep3:          "3. Click the toolbar icon to send the current page straight to Read Later.",
+		firefoxExtReveal:         "Reveal in Finder",
+		firefoxExtCopyPath:       "Copy path",
+		firefoxExtCheckReceiver:  "Check receiver",
+		firefoxExtPathCopied:     "Extension path copied",
+		firefoxExtRevealFailed:   "Could not reveal extension: ",
+		firefoxExtHealthChecking: "Checking local receiver…",
+		firefoxExtHealthOK:       "Receiver ready (127.0.0.1:17832)",
+		firefoxExtHealthErrFmt:   "Receiver unavailable: %s",
 	}
 }
 
@@ -865,6 +902,79 @@ func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings
 			}
 		})
 		w.settingsHelper(c, t, words.translationDisplayHelper, false)
+	})
+
+	w.settingsDivider(c, t)
+	w.settingsSectionHeader(c, t, words.firefoxExtSection)
+	w.firefoxExtensionCard(c, t, words)
+}
+
+func (w *Window) firefoxExtensionCard(c *ui.Context, t mui.Tokens, words settingsWords) {
+	card := ui.Column(c.Key("settings-firefox-ext-card")).FillWidth().
+		Padding(mui.Space(3)).Gap(mui.Space(2)).
+		Radius(mui.RadiusNotice).Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
+	card.Children(func() {
+		ui.Row(c).FillWidth().Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
+			mui.Control.Apply(ui.Text(c, firefoxExtensionFileName)).TextColor(t.Text).SingleLine().Shrink(1)
+			badge := ui.Row(c).Padding(2, 6).Radius(4).Background(t.Success.Alpha(0.14)).Shrink(0)
+			badge.Children(func() {
+				ui.Text(c, words.firefoxExtBadge).FontSize(11).TextColor(t.Success).SingleLine()
+			})
+		})
+		mui.Secondary.Apply(ui.Text(c, words.firefoxExtSummary)).TextColor(t.Muted).Wrap()
+		ui.Column(c).FillWidth().Gap(mui.Space(0.75)).Children(func() {
+			for _, step := range []string{words.firefoxExtStep1, words.firefoxExtStep2, words.firefoxExtStep3} {
+				mui.Helper.Apply(ui.Text(c, step)).TextColor(t.Muted).Wrap()
+			}
+		})
+		ui.Row(c).FillWidth().Gap(mui.Space(2)).AlignItems(ui.Center).Wrap().Children(func() {
+			w.settingsButton(c, t, "settings-firefox-reveal", words.firefoxExtReveal, nil, settingsButtonSecondary, true, "", func() {
+				path, err := ensureFirefoxExtensionFile(firefoxExtensionAppDir())
+				if err != nil {
+					w.toast(c, words.firefoxExtRevealFailed+err.Error(), true)
+					return
+				}
+				if err := firefoxExtensionRevealFunc(path); err != nil {
+					w.toast(c, words.firefoxExtRevealFailed+err.Error(), true)
+				}
+			})
+			w.settingsButton(c, t, "settings-firefox-copy-path", words.firefoxExtCopyPath, nil, settingsButtonSecondary, true, "", func() {
+				path, err := ensureFirefoxExtensionFile(firefoxExtensionAppDir())
+				if err != nil {
+					w.toast(c, words.firefoxExtRevealFailed+err.Error(), true)
+					return
+				}
+				c.WriteClipboardThen(path, func(copyErr error) {
+					if copyErr != nil {
+						w.toast(c, words.firefoxExtRevealFailed+copyErr.Error(), true)
+						return
+					}
+					w.toast(c, words.firefoxExtPathCopied, false)
+				})
+			})
+			w.settingsButton(c, t, "settings-firefox-health", words.firefoxExtCheckReceiver, nil, settingsButtonSecondary,
+				w.settingsWindow.firefoxHealthState != "checking", "", func() {
+					w.startFirefoxReceiverHealthCheck()
+				})
+		})
+		switch w.settingsWindow.firefoxHealthState {
+		case "checking":
+			ui.Row(c.Key("settings-firefox-health-status")).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+				ui.Spinner(c).Size(11, 11).TextColor(t.Muted)
+				mui.Helper.Apply(ui.Text(c, words.firefoxExtHealthChecking)).TextColor(t.Muted).SingleLine()
+			})
+		case "ok":
+			ui.Row(c.Key("settings-firefox-health-status")).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(6, 6).Radius(3).Background(t.Success)
+				mui.Helper.Apply(ui.Text(c, words.firefoxExtHealthOK)).TextColor(t.Success).SingleLine()
+			})
+		case "error":
+			msg := fmt.Sprintf(words.firefoxExtHealthErrFmt, w.settingsWindow.firefoxHealthErr)
+			ui.Row(c.Key("settings-firefox-health-status")).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+				ui.Box(c).Size(6, 6).Radius(3).Background(t.Danger)
+				mui.Helper.Apply(ui.Text(c, msg)).TextColor(t.Danger).Wrap()
+			})
+		}
 	})
 }
 

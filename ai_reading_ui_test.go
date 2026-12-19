@@ -251,7 +251,7 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 			translatedBox.X, originalBox.X)
 	}
 	actions := rssHeaderActionNames(t, tt)
-	wantActions := []string{"Star", "Translation", "Open in Browser", "Refetch", "Delete"}
+	wantActions := []string{"Star", "Translation", "Open in Browser", "Refetch", "Maximize reading", "Delete"}
 	if len(actions) != len(wantActions) {
 		t.Fatalf("Read Later header actions = %q, want %q", actions, wantActions)
 	}
