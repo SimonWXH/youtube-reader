@@ -830,38 +830,40 @@ func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings
 		modeSelected = 1
 	}
 	w.settingsRow(c, t, words.translationDisplay, func() {
-		parts := ui.SegmentedBase(c.Key("settings-translation-display"), &modeSelected, len(modes))
-		track := parts.Track.Height(settingsControlH).Shrink(0).Padding(settingsSegmentInset).Gap(settingsSegmentGap).
-			Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
-			AlignItems(ui.Center).Label(words.translationDisplay)
-		track.Children(func() {
-			for i, modeLabel := range modeLabels {
-				segment := parts.Segment(i).Height(settingsSegmentH).Padding(0, settingsSegmentPadX).
-					Radius(settingsSegmentRadius).Center().FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				if i == modeSelected {
-					segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			parts := ui.SegmentedBase(c.Key("settings-translation-display"), &modeSelected, len(modes))
+			track := parts.Track.Height(settingsControlH).Shrink(0).Padding(settingsSegmentInset).Gap(settingsSegmentGap).
+				Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+				AlignItems(ui.Center).Label(words.translationDisplay)
+			track.Children(func() {
+				for i, modeLabel := range modeLabels {
+					segment := parts.Segment(i).Height(settingsSegmentH).Padding(0, settingsSegmentPadX).
+						Radius(settingsSegmentRadius).Center().FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+					if i == modeSelected {
+						segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
+						segment.Children(func() {
+							mui.Secondary.Apply(ui.Text(c, modeLabel)).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
+						})
+						continue
+					}
+					segment.Background(t.SurfaceAlt)
 					segment.Children(func() {
-						mui.Secondary.Apply(ui.Text(c, modeLabel)).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
+						mui.Secondary.Apply(ui.Text(c, modeLabel)).TextColor(t.Muted).SingleLine()
 					})
-					continue
 				}
-				segment.Background(t.SurfaceAlt)
-				segment.Children(func() {
-					mui.Secondary.Apply(ui.Text(c, modeLabel)).TextColor(t.Muted).SingleLine()
+			})
+			if track.Changed() && modeSelected >= 0 && modeSelected < len(modes) {
+				next := modes[modeSelected]
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.AI.TranslationDisplay == next {
+						return false
+					}
+					s.AI.TranslationDisplay = next
+					return true
 				})
+				w.invalidateMainWindow()
 			}
 		})
-		if track.Changed() && modeSelected >= 0 && modeSelected < len(modes) {
-			next := modes[modeSelected]
-			w.saveSettings(func(s *core.Settings) bool {
-				if s.AI.TranslationDisplay == next {
-					return false
-				}
-				s.AI.TranslationDisplay = next
-				return true
-			})
-			w.invalidateMainWindow()
-		}
 		w.settingsHelper(c, t, words.translationDisplayHelper, false)
 	})
 }
