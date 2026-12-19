@@ -67,6 +67,44 @@ class WebHighlighterTest {
     }
 
     @Test
+    fun encodedHighlightsNormalizeColoursAndDropInvalidRanges() {
+        val valid = ReadLaterHighlight(
+            id = "hl:green",
+            itemId = "later:item",
+            ranges = listOf(ReadLaterHighlightRange(block = 2, start = 1, end = 4)),
+            quote = "quote",
+            color = " Green ",
+            updatedAt = 100,
+        )
+        val unknownColor = valid.copy(id = "hl:unknown", color = "purple")
+        val brokenRanges = valid.copy(
+            id = "hl:broken",
+            ranges = listOf(
+                ReadLaterHighlightRange(block = -1, start = 0, end = 2),
+                ReadLaterHighlightRange(block = 2, start = 5, end = 5),
+                ReadLaterHighlightRange(block = 2, start = 2, end = 1),
+            ),
+        )
+        val json = WebHighlighter.encodeHighlightsJson(listOf(valid, unknownColor, brokenRanges))
+        val arr = org.json.JSONArray(json)
+        assertEquals(2, arr.length())
+        assertEquals("green", arr.getJSONObject(0).getString("color"))
+        assertEquals("yellow", arr.getJSONObject(1).getString("color"))
+        assertEquals(1, arr.getJSONObject(0).getJSONArray("ranges").length())
+        assertEquals("yellow", WebHighlighter.normalizeHighlightColor(""))
+        assertEquals("yellow", WebHighlighter.normalizeHighlightColor(null))
+    }
+
+    @Test
+    fun scriptGuardsHighlightColourAndRangeBounds() {
+        val script = WebHighlighter.script("nonce-1")
+        assertTrue(script.contains("if (['yellow', 'blue', 'green', 'pink'].indexOf(colorName) < 0) colorName = 'yellow';"))
+        assertTrue(script.contains("if (isNaN(startRune) || isNaN(endRune) || startRune < 0 || endRune <= startRune) continue;"))
+        assertTrue(script.contains("startRune = Math.max(0, Math.min(startRune, data.runeLength));"))
+        assertTrue(script.contains("endRune = Math.max(0, Math.min(endRune, data.runeLength));"))
+    }
+
+    @Test
     fun selectionPayloadParsesRangesAndRejectsIncompleteJson() {
         val payload = WebHighlighter.parseSelectionJson(
             """{"ranges":[{"block":2,"start":5,"end":11},{"block":3,"start":0,"end":4}],"quote":"two paragraphs"}""",

@@ -12,7 +12,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -115,6 +114,7 @@ import com.simon.youtubereader.data.ReadLaterHighlight
 import com.simon.youtubereader.data.ReadLaterHighlightRange
 import com.simon.youtubereader.data.ReadingFontStore
 import com.simon.youtubereader.data.TranslationDisplayMode
+import com.simon.youtubereader.ui.LocalAppDarkTheme
 import com.simon.youtubereader.ui.NetworkThumbnail
 import com.simon.youtubereader.ui.readingFontFamily
 import com.simon.youtubereader.ui.relativeTime
@@ -316,6 +316,7 @@ fun ArticleDetailScreen(
     onDeleteHighlight: (ReadLaterHighlight) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val darkTheme = LocalAppDarkTheme.current
     val scope = rememberCoroutineScope()
     val readerPrefs = remember {
         context.getSharedPreferences("reader", android.content.Context.MODE_PRIVATE)
@@ -606,7 +607,7 @@ fun ArticleDetailScreen(
                 },
                 actions = {
                     if (highlights.isNotEmpty() || isReadLater) {
-                        val dark = isSystemInDarkTheme()
+                        val dark = darkTheme
                         val badgeContainer = if (dark) Color(0xFF3A2F12) else Color(0xFFFFF3D1)
                         val badgeContent = if (dark) Color(0xFFFFE14D) else Color(0xFF7B5200)
                         Surface(
@@ -939,6 +940,7 @@ fun ArticleDetailScreen(
                     translations = bodyTranslations,
                     fontCss = ArticleFont.css(readingFont),
                     scriptNonce = scriptNonce,
+                    dark = darkTheme,
                 )
                 val highlightsJson = remember(highlights) { WebHighlighter.encodeHighlightsJson(highlights) }
                 LaunchedEffect(highlightsJson, webViewRef) {
@@ -954,7 +956,7 @@ fun ArticleDetailScreen(
                             settings.domStorageEnabled = false
                             settings.loadWithOverviewMode = true
                             settings.useWideViewPort = true
-                            setBackgroundColor(0)
+                            setBackgroundColor(ArticleTemplate.backgroundColorArgb(darkTheme))
                             if (scriptNonce.isNotBlank()) {
                                 addJavascriptInterface(
                                     FolioWebBridge(
@@ -991,6 +993,7 @@ fun ArticleDetailScreen(
                     },
                     update = { wv ->
                         webViewRef = wv
+                        wv.setBackgroundColor(ArticleTemplate.backgroundColorArgb(darkTheme))
                         wv.setTag(R.id.webview_highlights_tag, highlightsJson)
                         val key = html
                         if (wv.tag != key) {
