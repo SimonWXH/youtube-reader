@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardActions
@@ -20,9 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +61,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
+import com.simon.youtubereader.data.AiClient
 import com.simon.youtubereader.data.AiProviderId
 import com.simon.youtubereader.data.AiReadingDefaults
 import com.simon.youtubereader.data.AiSettings
@@ -175,6 +182,22 @@ fun SettingsScreen(
         onAiSettingsChanged(updated)
     }
 
+    val aiClient = remember { AiClient() }
+    var openCodeModelRetry by remember { mutableStateOf(0) }
+    var deepSeekModelRetry by remember { mutableStateOf(0) }
+    val openCodeModelLoad = aiModelLoad(
+        key = aiSettings.openCodeGoApiKey.trim(),
+        retry = openCodeModelRetry,
+        provider = AiProviderId.OPENCODE_GO,
+        client = aiClient,
+    )
+    val deepSeekModelLoad = aiModelLoad(
+        key = aiSettings.deepSeekApiKey.trim(),
+        retry = deepSeekModelRetry,
+        provider = AiProviderId.DEEPSEEK,
+        client = aiClient,
+    )
+
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = { Text(stringResource(R.string.title_settings)) },
@@ -277,6 +300,18 @@ fun SettingsScreen(
                 HorizontalDivider()
             }
             item {
+                AiModelRow(
+                    title = stringResource(R.string.settings_ai_model),
+                    keySet = aiSettings.openCodeGoApiKey.isNotBlank(),
+                    load = openCodeModelLoad,
+                    selectedModel = aiSettings.openCodeGoModel,
+                    defaultModel = AiProviderId.OPENCODE_GO.defaultModel,
+                    onSelect = { updateAi(aiSettings.copy(openCodeGoModel = it)) },
+                    onRetry = { openCodeModelRetry++ },
+                )
+                HorizontalDivider()
+            }
+            item {
                 AiKeyRow(
                     title = stringResource(R.string.settings_ai_deepseek_key),
                     value = aiSettings.deepSeekApiKey,
@@ -284,6 +319,18 @@ fun SettingsScreen(
                     revealed = showDeepSeekKey,
                     onToggleReveal = { showDeepSeekKey = !showDeepSeekKey },
                     onValueChange = { updateAi(aiSettings.copy(deepSeekApiKey = it)) },
+                )
+                HorizontalDivider()
+            }
+            item {
+                AiModelRow(
+                    title = stringResource(R.string.settings_ai_model),
+                    keySet = aiSettings.deepSeekApiKey.isNotBlank(),
+                    load = deepSeekModelLoad,
+                    selectedModel = aiSettings.deepSeekModel,
+                    defaultModel = AiProviderId.DEEPSEEK.defaultModel,
+                    onSelect = { updateAi(aiSettings.copy(deepSeekModel = it)) },
+                    onRetry = { deepSeekModelRetry++ },
                 )
                 HorizontalDivider()
             }
@@ -697,6 +744,154 @@ private fun AiKeyRow(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+private sealed interface AiModelLoad {
+    data object Loading : AiModelLoad
+    data class Ready(val models: List<String>) : AiModelLoad
+    data class Failed(val message: String) : AiModelLoad
+}
+
+/**
+ * Fetches [provider]'s model list once its API key is set, after a short
+ * debounce so typing makes one request; a new key or [retry] starts again.
+ */
+@Composable
+private fun aiModelLoad(
+    key: String,
+    retry: Int,
+    provider: AiProviderId,
+    client: AiClient,
+): AiModelLoad? {
+    var load by remember(provider) { mutableStateOf<AiModelLoad?>(null) }
+    LaunchedEffect(key, retry) {
+        if (key.isEmpty()) {
+            load = null
+            return@LaunchedEffect
+        }
+        load = AiModelLoad.Loading
+        delay(450L)
+        load = try {
+            val models = client.listModels(
+                AiSettings(
+                    provider = provider,
+                    openCodeGoApiKey = if (provider == AiProviderId.OPENCODE_GO) key else "",
+                    deepSeekApiKey = if (provider == AiProviderId.DEEPSEEK) key else "",
+                ),
+                provider,
+            )
+            AiModelLoad.Ready(models)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AiModelLoad.Failed(e.message?.takeIf { m -> m.isNotBlank() } ?: e.toString())
+        }
+    }
+    return load
+}
+
+@Composable
+private fun AiModelRow(
+    title: String,
+    keySet: Boolean,
+    load: AiModelLoad?,
+    selectedModel: String,
+    defaultModel: String,
+    onSelect: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val defaultLabel = stringResource(R.string.settings_ai_model_default, defaultModel)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        when {
+            !keySet -> Text(
+                stringResource(R.string.settings_ai_model_need_key),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            load == null || load is AiModelLoad.Loading -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                )
+                Text(
+                    stringResource(R.string.settings_ai_model_loading),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            load is AiModelLoad.Failed -> {
+                Text(
+                    stringResource(R.string.settings_ai_model_failed, load.message),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(onClick = onRetry, modifier = Modifier.height(48.dp)) {
+                    Text(stringResource(R.string.settings_ai_model_retry))
+                }
+            }
+            load is AiModelLoad.Ready && load.models.isEmpty() -> {
+                Text(
+                    stringResource(R.string.settings_ai_model_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = onRetry, modifier = Modifier.height(48.dp)) {
+                    Text(stringResource(R.string.settings_ai_model_retry))
+                }
+            }
+            load is AiModelLoad.Ready -> {
+                var expanded by remember { mutableStateOf(false) }
+                val selected = selectedModel.trim()
+                val display = selected.ifEmpty { defaultLabel }
+                val options = buildList {
+                    add("" to defaultLabel)
+                    load.models.forEach { add(it to it) }
+                    if (selected.isNotEmpty() && selected !in load.models) {
+                        // A saved model the provider stopped listing stays visible so it can be changed.
+                        add(selected to selected)
+                    }
+                }
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = display,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        trailingIcon = {
+                            Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.settings_ai_model))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    // A read-only field keeps its text selectable, so a transparent overlay takes the click.
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clickable(role = Role.DropdownList) { expanded = true },
+                    )
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        options.forEach { (value, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    expanded = false
+                                    onSelect(value)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

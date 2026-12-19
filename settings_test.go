@@ -39,6 +39,9 @@ func settingsTestApp(t *testing.T) *App {
 				"ch-a",
 			},
 		},
+		// The API pane fetches model lists after a key edit; an offline client
+		// keeps a test's leftover debounce timer off the network.
+		aiClient: core.NewAIClient(core.WithAIHTTPClient(offlineArticlePages())),
 		Sync: core.SyncState{
 			SchemaVersion: 1,
 			DeviceID:      "device-test",

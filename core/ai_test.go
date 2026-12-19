@@ -260,3 +260,153 @@ func TestAITranslationDisplayCompatibility(t *testing.T) {
 		})
 	}
 }
+
+// TestAIClientListModelsUsesProviderEndpointsAndKeepsChatModels covers the
+// Settings model selector's source: OpenCode Go serves its catalog under the
+// OpenAI-compatible prefix, DeepSeek at /models, and OpenCode Go's embedding
+// and decision entries never reach a chat selector.
+func TestAIClientListModelsUsesProviderEndpointsAndKeepsChatModels(t *testing.T) {
+	const fakeKey = "test-opencode-go-key-not-real"
+	var gotPath, gotAuth string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/openai/v1/models":
+			_, _ = io.WriteString(w, `{"object":"list","data":[
+				{"id":"deepseek-v4.1-flash","type":"chat"},
+				{"id":"text-embedding-4","type":"embedding"},
+				{"id":"kimi-k3","type":"chat"},
+				{"id":"deepseek-v4.1-flash","type":"chat"},
+				{"id":"router-v2","type":"decision"}]}`)
+		case "/models":
+			_, _ = io.WriteString(w, `{"object":"list","data":[{"id":"deepseek-chat"},{"id":"deepseek-reasoner"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	client := NewAIClient(WithAIHTTPClient(ts.Client()),
+		WithAIEndpoint(AIProviderOpenCodeGo, ts.URL),
+		WithAIEndpoint(AIProviderDeepSeek, ts.URL),
+	)
+	settings := AISettings{
+		Provider:         string(AIProviderOpenCodeGo),
+		OpenCodeGoAPIKey: fakeKey,
+		DeepSeekAPIKey:   fakeKey,
+	}
+
+	oc, err := client.ListModels(context.Background(), settings, "")
+	if err != nil {
+		t.Fatalf("OpenCode Go ListModels: %v", err)
+	}
+	if gotPath != "/openai/v1/models" || gotAuth != "Bearer "+fakeKey {
+		t.Fatalf("OpenCode Go models request = %q auth %q", gotPath, gotAuth)
+	}
+	if want := []string{"deepseek-v4.1-flash", "kimi-k3"}; strings.Join(oc, ",") != strings.Join(want, ",") {
+		t.Fatalf("OpenCode Go models = %v, want %v", oc, want)
+	}
+
+	ds, err := client.ListModels(context.Background(), settings, AIProviderDeepSeek)
+	if err != nil {
+		t.Fatalf("DeepSeek ListModels: %v", err)
+	}
+	if gotPath != "/models" || gotAuth != "Bearer "+fakeKey {
+		t.Fatalf("DeepSeek models request = %q auth %q", gotPath, gotAuth)
+	}
+	if want := []string{"deepseek-chat", "deepseek-reasoner"}; strings.Join(ds, ",") != strings.Join(want, ",") {
+		t.Fatalf("DeepSeek models = %v, want %v", ds, want)
+	}
+}
+
+// TestAIClientListModelsReportsErrorsWithoutKeyOrWithRedaction keeps the
+// selector's failure state safe: no key sends nothing, and a provider error
+// that echoes the key never reaches the interface with it.
+func TestAIClientListModelsReportsErrorsWithoutKeyOrWithRedaction(t *testing.T) {
+	const fakeKey = "test-secret-key-value-not-real"
+	requests := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"error":{"message":"Incorrect API key provided: `+fakeKey+`"}}`)
+	}))
+	t.Cleanup(ts.Close)
+	client := NewAIClient(WithAIHTTPClient(ts.Client()), WithAIEndpoint(AIProviderDeepSeek, ts.URL))
+
+	if _, err := client.ListModels(context.Background(), AISettings{Provider: string(AIProviderDeepSeek)}, ""); !errors.Is(err, ErrAIMissingAPIKey) {
+		t.Fatalf("err = %v, want ErrAIMissingAPIKey", err)
+	}
+	if requests != 0 {
+		t.Fatalf("a missing key still made %d model requests", requests)
+	}
+	_, err := client.ListModels(context.Background(), AISettings{DeepSeekAPIKey: fakeKey}, AIProviderDeepSeek)
+	if err == nil {
+		t.Fatal("expected an error for HTTP 401")
+	}
+	if strings.Contains(err.Error(), fakeKey) || !strings.Contains(err.Error(), "[redacted]") {
+		t.Fatalf("error = %q, want the key redacted", err.Error())
+	}
+	if _, err := client.ListModels(context.Background(), AISettings{OpenCodeGoAPIKey: fakeKey}, "mystery"); !errors.Is(err, ErrAIUnknownProvider) {
+		t.Fatalf("err = %v, want ErrAIUnknownProvider", err)
+	}
+}
+
+// TestAIChatUsesSelectedModelThenDefault covers the model choice precedence:
+// the request's own model wins, else the provider's selected model from
+// settings, else the built-in default.
+func TestAIChatUsesSelectedModelThenDefault(t *testing.T) {
+	ts, captured := newAITestServer(t, http.StatusOK, aiOKResponse)
+	const fakeKey = "test-deepseek-key-not-real"
+	client := NewAIClient(WithAIHTTPClient(ts.Client()), WithAIEndpoint(AIProviderDeepSeek, ts.URL))
+	base := AISettings{
+		Provider:       string(AIProviderDeepSeek),
+		DeepSeekAPIKey: fakeKey,
+		DeepSeekModel:  " deepseek-reasoner ",
+	}
+
+	if _, err := client.Chat(context.Background(), base, AIChatRequest{
+		Messages: []AIMessage{{Role: "user", Content: "hi"}},
+	}); err != nil {
+		t.Fatalf("Chat with selected model: %v", err)
+	}
+	if got := (*captured)[0].Payload["model"]; got != "deepseek-reasoner" {
+		t.Fatalf("model = %v, want the selected deepseek-reasoner", got)
+	}
+	if _, err := client.Chat(context.Background(), base, AIChatRequest{
+		Model:    "deepseek-chat",
+		Messages: []AIMessage{{Role: "user", Content: "hi"}},
+	}); err != nil {
+		t.Fatalf("Chat with explicit model: %v", err)
+	}
+	if got := (*captured)[1].Payload["model"]; got != "deepseek-chat" {
+		t.Fatalf("model = %v, want the explicit deepseek-chat", got)
+	}
+	base.DeepSeekModel = "   "
+	if _, err := client.Chat(context.Background(), base, AIChatRequest{
+		Messages: []AIMessage{{Role: "user", Content: "hi"}},
+	}); err != nil {
+		t.Fatalf("Chat with blank selected model: %v", err)
+	}
+	if got := (*captured)[2].Payload["model"]; got != defaultDeepSeekModel {
+		t.Fatalf("model = %v, want default %q", got, defaultDeepSeekModel)
+	}
+}
+
+// TestAITranslationRequestsCarrySelectedModel checks the reading paths, not
+// just Chat: a translation request built by core/ai_reading.go names the
+// model selected in settings.
+func TestAITranslationRequestsCarrySelectedModel(t *testing.T) {
+	fake, client := newAIReadingFake(t, func(string) string { return `["译文"]` })
+	settings := AISettings{
+		Provider:       string(AIProviderDeepSeek),
+		DeepSeekAPIKey: fakeReadingAPIKey,
+		DeepSeekModel:  "deepseek-reasoner",
+	}
+	if _, err := TranslateTexts(context.Background(), client, nil, settings, "", []string{"Hello world"}); err != nil {
+		t.Fatalf("TranslateTexts: %v", err)
+	}
+	if len(fake.requests) == 0 || fake.requests[0]["model"] != "deepseek-reasoner" {
+		t.Fatalf("translation request model = %v, want deepseek-reasoner", fake.requests)
+	}
+}

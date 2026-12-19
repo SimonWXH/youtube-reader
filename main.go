@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -306,6 +307,9 @@ type Window struct {
 
 	// settingsWindow is the standalone Settings window and its view state.
 	settingsWindow settingsWindow
+	// aiModelMu guards the settings window's AI model state, which a fetch
+	// running off the frame updates while the view reads it.
+	aiModelMu sync.Mutex
 
 	// frameMemory keeps the main window's size and position in local settings,
 	// so the next launch opens where this one was left. Nil until the window

@@ -1,8 +1,12 @@
 package main
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
@@ -202,6 +206,11 @@ func TestSettingsAPIPaneBilingualCopy(t *testing.T) {
 	if !strings.Contains(words.aiProvider, "AI") || !strings.Contains(words.aiKeyHelper, "不会同步") {
 		t.Fatalf("Chinese AI copy is incomplete: %+v", words)
 	}
+	if words.aiModel != "模型" || !strings.Contains(words.aiModelDefaultFmt, "默认") ||
+		!strings.Contains(words.aiModelsLoading, "正在获取") || !strings.Contains(words.aiModelsErrorFmt, "获取模型失败") ||
+		!strings.Contains(words.aiModelsEmpty, "未返回") || words.aiModelsRetry != "重试" || !strings.Contains(words.aiModelsNeedKey, "可选模型") {
+		t.Fatalf("Chinese AI model copy is incomplete: %+v", words)
+	}
 	if got := settingsAPI.titleIn("zh-Hans"); got != "API" {
 		t.Fatalf("API pane title in Chinese = %q", got)
 	}
@@ -209,5 +218,226 @@ func TestSettingsAPIPaneBilingualCopy(t *testing.T) {
 	// and the missing-key helper appear there.
 	if !tt.HasText("No API key saved yet.") || !tt.HasText("OpenCode Go") || !tt.HasText("DeepSeek") {
 		t.Fatalf("AI pane copy missing: %v", tt.Texts())
+	}
+}
+
+// settingsScrollIntoView wheels the API pane until the named control is fully
+// inside the 520 x 540 window, as a reader scrolling to the model selector does.
+func settingsScrollIntoView(t *testing.T, tt *ui.Tester, name string, role ui.Role) ui.AccessInfo {
+	t.Helper()
+	var last ui.AccessInfo
+	var lastOK bool
+	for range 80 {
+		if role != 0 {
+			last, lastOK = tt.AccessByRole(role, name)
+		} else {
+			last, lastOK = tt.Access(name)
+		}
+		if lastOK && last.Bounds.Y >= 0 && last.Bounds.Y+last.Bounds.H <= settingsWindowHeight &&
+			last.Bounds.X >= 0 && last.Bounds.X+last.Bounds.W <= settingsWindowWidth {
+			return last
+		}
+		tt.Wheel(settingsWindowWidth/2, settingsWindowHeight/2, 0, 80)
+		tt.Frame()
+	}
+	t.Fatalf("control %q never scrolled into the settings window: ok=%v bounds=%+v", name, lastOK, last.Bounds)
+	return ui.AccessInfo{}
+}
+
+// waitAIModels waits for the background model fetch to leave provider's
+// selector in the wanted state and returns that state.
+func waitAIModels(t *testing.T, w *Window, provider core.AIProviderID, cond func(aiModelState) bool) aiModelState {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		state := w.aiModelState(provider)
+		if cond(state) {
+			return state
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("AI model state for %s = %+v, condition not met in time", provider, state)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func clickSettingsControl(t *testing.T, tt *ui.Tester, name string, role ui.Role) {
+	t.Helper()
+	info := settingsScrollIntoView(t, tt, name, role)
+	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.Frame()
+}
+
+// TestSettingsAIModelSelectorFetchesAndSavesChoice covers the API pane's model
+// selector: leaving a provider's key field fetches its OpenAI-compatible model
+// list, chat models are offered while embedding models are not, and a choice
+// saves to settings.json and reopens selected.
+func TestSettingsAIModelSelectorFetchesAndSavesChoice(t *testing.T) {
+	previousDebounce := aiModelDebounce
+	aiModelDebounce = 0
+	t.Cleanup(func() { aiModelDebounce = previousDebounce })
+
+	const key = "test-opencode-go-key-not-real"
+	var gotPath, gotAuth string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/openai/v1/models" {
+			_, _ = io.WriteString(w, `{"data":[{"id":"text-embedding-4","type":"embedding"},{"id":"deepseek-v4.1-flash","type":"chat"},{"id":"kimi-k3","type":"chat"}]}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(ts.Close)
+	a := settingsTestApp(t)
+	a.Settings.AI = core.AISettings{Provider: string(core.AIProviderOpenCodeGo), OpenCodeGoAPIKey: key}
+	a.aiClient = core.NewAIClient(core.WithAIHTTPClient(ts.Client()), core.WithAIEndpoint(core.AIProviderOpenCodeGo, ts.URL))
+	w, tt := settingsTester(t, a, settingsAPI)
+
+	if !tt.HasText("Fetching available models…") {
+		t.Fatalf("the saved key's selector does not show the fetching state: %v", tt.Texts())
+	}
+	if !tt.HasText("Add an API key to choose a model.") {
+		t.Fatalf("the keyless provider does not ask for a key: %v", tt.Texts())
+	}
+
+	clickSettingsControl(t, tt, "OpenCode Go API key", ui.RoleTextField)
+	clickSettingsControl(t, tt, "DeepSeek API key", ui.RoleTextField)
+	waitAIModels(t, w, core.AIProviderOpenCodeGo, func(s aiModelState) bool { return s.loaded })
+	tt.Frame()
+	if gotPath != "/openai/v1/models" || gotAuth != "Bearer "+key {
+		t.Fatalf("model fetch = %q auth %q, want /openai/v1/models with the key", gotPath, gotAuth)
+	}
+
+	clickSettingsControl(t, tt, "Default (kimi-k3)", ui.RolePopUpButton)
+	if _, ok := tt.AccessByRole(ui.RoleOption, "text-embedding-4"); ok {
+		t.Fatal("an embedding model was offered in the chat model selector")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleOption, "deepseek-v4.1-flash"); !ok {
+		t.Fatalf("fetched chat model missing from the selector: %v", tt.AccessAll())
+	}
+	if err := tt.Click("deepseek-v4.1-flash"); err != nil {
+		t.Fatalf("choosing a model: %v", err)
+	}
+	tt.Frame()
+	if saved := loadSettingsFile(t, a.Dir); saved.AI.OpenCodeGoModel != "deepseek-v4.1-flash" {
+		t.Fatalf("saved OpenCode Go model = %q, want deepseek-v4.1-flash", saved.AI.OpenCodeGoModel)
+	}
+
+	w2, reopened := settingsTester(t, a, settingsAPI)
+	w2.prefetchAIModels()
+	waitAIModels(t, w2, core.AIProviderOpenCodeGo, func(s aiModelState) bool { return s.loaded })
+	reopened.Frame()
+	if _, ok := reopened.AccessByRole(ui.RolePopUpButton, "deepseek-v4.1-flash"); !ok {
+		t.Fatalf("the reopened selector does not show the saved model: %v", reopened.AccessAll())
+	}
+}
+
+// TestSettingsAIModelSelectorErrorRetryAndEmpty covers the selector's failure
+// states: a provider error shows redacted text with Retry, Retry fetches again,
+// and an empty list says so instead of offering an empty popup.
+func TestSettingsAIModelSelectorErrorRetryAndEmpty(t *testing.T) {
+	previousDebounce := aiModelDebounce
+	aiModelDebounce = 0
+	t.Cleanup(func() { aiModelDebounce = previousDebounce })
+
+	const key = "test-opencode-go-key-not-real"
+	attempts := 0
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		w.Header().Set("Content-Type", "application/json")
+		if attempts == 1 {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"error":{"message":"Incorrect API key provided: `+key+`"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":[]}`)
+	}))
+	t.Cleanup(ts.Close)
+	a := settingsTestApp(t)
+	a.Settings.AI = core.AISettings{Provider: string(core.AIProviderOpenCodeGo), OpenCodeGoAPIKey: key}
+	a.aiClient = core.NewAIClient(core.WithAIHTTPClient(ts.Client()), core.WithAIEndpoint(core.AIProviderOpenCodeGo, ts.URL))
+	w, tt := settingsTester(t, a, settingsAPI)
+	w.prefetchAIModels()
+	waitAIModels(t, w, core.AIProviderOpenCodeGo, func(s aiModelState) bool { return s.loaded })
+	tt.Frame()
+	if !tt.HasText("Could not fetch models:") || !tt.HasText("HTTP 401") {
+		t.Fatalf("the selector does not show the fetch error: %v", tt.Texts())
+	}
+	if !tt.HasText("[redacted]") {
+		t.Fatalf("the fetch error does not redact the key: %v", tt.Texts())
+	}
+
+	clickSettingsControl(t, tt, "Retry · OpenCode Go", ui.RoleButton)
+	waitAIModels(t, w, core.AIProviderOpenCodeGo, func(s aiModelState) bool { return s.loaded && s.errText == "" })
+	tt.Frame()
+	if attempts != 2 {
+		t.Fatalf("retry made %d requests in total, want 2", attempts)
+	}
+	if !tt.HasText("This provider returned no models.") {
+		t.Fatalf("an empty model list is not reported: %v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RolePopUpButton, "Default (kimi-k3)"); ok {
+		t.Fatal("an empty model list still drew a selector")
+	}
+}
+
+// TestSettingsAIModelFetchAfterKeyEdit covers typing a key into an empty
+// provider: the debounced edit fetches its model list, and erasing the key
+// returns the row to the ask-for-a-key state.
+func TestSettingsAIModelFetchAfterKeyEdit(t *testing.T) {
+	previousDebounce := aiModelDebounce
+	aiModelDebounce = 0
+	t.Cleanup(func() { aiModelDebounce = previousDebounce })
+
+	const key = "test-deepseek-key-not-real"
+	var gotPath, gotAuth string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath, gotAuth = r.URL.Path, r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[{"id":"deepseek-chat"},{"id":"deepseek-reasoner"}]}`)
+	}))
+	t.Cleanup(ts.Close)
+	a := settingsTestApp(t)
+	a.Settings.AI = core.AISettings{Provider: string(core.AIProviderDeepSeek)}
+	a.aiClient = core.NewAIClient(core.WithAIHTTPClient(ts.Client()), core.WithAIEndpoint(core.AIProviderDeepSeek, ts.URL))
+	w, tt := settingsTester(t, a, settingsAPI)
+
+	info := settingsScrollIntoView(t, tt, "DeepSeek API key", ui.RoleTextField)
+	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.Type(key)
+	tt.Frame()
+	waitAIModels(t, w, core.AIProviderDeepSeek, func(s aiModelState) bool { return s.loaded && len(s.models) == 2 })
+	tt.Frame()
+	if gotPath != "/models" || gotAuth != "Bearer "+key {
+		t.Fatalf("model fetch = %q auth %q, want /models with the typed key", gotPath, gotAuth)
+	}
+	if _, ok := tt.AccessByRole(ui.RolePopUpButton, "Default (deepseek-chat)"); !ok {
+		t.Fatalf("the fetched DeepSeek selector is missing: %v", tt.AccessAll())
+	}
+	if err := tt.Click("Default (deepseek-chat)"); err != nil {
+		t.Fatalf("opening the DeepSeek model selector: %v", err)
+	}
+	tt.Frame()
+	if err := tt.Click("deepseek-reasoner"); err != nil {
+		t.Fatalf("choosing deepseek-reasoner: %v", err)
+	}
+	tt.Frame()
+	if saved := loadSettingsFile(t, a.Dir); saved.AI.DeepSeekModel != "deepseek-reasoner" {
+		t.Fatalf("saved DeepSeek model = %q, want deepseek-reasoner", saved.AI.DeepSeekModel)
+	}
+
+	info = settingsScrollIntoView(t, tt, "DeepSeek API key", ui.RoleTextField)
+	tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+	tt.Command("selectAll")
+	tt.Type("")
+	tt.Frame()
+	wantCleared := waitAIModels(t, w, core.AIProviderDeepSeek, func(s aiModelState) bool { return s.loaded == false && s.fetching == false })
+	if wantCleared.key != "" {
+		t.Fatalf("erasing the key kept catalog state %+v", wantCleared)
+	}
+	tt.Frame()
+	if !tt.HasText("Add an API key to choose a model.") {
+		t.Fatalf("erasing the key did not return to the ask-for-key state: %v", tt.Texts())
 	}
 }

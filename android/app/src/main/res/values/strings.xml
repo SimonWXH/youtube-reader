@@ -243,6 +243,13 @@
     <string name="settings_ai_key_missing">Not set. Add a key to enable AI summaries and translation.</string>
     <string name="settings_ai_key_reveal">Show key</string>
     <string name="settings_ai_key_hide">Hide key</string>
+    <string name="settings_ai_model">Model</string>
+    <string name="settings_ai_model_default">Default (%1$s)</string>
+    <string name="settings_ai_model_loading">Fetching available models…</string>
+    <string name="settings_ai_model_failed">Could not fetch models: %1$s</string>
+    <string name="settings_ai_model_empty">This provider returned no models.</string>
+    <string name="settings_ai_model_retry">Retry</string>
+    <string name="settings_ai_model_need_key">Add an API key to choose a model.</string>
     <string name="settings_ai_translation_section">AI Translation</string>
     <string name="settings_ai_prompt">Translation prompt</string>
     <string name="settings_ai_prompt_reset">Reset to default</string>

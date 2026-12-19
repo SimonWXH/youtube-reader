@@ -349,4 +349,101 @@ class AiClientTest {
         val excerptUser = excerptMsgs.getJSONObject(1).getString("content")
         assertTrue(excerptUser.contains("未覆盖全文"))
     }
+
+    @Test
+    fun listModelsUsesProviderEndpointsKeepsChatModelsAndRedactsErrors() = runBlocking {
+        val gets = mutableListOf<Pair<String, Map<String, String>>>()
+        var status = 200
+        var body = ""
+        val transport = object : AiTransport {
+            override fun postJson(url: String, headers: Map<String, String>, jsonBody: String): AiTransport.HttpResult =
+                throw AssertionError("listModels must not POST")
+
+            override fun getJson(url: String, headers: Map<String, String>): AiTransport.HttpResult {
+                gets += url to headers
+                return AiTransport.HttpResult(status, body)
+            }
+        }
+        val client = AiClient(transport = transport, openCodeGoBaseUrl = "https://oc.test/go", deepSeekBaseUrl = "https://ds.test/")
+        val settings = AiSettings(
+            provider = AiProviderId.OPENCODE_GO,
+            openCodeGoApiKey = fakeOpenCodeKey,
+            deepSeekApiKey = fakeDeepSeekKey,
+        )
+
+        body = """{"object":"list","data":[
+            {"id":"deepseek-v4.1-flash","type":"chat"},
+            {"id":"text-embedding-4","type":"embedding"},
+            {"id":"kimi-k3","type":"chat"},
+            {"id":"deepseek-v4.1-flash","type":"chat"},
+            {"id":"router-v2","type":"decision"}]}"""
+        val oc = client.listModels(settings)
+        assertEquals(listOf("deepseek-v4.1-flash", "kimi-k3"), oc)
+        assertEquals("https://oc.test/go/openai/v1/models", gets[0].first)
+        assertEquals("Bearer $fakeOpenCodeKey", gets[0].second["Authorization"])
+
+        body = """{"object":"list","data":[{"id":"deepseek-chat"},{"id":"deepseek-reasoner"}]}"""
+        val ds = client.listModels(settings, AiProviderId.DEEPSEEK)
+        assertEquals(listOf("deepseek-chat", "deepseek-reasoner"), ds)
+        assertEquals("https://ds.test/models", gets[1].first)
+        assertEquals("Bearer $fakeDeepSeekKey", gets[1].second["Authorization"])
+
+        var missingThrown = false
+        try {
+            client.listModels(AiSettings(provider = AiProviderId.DEEPSEEK))
+        } catch (_: AiMissingKeyException) {
+            missingThrown = true
+        }
+        assertTrue(missingThrown)
+        assertEquals(2, gets.size)
+
+        status = 401
+        body = """{"error":{"message":"Incorrect API key provided: $fakeDeepSeekKey"}}"""
+        var redacted = ""
+        try {
+            client.listModels(settings, AiProviderId.DEEPSEEK)
+        } catch (e: AiException) {
+            redacted = e.message.orEmpty()
+        }
+        assertTrue(redacted.contains("HTTP 401"))
+        assertTrue(redacted.contains("[REDACTED]"))
+        assertFalse(redacted.contains(fakeDeepSeekKey))
+    }
+
+    @Test
+    fun chatUsesSelectedModelAndFallsBackToProviderDefault() = runBlocking {
+        val sentModels = mutableListOf<String>()
+        val transport = object : AiTransport {
+            override fun postJson(url: String, headers: Map<String, String>, jsonBody: String): AiTransport.HttpResult {
+                val payload = JSONObject(jsonBody)
+                sentModels += payload.getString("model")
+                val reply = JSONObject()
+                    .put("model", payload.getString("model"))
+                    .put(
+                        "choices",
+                        JSONArray().put(
+                            JSONObject().put(
+                                "message",
+                                JSONObject().put("role", "assistant").put("content", "ok"),
+                            ),
+                        ),
+                    )
+                return AiTransport.HttpResult(200, reply.toString())
+            }
+        }
+        val client = AiClient(transport = transport)
+        val selected = AiSettings(
+            provider = AiProviderId.OPENCODE_GO,
+            openCodeGoApiKey = fakeOpenCodeKey,
+            openCodeGoModel = " deepseek-v4.1-flash ",
+            deepSeekApiKey = fakeDeepSeekKey,
+            deepSeekModel = "deepseek-reasoner",
+        )
+
+        assertEquals("deepseek-v4.1-flash", client.chat(selected, listOf(AiMessage("user", "hi"))).model)
+        assertEquals("deepseek-chat", client.chat(selected, listOf(AiMessage("user", "hi")), model = "deepseek-chat").model)
+        assertEquals("deepseek-reasoner", client.chat(selected, listOf(AiMessage("user", "hi")), explicitProvider = AiProviderId.DEEPSEEK).model)
+        assertEquals("kimi-k3", client.chat(selected.copy(openCodeGoModel = "   "), listOf(AiMessage("user", "hi"))).model)
+        assertEquals(listOf("deepseek-v4.1-flash", "deepseek-chat", "deepseek-reasoner", "kimi-k3"), sentModels)
+    }
 }
