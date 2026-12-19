@@ -1,28 +1,45 @@
 package com.simon.youtubereader.data
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
+import java.net.URI
+import java.util.concurrent.atomic.AtomicBoolean
 
 class RssRepository internal constructor(
     private val store: RssLocalStore,
     private val fetcher: RssFetcher,
     private val pageFetcher: ArticlePageFetcher = ArticlePageFetcher(),
     private val aiCache: AiCacheStore? = null,
+    private val coverFetcher: RssCoverFetcher? = null,
+    private val backfillCoversInBackground: Boolean = false,
 ) {
     constructor(context: Context, aiCache: AiCacheStore? = null) : this(
         store = RssLocalStore(File(context.filesDir, RssLocalStore.CACHE_FILE_NAME)),
         fetcher = RssFetcher(),
         aiCache = aiCache,
+        coverFetcher = RssCoverFetcher(),
+        backfillCoversInBackground = true,
     )
+
+    private val coverBackfillScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val coverBackfillScheduled = AtomicBoolean(false)
 
     suspend fun loadCached(feeds: List<SyncedFeed>): RssCacheSnapshot {
         val snap = store.loadSnapshot(feeds)
         if (feeds.isNotEmpty()) {
+            if (backfillCoversInBackground) scheduleCoverBackfill(feeds)
             aiCache?.retainSummaries("rss", snap.articles.mapTo(HashSet()) { it.id })
         }
         return snap
@@ -72,8 +89,165 @@ class RssRepository internal constructor(
             }.awaitAll().toMap()
         }
         val snap = store.applyOutcomes(feeds, outcomes)
-        aiCache?.retainSummaries("rss", snap.articles.mapTo(HashSet()) { it.id })
-        return snap
+        val withCovers = fillCovers(feeds) ?: snap
+        if (backfillCoversInBackground) scheduleCoverBackfill(feeds)
+        aiCache?.retainSummaries("rss", withCovers.articles.mapTo(HashSet()) { it.id })
+        return withCovers
+    }
+
+    /**
+     * One refresh's cover pass: up to [RssCoverFetcher.MAX_PER_FEED] newest
+     * cover-less articles per feed, reading article pages at most
+     * [RssCoverFetcher.CONCURRENCY] at a time. Articles whose feed already
+     * carried an image or whose page was checked are skipped.
+     */
+    private suspend fun fillCovers(feeds: List<SyncedFeed>): RssCacheSnapshot? {
+        if (coverFetcher == null) return null
+        val candidates = store.coverCandidates(feeds, RssCoverFetcher.MAX_PER_FEED)
+        if (candidates.isEmpty()) return null
+        val updates = fetchCoverBatch(candidates, feeds.associateBy { it.id }, HashMap())
+        if (updates.isEmpty()) return null
+        return store.applyCoverResults(feeds, updates)
+    }
+
+    /**
+     * The old-library pass: checks every unchecked cover-less cached article
+     * once, in batches of [maxPerFeed] per feed. A page that fails stays
+     * unchecked for the next refresh.
+     */
+    internal suspend fun backfillCovers(
+        feeds: List<SyncedFeed>,
+        maxPerFeed: Int = RssCoverFetcher.MAX_PER_FEED,
+    ): Int {
+        if (coverFetcher == null) return 0
+        val candidates = store.coverCandidates(feeds, Int.MAX_VALUE)
+        if (candidates.isEmpty()) return 0
+        val feedById = feeds.associateBy { it.id }
+        val siteOgCache = HashMap<String, String>()
+        var total = 0
+        for (feed in feeds) {
+            currentCoroutineContext().ensureActive()
+            val feedCandidates = candidates.filter { it.feedId == feed.id }
+            if (feedCandidates.isEmpty()) continue
+            for (chunk in feedCandidates.chunked(maxPerFeed)) {
+                currentCoroutineContext().ensureActive()
+                val updates = fetchCoverBatch(chunk, feedById, siteOgCache)
+                // Every page in a batch failing means this site or the
+                // network is down; stop this feed's backlog and leave the
+                // articles unchecked for a later refresh.
+                if (updates.isEmpty()) break
+                store.applyCoverResults(feeds, updates)
+                total += updates.size
+            }
+        }
+        return total
+    }
+
+    private suspend fun fetchCoverBatch(
+        candidates: List<RssCoverCandidate>,
+        feedById: Map<String, SyncedFeed>,
+        siteOgCache: MutableMap<String, String>,
+    ): List<RssCoverUpdate> {
+        val cover = coverFetcher ?: return emptyList()
+        if (candidates.isEmpty()) return emptyList()
+        return coroutineScope {
+            val semaphore = Semaphore(RssCoverFetcher.CONCURRENCY)
+            val missingFeeds = candidates.map { it.feedId }.distinct().filter { !siteOgCache.containsKey(it) }
+            val siteJobs = missingFeeds.associateWith { feedId ->
+                val url = coverHomepageUrl(feedById[feedId])
+                async {
+                    if (url.isEmpty()) "" else semaphore.withPermit { cover.fetchSiteOgImage(url) }
+                }
+            }
+            for ((feedId, job) in siteJobs) {
+                siteOgCache[feedId] = job.await()
+            }
+            val results = candidates.map { candidate ->
+                async { semaphore.withPermit { cover.fetch(candidate.link) } }
+            }.awaitAll()
+
+            val counts = HashMap<String, Int>()
+            val totals = HashMap<String, Int>()
+            for (i in candidates.indices) {
+                val outcome = results[i]
+                if (outcome !is RssCoverFetchOutcome.Loaded) continue
+                val first = outcome.candidates.meta.firstOrNull() ?: continue
+                val id = rssCoverIdentity(first)
+                if (id.isEmpty()) continue
+                val feedId = candidates[i].feedId
+                totals[feedId] = (totals[feedId] ?: 0) + 1
+                val key = majorityKey(feedId, id)
+                counts[key] = (counts[key] ?: 0) + 1
+            }
+            val majority = HashSet<String>()
+            for ((key, count) in counts) {
+                val feedId = key.substringBefore('\u0000')
+                if (count >= 2 && count * 2 > (totals[feedId] ?: 0)) majority += key
+            }
+            fun usable(raw: String, feedId: String): String {
+                if (raw.isEmpty() || !rssCoverAcceptable(raw) || rssCoverIsGeneric(raw)) return ""
+                val id = rssCoverIdentity(raw)
+                if (id.isEmpty()) return ""
+                val site = siteOgCache[feedId].orEmpty()
+                if (site.isNotEmpty() && id == site) return ""
+                if (majority.contains(majorityKey(feedId, id))) return ""
+                return raw
+            }
+
+            val updates = ArrayList<RssCoverUpdate>(candidates.size)
+            for (i in candidates.indices) {
+                val outcome = results[i] as? RssCoverFetchOutcome.Loaded ?: continue
+                val feedId = candidates[i].feedId
+                var chosen = ""
+                for (meta in outcome.candidates.meta) {
+                    val candidate = usable(meta, feedId)
+                    if (candidate.isNotEmpty()) {
+                        chosen = candidate
+                        break
+                    }
+                }
+                if (chosen.isEmpty()) chosen = usable(outcome.candidates.body, feedId)
+                updates += RssCoverUpdate(
+                    feedId = candidates[i].feedId,
+                    articleId = candidates[i].articleId,
+                    heroImageUrl = chosen,
+                    checked = true,
+                )
+            }
+            updates
+        }
+    }
+
+    private fun scheduleCoverBackfill(feeds: List<SyncedFeed>) {
+        if (coverFetcher == null || feeds.isEmpty()) return
+        if (!coverBackfillScheduled.compareAndSet(false, true)) return
+        val snapshotFeeds = feeds.toList()
+        coverBackfillScope.launch {
+            try {
+                backfillCovers(snapshotFeeds)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun majorityKey(feedId: String, identity: String): String = feedId + "\u0000" + identity
+
+    private fun coverHomepageUrl(feed: SyncedFeed?): String {
+        if (feed == null) return ""
+        val site = feed.siteUrl.trim()
+        if (site.isNotEmpty()) return site
+        return try {
+            val uri = URI(feed.feedUrl.trim())
+            val scheme = uri.scheme.orEmpty()
+            val host = uri.host.orEmpty()
+            if ((scheme != "http" && scheme != "https") || host.isEmpty()) return ""
+            val port = if (uri.port > 0) ":${uri.port}" else ""
+            "$scheme://$host$port/"
+        } catch (_: Exception) {
+            ""
+        }
     }
 
     companion object {

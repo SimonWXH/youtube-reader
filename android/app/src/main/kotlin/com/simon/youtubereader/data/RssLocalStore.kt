@@ -22,6 +22,21 @@ data class RssCacheSnapshot(
     val lastRefreshedAt: Long = 0L,
 )
 
+/** One cached article whose cover has not been checked yet. */
+data class RssCoverCandidate(
+    val feedId: String,
+    val articleId: String,
+    val link: String,
+)
+
+/** One article's cover-check result; an empty URL with checked true means no usable cover. */
+data class RssCoverUpdate(
+    val feedId: String,
+    val articleId: String,
+    val heroImageUrl: String = "",
+    val checked: Boolean = true,
+)
+
 /**
  * Persistent local cache of fetched RSS articles and HTTP conditional-request
  * metadata (`ETag` / `Last-Modified`).
@@ -82,9 +97,18 @@ class RssLocalStore(
                 )
                 val updated = when (outcome) {
                     is FeedFetchOutcome.Updated -> {
+                        val previousById = existing.articles.associateBy { it.id }
                         val mergedById = LinkedHashMap<String, ParsedArticle>()
                         for (art in outcome.feed.articles) {
-                            mergedById[art.id] = art
+                            // A feed that carries no image for an article it
+                            // re-delivers must not wipe the cover fetched from
+                            // the article page earlier.
+                            val previous = previousById[art.id]
+                            mergedById[art.id] = if (art.heroImageUrl.isBlank() && previous != null && previous.heroImageUrl.isNotBlank()) {
+                                art.copy(heroImageUrl = previous.heroImageUrl)
+                            } else {
+                                art
+                            }
                         }
                         for (art in existing.articles) {
                             mergedById.putIfAbsent(art.id, art)
@@ -300,6 +324,81 @@ class RssLocalStore(
         }
     }
 
+    /**
+     * Returns the newest cover-less cached articles per feed, up to
+     * [limitPerFeed], skipping articles already checked. A non-positive limit
+     * returns every candidate.
+     */
+    suspend fun coverCandidates(feeds: List<SyncedFeed>, limitPerFeed: Int): List<RssCoverCandidate> =
+        withContext(Dispatchers.IO) {
+            if (limitPerFeed <= 0) return@withContext emptyList()
+            mutex.withLock {
+                val entries = ensureLoaded()
+                val out = ArrayList<RssCoverCandidate>()
+                for (feed in feeds) {
+                    val entry = entries[feed.id] ?: continue
+                    val sorted = entry.articles.sortedWith(
+                        compareByDescending<ParsedArticle> { it.publishedAtMillis }.thenBy { it.id },
+                    )
+                    var taken = 0
+                    for (art in sorted) {
+                        if (taken >= limitPerFeed) break
+                        if (art.heroImageUrl.isNotBlank()) continue
+                        if (entry.coverChecked.contains(art.id)) continue
+                        if (art.link.isBlank()) continue
+                        out += RssCoverCandidate(feed.id, art.id, art.link)
+                        taken++
+                    }
+                }
+                out
+            }
+        }
+
+    /**
+     * Persists a batch of cover-check results and returns the refreshed
+     * snapshot, or null when there was nothing to write. Existing non-empty
+     * covers are never replaced, and checked ids are remembered so a page
+     * without a usable cover is not requested again.
+     */
+    suspend fun applyCoverResults(
+        feeds: List<SyncedFeed>,
+        updates: List<RssCoverUpdate>,
+    ): RssCacheSnapshot? = withContext(Dispatchers.IO) {
+        if (updates.isEmpty()) return@withContext null
+        mutex.withLock {
+            val entries = ensureLoaded()
+            var changed = false
+            for (update in updates) {
+                if (!update.checked || update.articleId.isBlank()) continue
+                val entry = entries[update.feedId] ?: continue
+                var found = false
+                val articles = entry.articles.map { art ->
+                    if (art.id != update.articleId) {
+                        art
+                    } else {
+                        found = true
+                        if (art.heroImageUrl.isBlank() && update.heroImageUrl.isNotBlank()) {
+                            art.copy(heroImageUrl = update.heroImageUrl)
+                        } else {
+                            art
+                        }
+                    }
+                }
+                if (!found) continue
+                val checked = if (entry.coverChecked.contains(update.articleId)) {
+                    entry.coverChecked
+                } else {
+                    entry.coverChecked + update.articleId
+                }
+                entries[update.feedId] = entry.copy(articles = articles, coverChecked = checked)
+                changed = true
+            }
+            if (!changed) return@withLock null
+            persistLocked(entries)
+            snapshotLocked(entries, feeds)
+        }
+    }
+
     private fun sha256Hex(text: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
         return buildString(digest.size * 2) {
@@ -394,6 +493,14 @@ class RssLocalStore(
                                 )
                             }
                         }
+                        val checkedArr = obj.optJSONArray("coverChecked")
+                        val coverChecked = HashSet<String>()
+                        if (checkedArr != null) {
+                            for (i in 0 until checkedArr.length()) {
+                                val id = checkedArr.optString(i, "")
+                                if (id.isNotEmpty()) coverChecked += id
+                            }
+                        }
                         map[feedId] = FeedCacheEntry(
                             feedId = feedId,
                             feedUrl = obj.optString("feedUrl", ""),
@@ -406,6 +513,7 @@ class RssLocalStore(
                             unsupportedFormat = obj.optBoolean("unsupportedFormat", false),
                             articles = articles,
                             extracted = extractedMap,
+                            coverChecked = coverChecked,
                         )
                     }
                 }
@@ -456,6 +564,11 @@ class RssLocalStore(
             if (!entry.lastModified.isNullOrBlank()) obj.put("lastModified", entry.lastModified)
             if (!entry.lastError.isNullOrBlank()) obj.put("lastError", entry.lastError)
             if (entry.unsupportedFormat) obj.put("unsupportedFormat", true)
+            if (entry.coverChecked.isNotEmpty()) {
+                val checkedArr = JSONArray()
+                for (id in entry.coverChecked) checkedArr.put(id)
+                obj.put("coverChecked", checkedArr)
+            }
             if (entry.extracted.isNotEmpty()) {
                 val extractedObj = JSONObject()
                 for ((articleId, ex) in entry.extracted) {
@@ -518,6 +631,8 @@ class RssLocalStore(
         val articles: List<ParsedArticle> = emptyList(),
         /** Extractions keyed by article id; kept apart from [articles] on purpose. */
         val extracted: Map<String, StoredExtraction> = emptyMap(),
+        /** Article ids whose page was already checked for a cover. */
+        val coverChecked: Set<String> = emptySet(),
     )
 
     /**

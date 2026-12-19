@@ -298,10 +298,10 @@ func (s *Store) SaveRSSArticles(ctx context.Context, articles []RSSArticle) erro
 	stmts := make([]sqlite.Statement, 0, len(articles))
 	upsertSQL := `INSERT INTO rss_articles(
 		id, feed_id, title, link, guid, author, published_at, snippet,
-		content_html, feed_content_html, is_full_text, hero_image, blocks_json,
+		content_html, feed_content_html, is_full_text, hero_image, cover_checked, blocks_json,
 		read, read_at, starred, starred_at, updated_at,
 		rendered_html, rendered_source, base_url, template_version, extractor_version
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 	ON CONFLICT(id) DO UPDATE SET
 		feed_id=excluded.feed_id,
 		title=excluded.title,
@@ -317,6 +317,7 @@ func (s *Store) SaveRSSArticles(ctx context.Context, articles []RSSArticle) erro
 		feed_content_html=COALESCE(NULLIF(excluded.feed_content_html, ''), rss_articles.feed_content_html),
 		is_full_text=MAX(rss_articles.is_full_text, excluded.is_full_text),
 		hero_image=COALESCE(NULLIF(excluded.hero_image, ''), rss_articles.hero_image),
+		cover_checked=MAX(COALESCE(rss_articles.cover_checked, 0), excluded.cover_checked),
 		blocks_json=CASE
 			WHEN rss_articles.is_full_text = 1 AND excluded.is_full_text = 0 THEN rss_articles.blocks_json
 			ELSE COALESCE(NULLIF(NULLIF(excluded.blocks_json, ''), '[]'), rss_articles.blocks_json)
@@ -334,13 +335,94 @@ func (s *Store) SaveRSSArticles(ctx context.Context, articles []RSSArticle) erro
 			SQL: upsertSQL,
 			Args: []any{
 				a.ID, a.FeedID, a.Title, a.Link, a.GUID, a.Author, a.PublishedAt, a.Snippet,
-				a.ContentHTML, a.FeedContentHTML, boolInt(a.IsFullText), a.HeroImage, blocksJSON,
+				a.ContentHTML, a.FeedContentHTML, boolInt(a.IsFullText), a.HeroImage,
+				// A feed that already carries a cover needs no article page check.
+				boolInt(strings.TrimSpace(a.HeroImage) != ""), blocksJSON,
 				boolInt(a.Read), a.ReadAt, boolInt(a.Starred), a.StarredAt, a.UpdatedAt,
 				a.RenderedHTML, a.RenderedSource, a.BaseURL, a.TemplateVersion, a.ExtractorVersion,
 			},
 		})
 	}
 
+	_, err := s.db.Transaction(ctx, stmts)
+	return err
+}
+
+// RSSCoverCandidate is one article whose cover the store does not hold yet.
+// CoverChecked stays zero until an article page is fetched and checked, so a
+// transient fetch failure is retried on a later refresh instead of being
+// treated as a page with no cover.
+type RSSCoverCandidate struct {
+	ArticleID string
+	FeedID    string
+	Link      string
+}
+
+// ListRSSCoverCandidates returns the newest articles of one feed that still
+// need a cover check, up to limit (all of them when limit is not positive).
+func (s *Store) ListRSSCoverCandidates(ctx context.Context, feedID string, limit int) ([]RSSCoverCandidate, error) {
+	if feedID == "" {
+		return nil, nil
+	}
+	query := `SELECT id, feed_id, link FROM rss_articles
+	WHERE feed_id = ? AND COALESCE(hero_image, '') = '' AND COALESCE(cover_checked, 0) = 0
+		AND COALESCE(link, '') != ''
+	ORDER BY published_at DESC, id DESC`
+	var args []any
+	args = append(args, feedID)
+	if limit > 0 {
+		query += ` LIMIT ?`
+		args = append(args, limit)
+	}
+	rows, err := s.db.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RSSCoverCandidate, 0, len(rows.Values))
+	for _, r := range rows.Values {
+		id, _ := r[0].(string)
+		fid, _ := r[1].(string)
+		link, _ := r[2].(string)
+		if id == "" || link == "" {
+			continue
+		}
+		out = append(out, RSSCoverCandidate{ArticleID: id, FeedID: fid, Link: link})
+	}
+	return out, nil
+}
+
+// RSSArticleCoverUpdate is one article's cover-check result. HeroImage empty
+// with Checked true records that the page held no usable cover, so it is not
+// requested again. An existing non-empty hero_image is never replaced.
+type RSSArticleCoverUpdate struct {
+	ArticleID string
+	HeroImage string
+	Checked   bool
+}
+
+// SaveRSSArticleCovers writes a batch of cover-check results in one
+// transaction. It only fills an empty hero_image and only ever raises
+// cover_checked, so a result cannot overwrite a cover another path stored.
+func (s *Store) SaveRSSArticleCovers(ctx context.Context, updates []RSSArticleCoverUpdate) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	stmts := make([]sqlite.Statement, 0, len(updates))
+	for _, u := range updates {
+		if u.ArticleID == "" {
+			continue
+		}
+		stmts = append(stmts, sqlite.Statement{
+			SQL: `UPDATE rss_articles SET
+				hero_image = COALESCE(NULLIF(hero_image, ''), ?),
+				cover_checked = CASE WHEN ? THEN 1 ELSE COALESCE(cover_checked, 0) END
+			WHERE id = ?`,
+			Args: []any{u.HeroImage, boolInt(u.Checked), u.ArticleID},
+		})
+	}
+	if len(stmts) == 0 {
+		return nil
+	}
 	_, err := s.db.Transaction(ctx, stmts)
 	return err
 }
