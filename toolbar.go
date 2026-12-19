@@ -90,6 +90,9 @@ func (w *Window) shell(c *ui.Context) {
 	w.frame = c
 	w.inShell = true
 	defer func() { w.inShell = false }()
+	// The View menu lives outside the frame, so its Refresh command follows the
+	// active workspace and that workspace's refresh state on every frame.
+	w.syncRefreshMenu()
 	maximized := w.readLaterMaximized()
 	w.railShown = !maximized
 	for _, toast := range w.pendingToasts {
@@ -240,9 +243,9 @@ func (w *Window) overflowMenu(m *ui.Menu) { w.overflowMenuIn(effectiveLocale(), 
 // overflowMenuIn is overflowMenu in the reader's language.
 func (w *Window) overflowMenuIn(locale string, m *ui.Menu) {
 	words := toolbarCopy(locale)
-	blocked := w.app.refreshBlocked(time.Now())
-	if m.Item(words.refresh).Shortcut(ui.Cmd, ui.KeyR).Disabled(w.app.Busy || blocked || w.offline).Chosen() {
-		w.runRefresh(true)
+	refreshDisabled, _ := w.refreshDisabledReasonIn(locale)
+	if m.Item(words.refresh).Shortcut(ui.Cmd, ui.KeyR).Disabled(refreshDisabled).Chosen() {
+		w.refreshActiveWorkspace()
 	}
 	if m.Item(words.settings).Shortcut(ui.Cmd, ui.KeyComma).Chosen() {
 		w.openSettingsWindow()
@@ -560,7 +563,7 @@ func (w *Window) installMenu() {
 		w.setSidebarHidden(!w.sidebarHidden)
 	}}
 	w.menuRefresh = &mygo.MenuItem{Label: words.refresh, Accelerator: "Cmd+R", Click: func(*mygo.MenuItem, *mygo.Window) {
-		w.runRefresh(true)
+		w.refreshActiveWorkspace()
 	}}
 	appMenu := &mygo.MenuItem{Label: mygo.App.Name(), Submenu: []*mygo.MenuItem{
 		{Role: mygo.RoleAbout},
@@ -679,11 +682,17 @@ func (w *Window) sidebarMenuLabelIn(locale string) string {
 	return words.hideSidebar
 }
 
-// syncRefreshMenu dims the View menu's Refresh command while a refresh is
-// running or while a quota pause or a missing key makes one impossible, as the
-// toolbar control is dimmed.
+// syncRefreshMenu dims the View menu's Refresh command while the active
+// workspace cannot refresh: a running refresh, a missing key or quota pause on
+// Videos, or offline where the workspace needs the network. The overflow item
+// reads the same answer.
 func (w *Window) syncRefreshMenu() {
-	if w.menuRefresh != nil {
-		w.menuRefresh.SetEnabled(!w.app.Busy && !w.offline && !w.app.refreshBlocked(time.Now()))
+	if w.menuRefresh == nil {
+		return
+	}
+	disabled, _ := w.refreshDisabledReason()
+	enabled := !disabled
+	if w.menuRefresh.IsEnabled() != enabled {
+		w.menuRefresh.SetEnabled(enabled)
 	}
 }

@@ -47,6 +47,10 @@ type readLaterUIState struct {
 	loaded     map[string]*core.ReadLaterExtraction // per item, succeeded or stored failure
 	fetching   map[string]bool
 	failed     map[string]string // fetch errors and stored extraction failures
+	// refreshQueue and refreshPending hold the rail refresh's body retries:
+	// ids waiting for a concurrency slot and ids whose fetch is in flight.
+	refreshQueue   []string
+	refreshPending map[string]bool
 
 	// The reading stage's laid-out geometry: the body viewport and each
 	// block's bounds from the last frame, which both tick rails map against.
@@ -602,6 +606,7 @@ func (w *Window) applyReadLaterFetch(id string, ex core.ReadLaterExtraction, err
 		w.backfillReadLaterMetadata(id, ex)
 	}
 	w.invalidateMainWindow()
+	w.finishReadLaterRefreshFetch(id)
 }
 
 // backfillReadLaterMetadata gives an item imported without a real title or
