@@ -14,9 +14,9 @@ import com.simon.youtubereader.data.TranslationDisplayMode
  * picked in Settings ahead of them.
  */
 enum class ReadingWidth(val maxEm: Int, val horizontalPaddingPx: Int) {
-    NARROW(maxEm = 28, horizontalPaddingPx = 28),
-    MEDIUM(maxEm = 36, horizontalPaddingPx = 16),
-    WIDE(maxEm = 48, horizontalPaddingPx = 6),
+    NARROW(maxEm = 28, horizontalPaddingPx = 20),
+    MEDIUM(maxEm = 36, horizontalPaddingPx = 10),
+    WIDE(maxEm = 48, horizontalPaddingPx = 4),
     ;
 
     companion object {

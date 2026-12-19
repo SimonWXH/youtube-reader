@@ -110,6 +110,8 @@ class LocalizedStringsTest {
             "settings_ai_prompt",
             "settings_ai_prompt_reset",
             "settings_ai_prompt_helper",
+            "settings_api_key_refreshing",
+            "videos_refresh_failed",
             "settings_ai_auto_titles",
             "settings_ai_auto_titles_helper",
             "settings_ai_auto_body",

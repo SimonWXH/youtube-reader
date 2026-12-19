@@ -792,7 +792,7 @@ fun ArticleDetailScreen(
                     .fillMaxSize()
                     .verticalScroll(scrollState)
                     .padding(innerPadding)
-                    .padding(horizontal = 24.dp),
+                    .padding(horizontal = 12.dp),
             ) {
             Spacer(Modifier.height(12.dp))
             Text(

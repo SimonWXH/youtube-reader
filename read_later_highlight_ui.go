@@ -42,6 +42,9 @@ func (w *Window) captureReadLaterSelection(itemID string, sel []ui.SelectedText,
 	st := &w.readLater
 	if len(sel) == 0 {
 		st.dismissedSelection = ""
+		st.pendingItem = ""
+		st.pendingRanges = nil
+		st.pendingQuote = ""
 		return
 	}
 	ranges := make([]core.ReadLaterHighlightRange, 0, len(sel))
@@ -62,6 +65,9 @@ func (w *Window) captureReadLaterSelection(itemID string, sel []ui.SelectedText,
 	}
 	ranges = core.NormalizeReadLaterHighlightRanges(ranges)
 	if len(ranges) == 0 {
+		st.pendingItem = ""
+		st.pendingRanges = nil
+		st.pendingQuote = ""
 		return
 	}
 	quote := strings.TrimSpace(strings.Join(parts, "\n"))

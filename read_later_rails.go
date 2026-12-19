@@ -310,48 +310,65 @@ func readLaterBlockText(block core.ArticleBlock) string {
 	return core.CleanSnippet("", block.HTML, 0)
 }
 
-// readLaterBlockRanges flattens all highlights' ranges for one block into
-// sorted, clipped rune ranges for painting.
-func readLaterBlockRanges(highlights []core.ReadLaterHighlight, blockIndex int, text string) []core.ReadLaterHighlightRange {
-	n := len([]rune(text))
-	if len(highlights) == 0 || n <= 0 {
+// readLaterHighlightRun is one slice of a block's text; HighlightID names the
+// highlight that owns the slice, empty for plain text. Clicking a highlighted
+// run removes that highlight, so runs keep their owner instead of being
+// flattened into anonymous painted ranges.
+type readLaterHighlightRun struct {
+	Text        string
+	HighlightID string
+}
+
+// readLaterHighlightRuns splits one block's text into plain and highlighted
+// runs. Overlapping highlights split into non-overlapping runs owned by the
+// first highlight in the list; the whole block is always covered.
+func readLaterHighlightRuns(text string, highlights []core.ReadLaterHighlight, blockIndex int) []readLaterHighlightRun {
+	runes := []rune(text)
+	if len(runes) == 0 {
 		return nil
 	}
-	var out []core.ReadLaterHighlightRange
+	type covered struct {
+		start, end int
+		id         string
+	}
+	var ranges []covered
+	cuts := []int{0, len(runes)}
 	for _, h := range highlights {
 		for _, r := range h.Ranges {
 			if r.Block != blockIndex {
 				continue
 			}
-			start := clampInt(r.Start, 0, n)
-			end := clampInt(r.End, 0, n)
-			if end > start {
-				out = append(out, core.ReadLaterHighlightRange{Block: blockIndex, Start: start, End: end})
+			start := clampInt(r.Start, 0, len(runes))
+			end := clampInt(r.End, 0, len(runes))
+			if end <= start {
+				continue
+			}
+			ranges = append(ranges, covered{start: start, end: end, id: h.ID})
+			cuts = append(cuts, start, end)
+		}
+	}
+	if len(ranges) == 0 {
+		return []readLaterHighlightRun{{Text: text}}
+	}
+	sort.Ints(cuts)
+	var runs []readLaterHighlightRun
+	for i := 0; i+1 < len(cuts); i++ {
+		start, end := cuts[i], cuts[i+1]
+		if end <= start {
+			continue
+		}
+		id := ""
+		for _, r := range ranges {
+			if r.start <= start && end <= r.end {
+				id = r.id
+				break
 			}
 		}
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return core.NormalizeReadLaterHighlightRanges(out)
-}
-
-// readLaterHighlightSpan builds the spans for text with highlighted ranges.
-func readLaterHighlightSpans(text string, ranges []core.ReadLaterHighlightRange, fill ui.Color) []ui.Span {
-	runes := []rune(text)
-	spans := make([]ui.Span, 0, len(ranges)*2+1)
-	pos := 0
-	for _, r := range ranges {
-		if r.Start > pos {
-			spans = append(spans, ui.Span{Text: string(runes[pos:r.Start])})
+		if n := len(runs); n > 0 && runs[n-1].HighlightID == id {
+			runs[n-1].Text += string(runes[start:end])
+			continue
 		}
-		if r.End > r.Start {
-			spans = append(spans, ui.Span{Text: string(runes[r.Start:r.End]), Background: fill})
-		}
-		pos = r.End
+		runs = append(runs, readLaterHighlightRun{Text: string(runes[start:end]), HighlightID: id})
 	}
-	if pos < len(runes) {
-		spans = append(spans, ui.Span{Text: string(runes[pos:])})
-	}
-	return spans
+	return runs
 }

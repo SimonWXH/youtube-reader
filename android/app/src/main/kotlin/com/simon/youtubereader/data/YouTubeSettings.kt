@@ -46,6 +46,14 @@ class YouTubeSettingsStore(context: Context) {
     }
 }
 
+/** Decides whether an API-key edit warrants an immediate video refresh. */
+object YouTubeKeyRefresh {
+    fun shouldRefresh(lastRequestedKey: String, currentKey: String): Boolean {
+        val key = currentKey.trim()
+        return key.isNotBlank() && key != lastRequestedKey.trim()
+    }
+}
+
 /** A refresh is skipped while the quota pause is still in force. */
 fun isQuotaPaused(now: Long, pausedUntil: Long): Boolean = pausedUntil > now
 

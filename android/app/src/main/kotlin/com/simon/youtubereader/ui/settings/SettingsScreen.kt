@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -37,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -57,9 +61,11 @@ import com.simon.youtubereader.data.AiSettings
 import com.simon.youtubereader.data.AiSettingsStore
 import com.simon.youtubereader.data.ReadingFontStore
 import com.simon.youtubereader.data.SyncRepository
+import com.simon.youtubereader.data.YouTubeKeyRefresh
 import com.simon.youtubereader.data.YouTubeSettingsStore
 import com.simon.youtubereader.data.YouTubeWorkScheduler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -74,10 +80,13 @@ fun SettingsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onAiSettingsChanged: (AiSettings) -> Unit = {},
+    youTubeRefreshing: Boolean = false,
+    onYouTubeApiKeyChanged: (String) -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val streamStore = remember(context) { YouTubeSettingsStore(context.applicationContext) }
     var streamSettings by remember { mutableStateOf(streamStore.load()) }
+    var lastRefreshedKey by remember { mutableStateOf(streamSettings.apiKey.trim()) }
     val aiStore = remember(context) { AiSettingsStore(context.applicationContext) }
     var aiSettings by remember { mutableStateOf(aiStore.load()) }
     var showOpenCodeKey by remember { mutableStateOf(false) }
@@ -86,6 +95,19 @@ fun SettingsScreen(
         mutableStateOf(
             aiSettings.translationPrompt.trim().ifEmpty { AiReadingDefaults.DEFAULT_TRANSLATION_PROMPT },
         )
+    }
+    LaunchedEffect(streamSettings.apiKey) {
+        val key = streamSettings.apiKey.trim()
+        if (key.isBlank()) {
+            lastRefreshedKey = ""
+            return@LaunchedEffect
+        }
+        if (!YouTubeKeyRefresh.shouldRefresh(lastRefreshedKey, key)) return@LaunchedEffect
+        delay(450L)
+        if (YouTubeKeyRefresh.shouldRefresh(lastRefreshedKey, key)) {
+            lastRefreshedKey = key
+            onYouTubeApiKeyChanged(key)
+        }
     }
     val language = repository.language
     val theme = repository.darkMode
@@ -205,12 +227,23 @@ fun SettingsScreen(
                         label = { Text(stringResource(R.string.settings_api_key_hint)) },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            val key = streamSettings.apiKey.trim()
+                            if (YouTubeKeyRefresh.shouldRefresh(lastRefreshedKey, key)) {
+                                lastRefreshedKey = key
+                                onYouTubeApiKeyChanged(key)
+                            }
+                        }),
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        if (streamSettings.apiKey.isBlank()) stringResource(R.string.settings_api_key_missing)
-                        else stringResource(R.string.settings_api_key_set),
+                        when {
+                            youTubeRefreshing -> stringResource(R.string.settings_api_key_refreshing)
+                            streamSettings.apiKey.isBlank() -> stringResource(R.string.settings_api_key_missing)
+                            else -> stringResource(R.string.settings_api_key_set)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
