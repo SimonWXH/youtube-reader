@@ -146,8 +146,13 @@ func TestWorkspaceSwitchingAndIsolation(t *testing.T) {
 	if tt.HasText("Rust Async Explained") {
 		t.Fatal("RSS workspace must NOT contain video titles")
 	}
-	if tt.HasText("All channels") {
-		t.Fatal("RSS workspace must NOT contain video channel filter")
+	for _, videoOnly := range []string{"All channels", "Unwatched", "Search videos", "Video filters"} {
+		if tt.HasText(videoOnly) {
+			t.Fatalf("RSS workspace must NOT contain video-only control %q", videoOnly)
+		}
+	}
+	if !tt.HasText("Search articles") {
+		t.Fatalf("RSS workspace lost its own article search: %q", tt.Texts())
 	}
 
 	// RSS should have isolated state:
@@ -189,6 +194,16 @@ func TestWorkspaceSwitchingAndIsolation(t *testing.T) {
 	}
 	if !tt.HasText("Go 1.24 Deep Dive") {
 		t.Fatal("Videos titles should be back in view")
+	}
+	videoSearch, ok := tt.Find("Search videos")
+	if !ok {
+		t.Fatalf("Videos workspace lost its sidebar search field: %q", tt.Texts())
+	}
+	if videoSearch.X < railWidth || videoSearch.X+videoSearch.W > railWidth+defaultSidebarWidth {
+		t.Fatalf("Videos search field %v is outside the sidebar [%v, %v]", videoSearch, railWidth, railWidth+defaultSidebarWidth)
+	}
+	if _, ok := tt.Find("Library"); !ok {
+		t.Fatalf("Videos workspace lost its sidebar heading: %q", tt.Texts())
 	}
 
 	// Switch back to RSS: verify RSS search was preserved!

@@ -59,9 +59,8 @@ func statesTester(t *testing.T, w *Window) *ui.Tester {
 	return tt
 }
 
-// refreshingControls counts the toolbar controls that say a refresh is
-// running. The board allows exactly one activity sign while the content pane
-// loads, and it lives in the toolbar, never in the pane.
+// refreshingControls counts the rail's refresh control while it says a refresh
+// is running.
 func refreshingControls(tt *ui.Tester) int {
 	n := 0
 	for _, info := range tt.AccessAll() {
@@ -72,8 +71,8 @@ func refreshingControls(tt *ui.Tester) int {
 	return n
 }
 
-// standaloneProgress counts progress indicators that are not the toolbar's
-// refresh control. The pane's skeleton must never draw one.
+// standaloneProgress counts progress indicators in the content pane. The
+// initial-load status row owns one; the skeleton cards never draw any.
 func standaloneProgress(tt *ui.Tester) int {
 	n := 0
 	for _, info := range tt.AccessAll() {
@@ -176,8 +175,9 @@ func TestEmptyCenterStatesInTheWindow(t *testing.T) {
 	})
 }
 
-// TestInitialLoadSkeletonAndCancel covers the first load: 12 neutral cards, no
-// spinner inside the pane, one toolbar spinner, and a working Cancel.
+// TestInitialLoadSkeletonAndCancel covers the first load: a compact status row
+// at the top of the grid with one spinner, status copy and a working Cancel,
+// over 12 neutral skeleton cards.
 func TestInitialLoadSkeletonAndCancel(t *testing.T) {
 	a := statesTestApp(t)
 	a.Videos = nil
@@ -190,8 +190,11 @@ func TestInitialLoadSkeletonAndCancel(t *testing.T) {
 	if got := refreshingControls(tt); got != 1 {
 		t.Fatalf("the first load shows %d refreshing controls, want the toolbar's one", got)
 	}
-	if got := standaloneProgress(tt); got != 0 {
-		t.Fatalf("the skeleton draws %d progress indicators of its own; the toolbar owns the one", got)
+	if got := standaloneProgress(tt); got != 1 {
+		t.Fatalf("the content pane draws %d progress indicators, want the status row's one", got)
+	}
+	if !tt.HasText("Loading videos…") {
+		t.Fatalf("the loading status row has no status copy: %q", tt.Texts())
 	}
 	if _, ok := tt.Find(mui.LoadingGridLabel); !ok {
 		t.Fatalf("the first load draws no skeleton: %q", tt.Texts())
