@@ -22,7 +22,7 @@
    - 设置入口不再是底栏标签：`Videos`、`RSS`、`Read Later`、`WeRead` 四个主页面顶栏右上角均放置齿轮 `IconButton`，打开全屏 `Settings` 页（顶栏带返回箭头，隐藏底栏）；`Read Later` 已接入完整列表、正文阅读与划线（顶栏另有添加链接、刷新、来源/星标筛选胶囊、搜索框与来源卡片）；`WeRead` 已接入四标签（`今日` / `回顾` / `书架` / `统计`）与网页版 Cookie 登录同步，`统计` 提供周 / 月 / 年 / 全部范围的每日柱状图、阅读时长 Top 3 与分类偏好，`书架` 的书籍详情包含划线、笔记、热门划线、书评与本地笔记。
    - 频道树与订阅源分组（替代桌面端侧栏）通过 `ModalBottomSheet` 呈现，顶部带 `32dp × 4dp` 拖拽手柄与 `+ Add` 入口（遵循 Material 3 Expressive 1.5.0 Bottom Sheet 规范）。
 2. **每屏组件族与混合密度**：
-   - **Videos 时间线（Screen 1A）**：`TopAppBar`（含收藏、频道/分组抽屉、刷新、设置齿轮）+ `FilterChip` 分组条（`Unwatched` 置于芯片条首位，**禁止**内嵌进搜索胶囊）+ 搜索框 + 可选配额/状态内联横幅 + **默认双列 `LazyVerticalGrid(GridCells.Fixed(2))` 视频卡**（`16dp` 圆角、16:9 缩略图带时长角标、频道头像 `20dp`、未看蓝点、2 行标题截断、频道名省略而相对时间永不截断），内容边距 `16dp`、列间距与行间距 `12dp`。Shorts 必须过滤。
+   - **Videos 时间线（Screen 1A）**：`TopAppBar`（搜索、收藏、频道/分组抽屉、刷新、设置齿轮；搜索按钮位于收藏左侧）+ 可选配额/状态内联横幅 + **默认双列 `LazyVerticalGrid(GridCells.Fixed(2))` 视频卡**（`16dp` 圆角、16:9 缩略图带时长角标、频道头像 `20dp`、未看蓝点、2 行标题截断、频道名省略而相对时间永不截断），内容边距 `16dp`、列间距与行间距 `12dp`。主屏幕不保留 `FilterChip` 行与常驻搜索框：点击搜索按钮后顶栏原位展开为返回箭头 + 输入框 + 清除按钮，不额外占用列表高度，退出搜索清空关键词；频道/分组目的地与 `All` / `All Unwatched` / `Favorites` 收进「频道与分组」`ModalBottomSheet`。Shorts 必须过滤。
    - **频道页与历史回溯（Screen 2）**：频道作为 `Videos` 的筛选目的地沿用双列视频格；列表末尾为 `ChannelHistoryControl`（可用态为 `OutlinedButton`，绝不用 primary 实心填充按钮；加载态禁点；耗尽态退化为静态文案；上一页无长视频或失败时在按钮上方显示内联原因；依据 `ui/backfill.go`）。频道近期无视频时用趣味插画空状态卡（浅/深两套色板移植自 macOS `drawQuietChannelArt`，文案与 `ChannelEmptyCopy` 对齐），卡内操作为 `FilledTonalButton`（预览已确认；非 primary 填充），耗尽后改为完成文案且不再显示按钮。
    - **RSS 时间线（Screen 3）**：`TopAppBar`（全部已读、刷新、订阅管理、设置齿轮）+ 顶部筛选胶囊行（`All` / `Today` / `Unread` / `Starred` 与分组胶囊，等宽数字 `tnum`）+ 圆角搜索框 + **PDF 参考图卡片条目**（顶部 `18dp` 网站图标或 8 色 5 几何兜底 + 源名省略与相对时间固定 + 星标高亮；主体左侧 `8dp` 未读圆点 + 2 行标题与可选双语译文标题 + 2 行摘要 + 右侧 `72dp` 圆角文章缩略图/频道图标兜底，**禁止**用 `opacity` 降低已读行对比度）。
    - **RSS 阅读器（Screen 4）**：**全屏独立 destination**（隐藏底部悬浮胶囊），顶栏提供原文/双语/译文三态 `ButtonGroup` 切换（已配置 AI 密钥时显示），正文头部按「频道图标 → 频道名 → 作者 → 相对时间」排列；标题下方内嵌可折叠 `AI 总结` 卡片（紫色-粉色渐变标签与重新生成按钮，点开文章触发并永久缓存至文章清理）；底部悬浮 `HorizontalFloatingToolbar`（已读 / 星标 / 浏览器打开 / 抓全文 / `Aa` 排版 / 分享 / 更多 / 章节）+ `Aa` 排版面板（`12–26sp` 字号滑块与增减按钮 + 阅读宽度滑块：窄 `28em` / 适中 `36em` / 宽 `48em`）+ WebView 原生 CSS 两端对齐与中文段距优化（双语逐段对照或纯译文替换），支持**系统预测性返回（Predictive Back）**。
@@ -171,7 +171,7 @@
 
 ### 4.2 每屏关键间距
 
-- **Videos / RSS 列表页**：左右内容边距 `16dp`；`TopAppBar` 到搜索框 `0–4dp`；搜索框底部 `12dp`；`FilterChip` 行底部 `12dp`；Videos 双列网格列间距与行间距 `12dp`；RSS 紧凑行间 `8dp`。悬浮底栏放在 `Scaffold` 的 `bottomBar` 槽中，由 `innerPadding` 统一避让底栏与系统手势条，不再在列表尾部重复叠加底栏高度。
+- **Videos / RSS 列表页**：左右内容边距 `16dp`；Videos 直接由 `TopAppBar` 进入双列网格，列间距与行间距 `12dp`；RSS 为 `TopAppBar` 到搜索框 `0–4dp`、搜索框底部 `12dp`、`FilterChip` 行底部 `12dp`、紧凑行间 `8dp`。悬浮底栏放在 `Scaffold` 的 `bottomBar` 槽中，由 `innerPadding` 统一避让底栏与系统手势条，不再在列表尾部重复叠加底栏高度。
 - **ModalBottomSheet（Screen 1B）**：顶部留白 `12dp`（含 `32×4dp` 手柄）；行高 `≥ 48dp`；组标题上 `12dp` 下 `4dp`；底部 `navigationBars` inset 自动避让。
 - **Channel Page（Screen 2）**：频道摘要卡内边距 `16dp`，底部 `12dp`；回溯控制区上边距 `16dp`（带 `1dp` `outlineVariant` 顶部分隔线）。
 - **RSS Reader（Screen 4）**：悬浮 `HorizontalFloatingToolbar` 距状态栏 `8dp`；字号切换栏左右 `16dp`；正文左 `16dp`、右 `28–32dp`（给 `22dp` 宽 `SectionRail` 留位）；底部 `contentPadding` 含 `navigationBars` inset + `24dp`。
@@ -203,7 +203,7 @@
 | 屏幕 | 使用的 M3E 正式组件 | 取代的已弃用/旧组件 | 规范来源 |
 |---|---|---|---|
 | **全局导航外壳** | 悬浮胶囊底栏 `FloatingPillSurface`（`surfaceContainer`、圆形胶囊、`64dp` 高、`shadowElevation 6dp`）+ 自排四项标签（Filled/Outlined 图标 + `labelSmall`、`primaryContainer` 激活胶囊、按压缩放）+ `TopAppBar` 右上角设置齿轮；设置内「自定义底栏」使用 `ReorderableRow` / `ReorderableItem`（`sh.calvin.reorderable`，长按拖动 + 触感反馈） | 固定 3 项 `ShortNavigationBar`（`Settings` 底栏标签移除） | 2026-12-18 Android 重设计第一阶段版面与 `MotionScheme.expressive()` |
-| **1A. Videos 工作区** | `TopAppBar`（`pinnedScrollBehavior`）<br>`AppBarWithSearch` / `SearchBar` + `SearchBarState`<br>`FilterChip`（横向滚动，`32dp` 高，选中态形变 `8dp→16dp`）<br>`OutlinedCard` / `Card`（16:9 主卡片，`16dp` 圆角）<br>`Surface`（内联配额警告横幅） | `MediumTopAppBar` / `LargeTopAppBar`<br>`TopSearchBar`（已移除） | Material 3 Expressive 1.5.0 App Bars & Containers |
+| **1A. Videos 工作区** | `TopAppBar`（`pinnedScrollBehavior`；搜索 / 收藏 / 分组 / 刷新 / 设置五个 48dp `IconButton`，搜索态原位切换为返回箭头 + `BasicTextField` + 清除按钮）<br>`ModalBottomSheet`（`All` / `All Unwatched` / `Favorites` / 分组 / 频道）<br>`OutlinedCard` / `Card`（16:9 主卡片，`16dp` 圆角）<br>`Surface`（内联配额警告横幅） | `MediumTopAppBar` / `LargeTopAppBar`<br>`TopSearchBar`（已移除）<br>常驻 `OutlinedTextField` 与 `FilterChip` 行（已移除） | Material 3 Expressive 1.5.0 App Bars & Containers |
 | **1B. 分组与频道抽屉** | `ModalBottomSheet`（`SheetDefaults.DragHandle()` `32×4dp`）<br>`FilledTonalButton`（`+ Add`）<br>`ListItem`（`≥ 48dp` 触控） | `ModalNavigationDrawer` / `PermanentNavigationDrawer` / `DismissibleNavigationDrawer` | Material 3 Expressive 1.5.0 Bottom Sheets |
 | **2. 频道页与历史回溯** | `TopAppBar`（`Icons.AutoMirrored.Filled.ArrowBack`）<br>`Surface`（`surfaceContainer`，频道摘要卡）<br>`OutlinedCard` / `ListItem`（紧凑视频行）<br>`OutlinedButton`（`BackfillControl`，`40dp` S 档高、`16dp` 水平内边距，严禁 Primary 填充） | 48dp 固定高度旧按钮；24dp 小按钮内边距 | Material 3 Expressive 1.5.0 Buttons；`ui/backfill.go` L16–18 |
 | **3. RSS 时间线** | `TopAppBar`<br>3 格 `Card` / `OutlinedCard`（Smart Feeds）<br>`FilterChip`<br>`OutlinedCard` / `ListItem`（紧凑两行）<br>`Badge`（6dp 未看圆点） | 传统分隔线堆砌列表 | Material 3 Expressive 1.5.0 Cards & Badges |
@@ -277,8 +277,8 @@
 | **稍后读** | `Read Later` / `All` / `Starred` / `Raindrop` / `RSS` / `Manual` / `Highlights` / `Add link` / `Import file` / `Search titles, sites, or URLs` / `Cached offline` | `稍后读` / `全部` / `星标` / `Raindrop` / `RSS` / `手动` / `划线` / `添加链接` / `导入文件` / `搜索标题、网站或链接` / `已缓存正文` | `ReadLaterScreen` |
 | **正文刻度条与划线** | `Article outline` / `Progress and highlights` / `Highlights & Notes` / `Highlight` / `Add note` / `Edit note` / `Jump` / `Delete` / `Synced` | `文章大纲` / `进度与划线` / `划线与笔记` / `划线` / `记笔记` / `编辑笔记` / `跳转` / `删除` / `已同步` | `ReadingTickRails`、`WebHighlighter`、`HighlightsSheet` |
 | **微信读书** | `Today` / `Review` / `Shelf` / `Stats` / `Sync` / `Log in with web cookie` | `今日` / `回顾` / `书架` / `统计` / `同步` / `网页版 Cookie 登录` | `WereadScreen`、`workspace_weread_ui.go` |
-| **频道抽屉** | `Channels & Groups` / `All Unwatched` / `Favorites` / `Add` | `频道与分组` / `全部未看` / `收藏夹` / `添加` | `prototype.html` |
-| **搜索与筛选** | `Search videos or channels…` / `Unwatched` / `All Channels` | `搜索视频或频道…` / `仅未看` / `全部频道` | `prototype.html` |
+| **频道抽屉** | `Channels & Groups` / `All` / `All Unwatched` / `Favorites` / `Add` | `频道与分组` / `全部` / `全部未看` / `收藏夹` / `添加` | `design-spec.md` §1.1、`VideosScreen` |
+| **搜索与筛选** | `Search` / `Clear search` / `Back` | `搜索` / `清除搜索` / `返回` | `VideosScreen`、`strings.xml` |
 | **Smart Feeds** | `Today` / `All Unread` / `Starred` | `今日` / `全部未读` / `星标` | `prototype.html` |
 | **Empty: Setup** | `Set up folio` / `Add a YouTube Data API key in Settings to start following channels.` / `Open Settings…` | `配置 folio` / `在设置中添加 YouTube Data API key 以开始订阅频道。` / `打开设置…` | `ui/states.go` L175–180 |
 | **Empty: Add Channels (v1)** | `Add your channels` / `Add a YouTube channel by link or handle to get started.` / `Add channel…` | `添加你的频道` / `通过频道链接或 handle 添加 YouTube 频道以开始使用。` / `添加频道…` | `platform-mapping.md` L66（v1 延后 OPML） |
