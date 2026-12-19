@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	wereadNavWidth  float32 = 112
+	wereadNavWidth  float32 = 124
 	wereadMainPadX  float32 = 16
 	wereadMainPadY  float32 = 14
 	wereadCardGap   float32 = 10
@@ -188,6 +188,34 @@ func (w *Window) wereadNav(c *ui.Context, t mui.Tokens, zh bool) {
 			}
 		}
 
+		pairLabel := "Pair phone"
+		if zh {
+			pairLabel = "配对到手机"
+		}
+		pairActive := w.wereadLoginOpen && w.wereadLoginTab == wereadLoginTabPair
+		pairBtn := ui.ButtonBase(c.Key("weread-pair-open")).FillWidth().Height(30).
+			Padding(mui.Space(2), mui.Space(2)).Radius(7).
+			Background(func() ui.Color {
+				if pairActive {
+					return t.AccentSoft
+				}
+				return t.SurfaceAlt
+			}()).Cursor(ui.CursorPointer).Label(pairLabel).
+			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		pairBtn.Children(func() {
+			color := t.Muted
+			if pairActive {
+				color = t.Accent
+			}
+			ui.Row(c).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+				sfsymbols.Symbol(c, "qrcode").Size(12).Color(color).Element.Role(ui.RoleNone)
+				ui.Text(c, pairLabel).FontSize(12).FontWeight(600).TextColor(color).SingleLine()
+			})
+		})
+		if pairBtn.Clicked() {
+			w.openWereadPair()
+		}
+
 		ui.Box(c).Height(1).FillWidth().Background(t.BorderSoft)
 
 		syncLabel := "Sync"
@@ -315,6 +343,7 @@ func (w *Window) startWereadCookieLogin() {
 			} else {
 				w.wereadLoginOpen = false
 				w.wereadCookieInput = ""
+				w.stopWereadPair()
 				w.app.WereadSyncNotice = wereadSyncedNotice(true)
 			}
 			w.invalidateMainWindow()

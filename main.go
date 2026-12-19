@@ -149,8 +149,10 @@ func realMain() {
 		deliverPendingNotifications(app)
 	})
 	if err := mygo.App.Run(); err != nil {
+		window.stopWereadPair()
 		log.Fatal(err)
 	}
+	window.stopWereadPair()
 }
 
 type Window struct {
@@ -257,6 +259,10 @@ type Window struct {
 	wereadQRChecking         bool
 	wereadQRSubmitting       bool
 	wereadQRLastFailedCookie string
+	wereadPair               *core.WereadPairSession
+	wereadPairErr            string
+	wereadPairQRPayload      string
+	wereadPairQR             *ui.Bitmap
 	wereadReviewSearch       string
 	wereadRecallOffset       int
 	wereadPopularLoading     bool
