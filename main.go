@@ -173,6 +173,10 @@ type Window struct {
 	activeWorkspace string
 	// workspaceStates holds the isolated state for each workspace.
 	workspaceStates map[string]*WorkspaceState
+	// railRefresh tracks the refresh in flight for each workspace that keeps
+	// its state on the window (RSS and Read Later); Videos and WeChat Notes
+	// keep theirs on App so the rest of the app sees them too.
+	railRefresh railRefreshState
 	// menuRefresh and menuSidebar are the system menu's mirror of the toolbar.
 	// The rest are relabelled when the shown language changes.
 	menuRefresh              *mygo.MenuItem
@@ -794,23 +798,15 @@ func refreshErrorCause(message string) mui.ErrorCause {
 	}
 }
 
-// refreshDisabledReason says whether a refresh action cannot run and why. The
-// offline reason is the tooltip the board specifies; the others keep the face
-// disabled without inventing a short explanation the status surface already
-// gives.
+// refreshDisabledReason says whether a refresh action cannot run for the
+// active workspace and why. The offline reason is the tooltip the board
+// specifies; the others keep the face disabled without inventing a short
+// explanation the status surface already gives.
 func (w *Window) refreshDisabledReason() (bool, string) {
 	return w.refreshDisabledReasonIn(effectiveLocale())
 }
 
 // refreshDisabledReasonIn is refreshDisabledReason in the reader's language.
 func (w *Window) refreshDisabledReasonIn(locale string) (bool, string) {
-	switch {
-	case w.offline:
-		return true, mui.OfflineTooltipIn(locale)
-	case w.app.Busy:
-		return true, toolbarCopy(locale).refreshing
-	case w.app.refreshBlocked(time.Now()):
-		return true, ""
-	}
-	return false, ""
+	return w.refreshWorkspaceDisabledReasonIn(w.activeWorkspaceName(), locale)
 }

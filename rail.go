@@ -2,7 +2,6 @@ package main
 
 import (
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
@@ -211,39 +210,40 @@ func (w *Window) railIconButton(c *ui.Context, t mui.Tokens, spec railIconSpec) 
 	return btn
 }
 
-// railRefreshButton is the rail's refresh and sync state: an arrow that
-// refreshes the library, a spinner while a refresh runs, and a small success
-// dot when the library is configured, online and up to date. Offline or a
-// quota pause disables the click but keeps the icon visible.
+// railRefreshButton is the rail's refresh control for the active workspace: an
+// arrow that refreshes the page shown, a spinner while that workspace's
+// refresh runs, and on Videos a small success dot when the library is
+// configured, online and up to date. A disabled click keeps the icon visible.
 func (w *Window) railRefreshButton(c *ui.Context, t mui.Tokens, zh bool) {
+	locale := c.Locale()
 	label := "Refresh"
 	if zh {
 		label = "刷新"
 	}
+	name := w.activeWorkspaceName()
 	spec := railIconSpec{
 		key: "rail-refresh", label: label, glyph: toolbarSymbolRefresh, tooltip: label,
-		onClick: func() { w.runRefresh(true) },
+		onClick: func() { w.refreshActiveWorkspace() },
 	}
-	if w.app != nil && w.app.Busy {
-		spec.label = toolbarCopy(c.Locale()).refreshing
-		spec.tooltip = spec.label
-		spec.spinner = true
+	if disabled, tooltip := w.refreshWorkspaceDisabledReasonIn(name, locale); disabled {
 		spec.disabled = true
-	} else if w.offline {
-		spec.disabled = true
-		spec.tooltip = mui.OfflineTooltipIn(c.Locale())
-	} else if w.app != nil && w.app.refreshBlocked(time.Now()) {
-		spec.disabled = true
-	} else if w.railSyncHealthy() {
+		if w.workspaceRefreshRunning(name) {
+			spec.label = railRefreshRunningLabel(name, locale)
+			spec.tooltip = spec.label
+			spec.spinner = true
+		} else if tooltip != "" {
+			spec.tooltip = tooltip
+		}
+	} else if name == WorkspaceVideos && w.railSyncHealthy() {
 		spec.dot = true
 		spec.dotColor = t.Success
 	}
 	w.railIconButton(c, t, spec)
 }
 
-// railSyncHealthy reports whether the refresh dot should show: the reader has
-// a key, at least one successful refresh and nothing failed since, and no
-// refresh is running or offline.
+// railSyncHealthy reports whether the Videos refresh dot should show: the
+// reader has a key, at least one successful refresh and nothing failed since,
+// and no Videos refresh is running or offline.
 func (w *Window) railSyncHealthy() bool {
 	if w.app == nil || w.offline || w.app.Busy {
 		return false
