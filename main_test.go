@@ -173,10 +173,10 @@ func unwatchedShape(t *testing.T, tt *ui.Tester) (box, check bool) {
 	return ink(8, 2), ink(8, 8)
 }
 
-// TestToolbarChrome checks the 52 pt toolbar with its sidebar toggle and
-// overflow menu, a title centred on the window, and the 44 pt content strip
-// with its four controls and the Unwatched label. Refresh now sits at the
-// bottom of the navigation rail.
+// TestToolbarChrome checks the 40 pt full-width unified top bar (folio
+// wordmark, sidebar toggle, and overflow menu), the 48 pt rail positioned
+// cleanly beneath it with no embedded app icon, and the 44 pt content strip
+// below the top bar. Refresh sits at the bottom of the navigation rail.
 func TestToolbarChrome(t *testing.T) {
 	for _, size := range [][2]int{{1280, 808}, {960, 640}} {
 		width := float32(size[0])
@@ -184,29 +184,40 @@ func TestToolbarChrome(t *testing.T) {
 		tt := ui.NewTester(w.shell, size[0], size[1])
 		tt.Frame()
 
-		title, ok := tt.Find("All videos")
-		if !ok {
-			t.Fatalf("%dx%d: toolbar title missing: %q", size[0], size[1], tt.Texts())
+		bar := chromeControl(t, tt, "Toolbar").Bounds
+		if bar.X != 0 || bar.Y != 0 || bar.W != width || bar.H != 40 {
+			t.Fatalf("%dx%d: toolbar at %v, want full-width x=0 y=0 w=%v h=40", size[0], size[1], bar, width)
 		}
-		if center := title.X + title.W/2; center < width/2-1 || center > width/2+1 {
-			t.Fatalf("%dx%d: title centre %v, want %v", size[0], size[1], center, width/2)
+		brand, ok := tt.Find("folio")
+		if !ok {
+			t.Fatalf("%dx%d: top bar folio wordmark missing: %q", size[0], size[1], tt.Texts())
+		}
+		if brand.Y+brand.H/2 < 18 || brand.Y+brand.H/2 > 22 {
+			t.Fatalf("%dx%d: folio wordmark centred at y=%v, want ~20 in the 40 pt top bar", size[0], size[1], brand.Y+brand.H/2)
 		}
 		for _, name := range []string{"Hide Sidebar", "More"} {
 			box := chromeControl(t, tt, name).Bounds
 			if box.W != 28 || box.H != 28 {
 				t.Fatalf("%dx%d: %s is %vx%v, want 28x28", size[0], size[1], name, box.W, box.H)
 			}
-			if box.Y+box.H/2 != 26 {
-				t.Fatalf("%dx%d: %s centred at y=%v, want 26 in the 52 pt toolbar", size[0], size[1], name, box.Y+box.H/2)
+			if box.Y+box.H/2 != 20 {
+				t.Fatalf("%dx%d: %s centred at y=%v, want 20 in the 40 pt top bar", size[0], size[1], name, box.Y+box.H/2)
 			}
 		}
 		if role := chromeControl(t, tt, "More").Role; role != ui.RoleMenuButton {
 			t.Fatalf("%dx%d: More role = %v, want a menu button", size[0], size[1], role)
 		}
+		rail := chromeControl(t, tt, "Navigation").Bounds
+		if rail.X != 0 || rail.Y != 40 || rail.W != 48 || rail.H != float32(size[1])-40 {
+			t.Fatalf("%dx%d: rail at %v, want x=0 y=40 w=48 h=%v", size[0], size[1], rail, float32(size[1])-40)
+		}
+		if _, ok := tt.AccessByRole(ui.RoleImage, "folio"); ok {
+			t.Fatalf("%dx%d: old app icon image is still drawn inside the rail", size[0], size[1])
+		}
 
 		strip := chromeControl(t, tt, "Video filters").Bounds
-		if strip.Y != 52 || strip.X+strip.W != width || strip.H != 44 {
-			t.Fatalf("%dx%d: filter strip at %v, want y=52 h=44 to the window's right edge (%v)", size[0], size[1], strip, width)
+		if strip.Y != 40 || strip.X+strip.W != width || strip.H != 44 {
+			t.Fatalf("%dx%d: filter strip at %v, want y=40 h=44 to the window's right edge (%v)", size[0], size[1], strip, width)
 		}
 		for _, label := range []string{"All channels", "Search videos", "Unwatched"} {
 			if !tt.HasText(label) {
@@ -588,8 +599,8 @@ func TestToolbarRefreshDimsWhileBusy(t *testing.T) {
 	if !refresh.Disabled {
 		t.Fatal("rail refresh control is not dimmed while a refresh runs")
 	}
-	if refresh.Bounds.W != 36 || refresh.Bounds.H != 36 {
-		t.Fatalf("rail refresh control is %vx%v, want 36x36", refresh.Bounds.W, refresh.Bounds.H)
+	if refresh.Bounds.W != 34 || refresh.Bounds.H != 34 {
+		t.Fatalf("rail refresh control is %vx%v, want 34x34", refresh.Bounds.W, refresh.Bounds.H)
 	}
 	for _, info := range tt.AccessAll() {
 		if info.Name == "Refresh" {
@@ -666,30 +677,29 @@ func TestSettingsChangeReenablesRefreshImmediately(t *testing.T) {
 	}
 }
 
-// TestToolbarKeyboardOrder checks the keyboard model: Tab enters the rail at
-// its top search control and walks its controls down to the bottom, then
-// reaches the toolbar, where the arrows move between its controls and Tab
-// continues into the content.
+// TestToolbarKeyboardOrder checks the keyboard model: Tab enters the unified
+// top bar first (arrows move between its controls), then walks the rail from
+// search down to Settings, and continues into the content.
 func TestToolbarKeyboardOrder(t *testing.T) {
 	w := chromeWindow(t)
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.UseScreenReader()
 	tt.Frame()
 
-	order := []string{"Search", "Videos", "RSS", "Read Later", "WeChat Notes", "Refresh", "Quick Add", "Settings", "Hide Sidebar"}
-	for i, want := range order {
-		tt.Key(0, ui.KeyTab)
-		if !tt.Focused(want) {
-			t.Fatalf("Tab %d reached %q, want %q", i+1, focusedName(tt), want)
-		}
+	tt.Key(0, ui.KeyTab)
+	if !tt.Focused("Hide Sidebar") {
+		t.Fatalf("Tab 1 reached %q, want Hide Sidebar", focusedName(tt))
 	}
 	tt.Key(0, ui.KeyRight)
 	if !tt.Focused("More") {
 		t.Fatalf("Right reached %q, want More", focusedName(tt))
 	}
-	tt.Key(0, ui.KeyTab)
-	if !tt.Focused("All videos") {
-		t.Fatalf("Tab left the toolbar for %q", focusedName(tt))
+	order := []string{"Search", "Videos", "RSS", "Read Later", "WeChat Notes", "Refresh", "Quick Add", "Settings", "All videos"}
+	for i, want := range order {
+		tt.Key(0, ui.KeyTab)
+		if !tt.Focused(want) {
+			t.Fatalf("Tab %d reached %q, want %q", i+2, focusedName(tt), want)
+		}
 	}
 }
 

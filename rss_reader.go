@@ -638,11 +638,13 @@ func (w *Window) rssReaderEmpty(c *ui.Context, t mui.Tokens) {
 	})
 }
 
-// The reading header's action group, as NetNewsWire's: six borderless icon
-// controls in one pill on the header's leading edge. Each box is 24 pt with a
-// 16 pt glyph, the boxes keep 1.5 pt of optical space between them so the six
-// read as one group rather than six buttons, and the pill carries 5 pt of
-// vertical and 6 pt of horizontal padding inside its border.
+// The reading header's action group, as NetNewsWire's: borderless icon
+// controls in one quiet pill on the header's leading edge, six without the
+// assistant and seven with its translation switch between the body toggle and
+// share. Each box is 24 pt with a 16 pt glyph, the boxes keep 1.5 pt of
+// optical space between them so they read as one group rather than separate
+// buttons, and the pill carries 5 pt of vertical and 6 pt of horizontal
+// padding inside its border.
 const (
 	rssHeaderActionSize  float32 = 24
 	rssHeaderActionGap   float32 = 1.5
@@ -677,7 +679,6 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	}
 
 	gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickRailWidth, w.readingType().Body.Size)
-	content := w.rssLayout.readerWidth - rssTickRailWidth - 2*gutter
 	now := time.Now()
 	if w.app != nil {
 		now = w.app.clockNow()
@@ -688,10 +689,6 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	}
 	author := strings.TrimSpace(art.Author)
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
-	rowGap := mui.Space(2)
-	pillWidth := rssHeaderActionsWidth()
-	modeWidth := w.aiModeControlWidth(c)
-	modeOnFirstRow := modeWidth == 0 || pillWidth+2*rowGap+modeWidth <= content
 
 	head := ui.Column(c.Key("rss-reader-header")).Shrink(0).FillWidth().
 		Padding(mui.Space(3), rssTickRailWidth+gutter, mui.Space(3), gutter).Gap(mui.Space(1)).
@@ -700,20 +697,9 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
 	head.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(rowGap).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			w.rssHeaderActions(c, t, art)
-			ui.Spacer(c)
-			if modeOnFirstRow {
-				w.aiModeControl(c, t)
-			}
 		})
-		if !modeOnFirstRow {
-			// A reader too narrow for the pill and the translation switch
-			// together gives the switch its own trailing-aligned row beneath it.
-			ui.Row(c).FillWidth().Justify(ui.End).AlignItems(ui.Center).Gap(rowGap).Children(func() {
-				w.aiModeControl(c, t)
-			})
-		}
 		w.readingType().Title.Apply(ui.Text(c, art.Title)).TextColor(t.Text).MaxLines(3).Wrap()
 		if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
 			w.ensureAITitleTranslations(c, []aiTitleCandidate{{ID: art.ID, Title: art.Title}})
@@ -744,11 +730,14 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	})
 }
 
-// rssHeaderActionsWidth is the action pill's own width: its border and
-// horizontal padding around six 24 pt boxes and the 1.5 pt optical space
+// rssHeaderActionsWidth is the action pill's own width for count 24 pt boxes:
+// its border and horizontal padding around them and the 1.5 pt optical space
 // between them.
-func rssHeaderActionsWidth() float32 {
-	boxes := float32(rssHeaderActions)*rssHeaderActionSize + float32(rssHeaderActions-1)*rssHeaderActionGap
+func rssHeaderActionsWidth(count int) float32 {
+	if count < 1 {
+		count = rssHeaderActions
+	}
+	boxes := float32(count)*rssHeaderActionSize + float32(count-1)*rssHeaderActionGap
 	return 2*mui.Hairline + 2*rssHeaderActionPadX + boxes
 }
 
@@ -826,8 +815,9 @@ func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActi
 }
 
 // rssHeaderActions is the reading header's action group, in NetNewsWire's
-// order: the read action, the star, the original/full-text toggle, share, open
-// in browser, and the full-text fetch that doubles as the refresh.
+// order: the read action, the star, the original/full-text toggle, the
+// translation switch while the assistant is configured, share, open in
+// browser, and the full-text fetch that doubles as the refresh.
 func (w *Window) rssHeaderActions(c *ui.Context, t mui.Tokens, art core.RSSArticle) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 	ui.Row(c).Key("rss-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
@@ -837,6 +827,9 @@ func (w *Window) rssHeaderActions(c *ui.Context, t mui.Tokens, art core.RSSArtic
 		w.rssReadAction(c, t, art)
 		w.rssStarAction(c, t, art)
 		w.rssBodyToggleAction(c, t, art)
+		if w.aiConfigured() {
+			w.aiTranslateToggle(c, t)
+		}
 		w.rssShareAction(c, t, art)
 		w.rssOpenAction(c, t, art)
 		w.rssRefreshAction(c, t, art)

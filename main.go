@@ -216,10 +216,11 @@ type Window struct {
 	rssFullText        rssFullTextStatus
 	rssFullTextFetcher *rssFullTextFetcher
 	// ai holds the reading assistant's this-session cache and request state;
-	// aiMode is what an open article shows of its translation.
-	ai        aiManagerState
-	aiMode    aiTranslationMode
-	railShown bool
+	// aiTranslationOff is the reader header's translation switch, off while
+	// articles show their original text.
+	ai               aiManagerState
+	aiTranslationOff bool
+	railShown        bool
 	// focusSearch asks the active workspace's list to take the keyboard focus
 	// in its search field on the next frame; the rail search button sets it.
 	focusSearch bool

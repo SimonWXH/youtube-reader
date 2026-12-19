@@ -582,7 +582,7 @@ func (w *Window) readLaterReaderColumn(c *ui.Context, t mui.Tokens, readerWidth 
 	ex := w.ensureReadLaterExtraction(item.ID)
 
 	ui.Column(c.Key("read-later-reader")).Fill().Background(t.App).Children(func() {
-		w.readLaterReaderHeader(c, t, *item, readerWidth)
+		w.readLaterReaderHeader(c, t, *item)
 		if ex == nil || !ex.Succeeded() {
 			w.readLaterBodyNotice(c, t, *item)
 			return
@@ -591,61 +591,75 @@ func (w *Window) readLaterReaderColumn(c *ui.Context, t mui.Tokens, readerWidth 
 	})
 }
 
-func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.ReadLaterItem, readerWidth float32) {
+func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.ReadLaterItem) {
 	zh := localeIsChinese(c.Locale())
+	words := readLaterCopy(zh)
 	bar := ui.Row(c.Key("read-later-reader-header")).Height(readLaterHeaderHeight).Shrink(0).FillWidth().
-		Padding(0, mui.Space(3.5)).AlignItems(ui.Center).Gap(mui.Space(1.5)).
-		Role(ui.RoleToolbar).Label("Article actions")
+		Padding(0, mui.Space(3.5)).AlignItems(ui.Center).Gap(mui.Space(2)).
+		Role(ui.RoleToolbar).Label(rssHeaderActionsLabel(zh))
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
 	bar.Children(func() {
-		// Star, open in browser, refetch, delete: borderless 28 pt glyphs in a
-		// quiet pill, matching the RSS reader's header actions.
-		w.readLaterIconButton(c, t, "read-later-star", readLaterCopy(zh).star, readLaterCopy(zh).unstar, starGlyph(item.Starred),
-			readLaterStarColor(t, item.Starred), func() {
-				if err := w.app.SetReadLaterStarred(item.ID, !item.Starred); err != nil {
-					w.toast(c, err.Error(), true)
-				}
-				w.invalidateMainWindow()
-			})
-		w.readLaterIconButton(c, t, "read-later-open", readLaterCopy(zh).open, readLaterCopy(zh).open, "safari", t.Muted, func() {
-			if item.URL != "" {
-				c.OpenURL(item.URL)
+		// Quiet pill matching the RSS reader header: star, translation toggle
+		// (while the assistant is configured), open in browser, refetch,
+		// highlights (when present), and delete.
+		ui.Row(c).Key("read-later-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
+			Padding(rssHeaderActionPadY, rssHeaderActionPadX).
+			Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Radius(mui.RadiusNotice).
+			AlignItems(ui.Center).Role(ui.RoleGroup).Label(rssHeaderActionsLabel(zh)).Children(func() {
+			starLabel := words.star
+			if item.Starred {
+				starLabel = words.unstar
 			}
+			w.rssHeaderAction(c, t, rssHeaderActionSpec{
+				key: "read-later-star", label: starLabel, glyph: starGlyph(item.Starred),
+				color: readLaterStarColor(t, item.Starred),
+				onClick: func() {
+					if err := w.app.SetReadLaterStarred(item.ID, !item.Starred); err != nil {
+						w.toast(c, err.Error(), true)
+					}
+					w.invalidateMainWindow()
+				},
+			})
+			if w.aiConfigured() {
+				w.aiTranslateToggle(c, t)
+			}
+			w.rssHeaderAction(c, t, rssHeaderActionSpec{
+				key: "read-later-open", label: words.open, glyph: "safari",
+				onClick: func() {
+					if item.URL != "" {
+						c.OpenURL(item.URL)
+					}
+				},
+			})
+			w.rssHeaderAction(c, t, rssHeaderActionSpec{
+				key: "read-later-refetch", label: words.refetch, glyph: "arrow.clockwise",
+				busy: w.readLater.fetching[item.ID],
+				onClick: func() {
+					w.retryReadLaterFetch(c, item.ID)
+				},
+			})
+			highlights := w.app.ReadLaterHighlightsFor(item.ID)
+			if len(highlights) > 0 {
+				label := fmt.Sprintf("%s (%d)", words.highlights, len(highlights))
+				w.rssHeaderAction(c, t, rssHeaderActionSpec{
+					key: "read-later-highlights", label: label, glyph: "highlighter",
+					color: t.Accent, on: w.readLater.highlightsOpen,
+					onClick: func() {
+						w.readLater.highlightsOpen = !w.readLater.highlightsOpen
+						w.invalidateMainWindow()
+					},
+				})
+			}
+			w.rssHeaderAction(c, t, rssHeaderActionSpec{
+				key: "read-later-delete", label: words.delete, glyph: "trash",
+				onClick: func() {
+					w.deleteReadLaterItem(c, item.ID)
+				},
+			})
 		})
-		if w.readLater.fetching[item.ID] {
-			ui.Row(c).Size(28, 28).Center().Children(func() {
-				ui.Spinner(c).Size(14, 14).TextColor(t.Muted)
-			})
-		} else {
-			w.readLaterIconButton(c, t, "read-later-refetch", readLaterCopy(zh).refetch, readLaterCopy(zh).refetch, "arrow.clockwise", t.Muted, func() {
-				w.retryReadLaterFetch(c, item.ID)
-			})
-		}
-		highlights := w.app.ReadLaterHighlightsFor(item.ID)
-		if len(highlights) > 0 {
-			label := fmt.Sprintf("%s (%d)", readLaterCopy(zh).highlights, len(highlights))
-			w.readLaterIconButton(c, t, "read-later-highlights", readLaterCopy(zh).highlights, label, "highlighter", t.Accent, func() {
-				w.readLater.highlightsOpen = !w.readLater.highlightsOpen
-				w.invalidateMainWindow()
-			})
-		}
-		w.readLaterIconButton(c, t, "read-later-delete", readLaterCopy(zh).delete, readLaterCopy(zh).delete, "trash", t.Muted, func() {
-			w.deleteReadLaterItem(c, item.ID)
-		})
-		ui.Spacer(c)
-		if readerWidth >= 560 {
-			w.aiModeControl(c, t)
-		}
 	})
-	if readerWidth < 560 {
-		// On a narrow reader the translation switch gets its own row under
-		// the action bar so nothing overlaps the action controls.
-		modeRow := ui.Row(c.Key("read-later-mode-row")).FillWidth().Shrink(0).
-			Justify(ui.End).Padding(mui.Space(1), mui.Space(3.5))
-		modeRow.Children(func() { w.aiModeControl(c, t) })
-	}
 }
 
 func readLaterStarColor(t mui.Tokens, starred bool) ui.Color {
@@ -671,24 +685,6 @@ func readLaterCopy(zh bool) readLaterHeaderWords {
 		return readLaterHeaderWords{star: "收藏", unstar: "取消收藏", open: "在浏览器中打开", refetch: "重新抓取正文", delete: "删除", highlights: "高亮"}
 	}
 	return readLaterHeaderWords{star: "Star", unstar: "Unstar", open: "Open in Browser", refetch: "Refetch", delete: "Delete", highlights: "Highlights"}
-}
-
-func (w *Window) readLaterIconButton(c *ui.Context, t mui.Tokens, key, label, tip, glyph string, color ui.Color, onClick func()) ui.Element {
-	btn := ui.ButtonBase(c).Key(key).Size(28, 28).Padding(0).Radius(mui.RadiusControl).
-		Label(label).Tooltip(tip).Cursor(ui.CursorPointer).Transition(mui.Fade).
-		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-	btn.Children(func() {
-		sfsymbols.Symbol(c, glyph).Size(15).Color(color).Element.Role(ui.RoleNone)
-	})
-	btn.Draw(func(p *ui.Painter, r ui.Rect) {
-		if btn.Hovered() || btn.Pressed() {
-			p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
-		}
-	})
-	if btn.Clicked() {
-		onClick()
-	}
-	return btn
 }
 
 // readLaterBodyNotice is the reader's state while the body is on its way or

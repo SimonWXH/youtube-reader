@@ -359,6 +359,8 @@ type settingsWords struct {
 	readingFontDialogTitle, readingFontSearch, readingFontCancel, readingFontUse string
 	readingFontNoMatches, readingFontNote                                        string
 	textSizes, bodyTextSize, summaryTextSize, translationTextSize                string
+	translationDisplay, translationDisplayBilingual, translationDisplayOnly      string
+	translationDisplayHelper                                                     string
 }
 
 // settingsCopy returns the Settings window's words in locale.
@@ -406,6 +408,8 @@ func settingsCopy(locale string) settingsWords {
 			bodyTextSize:         "正文字号",
 			summaryTextSize:      "总结字号",
 			translationTextSize:  "翻译字号",
+			translationDisplay:   "翻译显示偏好", translationDisplayBilingual: "双语显示", translationDisplayOnly: "仅显示译文",
+			translationDisplayHelper: "工具栏里的翻译开关点亮时按此偏好显示，熄灭时显示原文。",
 		}
 	}
 	return settingsWords{
@@ -450,6 +454,8 @@ func settingsCopy(locale string) settingsWords {
 		bodyTextSize:         "Body text size",
 		summaryTextSize:      "Summary size",
 		translationTextSize:  "Translation size",
+		translationDisplay:   "Translation display", translationDisplayBilingual: "Bilingual", translationDisplayOnly: "Translated only",
+		translationDisplayHelper: "When the toolbar translate icon is on, articles follow this preference; when off, they show the original text.",
 	}
 }
 
@@ -815,6 +821,51 @@ func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings
 		preview.Apply(ui.Text(c, words.readingFontSample)).TextColor(t.Text).Wrap().FillWidth()
 	})
 	w.settingsHelper(c, t, words.readingFontNote, false)
+
+	w.settingsDivider(c, t)
+	modes := []string{core.TranslationDisplayBilingual, core.TranslationDisplayTranslatedOnly}
+	modeLabels := []string{words.translationDisplayBilingual, words.translationDisplayOnly}
+	modeSelected := 0
+	if settings.AI.TranslationOnly() {
+		modeSelected = 1
+	}
+	w.settingsRow(c, t, words.translationDisplay, func() {
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			parts := ui.SegmentedBase(c.Key("settings-translation-display"), &modeSelected, len(modes))
+			track := parts.Track.Height(settingsControlH).Shrink(0).Padding(settingsSegmentInset).Gap(settingsSegmentGap).
+				Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+				AlignItems(ui.Center).Label(words.translationDisplay)
+			track.Children(func() {
+				for i, modeLabel := range modeLabels {
+					segment := parts.Segment(i).Height(settingsSegmentH).Padding(0, settingsSegmentPadX).
+						Radius(settingsSegmentRadius).Center().FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+					if i == modeSelected {
+						segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
+						segment.Children(func() {
+							mui.Secondary.Apply(ui.Text(c, modeLabel)).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
+						})
+						continue
+					}
+					segment.Background(t.SurfaceAlt)
+					segment.Children(func() {
+						mui.Secondary.Apply(ui.Text(c, modeLabel)).TextColor(t.Muted).SingleLine()
+					})
+				}
+			})
+			if track.Changed() && modeSelected >= 0 && modeSelected < len(modes) {
+				next := modes[modeSelected]
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.AI.TranslationDisplay == next {
+						return false
+					}
+					s.AI.TranslationDisplay = next
+					return true
+				})
+				w.invalidateMainWindow()
+			}
+		})
+		w.settingsHelper(c, t, words.translationDisplayHelper, false)
+	})
 }
 
 // openFontPicker opens the searchable font dialog with the saved family chosen.

@@ -38,9 +38,17 @@ const (
 	defaultDeepSeekModel   = "deepseek-chat"
 )
 
-// AISettings is the local AI provider configuration. It lives in settings.json
-// beside the YouTube API key and is never part of the synced file, logs or
-// fixtures.
+// Translation display preferences stored in AISettings.TranslationDisplay.
+// Empty and unknown values read as bilingual, so older settings files need no
+// migration.
+const (
+	TranslationDisplayBilingual      = "bilingual"
+	TranslationDisplayTranslatedOnly = "translated"
+)
+
+// AISettings is the local AI provider and translation configuration. It lives
+// in settings.json beside the YouTube API key and is never part of the synced
+// file, logs or fixtures.
 type AISettings struct {
 	Provider         string `json:"provider,omitempty"`
 	OpenCodeGoAPIKey string `json:"openCodeGoApiKey,omitempty"`
@@ -54,6 +62,17 @@ type AISettings struct {
 	// AutoTranslateBody turns on translating an opened article's body into
 	// the translation cache. Nil means on, the default.
 	AutoTranslateBody *bool `json:"autoTranslateBody,omitempty"`
+	// TranslationDisplay is what the reader shows while the translation
+	// switch is on: TranslationDisplayBilingual draws the original with its
+	// translation beneath, TranslationDisplayTranslatedOnly draws only the
+	// translation. Empty or unknown reads as bilingual, the default.
+	TranslationDisplay string `json:"translationDisplay,omitempty"`
+}
+
+// TranslationOnly reports whether translated paragraphs replace the original
+// while translation is on; an unset or unknown preference means bilingual.
+func (s AISettings) TranslationOnly() bool {
+	return s.TranslationDisplay == TranslationDisplayTranslatedOnly
 }
 
 // AutoTranslateTitlesOn reports whether titles are translated automatically;

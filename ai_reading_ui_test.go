@@ -232,8 +232,11 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 		t.Fatalf("cached summary = %+v, %v, want %q", rec, err, stub.summaryText)
 	}
 
-	// Reopen and switch views: no new summary request; the three modes show
-	// the right text.
+	// Reopen and switch views: no new summary request. Verify the Read Later
+	// header uses the quiet pill matching RSS with the single translation
+	// toggle in position 2 (right after Star), and verify toggling off shows
+	// original only while Settings' translated-only preference replaces original
+	// text when the toggle is back on.
 	tt.Frame()
 	if s, _ := stub.counts(); s != 1 {
 		t.Fatalf("summary requests after more frames = %d, want the cached 1", s)
@@ -247,18 +250,21 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 		t.Fatalf("translation text starts at x=%v, original at x=%v; want the accent bar separated by 12 pt",
 			translatedBox.X, originalBox.X)
 	}
+	actions := rssHeaderActionNames(t, tt)
+	wantActions := []string{"Star", "Translation", "Open in Browser", "Refetch", "Delete"}
+	if len(actions) != len(wantActions) {
+		t.Fatalf("Read Later header actions = %q, want %q", actions, wantActions)
+	}
+	for i := range wantActions {
+		if actions[i] != wantActions[i] {
+			t.Fatalf("Read Later header actions = %q, want %q", actions, wantActions)
+		}
+	}
+	if box := rssHeaderAction(t, tt, "Translation").Bounds; box.W != 24 || box.H != 24 {
+		t.Fatalf("Read Later translate toggle = %vx%v pt, want 24x24 pt", box.W, box.H)
+	}
 	if err := tt.Click("Translation"); err != nil {
-		t.Fatalf("click Translation mode: %v", err)
-	}
-	tt.Frame()
-	if tt.HasText("Most apps do not fail because they are broken.") {
-		t.Fatalf("translation-only mode still shows the original paragraph: %v", tt.Texts())
-	}
-	if !tt.HasText("大多数应用并不是因为坏了才失败。") {
-		t.Fatal("translation-only mode does not show the translation")
-	}
-	if err := tt.Click("Original"); err != nil {
-		t.Fatalf("click Original mode: %v", err)
+		t.Fatalf("click Translation toggle off: %v", err)
 	}
 	tt.Frame()
 	if tt.HasText("大多数应用并不是因为坏了才失败。") || tt.HasText("而是因为没人认真看过。") {
@@ -267,9 +273,18 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 	if !tt.HasText("Most apps do not fail because they are broken.") {
 		t.Fatal("original-only mode dropped the original paragraph")
 	}
-	if err := tt.Click("Bilingual"); err != nil {
-		t.Fatalf("click Bilingual mode: %v", err)
+	a.Settings.AI.TranslationDisplay = core.TranslationDisplayTranslatedOnly
+	if err := tt.Click("Translation"); err != nil {
+		t.Fatalf("click Translation toggle on: %v", err)
 	}
+	tt.Frame()
+	if tt.HasText("Most apps do not fail because they are broken.") {
+		t.Fatalf("translated-only mode still shows the original paragraph: %v", tt.Texts())
+	}
+	if !tt.HasText("大多数应用并不是因为坏了才失败。") {
+		t.Fatal("translated-only mode does not show the translation")
+	}
+	a.Settings.AI.TranslationDisplay = core.TranslationDisplayBilingual
 	tt.Frame()
 	if !tt.HasText("Most apps do not fail because they are broken.") || !tt.HasText("大多数应用并不是因为坏了才失败。") {
 		t.Fatal("bilingual mode does not show both the original and its translation")
@@ -405,6 +420,25 @@ func TestRSSReaderShowsSummaryAndTranslatedBody(t *testing.T) {
 	rec, err := a.Store.GetAISummary(ctx, aiSourceRSS, art.ID)
 	if err != nil || rec == nil || rec.Summary != stub.summaryText {
 		t.Fatalf("cached RSS summary = %+v, %v", rec, err)
+	}
+	// With AI configured, the RSS header pill holds seven 24 pt actions with
+	// Translation in position 4 (after Read, Star, and body toggle).
+	wantActions := []string{"Mark as Read (M)", "Star article (S)", "Show Original", "Translation", "Share", "Open in Browser", "Refetch"}
+	gotActions := rssHeaderActionNames(t, tt)
+	if len(gotActions) != len(wantActions) {
+		t.Fatalf("RSS header actions = %q, want %q", gotActions, wantActions)
+	}
+	for i := range wantActions {
+		if gotActions[i] != wantActions[i] {
+			t.Fatalf("RSS header actions = %q, want %q", gotActions, wantActions)
+		}
+	}
+	if err := tt.Click("Translation"); err != nil {
+		t.Fatalf("click RSS Translation toggle off: %v", err)
+	}
+	tt.Frame()
+	if tt.HasText("大多数应用并不是因为坏了才失败。") {
+		t.Fatalf("RSS original-only mode still shows translation: %v", tt.Texts())
 	}
 }
 

@@ -22,7 +22,7 @@ const (
 // about 61% tall, 微信读书 about 69%, RSS and 稍后读 100%), so a glyph is
 // normalized by its own bounds instead of by the design viewBox: otherwise the
 // four would look visibly unequal and one of them would grow past the slot.
-const WorkspaceIconSize float32 = 22
+const WorkspaceIconSize float32 = 18
 
 // The four d attributes, verbatim from the open-source icon set the captain
 // supplied.

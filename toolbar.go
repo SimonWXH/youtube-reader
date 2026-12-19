@@ -12,12 +12,13 @@ import (
 	mui "github.com/simon/youtube-reader/ui"
 )
 
-// The window chrome takes its geometry from the agreed design (board A1/A1.1):
-// a 52 pt toolbar drawn over the hidden-inset title bar and a 44 pt list
-// filter strip under it. Toolbar controls are 28 pt with 16 pt glyphs and no
-// bezel; their spacing comes from the shared 4 pt ladder in ui/theme.go.
+// The window chrome uses a unified full-width 40 pt top bar drawn over the
+// hidden-inset title bar (traffic lights, folio brand, sidebar toggle, and
+// overflow menu) and a 44 pt list filter strip below it. Toolbar controls are
+// 28 pt with 16 pt glyphs and no bezel; their spacing comes from the shared
+// 4 pt ladder in ui/theme.go.
 const (
-	toolbarHeight      float32 = 52
+	toolbarHeight      float32 = 40
 	toolbarControl     float32 = 28
 	toolbarGlyph       float32 = 16
 	contentStripHeight float32 = 44
@@ -74,10 +75,10 @@ func toolbarCopy(locale string) toolbarWords {
 	}
 }
 
-// shell is the window root: the full-height rail on the leading edge, then the
-// toolbar and the panes to its right. The rail owns the top-left corner the
-// traffic lights sit over, so the toolbar clears them with its leading inset
-// and the rail leaves room above the app icon. The root takes files dropped
+// shell is the window root: the full-width unified top bar across the top, then
+// the navigation rail and the panes beneath it. The top bar owns the top-left
+// corner where the macOS traffic lights sit, so the rail sits cleanly below it
+// without a divider crossing the window controls. The root takes files dropped
 // anywhere on the window for the Raindrop import.
 func (w *Window) shell(c *ui.Context) {
 	t := c.Theme()
@@ -90,12 +91,10 @@ func (w *Window) shell(c *ui.Context) {
 	w.pendingToasts = nil
 	root := ui.Column(c.Key("app-shell")).Fill().Background(tokens.App)
 	root.Children(func() {
+		w.toolbar(c, tokens)
 		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 			w.rail(c, tokens)
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-				w.toolbar(c, tokens)
-				ui.Column(c).Grow(1).MinHeight(0).Children(func() { w.view(c) })
-			})
+			ui.Column(c).Grow(1).MinWidth(0).Children(func() { w.view(c) })
 		})
 		// The add-subscription, add-RSS, add-link and drop panels are modal
 		// surfaces over the whole window, rail and toolbar included.
@@ -111,40 +110,29 @@ func (w *Window) shell(c *ui.Context) {
 	})
 }
 
-// toolbar draws the 52 pt window toolbar: the sidebar toggle on the leading
-// side, the window title centred on the window, and on the trailing side only
-// the overflow menu (refresh lives at the bottom of the navigation rail).
-// Every control is borderless so the bar reads as part of the window frame.
+// toolbar draws the 40 pt full-width unified top bar: the traffic light safe
+// zone, the folio wordmark and the sidebar toggle on the leading side, and the
+// overflow menu on the trailing side (refresh lives at the bottom of the
+// navigation rail). Every control is borderless so the bar reads as part of
+// the window frame.
 func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
-	// The traffic lights keep their own room, so the leading control starts
-	// clear of them whatever the title bar style reports. Full screen has no
-	// controls to clear, so the bar keeps one panel inset instead.
-	leading := max(c.TitleBar().Left+mui.Space(2)-railWidth, mui.Space(4))
-	bar := ui.Column(c).Height(toolbarHeight).Shrink(0).FillWidth().Background(t.App).DragWindow()
+	// The traffic lights keep their own room, so the wordmark starts clear of
+	// them whatever the title bar style reports. Full screen has no controls
+	// to clear, so the bar keeps one panel inset instead.
+	leading := max(c.TitleBar().Left+mui.Space(2), mui.Space(3.5))
+	bar := ui.Column(c.Key("window-toolbar")).Height(toolbarHeight).Shrink(0).FillWidth().Background(t.Sidebar).DragWindow()
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
 	bar.Children(func() {
 		// The controls are one stop of Tab, as a toolbar's are natively; the
 		// arrows move between them.
-		ui.Row(c).Fill().Padding(0, mui.Space(4), 0, leading).AlignItems(ui.Center).
+		ui.Row(c).Fill().Padding(0, mui.Space(3.5), 0, leading).AlignItems(ui.Center).Gap(mui.Space(2)).
 			Role(ui.RoleToolbar).Label("Toolbar").FocusGroup(ui.Horizontal).Children(func() {
+			mui.ToolbarTitle.Apply(ui.Text(c.Key("toolbar-brand"), "folio")).TextColor(t.Text).SingleLine().Shrink(0)
 			w.sidebarToggle(c, t)
 			ui.Spacer(c)
-			ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-				w.overflowControl(c, t)
-			})
-		})
-		// The title centres on the window, not on what the traffic lights and
-		// the trailing group leave over.
-		ui.Row(c).Absolute().Left(-railWidth).Right(0).Top(0).Height(toolbarHeight).
-			Justify(ui.Center).AlignItems(ui.Center).
-			HitTest(func(x, y float32, r ui.Rect) bool { return false }).Children(func() {
-			title := ui.Text(c, w.titleIn(c.Locale())).SingleLine()
-			if room := windowWidth(c) - 2*(leading+searchFieldWidth); room > 0 {
-				title = title.MaxWidth(room)
-			}
-			mui.ToolbarTitle.Apply(title).TextColor(t.Text)
+			w.overflowControl(c, t)
 		})
 	})
 }

@@ -1,9 +1,7 @@
 package main
 
 import (
-	_ "embed"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
@@ -11,37 +9,14 @@ import (
 	mui "github.com/simon/youtube-reader/ui"
 )
 
-// The left rail is the window's full-height navigation column: the app icon,
-// a search shortcut for the current list, the four workspaces, and at the
-// bottom the refresh state, quick add and Settings. It replaces the old
-// horizontal dock at the top of the sidebar.
+// The left rail sits below the unified top bar: a search shortcut for the
+// current list, the four workspaces, and at the bottom the refresh state,
+// quick add and Settings. Every glyph is 18 pt inside a 34 pt slot.
 const (
-	railWidth      float32 = 60
-	railTopInset   float32 = 36 // room for the window's traffic lights above the app icon
-	railButton     float32 = 36
-	railGlyph      float32 = 19
-	railIconSize   float32 = 28
-	railIconRadius float32 = 7
+	railWidth  float32 = 48
+	railButton float32 = 34
+	railGlyph  float32 = 18
 )
-
-//go:embed resources/icon.png
-var railAppIconPNG []byte
-
-var (
-	railAppIconOnce sync.Once
-	railAppIcon     *ui.Bitmap
-)
-
-// railAppIconBitmap decodes the bundled app icon once, at the size the rail
-// shows it, so a frame never redecodes a 1024 px PNG.
-func railAppIconBitmap() *ui.Bitmap {
-	railAppIconOnce.Do(func() {
-		if bmp, err := ui.DecodeBitmapScaled(railAppIconPNG, 64); err == nil {
-			railAppIcon = bmp
-		}
-	})
-	return railAppIcon
-}
 
 // rail renders the full-height vertical navigation column. Every control is
 // icon-only and shows no count; the active workspace keeps its brand colour
@@ -60,13 +35,7 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 		p.Fill(ui.Rect{X: r.X + r.W - mui.Hairline, Y: r.Y, W: mui.Hairline, H: r.H}, t.Border, 0)
 	})
 	column.Children(func() {
-		ui.Column(c).Height(railTopInset).Shrink(0)
-		if bmp := railAppIconBitmap(); bmp != nil {
-			ui.Box(c.Key("rail-app-icon")).Size(railIconSize, railIconSize).Radius(railIconRadius).Clip().Children(func() {
-				ui.Image(c, bmp).Fit(ui.Cover).Size(railIconSize, railIconSize).Role(ui.RoleImage).Label("folio")
-			})
-		}
-		ui.Column(c).Height(mui.Space(3)).Shrink(0)
+		ui.Column(c).Height(mui.Space(2.5)).Shrink(0)
 
 		searchLabel, searchTip := "Search", "Search the current list"
 		if zh {
@@ -177,6 +146,7 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 		w.railRefreshButton(c, t, zh)
 		w.railQuickAddButton(c, t, zh)
 		w.railSettingsButton(c, t, zh)
+		ui.Column(c).Height(mui.Space(2)).Shrink(0)
 	})
 }
 
@@ -193,7 +163,7 @@ type railIconSpec struct {
 	dotColor ui.Color
 }
 
-// railIconButton is one 36 pt rail control: an 18 pt glyph in the slot's
+// railIconButton is one 34 pt rail control: an 18 pt glyph in the slot's
 // centre, a muted ink that lifts on hover and press, and the same hover and
 // press plate a workspace slot draws.
 func (w *Window) railIconButton(c *ui.Context, t mui.Tokens, spec railIconSpec) ui.Element {
@@ -232,7 +202,7 @@ func (w *Window) railIconButton(c *ui.Context, t mui.Tokens, spec railIconSpec) 
 			p.Stroke(r, t.WorkspaceDockHoverOutline, mui.RadiusControl, mui.Hairline)
 		}
 		if spec.dot {
-			p.Fill(ui.Rect{X: r.X + r.W - 11, Y: r.Y + r.H - 11, W: 6, H: 6}, spec.dotColor, 3)
+			p.Fill(ui.Rect{X: r.X + r.W - 12, Y: r.Y + r.H - 12, W: 6, H: 6}, spec.dotColor, 3)
 		}
 	})
 	if !spec.disabled && btn.Clicked() && spec.onClick != nil {

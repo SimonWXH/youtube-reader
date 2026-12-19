@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -1566,5 +1567,38 @@ func TestSettingsReadingTextSizeSteppersPersist(t *testing.T) {
 	}
 	if got := w.aiTranslationFontSize(); got != 15 {
 		t.Fatalf("translation rendering size = %v, want 15", got)
+	}
+}
+
+// TestSettingsReadingTranslationDisplayPersists checks the Reading pane's
+// translation display preference: it defaults to Bilingual, persists
+// Translated only to settings.json, and switches back to Bilingual.
+func TestSettingsReadingTranslationDisplayPersists(t *testing.T) {
+	a := settingsTestApp(t)
+	_, tt := settingsTester(t, a, settingsReading)
+	if !tt.HasText("Translation display") || !tt.HasText("Bilingual") || !tt.HasText("Translated only") {
+		t.Fatalf("Reading pane is missing translation display control: %v", tt.Texts())
+	}
+	clickVisible := func(name string) {
+		t.Helper()
+		for range 40 {
+			if info, ok := tt.Access(name); ok && info.Bounds.Y >= 0 && info.Bounds.Y+info.Bounds.H <= settingsWindowHeight {
+				tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+				tt.Frame()
+				return
+			}
+			tt.Wheel(settingsWindowWidth/2, settingsWindowHeight/2, 0, 100)
+			tt.Advance(50 * time.Millisecond)
+			tt.Frame()
+		}
+		t.Fatalf("control %q never scrolled into the settings window", name)
+	}
+	clickVisible("Translated only")
+	if got := loadSettingsFile(t, a.Dir).AI.TranslationDisplay; got != core.TranslationDisplayTranslatedOnly {
+		t.Fatalf("saved translationDisplay = %q, want %q", got, core.TranslationDisplayTranslatedOnly)
+	}
+	clickVisible("Bilingual")
+	if got := loadSettingsFile(t, a.Dir).AI.TranslationDisplay; got != core.TranslationDisplayBilingual {
+		t.Fatalf("saved translationDisplay = %q, want %q", got, core.TranslationDisplayBilingual)
 	}
 }
