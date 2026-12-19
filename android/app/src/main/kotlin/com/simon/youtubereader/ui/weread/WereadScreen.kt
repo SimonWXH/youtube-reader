@@ -2,7 +2,9 @@ package com.simon.youtubereader.ui.weread
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +63,7 @@ import com.simon.youtubereader.data.WereadPopularResult
 import com.simon.youtubereader.data.WereadRepository
 import com.simon.youtubereader.data.WereadSyncResult
 import com.simon.youtubereader.ui.StatePane
+import com.simon.youtubereader.ui.pressFeedback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,6 +73,8 @@ private const val TAB_REVIEW = "review"
 private const val TAB_SHELF = "shelf"
 private const val TAB_STATS = "stats"
 private const val AUTO_SYNC_MS = 15L * 60L * 1000L
+private const val LOGIN_TAB_PAIR = "pair"
+private const val LOGIN_TAB_MANUAL = "manual"
 
 private data class WereadNotice(val message: String, val isError: Boolean)
 
@@ -91,6 +96,8 @@ fun WereadScreen(
     var syncing by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<WereadNotice?>(null) }
     var showLogin by rememberSaveable { mutableStateOf(false) }
+    // Each time the login sheet opens it starts on "Pair from Mac".
+    var loginTab by rememberSaveable(showLogin) { mutableStateOf(LOGIN_TAB_PAIR) }
     var cookieInput by remember { mutableStateOf("") }
     var showCookie by remember { mutableStateOf(false) }
     var loginError by remember { mutableStateOf<WereadErrorKind?>(null) }
@@ -289,8 +296,23 @@ fun WereadScreen(
 
         if (showLogin) {
             WereadLoginPanel(
+                repository = repository,
                 loggedIn = snapshot.loggedIn,
                 syncing = syncing,
+                loginTab = loginTab,
+                onLoginTabChange = { loginTab = it },
+                onPairBusyChange = { syncing = it },
+                onPairSynced = { result ->
+                    snapshot = result.snapshot
+                    notice = WereadNotice(syncDoneLabel, isError = false)
+                    popularError = null
+                    loginError = null
+                    cookieInput = ""
+                    showCookie = false
+                },
+                onPairDone = {
+                    showLogin = false
+                },
                 cookieInput = cookieInput,
                 onCookieChange = {
                     cookieInput = it
@@ -455,8 +477,14 @@ private fun WereadNoticeBanner(
 
 @Composable
 private fun WereadLoginPanel(
+    repository: WereadRepository,
     loggedIn: Boolean,
     syncing: Boolean,
+    loginTab: String,
+    onLoginTabChange: (String) -> Unit,
+    onPairBusyChange: (Boolean) -> Unit,
+    onPairSynced: (WereadSyncResult.Success) -> Unit,
+    onPairDone: () -> Unit,
     cookieInput: String,
     onCookieChange: (String) -> Unit,
     showCookie: Boolean,
@@ -501,11 +529,6 @@ private fun WereadLoginPanel(
                         )
                     }
                 }
-                Text(
-                    text = stringResource(R.string.weread_login_help),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 if (loggedIn) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -522,61 +545,130 @@ private fun WereadLoginPanel(
                         }
                     }
                 }
-                Text(
-                    text = stringResource(R.string.weread_login_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                OutlinedTextField(
-                    value = cookieInput,
-                    onValueChange = onCookieChange,
-                    placeholder = { Text("wr_skey=...; wr_vid=...") },
-                    visualTransformation = if (showCookie) {
-                        VisualTransformation.None
-                    } else {
-                        PasswordVisualTransformation()
-                    },
-                    trailingIcon = {
-                        IconButton(onClick = onToggleShowCookie) {
-                            Icon(
-                                imageVector = if (showCookie) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = stringResource(
-                                    if (showCookie) R.string.weread_login_hide else R.string.weread_login_show,
-                                ),
-                            )
-                        }
-                    },
-                    isError = errorMessage != null,
-                    supportingText = errorMessage?.let { { Text(it) } },
-                    minLines = 3,
-                    maxLines = 5,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedButton(onClick = onCancel, modifier = Modifier.height(48.dp)) {
-                        Text(stringResource(R.string.weread_login_cancel))
-                    }
-                    Button(
-                        onClick = onSubmit,
-                        enabled = cookieInput.isNotBlank() && !syncing,
-                        modifier = Modifier.height(48.dp),
-                    ) {
-                        if (syncing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.weread_badge_syncing))
+                WereadLoginTabs(selectedKey = loginTab, onSelect = onLoginTabChange)
+                if (loginTab == LOGIN_TAB_PAIR) {
+                    WereadPairingPanel(
+                        repository = repository,
+                        onBusyChange = onPairBusyChange,
+                        onSynced = onPairSynced,
+                        onDone = onPairDone,
+                        onSwitchToManual = { onLoginTabChange(LOGIN_TAB_MANUAL) },
+                        onCancel = onCancel,
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.weread_login_help),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(R.string.weread_login_label),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    OutlinedTextField(
+                        value = cookieInput,
+                        onValueChange = onCookieChange,
+                        placeholder = { Text("wr_skey=...; wr_vid=...") },
+                        visualTransformation = if (showCookie) {
+                            VisualTransformation.None
                         } else {
-                            Text(stringResource(R.string.weread_login_submit))
+                            PasswordVisualTransformation()
+                        },
+                        trailingIcon = {
+                            IconButton(onClick = onToggleShowCookie) {
+                                Icon(
+                                    imageVector = if (showCookie) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = stringResource(
+                                        if (showCookie) R.string.weread_login_hide else R.string.weread_login_show,
+                                    ),
+                                )
+                            }
+                        },
+                        isError = errorMessage != null,
+                        supportingText = errorMessage?.let { { Text(it) } },
+                        minLines = 3,
+                        maxLines = 5,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedButton(onClick = onCancel, modifier = Modifier.height(48.dp)) {
+                            Text(stringResource(R.string.weread_login_cancel))
+                        }
+                        Button(
+                            onClick = onSubmit,
+                            enabled = cookieInput.isNotBlank() && !syncing,
+                            modifier = Modifier.height(48.dp),
+                        ) {
+                            if (syncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.weread_badge_syncing))
+                            } else {
+                                Text(stringResource(R.string.weread_login_submit))
+                            }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WereadLoginTabs(selectedKey: String, onSelect: (String) -> Unit) {
+    val tabs = listOf(
+        LOGIN_TAB_PAIR to stringResource(R.string.weread_login_tab_pair),
+        LOGIN_TAB_MANUAL to stringResource(R.string.weread_login_tab_manual),
+    )
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEach { (key, label) ->
+                val selected = key == selectedKey
+                val interactionSource = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .pressFeedback(interactionSource)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                        )
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onSelect(key) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1,
+                    )
                 }
             }
         }

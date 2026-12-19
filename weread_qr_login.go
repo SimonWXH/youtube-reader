@@ -15,6 +15,7 @@ const (
 	wereadLoginURL           = "https://weread.qq.com/"
 	wereadLoginTabQR         = "qr"
 	wereadLoginTabManual     = "manual"
+	wereadLoginTabPair       = "pair"
 	wereadLoginModalQRWidth  = float32(480)
 	wereadLoginModalManWidth = float32(460)
 	wereadLoginWebViewHeight = float32(380)
@@ -99,6 +100,7 @@ func (w *Window) openWereadLogin() {
 	w.wereadQRErr = ""
 	w.wereadQRLastFailedCookie = ""
 	w.wereadCookieFocus = true
+	w.stopWereadPair()
 	if wereadWebViewAvailable(w) {
 		w.wereadLoginTab = wereadLoginTabQR
 		w.ensureWereadQRWebView()
@@ -114,13 +116,14 @@ func (w *Window) closeWereadLogin() {
 	w.wereadCookieInput = ""
 	w.wereadQRErr = ""
 	w.wereadQRLastFailedCookie = ""
+	w.stopWereadPair()
 	w.destroyWereadQRWebView()
 	w.invalidateMainWindow()
 }
 
 func (w *Window) resolvedWereadLoginTab() string {
 	switch w.wereadLoginTab {
-	case wereadLoginTabQR, wereadLoginTabManual:
+	case wereadLoginTabQR, wereadLoginTabManual, wereadLoginTabPair:
 		return w.wereadLoginTab
 	}
 	if wereadWebViewAvailable(w) {
@@ -130,7 +133,7 @@ func (w *Window) resolvedWereadLoginTab() string {
 }
 
 func (w *Window) setWereadLoginTab(tab string) {
-	if tab != wereadLoginTabQR && tab != wereadLoginTabManual {
+	if tab != wereadLoginTabQR && tab != wereadLoginTabManual && tab != wereadLoginTabPair {
 		return
 	}
 	if w.wereadLoginTab == tab {
@@ -138,10 +141,16 @@ func (w *Window) setWereadLoginTab(tab string) {
 	}
 	w.wereadLoginTab = tab
 	w.wereadLoginErr = ""
-	if tab == wereadLoginTabManual {
+	switch tab {
+	case wereadLoginTabManual:
+		w.stopWereadPair()
 		w.destroyWereadQRWebView()
 		w.wereadCookieFocus = true
-	} else {
+	case wereadLoginTabPair:
+		w.destroyWereadQRWebView()
+		w.startWereadPairSession()
+	default:
+		w.stopWereadPair()
 		w.wereadQRErr = ""
 		w.wereadQRLastFailedCookie = ""
 		w.ensureWereadQRWebView()
@@ -348,6 +357,7 @@ func (w *Window) submitWereadQRCookie(header string) {
 			}
 			w.wereadQRStatus = "success"
 			w.wereadLoginOpen = false
+			w.stopWereadPair()
 			w.wereadCookieInput = ""
 			w.wereadLoginErr = ""
 			w.wereadQRErr = ""
@@ -369,12 +379,12 @@ func (w *Window) wereadLoginModal(c *ui.Context, t mui.Tokens) {
 		w.ensureWereadQRWebView()
 	}
 
-	title := "Log in with web cookie"
+	title := "Connect WeRead"
 	if zh {
-		title = "网页版 Cookie 登录"
+		title = "连接微信读书"
 	}
 	modalWidth := wereadLoginModalManWidth
-	if tab == wereadLoginTabQR {
+	if tab == wereadLoginTabQR || tab == wereadLoginTabPair {
 		modalWidth = wereadLoginModalQRWidth
 	}
 
@@ -415,9 +425,12 @@ func (w *Window) wereadLoginModal(c *ui.Context, t mui.Tokens) {
 			// Segmented switcher between QR login and manual cookie fallback.
 			w.wereadLoginTabSwitch(c, t, zh, tab)
 
-			if tab == wereadLoginTabQR {
+			switch tab {
+			case wereadLoginTabQR:
 				w.wereadQRTabBody(c, t, zh)
-			} else {
+			case wereadLoginTabPair:
+				w.wereadPairTabBody(c, t, zh)
+			default:
 				w.wereadManualTabBody(c, t, zh)
 			}
 		})
@@ -430,14 +443,17 @@ func (w *Window) wereadLoginModal(c *ui.Context, t mui.Tokens) {
 
 func (w *Window) wereadLoginTabSwitch(c *ui.Context, t mui.Tokens, zh bool, tab string) {
 	selected := 0
-	if tab == wereadLoginTabManual {
+	switch tab {
+	case wereadLoginTabPair:
 		selected = 1
+	case wereadLoginTabManual:
+		selected = 2
 	}
-	labels := [2]string{"QR code login", "Manual cookie"}
+	labels := [3]string{"QR sign-in", "Pair phone", "Manual"}
 	if zh {
-		labels = [2]string{"扫码登录", "手动粘贴 Cookie"}
+		labels = [3]string{"扫码登录", "传给手机", "手动粘贴"}
 	}
-	parts := ui.SegmentedBase(c.Key("weread-login-tabs"), &selected, 2)
+	parts := ui.SegmentedBase(c.Key("weread-login-tabs"), &selected, 3)
 	track := parts.Track.FillWidth().Height(30).Padding(2).Gap(2).
 		Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
 		AlignItems(ui.Center).Label("Login method")
@@ -459,9 +475,12 @@ func (w *Window) wereadLoginTabSwitch(c *ui.Context, t mui.Tokens, zh bool, tab 
 		}
 	})
 	if track.Changed() {
-		if selected == 0 {
+		switch selected {
+		case 0:
 			w.setWereadLoginTab(wereadLoginTabQR)
-		} else {
+		case 1:
+			w.setWereadLoginTab(wereadLoginTabPair)
+		default:
 			w.setWereadLoginTab(wereadLoginTabManual)
 		}
 	}

@@ -327,7 +327,7 @@
     <string name="weread_badge_logged_in">Connected</string>
     <string name="weread_badge_offline">Not connected</string>
     <string name="weread_dismiss">Dismiss</string>
-    <string name="weread_login_title">Log in with web cookie</string>
+    <string name="weread_login_title">Connect WeRead</string>
     <string name="weread_login_help">Open weread.qq.com in a browser, sign in, then copy the Cookie request header (fields such as wr_skey and wr_vid are enough) and paste it below. The cookie stays on this phone and is never written to logs or synced.</string>
     <string name="weread_login_label">Web cookie</string>
     <string name="weread_login_submit">Log in and sync</string>
@@ -437,4 +437,38 @@
     <string name="weread_stats_top_line">%1$d. %2$s · %3$s</string>
     <string name="weread_stats_preference">Preference: %1$s</string>
     <string name="weread_stats_preference_part">%1$s %2$.1f%%</string>
+    <!-- WeRead pairing with the Mac client -->
+    <string name="weread_login_tab_pair">Pair from Mac</string>
+    <string name="weread_login_tab_manual">Manual cookie</string>
+    <string name="weread_pair_scan_hint">Align with the QR code on Mac</string>
+    <string name="weread_pair_found">Found on Wi-Fi: Mac (%1$s)</string>
+    <string name="weread_pair_use">Use</string>
+    <string name="weread_pair_scanning">Looking for Mac on the same Wi-Fi…</string>
+    <string name="weread_pair_manual_addr">Mac LAN address</string>
+    <string name="weread_pair_manual_code">6-digit code</string>
+    <string name="weread_pair_manual_addr_hint">192.168.1.24:54321</string>
+    <string name="weread_pair_manual_code_hint">839204</string>
+    <string name="weread_pair_receive">Receive &amp; sync</string>
+    <string name="weread_pair_cancel">Cancel</string>
+    <string name="weread_pair_manual_mode">Enter code</string>
+    <string name="weread_pair_scan_mode">Scan QR</string>
+    <string name="weread_pair_hint">Open folio on Mac → WeRead → Pair to phone, then scan or type the address and code.</string>
+    <string name="weread_pair_permission">Camera access is off. Enter the address and 6-digit code instead.</string>
+    <string name="weread_pair_grant_camera">Allow camera</string>
+    <string name="weread_pair_connecting">Connecting to %1$s and verifying WeRead session…</string>
+    <string name="weread_pair_success_title">Paired and shelf synced</string>
+    <string name="weread_pair_success_body">Cookie saved locally in noBackupFilesDir. Never logged or backed up.</string>
+    <string name="weread_pair_open_shelf">Open shelf</string>
+    <string name="weread_pair_expired">Code expired or already used. Regenerate a new code on your Mac and try again.</string>
+    <string name="weread_pair_revoked">Too many wrong codes. Generate a new code on your Mac and try again.</string>
+    <string name="weread_pair_network_error">Cannot reach Mac (different Wi-Fi or pairing dialog closed). Retry or paste cookie manually.</string>
+    <string name="weread_pair_mac_signed_out">Sign in to WeRead on your Mac first before pairing.</string>
+    <string name="weread_pair_retry">Retry</string>
+    <string name="weread_pair_switch_manual">Manual cookie</string>
+    <string name="weread_pair_wrong_code">Wrong code. %1$d attempts left.</string>
+    <string name="weread_pair_sync_failed">Received the session, but WeRead verification failed. Your previous sign-in was kept; paste a cookie manually instead.</string>
+    <string name="weread_pair_invalid_qr">That is not a folio pairing code.</string>
+    <string name="weread_pair_invalid_input">Enter the Mac address and 6-digit code.</string>
+    <string name="weread_pair_local_network_action">Allow</string>
+    <string name="weread_pair_local_network_denied">Local network access is off. Allow it to reach your Mac on Wi-Fi, or paste a cookie manually.</string>
 </resources>

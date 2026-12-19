@@ -199,6 +199,11 @@ func (w *Window) selectWorkspace(target string) {
 		w.readLater.maximized = false
 		w.readLater.headerPeek = false
 	}
+	if w.activeWorkspace == WorkspaceWeChatNotes && target != WorkspaceWeChatNotes && w.wereadLoginOpen {
+		// The modal only lives in the WeRead workspace, so leaving it must
+		// close the login dialog and its temporary pairing listener.
+		w.closeWereadLogin()
+	}
 	w.activeWorkspace = target
 	if w.app != nil {
 		_ = w.app.SetActiveWorkspace(target)

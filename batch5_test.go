@@ -82,14 +82,14 @@ func TestWereadLoginModalTabsAndSubmitGuards(t *testing.T) {
 	if w.resolvedWereadLoginTab() != wereadLoginTabManual {
 		t.Fatalf("without webview, tab = %q, want %q", w.resolvedWereadLoginTab(), wereadLoginTabManual)
 	}
-	for _, want := range []string{"QR code login", "Manual cookie", "Web cookie"} {
+	for _, want := range []string{"QR sign-in", "Manual", "Web cookie"} {
 		if !tt.HasText(want) {
 			t.Fatalf("modal missing %q; texts=%v", want, tt.Texts())
 		}
 	}
 
 	// Switching to QR tab when webview is unavailable shows clear guidance.
-	if err := tt.Click("QR code login"); err != nil {
+	if err := tt.Click("QR sign-in"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -103,7 +103,7 @@ func TestWereadLoginModalTabsAndSubmitGuards(t *testing.T) {
 	// Chinese copy follows locale.
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, want := range []string{"扫码登录", "手动粘贴 Cookie", "刷新页面", "独立窗口打开"} {
+	for _, want := range []string{"扫码登录", "手动粘贴", "刷新页面", "独立窗口打开"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Chinese QR tab missing %q; texts=%v", want, tt.Texts())
 		}
