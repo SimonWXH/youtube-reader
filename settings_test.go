@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -1578,17 +1579,25 @@ func TestSettingsReadingTranslationDisplayPersists(t *testing.T) {
 	if !tt.HasText("Translation display") || !tt.HasText("Bilingual") || !tt.HasText("Translated only") {
 		t.Fatalf("Reading pane is missing translation display control: %v", tt.Texts())
 	}
-	if err := tt.Click("Translated only"); err != nil {
-		t.Fatalf("clicking Translated only: %v", err)
+	clickVisible := func(name string) {
+		t.Helper()
+		for range 40 {
+			if info, ok := tt.Access(name); ok && info.Bounds.Y >= 0 && info.Bounds.Y+info.Bounds.H <= settingsWindowHeight {
+				tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+				tt.Frame()
+				return
+			}
+			tt.Wheel(settingsWindowWidth/2, settingsWindowHeight/2, 0, 100)
+			tt.Advance(50 * time.Millisecond)
+			tt.Frame()
+		}
+		t.Fatalf("control %q never scrolled into the settings window", name)
 	}
-	tt.Frame()
+	clickVisible("Translated only")
 	if got := loadSettingsFile(t, a.Dir).AI.TranslationDisplay; got != core.TranslationDisplayTranslatedOnly {
 		t.Fatalf("saved translationDisplay = %q, want %q", got, core.TranslationDisplayTranslatedOnly)
 	}
-	if err := tt.Click("Bilingual"); err != nil {
-		t.Fatalf("clicking Bilingual: %v", err)
-	}
-	tt.Frame()
+	clickVisible("Bilingual")
 	if got := loadSettingsFile(t, a.Dir).AI.TranslationDisplay; got != core.TranslationDisplayBilingual {
 		t.Fatalf("saved translationDisplay = %q, want %q", got, core.TranslationDisplayBilingual)
 	}
