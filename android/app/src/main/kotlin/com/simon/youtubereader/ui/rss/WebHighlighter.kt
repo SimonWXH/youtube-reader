@@ -115,17 +115,21 @@ object WebHighlighter {
     private fun cleanText(raw: String): String =
         WHITESPACE.replace(raw, " ").trim()
 
+    private val HIGHLIGHT_COLORS = setOf("yellow", "blue", "green", "pink")
+
+    /** Unknown or blank colours fall back to yellow so no stray value can style a mark. */
+    internal fun normalizeHighlightColor(raw: String?): String {
+        val clean = raw?.trim()?.lowercase().orEmpty()
+        return if (clean in HIGHLIGHT_COLORS) clean else ReadLaterHighlight.DEFAULT_COLOR
+    }
+
     fun encodeHighlightsJson(highlights: List<ReadLaterHighlight>): String {
         val arr = JSONArray()
         for (hl in highlights) {
             if (hl.deleted) continue
-            val obj = JSONObject()
-                .put("id", hl.id)
-                .put("color", hl.color.ifBlank { ReadLaterHighlight.DEFAULT_COLOR })
-                .put("quote", hl.quote)
-                .put("note", hl.note)
             val ranges = JSONArray()
             for (r in hl.ranges) {
+                if (r.block < 0 || r.start < 0 || r.end <= r.start) continue
                 ranges.put(
                     JSONObject()
                         .put("block", r.block)
@@ -133,7 +137,13 @@ object WebHighlighter {
                         .put("end", r.end),
                 )
             }
-            obj.put("ranges", ranges)
+            if (ranges.length() == 0) continue
+            val obj = JSONObject()
+                .put("id", hl.id)
+                .put("color", normalizeHighlightColor(hl.color))
+                .put("quote", hl.quote)
+                .put("note", hl.note)
+                .put("ranges", ranges)
             arr.put(obj)
         }
         return arr.toString()
@@ -371,6 +381,9 @@ object WebHighlighter {
           function wrapBlockRange(blockEl, startRune, endRune, hl) {
             var data = blockTextData(blockEl);
             if (data.runeLength <= 0) return null;
+            startRune = Math.max(0, Math.min(startRune, data.runeLength));
+            endRune = Math.max(0, Math.min(endRune, data.runeLength));
+            if (endRune <= startRune) return null;
             var targetStart = startRune + data.leadRunes;
             var targetEnd = endRune + data.leadRunes;
             var lastMark = null;
@@ -396,7 +409,9 @@ object WebHighlighter {
               var mark = document.createElement('mark');
               mark.className = 'folio-hl';
               mark.setAttribute('data-hl-id', hl.id);
-              mark.setAttribute('data-hl-color', hl.color || 'yellow');
+              var colorName = String(hl.color || '').trim().toLowerCase();
+              if (['yellow', 'blue', 'green', 'pink'].indexOf(colorName) < 0) colorName = 'yellow';
+              mark.setAttribute('data-hl-color', colorName);
               mid.parentNode.replaceChild(mark, mid);
               mark.appendChild(mid);
               lastMark = mark;
@@ -423,9 +438,15 @@ object WebHighlighter {
               var lastCreatedMark = null;
               for (var j = 0; j < hl.ranges.length; j++) {
                 var r = hl.ranges[j];
-                var blockEl = article.querySelector('[data-block-index="' + r.block + '"]');
+                if (!r) continue;
+                var blockIdx = parseInt(r.block, 10);
+                var startRune = parseInt(r.start, 10);
+                var endRune = parseInt(r.end, 10);
+                if (isNaN(blockIdx) || blockIdx < 0) continue;
+                if (isNaN(startRune) || isNaN(endRune) || startRune < 0 || endRune <= startRune) continue;
+                var blockEl = article.querySelector('[data-block-index="' + blockIdx + '"]');
                 if (!blockEl) continue;
-                var mark = wrapBlockRange(blockEl, r.start, r.end, hl);
+                var mark = wrapBlockRange(blockEl, startRune, endRune, hl);
                 if (!mark && hl.quote) {
                   var fb = fallbackRangeForQuote(blockEl, hl.quote);
                   if (fb) mark = wrapBlockRange(blockEl, fb.start, fb.end, hl);

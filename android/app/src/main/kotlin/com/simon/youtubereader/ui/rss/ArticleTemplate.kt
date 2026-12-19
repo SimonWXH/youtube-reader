@@ -11,7 +11,10 @@ import com.simon.youtubereader.data.TranslationDisplayMode
  * embed's Referer stays with the article. Reading text takes its family from
  * the --reading-font variable ArticleFont declares: bundled Geist for Latin,
  * then LXGW WenKai, Sarasa UI SC and the system fallback, or an imported font
- * picked in Settings ahead of them.
+ * picked in Settings ahead of them. The light/dark palette follows the app's
+ * chosen theme (`html.theme-light` / `html.theme-dark`) rather than the
+ * system's `prefers-color-scheme`, so the article never disagrees with the
+ * surrounding app.
  */
 enum class ReadingWidth(val maxEm: Int, val horizontalPaddingPx: Int) {
     NARROW(maxEm = 28, horizontalPaddingPx = 20),
@@ -73,6 +76,7 @@ object ArticleTemplate {
         translations: Map<String, String> = emptyMap(),
         fontCss: String = ArticleFont.defaultCss(),
         scriptNonce: String = "",
+        dark: Boolean = false,
     ): String {
         val clampedSize = fontSizeSp.coerceIn(MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP)
         val embedded = embedYouTubeLinks(htmlBody)
@@ -88,9 +92,10 @@ object ArticleTemplate {
             ""
         }
         val scriptTag = if (scriptNonce.isNotBlank()) WebHighlighter.script(scriptNonce) else ""
+        val themeClass = if (dark) "theme-dark" else "theme-light"
         return """
             <!DOCTYPE html>
-            <html dir="auto" lang="en">
+            <html dir="auto" lang="en" class="$themeClass">
             <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -199,17 +204,18 @@ object ArticleTemplate {
         .embed-wrap iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
         sup, sub { position: relative; top: -0.2rem; }
         .footnote { background: var(--accent-soft); color: var(--accent); padding: 0.05em 0.75em; border-radius: 1em; font-size: 0.8em; line-height: 1em; white-space: nowrap; }
-        mark.folio-hl {
+        article mark.folio-hl {
             background: var(--hl-yellow);
             color: #1b1c1e;
             border-radius: 3px;
             padding: 0.04em 0;
             transition: outline 0.25s ease;
         }
-        mark.folio-hl[data-hl-color="blue"] { background: var(--hl-blue); }
-        mark.folio-hl[data-hl-color="green"] { background: var(--hl-green); }
-        mark.folio-hl[data-hl-color="pink"] { background: var(--hl-pink); }
-        mark.folio-hl-flash { outline: 2px solid var(--accent); }
+        article mark.folio-hl[data-hl-color="yellow"] { background: var(--hl-yellow); }
+        article mark.folio-hl[data-hl-color="blue"] { background: var(--hl-blue); }
+        article mark.folio-hl[data-hl-color="green"] { background: var(--hl-green); }
+        article mark.folio-hl[data-hl-color="pink"] { background: var(--hl-pink); }
+        article mark.folio-hl-flash { outline: 2px solid var(--accent); }
         .folio-note-badge {
             display: inline-flex;
             align-items: center;
@@ -225,42 +231,45 @@ object ArticleTemplate {
             vertical-align: middle;
         }
         ::selection { background: var(--accent-soft); }
-        /* Colour tokens: the project palette for both appearances. */
-        @media (prefers-color-scheme: light) {
-            :root {
-                --bg: #f7f7f5;
-                --text: #1f2023;
-                --muted: #666970;
-                --accent: #2f6699;
-                --accent-soft: #e7f0f8;
-                --surface-alt: #f5f5f3;
-                --border: #d9d9d4;
-                --hl-yellow: #ffe680;
-                --hl-blue: #cde4fb;
-                --hl-green: #cdeed7;
-                --hl-pink: #f9d5e2;
-                --hl-note-bg: #e1ecf7;
-                --hl-note-fg: #1d4f80;
-            }
+        /* Colour tokens: the project palette, selected by the app theme class
+           on <html> instead of the system-preferred colour scheme. */
+        :root {
+            color-scheme: light;
+            --bg: #f7f7f5;
+            --text: #1f2023;
+            --muted: #666970;
+            --accent: #2f6699;
+            --accent-soft: #e7f0f8;
+            --surface-alt: #f5f5f3;
+            --border: #d9d9d4;
+            --hl-yellow: #ffe680;
+            --hl-blue: #cde4fb;
+            --hl-green: #cdeed7;
+            --hl-pink: #f9d5e2;
+            --hl-note-bg: #e1ecf7;
+            --hl-note-fg: #1d4f80;
         }
-        @media (prefers-color-scheme: dark) {
-            :root {
-                --bg: #191a1c;
-                --text: #f2f2f3;
-                --muted: #a8acb3;
-                --accent: #7fb1e8;
-                --accent-soft: #26384c;
-                --surface-alt: #2c2e33;
-                --border: #3a3d43;
-                --hl-yellow: #ffe14d;
-                --hl-blue: #7fb1e8;
-                --hl-green: #72d592;
-                --hl-pink: #f291b5;
-                --hl-note-bg: #26384c;
-                --hl-note-fg: #9cc6f4;
-            }
+        html.theme-dark {
+            color-scheme: dark;
+            --bg: #191a1c;
+            --text: #f2f2f3;
+            --muted: #a8acb3;
+            --accent: #7fb1e8;
+            --accent-soft: #26384c;
+            --surface-alt: #2c2e33;
+            --border: #3a3d43;
+            --hl-yellow: #ffe14d;
+            --hl-blue: #7fb1e8;
+            --hl-green: #72d592;
+            --hl-pink: #f291b5;
+            --hl-note-bg: #26384c;
+            --hl-note-fg: #9cc6f4;
         }
     """.trimIndent()
+
+    /** Opaque WebView backdrop matching the template palette, so no load frame shows the app surface through. */
+    fun backgroundColorArgb(dark: Boolean): Int =
+        if (dark) 0xFF191A1C.toInt() else 0xFFF7F7F5.toInt()
 
     /** Turns sanitized YouTube watch/short links into privacy-enhanced embeds. */
     internal fun embedYouTubeLinks(htmlBody: String): String =

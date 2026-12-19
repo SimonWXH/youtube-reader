@@ -4,6 +4,7 @@ import com.simon.youtubereader.ui.rss.ArticleFont
 import com.simon.youtubereader.ui.rss.ArticleTemplate
 import com.simon.youtubereader.ui.rss.ReadingWidth
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -46,7 +47,7 @@ class ArticleTemplateTest {
         assertTrue(doc.contains("font-size: 0.9375em"))
         assertTrue(doc.contains("padding: 8px 11px"))
         assertTrue(doc.contains("padding: 0 10px"))
-        assertTrue(doc.contains("prefers-color-scheme: dark"))
+        assertFalse(doc.contains("prefers-color-scheme"))
     }
 
     @Test
@@ -76,6 +77,30 @@ class ArticleTemplateTest {
         for (literal in listOf("#eee", "#333", "lightgray", "dimgray", "#dcdcdc", "#1c1c1e")) {
             assertTrue("$literal must not bypass the tokens", !doc.contains(literal))
         }
+    }
+
+    @Test
+    fun appAppearanceSelectsTokensInsteadOfTheSystemScheme() {
+        val light = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
+        val dark = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", fontSizeSp = 18, dark = true)
+        assertTrue(light.contains("<html dir=\"auto\" lang=\"en\" class=\"theme-light\">"))
+        assertTrue(dark.contains("<html dir=\"auto\" lang=\"en\" class=\"theme-dark\">"))
+        assertFalse(light.contains("prefers-color-scheme"))
+        assertFalse(dark.contains("prefers-color-scheme"))
+        assertTrue(light.contains(":root {"))
+        assertTrue(light.contains("color-scheme: light;"))
+        assertTrue(dark.contains("html.theme-dark {"))
+        assertTrue(dark.contains("color-scheme: dark;"))
+        assertEquals(0xFFF7F7F5.toInt(), ArticleTemplate.backgroundColorArgb(false))
+        assertEquals(0xFF191A1C.toInt(), ArticleTemplate.backgroundColorArgb(true))
+    }
+
+    @Test
+    fun highlightColoursOnlyTargetArticleMarksWithAnExplicitColour() {
+        val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
+        assertTrue(doc.contains("article mark.folio-hl {"))
+        assertTrue(doc.contains("article mark.folio-hl[data-hl-color=\"green\"] { background: var(--hl-green); }"))
+        assertFalse(Regex("""(?m)^\s*mark\.folio-hl""").containsMatchIn(doc))
     }
 
     @Test

@@ -109,6 +109,14 @@ val LocalExtendedColors = staticCompositionLocalOf {
 }
 
 /**
+ * The appearance the app is rendering after the theme setting is applied,
+ * which can differ from the system's colour scheme. Surfaces that paint their
+ * own colours outside Compose, such as the article WebView, read this instead
+ * of [isSystemInDarkTheme] so they never show the opposite scheme.
+ */
+val LocalAppDarkTheme = staticCompositionLocalOf { false }
+
+/**
  * The app's single theme entry point.
  *
  * Every screen sits inside [MaterialExpressiveTheme] with the expressive motion
@@ -129,7 +137,10 @@ fun YouTubeReaderTheme(
         feedPalette = FeedGeometricPalette,
         feedInk = FeedGeometricInk,
     )
-    CompositionLocalProvider(LocalExtendedColors provides extended) {
+    CompositionLocalProvider(
+        LocalExtendedColors provides extended,
+        LocalAppDarkTheme provides darkTheme,
+    ) {
         MaterialExpressiveTheme(
             colorScheme = if (darkTheme) darkColorScheme() else expressiveLightColorScheme(),
             motionScheme = MotionScheme.expressive(),
