@@ -124,6 +124,28 @@ class WereadWebParserTest {
     }
 
     @Test
+    fun bookmarksParseRealNumericTypeHighlightsAndSkipTypeZeroBookmarks() {
+        val raw = """
+            {"synckey":123,"chapters":[{"bookId":"b1","chapterIdx":1,"chapterUid":"c1","title":"Chapter One"}],
+             "removed":[],
+             "updated":[
+               {"bookId":"b1","bookVersion":"1","bookmarkId":"h1","chapterIdx":1,"chapterName":"Chapter One",
+                "chapterUid":"c1","colorStyle":"1","contextAbstract":"context","createTime":1700000000,
+                "markText":"Highlight","range":"1-2","style":"1","type":1},
+               {"bookId":"b1","bookmarkId":"b0","chapterUid":"c1","markText":"Bookmark","type":0}
+             ]}
+        """.trimIndent()
+        val notes = WereadWebParser.parseBookmarks("b1", raw)
+        assertEquals(1, notes.size)
+        val note = notes.single()
+        assertEquals("hl:h1", note.id)
+        assertEquals(WereadNoteKind.HIGHLIGHT, note.kind)
+        assertEquals("Highlight", note.content)
+        assertEquals("Chapter One", note.chapterName)
+        assertEquals("1-2", note.range)
+    }
+
+    @Test
     fun reviewsSplitThoughtsFromReviewsAndKeepStarAbsentAsMinusOne() {
         val raw = """
             {"synckey":"88","hasMore":1,"reviews":[

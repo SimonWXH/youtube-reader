@@ -19,7 +19,11 @@ interface WereadStore {
     fun clearCookie()
 }
 
-data class HttpReply(val statusCode: Int, val body: String)
+data class HttpReply(
+    val statusCode: Int,
+    val body: String,
+    val setCookies: List<String> = emptyList(),
+)
 
 fun interface WereadTransport {
     fun get(url: String, headers: Map<String, String>): HttpReply
@@ -41,6 +45,9 @@ class UrlConnectionTransport : WereadTransport {
         try {
             headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
             val status = connection.responseCode
+            val setCookies = connection.headerFields.entries
+                .filter { it.key?.equals("Set-Cookie", ignoreCase = true) == true }
+                .flatMap { it.value.orEmpty() }
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.use { input ->
                 val out = ByteArrayOutputStream()
@@ -55,7 +62,7 @@ class UrlConnectionTransport : WereadTransport {
                 }
                 out.toString(Charsets.UTF_8.name())
             }.orEmpty()
-            return HttpReply(status, body)
+            return HttpReply(status, body, setCookies)
         } catch (e: WereadException) {
             throw e
         } catch (_: IOException) {
@@ -94,10 +101,11 @@ sealed class WereadPopularResult {
  *
  * Personal data rules: the cookie only travels in the `Cookie` request header
  * and is stored in a local, non-backed-up file through [WereadStore]; it is
- * never written to cache JSON, logs, errors or fixtures. A fetch writes nothing
- * until every request in the pass succeeded, and a failed pass leaves the
- * offline shelf intact. An expired cookie is cleared on a saved sync so the
- * next screen asks the reader to sign in again.
+ * never written to cache JSON, logs, errors or fixtures. A failed pass leaves
+ * the offline shelf intact, and only an explicit sign-out clears the stored
+ * cookie. Set-Cookie rotations are persisted locally after a successful pass.
+ * One book's detail failure skips that book while the rest of the pass still
+ * saves.
  */
 class WereadRepository(
     private val store: WereadStore,
@@ -114,8 +122,28 @@ class WereadRepository(
     /** Verify a pasted web cookie by running a full sync; the cookie is saved only after success. */
     fun syncWithCookie(rawCookie: String): WereadSyncResult {
         val cookie = sanitizeCookie(rawCookie) ?: return WereadSyncResult.Failure(WereadErrorKind.INVALID_COOKIE)
+        return syncCookie(cookie, targetBookId = null)
+    }
+
+    /** Sync with the locally saved cookie; a confirmed expiry keeps the stored cookie for a fresh login. */
+    fun syncSaved(): WereadSyncResult {
+        val cookie = store.readCookie().trim()
+        if (cookie.isEmpty()) return WereadSyncResult.Failure(WereadErrorKind.COOKIE_MISSING)
+        return syncCookie(cookie, targetBookId = null)
+    }
+
+    /** Refresh only the selected book's notes and reading stats while updating shelf metadata. */
+    fun syncSavedBook(bookId: String): WereadSyncResult {
+        val target = bookId.trim()
+        if (target.isEmpty()) return syncSaved()
+        val cookie = store.readCookie().trim()
+        if (cookie.isEmpty()) return WereadSyncResult.Failure(WereadErrorKind.COOKIE_MISSING)
+        return syncCookie(cookie, targetBookId = target)
+    }
+
+    private fun syncCookie(cookie: String, targetBookId: String?): WereadSyncResult {
         return try {
-            val fetched = fetchAll(cookie)
+            val fetched = fetchAll(cookie, targetBookId)
             val stamp = now()
             val books = fetched.books.map { if (it.updatedAt == 0L) it.copy(updatedAt = stamp) else it }
             val notes = fetched.notes.map { if (it.updatedAt == 0L) it.copy(updatedAt = stamp) else it }
@@ -127,24 +155,11 @@ class WereadRepository(
                 lastSyncedAt = stamp,
             )
             store.save(saved)
-            store.saveCookie(cookie)
+            store.saveCookie(fetched.cookie.ifEmpty { cookie })
             WereadSyncResult.Success(snapshotOf(saved, loggedIn = true))
         } catch (e: WereadException) {
             WereadSyncResult.Failure(kindOf(e))
         }
-    }
-
-    /** Sync with the locally saved cookie; an expired or unreadable cookie is cleared, data stays. */
-    fun syncSaved(): WereadSyncResult {
-        val cookie = store.readCookie().trim()
-        if (cookie.isEmpty()) return WereadSyncResult.Failure(WereadErrorKind.COOKIE_MISSING)
-        val result = syncWithCookie(cookie)
-        if (result is WereadSyncResult.Failure &&
-            (result.error == WereadErrorKind.COOKIE_EXPIRED || result.error == WereadErrorKind.INVALID_COOKIE)
-        ) {
-            store.clearCookie()
-        }
-        return result
     }
 
     fun signOut(): WereadSnapshot {
@@ -166,11 +181,11 @@ class WereadRepository(
             val existing = store.load()
             val saved = existing.copy(popularByBook = existing.popularByBook + (bookId to items))
             store.save(saved)
+            val rotated = client.currentCookie()
+            if (rotated.isNotEmpty() && rotated != cookie) store.saveCookie(rotated)
             WereadPopularResult.Success(items, snapshotOf(saved, loggedIn = true))
         } catch (e: WereadException) {
-            val kind = kindOf(e)
-            if (kind == WereadErrorKind.COOKIE_EXPIRED) store.clearCookie()
-            WereadPopularResult.Failure(kind)
+            WereadPopularResult.Failure(kindOf(e))
         } catch (_: Exception) {
             WereadPopularResult.Failure(WereadErrorKind.SERVER)
         }
@@ -198,6 +213,7 @@ class WereadRepository(
         val books: List<WereadBook>,
         val notes: List<WereadNote>,
         val readingDays: List<WereadReadingDay>,
+        val cookie: String,
     )
 
     private data class BookDetail(
@@ -211,7 +227,7 @@ class WereadRepository(
         val haveDetails: Boolean = false,
     )
 
-    private fun fetchAll(cookie: String): Fetched {
+    private fun fetchAll(cookie: String, targetBookId: String? = null): Fetched {
         val client = WereadWebClient(baseUrl, cookie, transport)
         val notebooks: List<WereadBook>
         val shelf: List<WereadBook>
@@ -224,34 +240,77 @@ class WereadRepository(
             throw WereadException.Server("malformed notebook reply")
         }
         val books = WereadCodec.mergeBooks(shelf, notebooks).toMutableList()
-        if (books.isEmpty()) return Fetched(emptyList(), emptyList(), emptyList())
+        if (books.isEmpty() && targetBookId.isNullOrEmpty()) {
+            return Fetched(emptyList(), emptyList(), emptyList(), client.currentCookie())
+        }
 
         val ordered = books.indices.sortedWith(
             compareByDescending<Int> { books[it].sort }.thenBy { books[it].bookId },
         )
-        val selected = if (detailLimit > 0) ordered.take(detailLimit) else ordered
+        val selected = if (!targetBookId.isNullOrEmpty()) {
+            val target = targetBookId
+            var idx = books.indexOfFirst { it.bookId == target }
+            if (idx < 0) {
+                books += WereadBook(id = "weread:$target", bookId = target, title = "")
+                idx = books.lastIndex
+            }
+            listOf(idx)
+        } else {
+            // Books the notebook list reports as having notes are always fetched
+            // first; only the remaining slots go to the most recently read books.
+            val annotated = ordered.filter {
+                val b = books[it]
+                b.noteCount > 0 || b.reviewCount > 0 || b.bookmarkCount > 0
+            }
+            if (detailLimit <= 0) {
+                ordered
+            } else {
+                val remaining = detailLimit - annotated.size
+                if (remaining > 0) {
+                    val taken = annotated.toHashSet()
+                    annotated + ordered.filterNot { it in taken }.take(remaining)
+                } else {
+                    annotated
+                }
+            }
+        }
         val notes = ArrayList<WereadNote>()
         val days = ArrayList<WereadReadingDay>()
-        val pool = Executors.newFixedThreadPool(workerThreads.coerceAtLeast(1).coerceAtMost(selected.size))
+        val pool = Executors.newFixedThreadPool(workerThreads.coerceAtLeast(1).coerceAtMost(maxOf(1, selected.size)))
         try {
             val futures = selected.map { idx ->
                 val bookId = books[idx].bookId
                 pool.submit(Callable { fetchBookDetail(client, bookId) })
             }
-            val details = futures.map { future ->
+            val details = arrayOfNulls<BookDetail>(selected.size)
+            var firstFailure: WereadException? = null
+            var expired: WereadException.CookieExpired? = null
+            for (pos in selected.indices) {
                 try {
-                    future.get()
+                    details[pos] = futures[pos].get()
                 } catch (e: ExecutionException) {
-                    throw (e.cause as? WereadException) ?: WereadException.Server("detail failed")
+                    val cause = e.cause
+                    if (cause is WereadException.CookieExpired) {
+                        expired = cause
+                        break
+                    }
+                    val failure = when (cause) {
+                        is WereadException.Network -> cause
+                        is WereadException.Server -> cause
+                        is WereadException -> cause
+                        else -> WereadException.Server("detail failed")
+                    }
+                    if (firstFailure == null) firstFailure = failure
                 } catch (e: InterruptedException) {
                     Thread.currentThread().interrupt()
                     throw WereadException.Network()
                 }
             }
+            if (expired != null) throw expired
             for (pos in selected.indices) {
-                val idx = selected[pos]
-                val detail = details[pos]
+                val detail = details[pos] ?: continue
                 if (!detail.haveDetails) continue
+                val idx = selected[pos]
                 val b = books[idx]
                 books[idx] = b.copy(
                     readingTime = maxOf(b.readingTime, detail.readingTime),
@@ -263,10 +322,13 @@ class WereadRepository(
                 notes += detail.notes
                 days += detail.days
             }
+            if (selected.isNotEmpty() && details.none { it != null } && firstFailure != null) {
+                throw firstFailure
+            }
         } finally {
             pool.shutdownNow()
         }
-        return Fetched(books, WereadCodec.dedupNotes(notes), days)
+        return Fetched(books, WereadCodec.dedupNotes(notes), days, client.currentCookie())
     }
 
     private fun fetchBookDetail(client: WereadWebClient, bookId: String): BookDetail {
@@ -299,7 +361,13 @@ class WereadRepository(
             // A book without a read-info record still keeps its notes.
         }
 
-        val rawBookmarks = client.get("/web/book/bookmarklist", mapOf("bookId" to bookId))
+        // The bookmarklist endpoint answers 200 with an empty object unless
+        // Referer points at the reader page for this book.
+        val rawBookmarks = client.get(
+            "/web/book/bookmarklist",
+            mapOf("bookId" to bookId),
+            refererPath = "/web/reader/$bookId",
+        )
         val highlights = try {
             WereadWebParser.parseBookmarks(bookId, rawBookmarks)
         } catch (_: Exception) {
@@ -354,15 +422,32 @@ class WereadRepository(
         is WereadException.Server -> WereadErrorKind.SERVER
     }
 
+    private data class RawReply(val statusCode: Int, val body: String)
+
     /** One request to the public web API with the cookie only in the request header. */
     private class WereadWebClient(
         baseUrl: String,
-        private val cookie: String,
+        initialCookie: String,
         private val transport: WereadTransport,
     ) {
         private val root = baseUrl.trimEnd('/')
+        private var cookie = initialCookie
 
-        fun get(path: String, query: Map<String, String> = emptyMap()): String {
+        @Synchronized
+        fun currentCookie(): String = cookie
+
+        @Synchronized
+        private fun applySetCookies(headers: List<String>) {
+            if (headers.isEmpty()) return
+            val next = WereadRepository.mergeCookie(cookie, headers) ?: return
+            cookie = next
+        }
+
+        private fun rawGet(
+            path: String,
+            query: Map<String, String>,
+            refererPath: String? = null,
+        ): RawReply {
             val target = buildString {
                 append(root)
                 append(path)
@@ -376,11 +461,11 @@ class WereadRepository(
                 }
             }
             val headers = mapOf(
-                "Cookie" to cookie,
+                "Cookie" to currentCookie(),
                 "User-Agent" to USER_AGENT,
                 "Accept" to "application/json, text/plain, */*",
                 "Accept-Language" to "zh-CN,zh;q=0.9,en;q=0.8",
-                "Referer" to "$root/",
+                "Referer" to if (refererPath != null) "$root$refererPath" else "$root/",
             )
             val reply = try {
                 transport.get(target, headers)
@@ -389,6 +474,41 @@ class WereadRepository(
             } catch (_: Exception) {
                 throw WereadException.Network()
             }
+            applySetCookies(reply.setCookies)
+            return RawReply(reply.statusCode, reply.body)
+        }
+
+        /** Confirm a 401/403 with one lightweight notebook request; never touches stored cookies. */
+        private fun probeCookieExpired(): Boolean {
+            if (currentCookie().trim().isEmpty()) return true
+            val probe = try {
+                rawGet("/api/user/notebook", emptyMap())
+            } catch (_: WereadException) {
+                return false
+            } catch (_: Exception) {
+                return false
+            }
+            if (probe.statusCode == 401 || probe.statusCode == 403) return true
+            try {
+                val envelope = JSONObject(probe.body)
+                val codeValue = if (envelope.has("errcode")) {
+                    WereadWebParser.flexLong(envelope, "errcode")
+                } else {
+                    WereadWebParser.flexLong(envelope, "errCode")
+                }
+                if (codeValue != 0L) return codeValue == -2012L || codeValue == -2010L
+            } catch (_: Exception) {
+                // A non-JSON probe cannot confirm expiry.
+            }
+            return false
+        }
+
+        fun get(
+            path: String,
+            query: Map<String, String> = emptyMap(),
+            refererPath: String? = null,
+        ): String {
+            val reply = rawGet(path, query, refererPath)
             try {
                 val envelope = JSONObject(reply.body)
                 val codeValue = if (envelope.has("errcode")) {
@@ -407,7 +527,10 @@ class WereadRepository(
             } catch (_: Exception) {
                 // A non-JSON reply is judged by its HTTP status below.
             }
-            if (reply.statusCode == 401 || reply.statusCode == 403) throw WereadException.CookieExpired
+            if (reply.statusCode == 401 || reply.statusCode == 403) {
+                if (probeCookieExpired()) throw WereadException.CookieExpired
+                throw WereadException.Server("HTTP ${reply.statusCode}")
+            }
             if (reply.statusCode !in 200..299) throw WereadException.Server("HTTP ${reply.statusCode}")
             return reply.body
         }
@@ -421,6 +544,55 @@ class WereadRepository(
         private const val MAX_COOKIE_LENGTH = 32_768
         const val USER_AGENT =
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
+
+        /**
+         * Fold Set-Cookie headers into a Cookie header value: attributes are
+         * dropped, existing names replace in place, and new names append.
+         * Returns null when nothing changed or every header is malformed.
+         */
+        fun mergeCookie(current: String, setCookies: List<String>): String? {
+            if (setCookies.isEmpty()) return null
+            val order = ArrayList<String>()
+            val values = HashMap<String, String>()
+            for (part in current.split(';')) {
+                val trimmed = part.trim()
+                val eq = trimmed.indexOf('=')
+                if (eq <= 0) continue
+                val name = trimmed.substring(0, eq).trim()
+                val value = trimmed.substring(eq + 1).trim()
+                if (!validCookiePair(name, value)) continue
+                if (!values.containsKey(name)) order += name
+                values[name] = value
+            }
+            var changed = false
+            for (header in setCookies) {
+                val pair = header.substringBefore(';').trim()
+                val eq = pair.indexOf('=')
+                if (eq <= 0) continue
+                val name = pair.substring(0, eq).trim()
+                val value = pair.substring(eq + 1).trim()
+                if (!validCookiePair(name, value)) continue
+                val old = values[name]
+                if (old != null) {
+                    if (old == value) continue
+                    values[name] = value
+                    changed = true
+                } else {
+                    order += name
+                    values[name] = value
+                    changed = true
+                }
+            }
+            if (!changed) return null
+            return order.joinToString("; ") { "$it=${values[it]}" }
+        }
+
+        private fun validCookiePair(name: String, value: String): Boolean {
+            if (name.isEmpty() || value.isEmpty()) return false
+            if (name.any { it == ' ' || it == '\t' || it == '\r' || it == '\n' || it == ';' || it == '=' }) return false
+            if (value.any { it == '\r' || it == '\n' || it == ';' }) return false
+            return true
+        }
 
         /**
          * Clean a pasted browser Cookie header. Returns null when it cannot be a
