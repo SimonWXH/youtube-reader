@@ -164,8 +164,9 @@ func mergeWereadCookie(current string, setCookies []string) (string, bool) {
 
 // rawGet sends one request with the current cookie and records any Set-Cookie
 // rotation before returning the body and status. It performs no expiry
-// classification, so the probe may call it without recursing.
-func (c *wereadWebClient) rawGet(ctx context.Context, path string, query url.Values) ([]byte, int, error) {
+// classification, so the probe may call it without recursing. refererPath is
+// the page path the web reader would send; empty uses "/".
+func (c *wereadWebClient) rawGet(ctx context.Context, path string, query url.Values, refererPath string) ([]byte, int, error) {
 	target := c.baseURL + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
@@ -178,7 +179,10 @@ func (c *wereadWebClient) rawGet(ctx context.Context, path string, query url.Val
 	req.Header.Set("User-Agent", WereadWebUserAgent)
 	req.Header.Set("Accept", "application/json, text/plain, */*")
 	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-	req.Header.Set("Referer", c.baseURL+"/")
+	if refererPath == "" {
+		refererPath = "/"
+	}
+	req.Header.Set("Referer", c.baseURL+refererPath)
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, 0, fmt.Errorf("weread web %s: %w", path, err)
@@ -225,7 +229,7 @@ func (c *wereadWebClient) probeCookieExpired(ctx context.Context) (bool, error) 
 	if strings.TrimSpace(c.currentCookie()) == "" {
 		return true, nil
 	}
-	raw, status, err := c.rawGet(ctx, "/api/user/notebook", nil)
+	raw, status, err := c.rawGet(ctx, "/api/user/notebook", nil, "")
 	if err != nil {
 		return false, err
 	}
@@ -242,7 +246,11 @@ func (c *wereadWebClient) probeCookieExpired(ctx context.Context) (bool, error) 
 }
 
 func (c *wereadWebClient) get(ctx context.Context, path string, query url.Values) ([]byte, error) {
-	raw, status, err := c.rawGet(ctx, path, query)
+	return c.getWithReferer(ctx, path, query, "")
+}
+
+func (c *wereadWebClient) getWithReferer(ctx context.Context, path string, query url.Values, refererPath string) ([]byte, error) {
+	raw, status, err := c.rawGet(ctx, path, query, refererPath)
 	if err != nil {
 		return nil, err
 	}
@@ -856,7 +864,10 @@ func (c *wereadWebClient) fetchBookDetail(ctx context.Context, bookID string) (w
 
 	bmQuery := url.Values{}
 	bmQuery.Set("bookId", bookID)
-	rawBookmarks, err := c.get(ctx, "/web/book/bookmarklist", bmQuery)
+	bmQuery.Set("type", "1")
+	// bookmarklist answers with an empty JSON object when Referer is the site
+	// root; the reader page referer returns the real highlight payload.
+	rawBookmarks, err := c.getWithReferer(ctx, "/web/book/bookmarklist", bmQuery, "/web/reader/"+url.PathEscape(bookID))
 	if err != nil {
 		return detail, err
 	}
@@ -910,12 +921,13 @@ type WereadWebSyncOutcome struct {
 
 // SyncWereadWeb syncs the shelf, notebooks and recent books' highlights,
 // thoughts, reading time and daily reading records through the web cookie
-// source. detailLimit limits how many recently read books get the per-book
-// detail calls; zero uses wereadCookieDetailLimit and a negative limit fetches
-// every book. A non-empty targetBookID syncs only that book's details while
-// refreshing the shelf and notebook metadata. A failed book is skipped and
-// the rest of the pass is still saved, and a confirmed expired cookie never
-// clears the stored cookie.
+// source. detailLimit limits how many books get the per-book detail calls:
+// books with highlights, thoughts or bookmarks are chosen first, then the most
+// recently read books fill the rest. Zero uses wereadCookieDetailLimit and a
+// negative limit fetches every book. A non-empty targetBookID syncs only that
+// book's details while refreshing the shelf and notebook metadata. A failed
+// book is skipped and the rest of the pass is still saved, and a confirmed
+// expired cookie never clears the stored cookie.
 func SyncWereadWeb(ctx context.Context, store *Store, cookie, targetBookID string, detailLimit int) (out WereadWebSyncOutcome, err error) {
 	if store == nil {
 		return out, fmt.Errorf("weread web fetch: nil store")
@@ -983,7 +995,27 @@ func SyncWereadWeb(ctx context.Context, store *Store, cookie, targetBookID strin
 			return a.Sort > b.Sort
 		})
 		if detailLimit > 0 && len(ids) > detailLimit {
-			ids = ids[:detailLimit]
+			selected := make([]int, 0, detailLimit)
+			picked := make([]bool, len(books))
+			for _, idx := range ids {
+				b := books[idx]
+				if b.NoteCount > 0 || b.ReviewCount > 0 || b.BookmarkCount > 0 {
+					selected = append(selected, idx)
+					picked[idx] = true
+					if len(selected) == detailLimit {
+						break
+					}
+				}
+			}
+			for _, idx := range ids {
+				if len(selected) == detailLimit {
+					break
+				}
+				if !picked[idx] {
+					selected = append(selected, idx)
+				}
+			}
+			ids = selected
 		}
 		order = ids
 	}

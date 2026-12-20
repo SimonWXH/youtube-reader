@@ -605,3 +605,261 @@ func TestWereadWebTargetBookSyncsOnlySelectedBook(t *testing.T) {
 		t.Fatalf("stored books = %d, want 2", len(books))
 	}
 }
+
+// Source: user request — real bookmarklist replies return an empty object when
+// Referer is the site root and filter highlights only with type=1; the fetch
+// must send the reader referer and type=1 so real highlights are stored.
+func TestWereadWebBookmarkListUsesReaderRefererAndType(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	const fakeCookie = "fake-session=TEST-ONLY-1; fake-vid=1"
+	var mu sync.Mutex
+	var bookmarkType, bookmarkReferer string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/user/notebook":
+			io.WriteString(w, `{"books":[{"bookId":"b1","book":{"title":"书一","author":"作者一","cover":"https://img.example/1.jpg"},"noteCount":2,"bookmarkCount":1,"sort":10}]}`)
+		case "/web/shelf/sync":
+			io.WriteString(w, `{"books":[{"bookId":"b1","title":"书一","author":"作者一","cover":"https://img.example/1.jpg","category":"文学-小说","readUpdateTime":10}]}`)
+		case "/web/book/readinfo":
+			io.WriteString(w, `{"readingTime":60,"totalReadDay":1,"readingProgress":5}`)
+		case "/web/book/bookmarklist":
+			mu.Lock()
+			bookmarkType = r.URL.Query().Get("type")
+			bookmarkReferer = r.Header.Get("Referer")
+			mu.Unlock()
+			if r.URL.Query().Get("type") != "1" {
+				http.Error(w, "missing type=1", http.StatusBadRequest)
+				return
+			}
+			if !strings.HasSuffix(r.Header.Get("Referer"), "/web/reader/b1") {
+				io.WriteString(w, `{}`)
+				return
+			}
+			io.WriteString(w, `{"updated":[
+				{"bookmarkId":"bm-1","bookId":"b1","chapterUid":1,"chapterIdx":1,"chapterName":"第一章","markText":"假划线一","type":1,"range":"1-2","createTime":1797590000000},
+				{"bookmarkId":"bm-2","bookId":"b1","chapterUid":2,"chapterIdx":2,"chapterName":"第二章","markText":"假划线二","type":1,"range":"3-4","createTime":1797590000001}
+			],"chapters":[{"chapterUid":1,"chapterIdx":1,"title":"第一章"},{"chapterUid":2,"chapterIdx":2,"title":"第二章"}]}`)
+		case "/web/review/list":
+			io.WriteString(w, `{"reviews":[],"hasMore":0,"synckey":0}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	restore := SetWereadWebEndpoint(server.URL, server.Client())
+	defer restore()
+
+	out, err := SyncWereadWeb(ctx, store, fakeCookie, "", -1)
+	if err != nil {
+		t.Fatalf("SyncWereadWeb: %v", err)
+	}
+	if out.Result.Highlights != 2 {
+		t.Fatalf("result highlights = %d, want 2", out.Result.Highlights)
+	}
+	mu.Lock()
+	gotType, gotReferer := bookmarkType, bookmarkReferer
+	mu.Unlock()
+	if gotType != "1" {
+		t.Fatalf("bookmarklist type = %q, want 1", gotType)
+	}
+	if !strings.HasSuffix(gotReferer, "/web/reader/b1") {
+		t.Fatalf("bookmarklist referer = %q, want reader page suffix", gotReferer)
+	}
+	notes, err := store.ListWereadNotes(ctx, "b1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 2 {
+		t.Fatalf("stored notes = %d, want 2: %+v", len(notes), notes)
+	}
+	for _, n := range notes {
+		if n.Kind != WereadHighlight {
+			t.Fatalf("stored note kind = %v, want highlight", n.Kind)
+		}
+	}
+}
+
+// Source: user request — every book with noteCount, reviewCount or
+// bookmarkCount is fetched before recently read books fill the detail limit.
+func TestWereadWebPrioritizesNoteBooksBeforeRecentBooks(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	const fakeCookie = "fake-session=TEST-ONLY-2; fake-vid=1"
+	var mu sync.Mutex
+	detailHits := map[string]int{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		bookID := r.URL.Query().Get("bookId")
+		switch r.URL.Path {
+		case "/api/user/notebook":
+			io.WriteString(w, `{"books":[
+				{"bookId":"b6","book":{"title":"书六","author":"作者六","cover":"https://img.example/6.jpg"},"bookmarkCount":1,"sort":30},
+				{"bookId":"b7","book":{"title":"书七","author":"作者七","cover":"https://img.example/7.jpg"},"reviewCount":1,"sort":20},
+				{"bookId":"b8","book":{"title":"书八","author":"作者八","cover":"https://img.example/8.jpg"},"noteCount":1,"sort":10}
+			]}`)
+		case "/web/shelf/sync":
+			io.WriteString(w, `{"books":[
+				{"bookId":"b1","title":"书一","author":"作者一","cover":"https://img.example/1.jpg","readUpdateTime":80},
+				{"bookId":"b2","title":"书二","author":"作者二","cover":"https://img.example/2.jpg","readUpdateTime":70},
+				{"bookId":"b3","title":"书三","author":"作者三","cover":"https://img.example/3.jpg","readUpdateTime":60},
+				{"bookId":"b4","title":"书四","author":"作者四","cover":"https://img.example/4.jpg","readUpdateTime":50},
+				{"bookId":"b5","title":"书五","author":"作者五","cover":"https://img.example/5.jpg","readUpdateTime":40},
+				{"bookId":"b6","title":"书六","author":"作者六","cover":"https://img.example/6.jpg","readUpdateTime":30},
+				{"bookId":"b7","title":"书七","author":"作者七","cover":"https://img.example/7.jpg","readUpdateTime":20},
+				{"bookId":"b8","title":"书八","author":"作者八","cover":"https://img.example/8.jpg","readUpdateTime":10}
+			]}`)
+		case "/web/book/readinfo":
+			io.WriteString(w, `{"readingTime":60,"totalReadDay":1,"readingProgress":5}`)
+		case "/web/book/bookmarklist":
+			mu.Lock()
+			detailHits[bookID]++
+			mu.Unlock()
+			if r.URL.Query().Get("type") != "1" || !strings.HasSuffix(r.Header.Get("Referer"), "/web/reader/"+bookID) {
+				http.Error(w, "bad bookmark request", http.StatusBadRequest)
+				return
+			}
+			if bookID == "b6" {
+				io.WriteString(w, `{"updated":[{"bookmarkId":"bm-b6","bookId":"b6","chapterUid":1,"markText":"书六划线","type":1,"range":"1-2"}],"chapters":[]}`)
+				return
+			}
+			io.WriteString(w, `{"updated":[],"chapters":[]}`)
+		case "/web/review/list":
+			if bookID == "b7" {
+				io.WriteString(w, `{"reviews":[{"review":{"reviewId":"rv-b7","content":"书七想法","abstract":"书七原文","chapterUid":1,"chapterIdx":1,"chapterName":"第一章","createTime":1797590000000}}],"hasMore":0,"synckey":0}`)
+				return
+			}
+			io.WriteString(w, `{"reviews":[],"hasMore":0,"synckey":0}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	restore := SetWereadWebEndpoint(server.URL, server.Client())
+	defer restore()
+
+	const limit = 5
+	out, err := SyncWereadWeb(ctx, store, fakeCookie, "", limit)
+	if err != nil {
+		t.Fatalf("SyncWereadWeb: %v", err)
+	}
+	if out.Result.Highlights != 1 || out.Result.Thoughts != 1 {
+		t.Fatalf("result highlights=%d thoughts=%d, want 1 and 1", out.Result.Highlights, out.Result.Thoughts)
+	}
+	mu.Lock()
+	gotHits := make(map[string]int, len(detailHits))
+	for k, v := range detailHits {
+		gotHits[k] = v
+	}
+	mu.Unlock()
+	wantHit := map[string]bool{"b1": true, "b2": true, "b6": true, "b7": true, "b8": true}
+	if len(gotHits) != len(wantHit) {
+		t.Fatalf("bookmarklist hits = %v, want only %v", gotHits, wantHit)
+	}
+	for id := range wantHit {
+		if gotHits[id] != 1 {
+			t.Fatalf("bookmarklist hits = %v, want one hit for %s", gotHits, id)
+		}
+	}
+	for id, n := range gotHits {
+		if !wantHit[id] {
+			t.Fatalf("unexpected detail fetch for %s: hits=%v", id, gotHits)
+		}
+		if n != 1 {
+			t.Fatalf("detail fetch count for %s = %d, want 1", id, n)
+		}
+	}
+	notes, err := store.ListWereadNotes(ctx, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 2 {
+		t.Fatalf("stored notes = %d, want 2: %+v", len(notes), notes)
+	}
+	byID := map[string]WereadNote{}
+	for _, n := range notes {
+		byID[n.ID] = n
+	}
+	if byID["hl:bm-b6"].Kind != WereadHighlight {
+		t.Fatalf("b6 highlight missing: %+v", notes)
+	}
+	if byID["rv:rv-b7"].Kind != WereadThought {
+		t.Fatalf("b7 thought missing: %+v", notes)
+	}
+}
+
+// Source: user request — thoughts pages advance synckey until hasMore is 0
+// and merge every page into stored notes.
+func TestWereadWebPagesThoughtsAndMergesPages(t *testing.T) {
+	ctx := context.Background()
+	store := openTestStore(t)
+	const fakeCookie = "fake-session=TEST-ONLY-3; fake-vid=1"
+	var mu sync.Mutex
+	var synckeys []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/user/notebook":
+			io.WriteString(w, `{"books":[{"bookId":"b1","book":{"title":"书一","author":"作者一","cover":"https://img.example/1.jpg"},"reviewCount":2,"sort":10}]}`)
+		case "/web/shelf/sync":
+			io.WriteString(w, `{"books":[{"bookId":"b1","title":"书一","author":"作者一","cover":"https://img.example/1.jpg","readUpdateTime":10}]}`)
+		case "/web/book/readinfo":
+			io.WriteString(w, `{"readingTime":60,"totalReadDay":1,"readingProgress":5}`)
+		case "/web/book/bookmarklist":
+			if r.URL.Query().Get("type") != "1" || !strings.HasSuffix(r.Header.Get("Referer"), "/web/reader/b1") {
+				http.Error(w, "bad bookmark request", http.StatusBadRequest)
+				return
+			}
+			io.WriteString(w, `{"updated":[{"bookmarkId":"bm-1","bookId":"b1","chapterUid":1,"markText":"假划线","type":1,"range":"1-2"}],"chapters":[]}`)
+		case "/web/review/list":
+			key := r.URL.Query().Get("synckey")
+			mu.Lock()
+			synckeys = append(synckeys, key)
+			mu.Unlock()
+			switch key {
+			case "0":
+				io.WriteString(w, `{"reviews":[{"review":{"reviewId":"rv-1","content":"想法一","abstract":"原文一","chapterUid":1,"chapterIdx":1,"chapterName":"第一章","createTime":1797590000000}}],"hasMore":1,"synckey":77}`)
+			case "77":
+				io.WriteString(w, `{"reviews":[{"review":{"reviewId":"rv-2","content":"想法二","abstract":"原文二","chapterUid":2,"chapterIdx":2,"chapterName":"第二章","createTime":1797590000001}}],"hasMore":0,"synckey":99}`)
+			default:
+				http.Error(w, "unexpected synckey", http.StatusBadRequest)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	restore := SetWereadWebEndpoint(server.URL, server.Client())
+	defer restore()
+
+	out, err := SyncWereadWeb(ctx, store, fakeCookie, "", -1)
+	if err != nil {
+		t.Fatalf("SyncWereadWeb: %v", err)
+	}
+	if out.Result.Highlights != 1 || out.Result.Thoughts != 2 {
+		t.Fatalf("result highlights=%d thoughts=%d, want 1 and 2", out.Result.Highlights, out.Result.Thoughts)
+	}
+	mu.Lock()
+	gotKeys := append([]string(nil), synckeys...)
+	mu.Unlock()
+	if len(gotKeys) != 2 || gotKeys[0] != "0" || gotKeys[1] != "77" {
+		t.Fatalf("review synckey calls = %v, want [0 77]", gotKeys)
+	}
+	notes, err := store.ListWereadNotes(ctx, "b1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes) != 3 {
+		t.Fatalf("stored notes = %d, want 3: %+v", len(notes), notes)
+	}
+	byID := map[string]WereadNote{}
+	for _, n := range notes {
+		byID[n.ID] = n
+	}
+	for _, id := range []string{"hl:bm-1", "rv:rv-1", "rv:rv-2"} {
+		if _, ok := byID[id]; !ok {
+			t.Fatalf("stored note %q missing: %+v", id, notes)
+		}
+	}
+}
