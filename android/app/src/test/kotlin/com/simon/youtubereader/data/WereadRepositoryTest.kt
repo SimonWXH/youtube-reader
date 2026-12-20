@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** Cookie handling, offline safety and endpoint behavior over a fake transport. */
 class WereadRepositoryTest {
@@ -38,7 +39,7 @@ class WereadRepositoryTest {
     private class FakeTransport(
         private val handler: (path: String, query: Map<String, String>, headers: Map<String, String>) -> HttpReply,
     ) : WereadTransport {
-        val requests = mutableListOf<Triple<String, Map<String, String>, Map<String, String>>>()
+        val requests = CopyOnWriteArrayList<Triple<String, Map<String, String>, Map<String, String>>>()
         override fun get(url: String, headers: Map<String, String>): HttpReply {
             val path = url.substringAfter("://").substringAfter('/', missingDelimiterValue = "").substringBefore('?')
             val query = url.substringAfter('?', "").split('&').filter { it.contains('=') }.associate {
@@ -135,6 +136,9 @@ class WereadRepositoryTest {
         transport.requests.forEach { (_, _, headers) ->
             assertEquals(fakeCookie, headers["Cookie"])
         }
+        val bookmarkRequest = transport.requests.first { it.first == "/web/book/bookmarklist" }
+        assertEquals("b1", bookmarkRequest.second["bookId"])
+        assertEquals("https://weread.test/web/reader/b1", bookmarkRequest.third["Referer"])
     }
 
     @Test
@@ -176,16 +180,18 @@ class WereadRepositoryTest {
     }
 
     @Test
-    fun http401IsTreatedAsExpiredCookie() {
+    fun http401IsConfirmedExpiredByNotebookProbe() {
         val store = FakeStore()
         val transport = FakeTransport { _, _, _ -> HttpReply(401, "unauthorized") }
         val repo = WereadRepository(store, transport)
         assertEquals(WereadSyncResult.Failure(WereadErrorKind.COOKIE_EXPIRED), repo.syncWithCookie(fakeCookie))
         assertEquals(0, store.saveCount)
+        assertEquals(2, transport.requests.size)
+        assertTrue(transport.requests.all { it.first == "/api/user/notebook" })
     }
 
     @Test
-    fun savedSyncExpiredClearsCookieButKeepsOfflineShelf() {
+    fun savedSyncExpiredKeepsCookieAndOfflineShelf() {
         val existing = WereadStoredData(
             books = listOf(WereadBook(id = "weread:b9", bookId = "b9", title = "Offline")),
             lastSyncedAt = 77,
@@ -198,11 +204,10 @@ class WereadRepositoryTest {
         val repo = WereadRepository(store, transport)
         val result = repo.syncSaved()
         assertEquals(WereadSyncResult.Failure(WereadErrorKind.COOKIE_EXPIRED), result)
-        assertEquals(1, store.clearCount)
-        assertEquals("", store.cookie)
+        assertEquals(0, store.clearCount)
+        assertEquals(fakeCookie, store.cookie)
         assertEquals(existing, store.data)
         val snapshot = repo.loadSnapshot()
-        assertFalse(snapshot.loggedIn)
         assertEquals("Offline", snapshot.books.single().title)
     }
 
@@ -280,7 +285,7 @@ class WereadRepositoryTest {
     }
 
     @Test
-    fun expiredPopularCallClearsCookieAndKeepsData() {
+    fun expiredPopularCallKeepsCookieAndData() {
         val existing = WereadStoredData(
             books = listOf(WereadBook(id = "weread:b1", bookId = "b1", title = "Alpha")),
         )
@@ -288,7 +293,8 @@ class WereadRepositoryTest {
         val transport = FakeTransport { _, _, _ -> HttpReply(200, """{"errcode":-2012}""") }
         val repo = WereadRepository(store, transport)
         assertEquals(WereadPopularResult.Failure(WereadErrorKind.COOKIE_EXPIRED), repo.fetchPopular("b1"))
-        assertEquals("", store.cookie)
+        assertEquals(0, store.clearCount)
+        assertEquals(fakeCookie, store.cookie)
         assertEquals(existing, store.data)
     }
 
@@ -322,5 +328,289 @@ class WereadRepositoryTest {
         assertEquals("", store.cookie)
         assertFalse(snapshot.loggedIn)
         assertEquals("Alpha", snapshot.books.single().title)
+    }
+
+    @Test
+    fun mergeCookieReplacesExistingNamesInPlaceAndDropsAttributes() {
+        assertNull(WereadRepository.mergeCookie("a=1; b=2", listOf("a=1; Path=/")))
+        assertNull(WereadRepository.mergeCookie("a=1", emptyList()))
+        assertEquals(
+            "a=1; b=3; c=4",
+            WereadRepository.mergeCookie(
+                "a=1; b=2",
+                listOf("b=3; Path=/; HttpOnly", "c=4; SameSite=Lax", "broken", "=x", "d="),
+            ),
+        )
+    }
+
+    @Test
+    fun setCookieRotationRenewsSessionAndPersistsCookieLocally() {
+        val store = FakeStore()
+        val initial = "session=demo-cookie; reader_id=demo-reader"
+        val rotated = "session=rotated-cookie; reader_id=demo-reader; extra=added"
+        val transport = FakeTransport { path, _, _ ->
+            when (path) {
+                "/api/user/notebook" -> HttpReply(
+                    200,
+                    """{"errcode":0,"books":[{"bookId":"b1","book":{"title":"Alpha"},"noteCount":"1","sort":"7"}]}""",
+                    setCookies = listOf(
+                        "session=rotated-cookie; Path=/; HttpOnly; Max-Age=3600",
+                        "extra=added; SameSite=Lax",
+                    ),
+                )
+                "/web/shelf/sync" -> shelfReply
+                "/web/book/readinfo" -> readInfoReply
+                "/web/book/bookmarklist" -> bookmarksReply
+                "/web/review/list" -> reviewsReply
+                else -> HttpReply(404, "{}")
+            }
+        }
+        val repo = WereadRepository(store, transport, baseUrl = "https://weread.test")
+        val result = repo.syncWithCookie(initial)
+        assertTrue(result is WereadSyncResult.Success)
+        assertEquals(rotated, store.cookie)
+        assertEquals(1, store.cookieSaveCount)
+        assertEquals(initial, transport.requests.first { it.first == "/api/user/notebook" }.third["Cookie"])
+        transport.requests.filter { it.first != "/api/user/notebook" }.forEach { (_, _, headers) ->
+            assertEquals(rotated, headers["Cookie"])
+        }
+        assertFalse(WereadCodec.toJson(store.data).contains("rotated-cookie"))
+    }
+
+    @Test
+    fun popularSuccessPersistsRotatedCookie() {
+        val store = FakeStore(initialCookie = fakeCookie)
+        val transport = FakeTransport { path, _, _ ->
+            if (path == "/web/book/bestbookmarks") {
+                HttpReply(
+                    200,
+                    """{"errcode":0,"bestBookMarks":{"items":[{"bookmarkId":"p1","markText":"Popular","totalCount":5}]}}""",
+                    setCookies = listOf("session=popular-rotated; Path=/"),
+                )
+            } else {
+                HttpReply(404, "{}")
+            }
+        }
+        val repo = WereadRepository(store, transport)
+        val result = repo.fetchPopular("b1")
+        assertTrue(result is WereadPopularResult.Success)
+        assertEquals("session=popular-rotated; reader_id=demo-reader", store.cookie)
+    }
+
+    @Test
+    fun prefersAnnotatedBooksThenFillsRecentSlots() {
+        val notebook = HttpReply(
+            200,
+            """{"errcode":0,"books":[
+                {"bookId":"recent1","book":{"title":"R1"},"sort":"500"},
+                {"bookId":"recent2","book":{"title":"R2"},"sort":"400"},
+                {"bookId":"note-old","book":{"title":"N1"},"noteCount":"2","sort":"100"},
+                {"bookId":"review-old","book":{"title":"N2"},"reviewCount":"1","sort":"80"},
+                {"bookId":"bookmark-old","book":{"title":"N3"},"bookmarkCount":"1","sort":"60"}
+              ]}""",
+        )
+        val shelf = HttpReply(
+            200,
+            """{"errcode":0,"books":[
+                {"bookId":"recent1","title":"R1","readUpdateTime":500},
+                {"bookId":"recent2","title":"R2","readUpdateTime":400},
+                {"bookId":"note-old","title":"N1","readUpdateTime":100},
+                {"bookId":"review-old","title":"N2","readUpdateTime":80},
+                {"bookId":"bookmark-old","title":"N3","readUpdateTime":60}
+              ]}""",
+        )
+        fun newTransport() = FakeTransport { path, query, _ ->
+            val bookId = query["bookId"].orEmpty()
+            when (path) {
+                "/api/user/notebook" -> notebook
+                "/web/shelf/sync" -> shelf
+                "/web/book/readinfo" -> HttpReply(
+                    200,
+                    """{"errcode":0,"readingTime":"10","totalReadDay":"1","readingProgress":"5"}""",
+                )
+                "/web/book/bookmarklist" -> HttpReply(
+                    200,
+                    """{"errcode":0,"chapters":[{"chapterUid":"c1","title":"Chapter"}],
+                        "updated":[{"bookmarkId":"m-$bookId","bookId":"$bookId","chapterUid":"c1",
+                                    "markText":"Highlight","type":1}]}""",
+                )
+                "/web/review/list" -> HttpReply(200, """{"errcode":0,"hasMore":0,"synckey":0,"reviews":[]}""")
+                else -> HttpReply(404, "{}")
+            }
+        }
+
+        val store = FakeStore()
+        val transport = newTransport()
+        val repo = WereadRepository(store, transport, baseUrl = "https://weread.test", detailLimit = 4)
+        val result = repo.syncWithCookie(fakeCookie)
+        assertTrue(result is WereadSyncResult.Success)
+        val snapshot = (result as WereadSyncResult.Success).snapshot
+        val fetched = transport.requests
+            .filter { it.first == "/web/book/bookmarklist" }
+            .map { it.second["bookId"] }
+            .toSet()
+        assertEquals(setOf("note-old", "review-old", "bookmark-old", "recent1"), fetched)
+        assertEquals(5, snapshot.books.size)
+        assertEquals("R2", snapshot.books.first { it.bookId == "recent2" }.title)
+        assertEquals(
+            setOf("hl:m-note-old", "hl:m-review-old", "hl:m-bookmark-old", "hl:m-recent1"),
+            snapshot.notes.map { it.id }.toSet(),
+        )
+
+        // More annotated books than the limit still includes every one of them.
+        val smallTransport = newTransport()
+        val small = WereadRepository(
+            FakeStore(),
+            smallTransport,
+            baseUrl = "https://weread.test",
+            detailLimit = 2,
+        )
+        assertTrue(small.syncWithCookie(fakeCookie) is WereadSyncResult.Success)
+        assertEquals(
+            setOf("note-old", "review-old", "bookmark-old"),
+            smallTransport.requests
+                .filter { it.first == "/web/book/bookmarklist" }
+                .map { it.second["bookId"] }
+                .toSet(),
+        )
+    }
+
+    @Test
+    fun detailFailureSkipsOnlyFailingBookAndSavesOthers() {
+        val existing = WereadStoredData(
+            books = listOf(WereadBook(id = "weread:b2", bookId = "b2", title = "Old B2", updatedAt = 1)),
+            notes = listOf(
+                WereadNote(
+                    id = "hl:old-b2",
+                    bookId = "b2",
+                    kind = WereadNoteKind.HIGHLIGHT,
+                    content = "Keep",
+                    updatedAt = 1,
+                ),
+            ),
+        )
+        val store = FakeStore(existing)
+        val notebook = HttpReply(
+            200,
+            """{"errcode":0,"books":[
+                {"bookId":"b1","book":{"title":"One"},"noteCount":"1","sort":"20"},
+                {"bookId":"b2","book":{"title":"Two"},"noteCount":"1","sort":"10"}
+              ]}""",
+        )
+        val shelf = HttpReply(
+            200,
+            """{"errcode":0,"books":[
+                {"bookId":"b1","title":"One","readUpdateTime":20},
+                {"bookId":"b2","title":"Two","readUpdateTime":10}
+              ]}""",
+        )
+        val transport = FakeTransport { path, query, _ ->
+            val bookId = query["bookId"].orEmpty()
+            when (path) {
+                "/api/user/notebook" -> notebook
+                "/web/shelf/sync" -> shelf
+                "/web/book/readinfo" -> HttpReply(
+                    200,
+                    """{"errcode":0,"readingTime":"100","totalReadDay":"1","readingProgress":"10"}""",
+                )
+                "/web/book/bookmarklist" -> if (bookId == "b2") {
+                    HttpReply(500, "oops")
+                } else {
+                    HttpReply(
+                        200,
+                        """{"errcode":0,"chapters":[{"chapterUid":"c1","title":"Chapter"}],
+                            "updated":[{"bookmarkId":"m-$bookId","bookId":"$bookId","chapterUid":"c1",
+                                        "markText":"H","type":1}]}""",
+                    )
+                }
+                "/web/review/list" -> HttpReply(200, """{"errcode":0,"hasMore":0,"synckey":0,"reviews":[]}""")
+                else -> HttpReply(404, "{}")
+            }
+        }
+        val repo = WereadRepository(store, transport, baseUrl = "https://weread.test")
+        val result = repo.syncWithCookie(fakeCookie)
+        assertTrue(result is WereadSyncResult.Success)
+        val snapshot = (result as WereadSyncResult.Success).snapshot
+        assertEquals(2, snapshot.books.size)
+        assertEquals("Two", snapshot.books.first { it.bookId == "b2" }.title)
+        assertTrue(snapshot.notes.any { it.id == "hl:m-b1" && it.content == "H" })
+        assertFalse(snapshot.notes.any { it.id == "hl:m-b2" })
+        assertTrue(snapshot.notes.any { it.id == "hl:old-b2" && it.content == "Keep" })
+        assertEquals(1, store.saveCount)
+    }
+
+    @Test
+    fun forbiddenEndpointIsNotExpiredWhenNotebookProbeSucceeds() {
+        val existing = WereadStoredData(
+            books = listOf(WereadBook(id = "weread:b1", bookId = "b1", title = "Alpha")),
+        )
+        val store = FakeStore(existing, fakeCookie)
+        val transport = FakeTransport { path, _, _ ->
+            when (path) {
+                "/api/user/notebook" -> notebookReply
+                "/web/shelf/sync" -> HttpReply(403, "forbidden")
+                else -> HttpReply(404, "{}")
+            }
+        }
+        val repo = WereadRepository(store, transport, baseUrl = "https://weread.test")
+        assertEquals(WereadSyncResult.Failure(WereadErrorKind.SERVER), repo.syncSaved())
+        assertEquals(2, transport.requests.count { it.first == "/api/user/notebook" })
+        assertEquals(fakeCookie, store.cookie)
+        assertEquals(0, store.clearCount)
+        assertEquals(0, store.saveCount)
+        assertEquals(existing, store.data)
+    }
+
+    @Test
+    fun savedBookSyncRefreshesOnlySelectedBook() {
+        val store = FakeStore(initialCookie = fakeCookie)
+        val notebook = HttpReply(
+            200,
+            """{"errcode":0,"books":[
+                {"bookId":"b1","book":{"title":"One"},"noteCount":"1","sort":"20"},
+                {"bookId":"b2","book":{"title":"Two"},"noteCount":"1","sort":"10"}
+              ]}""",
+        )
+        val shelf = HttpReply(
+            200,
+            """{"errcode":0,"books":[
+                {"bookId":"b1","title":"One","readUpdateTime":20},
+                {"bookId":"b2","title":"Two","readUpdateTime":10}
+              ]}""",
+        )
+        val transport = FakeTransport { path, query, _ ->
+            val bookId = query["bookId"].orEmpty()
+            when (path) {
+                "/api/user/notebook" -> notebook
+                "/web/shelf/sync" -> shelf
+                "/web/book/readinfo" -> HttpReply(
+                    200,
+                    """{"errcode":0,"readingTime":"120","totalReadDay":"2","readingProgress":"40"}""",
+                )
+                "/web/book/bookmarklist" -> HttpReply(
+                    200,
+                    """{"errcode":0,"updated":[{"bookmarkId":"m-$bookId","bookId":"$bookId",
+                        "markText":"H","type":1}]}""",
+                )
+                "/web/review/list" -> HttpReply(200, """{"errcode":0,"hasMore":0,"synckey":0,"reviews":[]}""")
+                else -> HttpReply(404, "{}")
+            }
+        }
+        val repo = WereadRepository(store, transport, baseUrl = "https://weread.test")
+        val result = repo.syncSavedBook("b2")
+        assertTrue(result is WereadSyncResult.Success)
+        val snapshot = (result as WereadSyncResult.Success).snapshot
+        assertEquals(2, snapshot.books.size)
+        assertTrue(snapshot.notes.any { it.id == "hl:m-b2" && it.bookId == "b2" })
+        assertFalse(snapshot.notes.any { it.bookId == "b1" })
+        assertEquals(
+            listOf("b2"),
+            transport.requests.filter { it.first == "/web/book/bookmarklist" }.map { it.second["bookId"] },
+        )
+        assertEquals(
+            listOf("b2"),
+            transport.requests.filter { it.first == "/web/book/readinfo" }.map { it.second["bookId"] },
+        )
+        assertEquals(1, store.saveCount)
     }
 }

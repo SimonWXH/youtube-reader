@@ -127,7 +127,7 @@ fun WereadScreen(
         WereadErrorKind.SERVER -> errorServerLabel
     }
 
-    fun syncNow(login: Boolean, rawCookie: String? = null) {
+    fun syncNow(login: Boolean, rawCookie: String? = null, targetBookId: String? = null) {
         if (syncing) return
         if (login && WereadRepository.sanitizeCookie(rawCookie.orEmpty()) == null) {
             loginError = WereadErrorKind.INVALID_COOKIE
@@ -138,7 +138,11 @@ fun WereadScreen(
         notice = null
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                if (login) repository.syncWithCookie(rawCookie.orEmpty()) else repository.syncSaved()
+                when {
+                    login -> repository.syncWithCookie(rawCookie.orEmpty())
+                    !targetBookId.isNullOrBlank() -> repository.syncSavedBook(targetBookId)
+                    else -> repository.syncSaved()
+                }
             }
             syncing = false
             snapshot = repository.loadSnapshot()
@@ -390,7 +394,7 @@ fun WereadScreen(
                             popularError = popularError,
                             onOpenDetail = { id -> detailBookId = id },
                             onCloseDetail = { detailBookId = null },
-                            onSyncNotes = { syncNow(login = false) },
+                            onSyncNotes = { bookId -> syncNow(login = false, targetBookId = bookId) },
                             onLoadPopular = { id -> loadPopular(id) },
                             onAddLocalNote = { bookId, content ->
                                 scope.launch {
