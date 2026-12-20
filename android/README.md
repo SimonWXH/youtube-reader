@@ -1,38 +1,18 @@
 # folio for Android
 
-The Android client of folio. This directory is its own Gradle build -
-run every command here, not from the repository root, so the Go/MyGo macOS app
-and this client stay independent.
+The Android client of folio. This directory is its own Gradle build — run every command here, not from the repository root, so the Go/MyGo macOS app and this client stay independent.
 
-What ships today is the V1 vertical slice plus the first Android redesign phase:
-the Videos and RSS lists and their detail screens read `youtube-reader-sync.json`
-from a folder you grant through the Storage Access Framework, and marking a
-video or an article read writes the same cross-device read record the macOS
-client reads back. The Mac publishes the RSS subscription list in `rss.feeds`
-and the phone fetches those feeds itself with conditional requests, keeping the
-article bodies in a local cache. Only that list and the read state travel
-through the sync file, a read is never taken back, so there is no mark-unread
-here.
+The phone presents the same four workspaces as macOS — **Videos, RSS, Read Later and WeRead** — as a four-item floating capsule bottom bar whose order and visibility are customized in `Settings → Customize bottom bar` (at least one tab stays visible; long-press drag reorders; the preference is local-only). Every primary page opens the full-screen Settings page from a gear in its top bar. All four workspaces are functional; none is a placeholder. Videos and RSS share `youtube-reader-sync.json` from a folder granted through the Storage Access Framework: a read on either device wins and is never taken back. The Mac publishes the RSS subscription list in `rss.feeds` and the phone fetches those feeds itself with conditional requests; read states, stars, Read Later items/highlights and WeRead metadata use the same serialized read-merge-write cycle.
 
-The primary navigation is a four-item floating capsule bottom bar (`Videos`,
-`RSS`, `Read Later`, `WeRead`) whose order and visibility are customized in
-`Settings -> Customize bottom bar` (at least one tab stays visible; long-press
-drag reorders with `sh.calvin.reorderable`, and the preference is local-only).
-Settings opens from the gear in each primary page's top bar instead of being a
-bar tab. `Videos` uses a two-column 16:9 grid by default, and a channel with no
-recent uploads shows an illustrated empty-state card that can load earlier
-history pages through the YouTube Data API using the stored API key (50 uploads
-per page, 2 quota units, 24-hour quota pause, per-channel cursor and backfilled
-cache rows kept locally). `Read Later` and `WeRead` are standard empty-state
-placeholder pages until their later phases.
+Videos uses a two-column 16:9 grid by default. Tapping the search icon expands the top bar in place into back, input and clear; the channel/group destinations live in a `ModalBottomSheet`, so no filter strip or permanent search field takes space from the grid. A channel with no recent uploads shows an illustrated empty-state card that can load earlier history pages (50 uploads per page, 2 quota units, 24-hour quota pause, per-channel cursor). RSS keeps its filter capsules and search, opens articles in a full-screen reader with a 12–26 sp font slider and 28/36/48 em reading widths, and renders AI summary/translation with local-only keys and model choices. Read Later saves links, imports Raindrop files, caches bodies for offline use and shows outline/highlight rails. WeRead uses the web-cookie login with four tabs, and pairs the Mac's login once by QR or six-digit LAN code; the Cookie stays in private app storage and never enters the sync file.
+
+Shared UI rules are in [`docs/design/ui-principles.md`](../docs/design/ui-principles.md); this client's binding contract, mapping and behavior spec are under [`docs/android/`](../docs/android/README.md).
 
 ## Requirements
 
 - JDK 21 (CI uses Temurin 21; the toolchain accepts 17 and newer).
 - The Android SDK with `platforms;android-37.1` and `build-tools;37.0.0`.
-  Point `ANDROID_HOME` at the SDK, or write `local.properties` with
-  `sdk.dir=/path/to/sdk` (that file is gitignored, and neither path should ever
-  be committed).
+  Point `ANDROID_HOME` at the SDK, or write `local.properties` with `sdk.dir=/path/to/sdk` (that file is gitignored, and neither path should ever be committed).
 - Gradle is not installed globally: `./gradlew` downloads the pinned Gradle.
 
 ```sh
@@ -48,11 +28,7 @@ cd android
 ./gradlew --no-daemon lint testDebugUnitTest assembleDebug
 ```
 
-`assembleDebug` writes `android/app/build/outputs/apk/debug/app-debug.apk`,
-lint writes `android/app/build/reports/lint-results-debug.html`, and the unit
-test report is at `android/app/build/reports/tests/testDebugUnitTest/index.html`.
-Install the APK on a running device or emulator with
-`"$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/debug/app-debug.apk`.
+`assembleDebug` writes `android/app/build/outputs/apk/debug/app-debug.apk`, lint writes `android/app/build/reports/lint-results-debug.html`, and the unit test report is at `android/app/build/reports/tests/testDebugUnitTest/index.html`. Install the APK on a running device or emulator with `"$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/debug/app-debug.apk`.
 
 There is no instrumentation (on-device) test yet, so nothing needs an emulator.
 
@@ -66,7 +42,7 @@ Everything is pinned in [`gradle/libs.versions.toml`](gradle/libs.versions.toml)
 | Gradle | 9.9.3 | Pinned by the wrapper, with a distribution checksum. |
 | Kotlin | 2.4.21 | Declared through the Compose compiler plugin, whose version aligns the Kotlin Gradle plugin AGP uses. |
 | Compose BOM | 2026.11.01 | Maps Compose 1.13.0 and material3 1.5.0 as one set. |
-| material3 | 1.5.0 (from the BOM) | The first stable line with the full Material 3 Expressive API, including `MaterialExpressiveTheme` and `MotionScheme.expressive()`. The 1.4.0 line has `MotionScheme` but no `MaterialExpressiveTheme`. |
+| material3 | 1.5.0 (from the BOM) | The first stable line with the full Material 3 Expressive API, including `MaterialExpressiveTheme` and `MotionScheme.expressive()`. |
 | activity-compose | 1.13.0 | `enableEdgeToEdge()` and `setContent`. |
 | compileSdk | 37, minor 1 | Compose 1.13 requires compiling against API 37.1 or newer; API 37.0 is rejected by its AAR metadata. |
 | targetSdk | 37 | Targets the current platform behaviour. |
@@ -91,17 +67,21 @@ android/
       data/SyncCycle.kt         read/merge pass over the tree: quarantine, staged write
       data/SyncRepository.kt    SAF tree, serialized read-merge-write cycles
       data/Rss*.kt              feed fetching, parsing, stable ids, article cache
-      ui/Theme.kt               MaterialExpressiveTheme + MotionScheme.expressive(), quiet-art colors
-      ui/Motion.kt              press feedback, expressive content transitions, floating pill surface
-      ui/BottomBarConfig.kt     four-tab order/visibility model + local SharedPreferences store
+      data/YouTube*.kt          API, refresh, backfill cursor, notifications, WorkManager
+      data/ReadLater*.kt        saved links, highlights, imports, local cache
+      data/Weread*.kt           web-cookie parsing, stats, local cache, one-time pairing
+      data/Ai*.kt               two providers, model lists, summary/translation cache
+      ui/Theme.kt               MaterialExpressiveTheme + expressive/dark schemes + ExtendedColors
+      ui/Motion.kt              press feedback, expressive content transitions
       ui/FloatingBottomBar.kt   floating four-tab capsule bottom bar
-      ui/PlaceholderScreen.kt   Read Later / WeRead empty placeholder pages with settings gear
-      ui/AppRoot.kt             destination shell, filtered workspace state, backfill, detail overlays
+      ui/BottomBarConfig.kt     four-tab order/visibility model + local store
+      ui/AppRoot.kt             destination shell, per-workspace state, overlays
       ui/Common.kt              shared state panes, read dot, relative time, thumbnails
-      ui/videos/                two-column video grid, quiet channel empty state, backfill control, detail
-      ui/rss/                   article list and article detail
+      ui/videos/                two-column grid, inline search, channel sheet, detail, empty art
+      ui/rss/                   feed list, full-screen reader, rails, AI card, highlights
+      ui/readlater/             saved links, reader, highlights and import
+      ui/weread/                four tabs, book detail, stats and pairing panel
       ui/settings/              settings page + bottom bar customizer
-      data/ChannelHistory.kt    per-channel backfill cursor + uploads playlist derivation
     src/main/res/values/        English strings, light theme
     src/main/res/values-zh-rCN/ 简体中文 strings
     src/main/res/values-night/  dark theme window background
@@ -110,9 +90,4 @@ android/
 
 ## Continuous integration
 
-[`.github/workflows/android.yml`](../.github/workflows/android.yml) runs
-`./gradlew --no-daemon lint testDebugUnitTest assembleDebug` on `ubuntu-latest`
-with JDK 21 for every pull request and reports the `android` check. It installs
-the SDK packages listed above itself, so it does not depend on what the runner
-image happens to carry. The macOS `verify` job in `ci.yml` is untouched and the
-two checks are independent.
+[`.github/workflows/android.yml`](../.github/workflows/android.yml) runs `./gradlew --no-daemon lint testDebugUnitTest assembleDebug` on `ubuntu-latest` with JDK 21 for every pull request and reports the `android` check. It installs the SDK packages listed above itself, so it does not depend on what the runner image happens to carry. The macOS `verify` job in `ci.yml` is untouched and the two checks are independent.

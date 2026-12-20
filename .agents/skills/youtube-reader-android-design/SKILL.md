@@ -8,18 +8,18 @@ description: The Android client's three-layer design contract, the authoritative
 The contract has three layers. Bind what must match, treat the rest as guidance.
 The complete definition, including the per-category detail behind each layer, is authoritative in section 1 of `docs/android/design/design-spec.md`; this page is the summary you can act on without opening that file.
 
-- **Bind**: information architecture, component families and density, the four states (empty, loading, error, content), bilingual strings, colour roles, insets and minimum touch targets, motion classes.
-- **Reference**: spacing, type scale, iconography, corner-radius hierarchy. M3E tokens are authoritative and may be finer than the prototype.
-- **Not required**: prototype fake data, placeholder art, and pixel values that only fill out the layout. Do not reproduce the prototype pixel for pixel.
+- **Bind**: information architecture (four functional workspaces and the floating capsule bottom bar), component families and density, the four states (empty, loading, error, content) plus offline, bilingual strings, colour roles, insets and minimum touch targets, motion classes.
+- **Reference**: spacing, type scale, iconography, corner-radius hierarchy. M3E tokens are authoritative.
+- **Not required**: fake data, placeholder art, and pixel values that only fill out a layout. Do not reproduce a mockup pixel for pixel.
 
 ## Authoritative docs
 
-- `docs/android/design/design-spec.md`: the settled design specification.
-- `docs/android/design/prototype.html`: the prototype the specification was derived from.
-- `docs/android/design/platform-mapping.md`: how each specification element maps onto Android platform components.
-- `docs/android/parity.md`: the running record of parity between the two platforms.
+- `docs/design/ui-principles.md`: shared two-platform UI principles; read this first.
+- `docs/android/design/design-spec.md`: the settled design specification, aligned to the current `Theme.kt` (`expressiveLightColorScheme()` / `darkColorScheme()` and `ExtendedColors`) and `390×844` acceptance.
+- `docs/android/design/platform-mapping.md`: how each macOS surface maps onto an Android component.
+- `docs/android/parity.md`: behavior and sync-contract parity against macOS.
 
-The in-repo copies are authoritative. A prototype kept outside the repository, such as one under an agent home's data directory, is a draft and is never an implementation source.
+The in-repo docs are authoritative. A removed or external prototype is never an implementation source; use the current code and, for a redesign, a fresh interaction preview.
 
 ## Standard
 
@@ -27,4 +27,4 @@ Build a native app and be meticulous about it. Follow the installed skill guidan
 
 ## Acceptance
 
-After implementing a screen, capture it at 390x844 in light and dark, in Chinese and English, compare screen by screen against the specification, and explain every difference. Style drift is a defect, not a note.
+After implementing a screen, capture it at 390×844 in light and dark, in Chinese and English, compare screen by screen against the specification, and explain every difference. Style drift is a defect, not a note.
