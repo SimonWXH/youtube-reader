@@ -144,6 +144,17 @@ object AiReadingDefaults {
     const val SUMMARY_EXCERPT_NOTICE = "摘录汇总，未覆盖全文"
     const val SUMMARY_DIRECT_TOKEN_BUDGET = 5_500
     const val SUMMARY_EVIDENCE_TOKEN_BUDGET = 10_000
+
+    /**
+     * Minimum estimated body length for an automatic RSS summary, about 800
+     * Chinese characters or 550 English words. Shorter articles stay quiet
+     * unless the reader asks for a summary from the article's top bar.
+     */
+    const val SUMMARY_MIN_TOKENS = 800
+
+    /** Whether [body] is long enough to summarize automatically on open. */
+    fun shouldAutoSummarize(body: String): Boolean =
+        estimateAiTokens(body) >= SUMMARY_MIN_TOKENS
     const val AI_TRANSLATE_BATCH_CHARS = 3_600
     const val AI_TRANSLATE_BATCH_COUNT = 16
     const val AI_AUTO_TITLE_LIMIT = 25

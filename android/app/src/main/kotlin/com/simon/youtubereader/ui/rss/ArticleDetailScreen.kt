@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
@@ -166,6 +167,44 @@ internal object ArticleDetailUi {
         }
         return ArticleReaderView(status, bodySource, article.link.isNotBlank())
     }
+}
+
+/**
+ * Decides when the article page requests and renders an AI summary. RSS
+ * articles only summarize automatically once their plain body reaches
+ * [AiReadingDefaults.SUMMARY_MIN_TOKENS]; shorter posts stay quiet unless the
+ * reader taps the top-bar AI Summary action. Read Later keeps its existing
+ * behavior of summarizing any non-blank body.
+ */
+internal object ArticleSummaryGate {
+    fun autoSummarize(body: String, isReadLater: Boolean): Boolean =
+        if (isReadLater) body.isNotBlank() else AiReadingDefaults.shouldAutoSummarize(body)
+
+    fun offersManualAction(
+        aiConfigured: Boolean,
+        body: String,
+        isReadLater: Boolean,
+        manualRequested: Boolean,
+    ): Boolean = aiConfigured && !isReadLater && body.isNotBlank() &&
+        !AiReadingDefaults.shouldAutoSummarize(body) && !manualRequested
+
+    fun showsPanel(
+        aiConfigured: Boolean,
+        body: String,
+        isReadLater: Boolean,
+        manualRequested: Boolean,
+    ): Boolean = aiConfigured && body.isNotBlank() &&
+        (manualRequested || autoSummarize(body, isReadLater))
+
+    fun shouldRequest(
+        aiConfigured: Boolean,
+        body: String,
+        isReadLater: Boolean,
+        manualRequested: Boolean,
+        force: Boolean,
+        hasSummary: Boolean,
+    ): Boolean = showsPanel(aiConfigured, body, isReadLater, manualRequested) &&
+        (force || !hasSummary)
 }
 
 @Composable
@@ -422,13 +461,36 @@ fun ArticleDetailScreen(
     }
     var summaryTrigger by remember(article.id) { mutableIntStateOf(0) }
     var forceRegenerateSummary by remember(article.id) { mutableStateOf(false) }
+    var manualSummaryRequested by rememberSaveable(article.id) { mutableStateOf(false) }
+    val showManualSummaryAction = ArticleSummaryGate.offersManualAction(
+        aiConfigured = aiConfigured,
+        body = summaryPlainBody,
+        isReadLater = isReadLater,
+        manualRequested = manualSummaryRequested,
+    )
 
-    LaunchedEffect(article.id, summaryHash, aiConfigured, aiSettings.provider, summaryTrigger) {
+    LaunchedEffect(
+        article.id,
+        summaryHash,
+        aiConfigured,
+        aiSettings.provider,
+        summaryTrigger,
+        manualSummaryRequested,
+        isReadLater,
+    ) {
         val client = aiClient
-        if (!aiSettings.isConfigured() || client == null || summaryPlainBody.isBlank()) return@LaunchedEffect
+        if (client == null) return@LaunchedEffect
         val force = forceRegenerateSummary
         forceRegenerateSummary = false
-        if (!force && summaryState.summary.isNotBlank()) return@LaunchedEffect
+        if (!ArticleSummaryGate.shouldRequest(
+                aiConfigured = aiConfigured,
+                body = summaryPlainBody,
+                isReadLater = isReadLater,
+                manualRequested = manualSummaryRequested,
+                force = force,
+                hasSummary = summaryState.summary.isNotBlank(),
+            )
+        ) return@LaunchedEffect
         summaryState = summaryState.copy(loading = true, error = "")
         try {
             val outcome = client.summarizeArticle(
@@ -558,7 +620,7 @@ fun ArticleDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(end = 12.dp),
+                                .padding(end = if (showManualSummaryAction) 0.dp else 12.dp),
                         ) {
                             modes.forEachIndexed { index, (mode, label) ->
                                 val shapes = when (index) {
@@ -606,6 +668,14 @@ fun ArticleDetailScreen(
                     }
                 },
                 actions = {
+                    if (showManualSummaryAction) {
+                        IconButton(onClick = { manualSummaryRequested = true }) {
+                            Icon(
+                                imageVector = Icons.Filled.AutoAwesome,
+                                contentDescription = stringResource(R.string.ai_summary_badge),
+                            )
+                        }
+                    }
                     if (highlights.isNotEmpty() || isReadLater) {
                         val dark = darkTheme
                         val badgeContainer = if (dark) Color(0xFF3A2F12) else Color(0xFFFFF3D1)
@@ -862,7 +932,13 @@ fun ArticleDetailScreen(
                 }
             }
 
-            if (aiConfigured && summaryPlainBody.isNotBlank()) {
+            if (ArticleSummaryGate.showsPanel(
+                    aiConfigured = aiConfigured,
+                    body = summaryPlainBody,
+                    isReadLater = isReadLater,
+                    manualRequested = manualSummaryRequested,
+                )
+            ) {
                 Spacer(Modifier.height(14.dp))
                 AiSummaryCard(
                     state = summaryState,
