@@ -93,11 +93,13 @@ func articleBlocksPlainText(blocks []core.ArticleBlock) string {
 	return b.String()
 }
 
-// aiSummaryCard is the summary card between the headline and the body. It
-// asks for the summary when first drawn (opening the article is the only
-// trigger), shows skeleton lines while the request runs, renders the cached
-// text once it arrives, and folds open with a spring height transition. The
-// card is absent when no provider key is configured.
+// aiSummaryCard is the summary card between the headline and the body. Its
+// caller decides whether the card belongs for this body (RSS articles show it
+// above the automatic length floor or after the reader asked by hand; saved
+// pages always show it). It asks for the summary when first drawn, shows
+// skeleton lines while the request runs, renders the cached text once it
+// arrives, and folds open with a spring height transition. The card is absent
+// when no provider key is configured.
 func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, body string) ui.Element {
 	if w.app == nil || !w.aiConfigured() || id == "" || strings.TrimSpace(body) == "" {
 		return ui.Element{}

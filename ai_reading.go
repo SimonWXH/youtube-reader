@@ -79,12 +79,13 @@ type aiBodyState struct {
 // It is only touched on the thread that builds frames: workers return their
 // outcome through aiDeliver.
 type aiManagerState struct {
-	summaries    map[string]*aiSummaryEntry // kind+"\x00"+source id
-	translations map[string]string          // promptHash+"\x00"+source text
-	titleChecked map[string]bool            // promptHash+"\x00"+title looked up or requested
-	titleLoading map[string]bool
-	titleFailed  map[string]bool
-	body         map[string]*aiBodyState // kind+"\x00"+id+"\x00"+promptHash
+	summaries       map[string]*aiSummaryEntry // kind+"\x00"+source id
+	manualSummaries map[string]bool            // kind+"\x00"+id+"\x00"+content hash asked by hand
+	translations    map[string]string          // promptHash+"\x00"+source text
+	titleChecked    map[string]bool            // promptHash+"\x00"+title looked up or requested
+	titleLoading    map[string]bool
+	titleFailed     map[string]bool
+	body            map[string]*aiBodyState // kind+"\x00"+id+"\x00"+promptHash
 }
 
 func aiSourceKey(kind, id string) string { return kind + "\x00" + id }
@@ -149,6 +150,25 @@ func (w *Window) aiLookupTranslation(promptHash, text string) string {
 		return ""
 	}
 	return w.ai.translations[aiTextKey(promptHash, text)]
+}
+
+// aiManualSummary reports whether the reader asked by hand for this exact
+// content's summary, which shows it even below the automatic length floor.
+func (w *Window) aiManualSummary(kind, id, title, body string) bool {
+	key := aiSourceKey(kind, id) + "\x00" + core.AISummaryContentHash(title, body)
+	return w.ai.manualSummaries[key]
+}
+
+// requestManualAISummary shows the summary of content the reader asked for by
+// hand, even when it is too short to summarize automatically. The next frame
+// loads a matching cache or sends the request.
+func (w *Window) requestManualAISummary(kind, id, title, body string) {
+	if w.ai.manualSummaries == nil {
+		w.ai.manualSummaries = map[string]bool{}
+	}
+	key := aiSourceKey(kind, id) + "\x00" + core.AISummaryContentHash(title, body)
+	w.ai.manualSummaries[key] = true
+	w.invalidateMainWindow()
 }
 
 // ensureAISummary asks for the open source's summary unless one is already

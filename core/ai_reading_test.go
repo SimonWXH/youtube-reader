@@ -441,3 +441,30 @@ func TestTranslateTextsSkipsSimplifiedChinese(t *testing.T) {
 		t.Fatalf("Simplified-only call made a request: got=%q requests=%d", got[0], fake.count()-before)
 	}
 }
+
+// TestShouldAutoSummarizeEnforcesTokenFloor pins the 800-token automatic
+// summary floor: 799 Han characters or 3,196 ASCII letters stay below it,
+// while 800 Han characters or 3,197 ASCII letters reach it.
+func TestShouldAutoSummarizeEnforcesTokenFloor(t *testing.T) {
+	if AISummaryMinTokens != 800 {
+		t.Fatalf("AISummaryMinTokens = %d, want 800", AISummaryMinTokens)
+	}
+	cases := []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"799 Chinese characters", strings.Repeat("字", 799), false},
+		{"800 Chinese characters", strings.Repeat("字", 800), true},
+		{"3196 ASCII letters", strings.Repeat("a", 3196), false},
+		{"3197 ASCII letters", strings.Repeat("a", 3197), true},
+		{"spaces do not count", strings.Repeat("a ", 3197), true},
+		{"spaces do not count below floor", strings.Repeat("a ", 3196), false},
+		{"empty body", "", false},
+	}
+	for _, tc := range cases {
+		if got := ShouldAutoSummarize(tc.body); got != tc.want {
+			t.Errorf("%s: ShouldAutoSummarize = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

@@ -54,6 +54,12 @@ const (
 	// the article and the summary is marked as excerpt-only.
 	aiSummaryDirectTokens   = 5500
 	aiSummaryEvidenceTokens = 10000
+	// AISummaryMinTokens is the shortest plain-text body that earns an
+	// automatic summary: an RSS article below it neither asks the provider nor
+	// shows the summary panel when opened, though the reader can still ask for
+	// one by hand. It reuses the token estimate below, so 800 tokens is about
+	// 800 Chinese characters or 550 English words.
+	AISummaryMinTokens = 800
 	// aiTranslateBatchRunes and aiTranslateBatchCount bound one translation
 	// request: small batches keep the returned array aligned with the input
 	// and a single malformed paragraph from costing a long article.
@@ -647,10 +653,18 @@ func formatSummaryBlocks(blocks []summaryBlock) string {
 	return b.String()
 }
 
+// ShouldAutoSummarize reports whether body is long enough to summarize when
+// its article opens. Shorter RSS articles stay quiet until the reader presses
+// the header's manual summary control, or a full-text fetch brings in more.
+func ShouldAutoSummarize(body string) bool {
+	return estimateAITokens(body) >= AISummaryMinTokens
+}
+
 // estimateAITokens approximates a provider tokenizer without shipping one: a
 // non-ASCII rune (a Han character, CJK punctuation) costs one token, and ASCII
 // non-space characters cost one token per four. That is close enough to pick
-// the 5,500- and 10,000-token evidence budgets.
+// the 800-token automatic-summary floor and the 5,500- and 10,000-token
+// evidence budgets.
 func estimateAITokens(text string) int {
 	tokens, ascii := 0, 0
 	for _, r := range text {

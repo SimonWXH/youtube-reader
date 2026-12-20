@@ -611,7 +611,7 @@ func (w *Window) rssReaderPane(c *ui.Context, t mui.Tokens) {
 		// body words can be dragged and copied like ordinary text, while the
 		// controls inside it keep their own text and clicks.
 		ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Clip().Selectable().Children(func() {
-			w.rssReaderHeader(c, t, *art)
+			w.rssReaderHeader(c, t, *art, blocks)
 			ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 					w.rssReaderBody(c, t, *art, blocks, feedView)
@@ -647,10 +647,11 @@ func (w *Window) rssReaderEmpty(c *ui.Context, t mui.Tokens) {
 // The reading header's action group, as NetNewsWire's: borderless icon
 // controls in one quiet pill on the header's leading edge, six without the
 // assistant and seven with its translation switch between the body toggle and
-// share. Each box is 24 pt with a 16 pt glyph, the boxes keep 1.5 pt of
-// optical space between them so they read as one group rather than separate
-// buttons, and the pill carries 5 pt of vertical and 6 pt of horizontal
-// padding inside its border.
+// share; a short article adds one quiet manual AI summary control while its
+// panel stays hidden. Each box is 24 pt with a 16 pt glyph, the boxes keep
+// 1.5 pt of optical space between them so they read as one group rather than
+// separate buttons, and the pill carries 5 pt of vertical and 6 pt of
+// horizontal padding inside its border.
 const (
 	rssHeaderActionSize  float32 = 24
 	rssHeaderActionGap   float32 = 1.5
@@ -668,11 +669,11 @@ func rssHeaderActionsLabel(zh bool) string {
 	return "Article actions"
 }
 
-// rssReaderHeader is the fixed article header: the action group (and the
-// translation switch when configured) on its first rows, its title, then the
-// metadata line beneath the title in the order feed icon, feed name, author,
-// relative time.
-func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticle) {
+// rssReaderHeader is the fixed article header: the action group (the
+// translation switch when configured, and the manual summary control for a
+// short article) on its first rows, its title, then the metadata line beneath
+// the title in the order feed icon, feed name, author, relative time.
+func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticle, blocks []core.ArticleBlock) {
 	feed := core.RSSFeed{ID: art.FeedID}
 	if w.app != nil {
 		if found := w.app.RSSFeedByID(art.FeedID); found.ID != "" {
@@ -704,7 +705,7 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	})
 	head.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			w.rssHeaderActions(c, t, art)
+			w.rssHeaderActions(c, t, art, blocks)
 		})
 		w.readingType().Title.Apply(ui.Text(c, art.Title)).TextColor(t.Text).MaxLines(3).Wrap()
 		if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
@@ -822,9 +823,10 @@ func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActi
 
 // rssHeaderActions is the reading header's action group, in NetNewsWire's
 // order: the read action, the star, the original/full-text toggle, the
-// translation switch while the assistant is configured, share, open in
-// browser, and the full-text fetch that doubles as the refresh.
-func (w *Window) rssHeaderActions(c *ui.Context, t mui.Tokens, art core.RSSArticle) {
+// translation switch while the assistant is configured, the quiet manual
+// summary control a short article carries, share, open in browser, and the
+// full-text fetch that doubles as the refresh.
+func (w *Window) rssHeaderActions(c *ui.Context, t mui.Tokens, art core.RSSArticle, blocks []core.ArticleBlock) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 	ui.Row(c).Key("rss-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
 		Padding(rssHeaderActionPadY, rssHeaderActionPadX).
@@ -835,10 +837,30 @@ func (w *Window) rssHeaderActions(c *ui.Context, t mui.Tokens, art core.RSSArtic
 		w.rssBodyToggleAction(c, t, art)
 		if w.aiConfigured() {
 			w.aiTranslateToggle(c, t)
+			w.rssManualSummaryAction(c, t, art, blocks)
 		}
 		w.rssShareAction(c, t, art)
 		w.rssOpenAction(c, t, art)
 		w.rssRefreshAction(c, t, art)
+	})
+}
+
+// rssManualSummaryAction is the quiet header control short RSS articles keep
+// beside the translation switch while the assistant is configured: below the
+// automatic length floor no summary panel shows until the reader presses it.
+func (w *Window) rssManualSummaryAction(c *ui.Context, t mui.Tokens, art core.RSSArticle, blocks []core.ArticleBlock) ui.Element {
+	body := articleBlocksPlainText(blocks)
+	if w.app == nil || strings.TrimSpace(body) == "" || core.ShouldAutoSummarize(body) ||
+		w.aiManualSummary(aiSourceRSS, art.ID, art.Title, body) {
+		return ui.Element{}
+	}
+	label := "AI Summary"
+	if localeIsChinese(c.Locale()) {
+		label = "AI 总结"
+	}
+	return w.rssHeaderAction(c, t, rssHeaderActionSpec{
+		key: "rss-reader-summary", label: label, glyph: "sparkles",
+		onClick: func() { w.requestManualAISummary(aiSourceRSS, art.ID, art.Title, body) },
 	})
 }
 
@@ -1153,8 +1175,12 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 	scale := w.readingType()
 	promptHash := w.aiCurrentPromptHash()
 	bodyText := articleBlocksPlainText(blocks)
+	showSummary := len(blocks) > 0 && (core.ShouldAutoSummarize(bodyText) ||
+		w.aiManualSummary(aiSourceRSS, art.ID, art.Title, bodyText))
 	if len(blocks) > 0 {
-		w.ensureAISummary(c, aiSourceRSS, art.ID, art.Title, bodyText)
+		if showSummary {
+			w.ensureAISummary(c, aiSourceRSS, art.ID, art.Title, bodyText)
+		}
 		w.ensureAIBodyTranslation(c, aiSourceRSS, art.ID, blocks)
 	}
 	// An article the reader asked to see from its feed is showing the original,
@@ -1191,7 +1217,9 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 				w.rssImageBlock(c, t, art.ID+":hero", core.ArticleBlock{Type: core.BlockImage, URL: art.HeroImage}, w.rssLayout.readerWidth, scale.Body.Size, true)
 			}
 			if len(blocks) > 0 {
-				w.aiSummaryCard(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
+				if showSummary {
+					w.aiSummaryCard(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
+				}
 				w.aiTranslateErrorNotice(c, t, aiSourceRSS, art.ID)
 			}
 			for i, block := range blocks {

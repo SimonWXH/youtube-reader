@@ -102,6 +102,9 @@ func rootTranslationFor(text string) string {
 	case "How Small Engines Read":
 		return "小型引擎如何阅读"
 	}
+	if strings.HasPrefix(text, "The reading assistant only summarizes") {
+		return "阅读助手只会总结足够长的文章。"
+	}
 	return "中文译文：" + text
 }
 
@@ -146,6 +149,53 @@ func aiRootTestApp(t *testing.T) (*App, *Window, *rootAIStub) {
 	withInlineRootAI(t)
 	withInlineReadLaterFetches(t)
 	return a, w, stub
+}
+
+// longSummaryBody returns prose well past the automatic summary floor (800
+// tokens under core.ShouldAutoSummarize): Chinese characters count one token
+// each, so this paragraph opens the summary card under the default threshold.
+func longSummaryBody() string {
+	return strings.Repeat("本地优先的阅读器让订阅列表和已读状态留在设备上，断网时界面也不会变成空白。", 24)
+}
+
+// longSummaryEnglishBody is the English counterpart for tests that also check
+// paragraph translation: an all-Chinese filler would make the joined article
+// read as Simplified Chinese and skip translation altogether.
+func longSummaryEnglishBody() string {
+	return strings.Repeat("The reading assistant only summarizes articles long enough to need it, and this filler sentence carries the test body past the automatic threshold. ", 60)
+}
+
+// seedRSSArticle saves one feed and article, reloads the RSS library, and
+// returns the article as stored so a test can open it or address its summary.
+func seedRSSArticle(t *testing.T, a *App, art core.RSSArticle) core.RSSArticle {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).UnixMilli()
+	feedID := art.FeedID
+	if feedID == "" {
+		feedID = "feed-ai-test"
+	}
+	if existing, err := a.Store.GetRSSFeed(ctx, feedID); err != nil || existing == nil {
+		feed := core.RSSFeed{ID: feedID, FeedURL: "https://feeds.example.com/ai.xml", Title: "AI Feed", SiteURL: "https://feeds.example.com", UpdatedAt: now}
+		if err := a.Store.SaveRSSFeed(ctx, feed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	art.FeedID = feedID
+	if art.UpdatedAt == 0 {
+		art.UpdatedAt = now
+	}
+	if err := a.Store.SaveRSSArticles(ctx, []core.RSSArticle{art}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ReloadRSS(); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := a.Store.GetRSSArticle(ctx, art.ID)
+	if err != nil || stored == nil {
+		t.Fatalf("seeded article %s not found: %v", art.ID, err)
+	}
+	return *stored
 }
 
 func readLaterTestExtraction(item core.ReadLaterItem) core.ReadLaterExtraction {
@@ -389,6 +439,7 @@ func TestRSSReaderShowsSummaryAndTranslatedBody(t *testing.T) {
 		Blocks: []core.ArticleBlock{
 			{Type: core.BlockParagraph, Text: "Most apps do not fail because they are broken."},
 			{Type: core.BlockParagraph, Text: "They fail because nobody looks carefully."},
+			{Type: core.BlockParagraph, Text: longSummaryEnglishBody()},
 		},
 		UpdatedAt: now,
 	}
@@ -621,6 +672,7 @@ func TestRSSReaderSkipsTranslatingSimplifiedChineseArticleAndTitle(t *testing.T)
 		Blocks: []core.ArticleBlock{
 			{Type: core.BlockParagraph, Text: "这是一个关于软件开发和阅读的文章，我们会讨论网络应用和视频频道的设计问题。"},
 			{Type: core.BlockParagraph, Text: "本地优先的阅读器让订阅列表和已读状态留在设备上。"},
+			{Type: core.BlockParagraph, Text: longSummaryBody()},
 		},
 		UpdatedAt: now,
 	}
@@ -668,8 +720,11 @@ func TestRSSReaderSummaryAndTranslationFontSizesFollowSettings(t *testing.T) {
 		PublishedAt: "2026-11-30T09:00:00Z",
 		ContentHTML: "<p>Most apps do not fail because they are broken.</p>",
 		IsFullText:  true,
-		Blocks:      []core.ArticleBlock{{Type: core.BlockParagraph, Text: "Most apps do not fail because they are broken."}},
-		UpdatedAt:   now,
+		Blocks: []core.ArticleBlock{
+			{Type: core.BlockParagraph, Text: "Most apps do not fail because they are broken."},
+			{Type: core.BlockParagraph, Text: longSummaryEnglishBody()},
+		},
+		UpdatedAt: now,
 	}
 	if err := a.Store.SaveRSSArticles(ctx, []core.RSSArticle{art}); err != nil {
 		t.Fatal(err)
@@ -722,5 +777,240 @@ func TestRSSReaderSummaryAndTranslationFontSizesFollowSettings(t *testing.T) {
 	}
 	if translationAfter.H <= translationBefore.H {
 		t.Fatalf("translation line height did not grow: before %v, after %v", translationBefore.H, translationAfter.H)
+	}
+}
+
+// Test intent (YOR-133, 短文默认不总结): an RSS article whose body stays below
+// the 800-token floor makes no summary request and shows no summary panel,
+// keeps a quiet AI Summary button in the header (AI 总结 in Chinese), and
+// pressing it asks for the summary once and shows the panel.
+func TestRSSReaderShortArticleSkipsSummaryUntilAsked(t *testing.T) {
+	a, w, stub := aiRootTestApp(t)
+	art := seedRSSArticle(t, a, core.RSSArticle{
+		ID:          "art-short-note",
+		Title:       "A Short Note",
+		Link:        "https://feeds.example.com/short",
+		ContentHTML: "<p>A short note stays below the automatic summary floor.</p>",
+		Snippet:     "A short note stays below the automatic summary floor.",
+		IsFullText:  true,
+		Blocks: []core.ArticleBlock{
+			{Type: core.BlockParagraph, Text: "A short note stays below the automatic summary floor."},
+		},
+	})
+	w.selectWorkspace(WorkspaceRSS)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.Frame()
+	w.selectRSSArticle(art.ID)
+	tt.Frame()
+	tt.Frame()
+
+	if summary, _ := stub.counts(); summary != 0 {
+		t.Fatalf("short article sent %d summary requests, want none", summary)
+	}
+	if tt.HasText(stub.summaryText) {
+		t.Fatalf("short article shows a summary panel: %v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI Summary"); ok {
+		t.Fatal("short article shows the AI summary card without being asked")
+	}
+	action := rssHeaderAction(t, tt, "AI Summary")
+	if action.Bounds.W != 24 || action.Bounds.H != 24 {
+		t.Fatalf("manual summary control = %vx%v pt, want the 24 pt header box", action.Bounds.W, action.Bounds.H)
+	}
+
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	rssHeaderAction(t, tt, "AI 总结")
+	clickRSSHeaderAction(t, tt, "AI 总结")
+	tt.Frame()
+
+	if summary, _ := stub.counts(); summary != 1 {
+		t.Fatalf("manual summary sent %d requests, want once", summary)
+	}
+	if !tt.HasText(stub.summaryText) {
+		t.Fatalf("manual summary is missing from the panel: %v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI 总结"); !ok {
+		t.Fatal("the summary card is missing after the manual request")
+	}
+	for _, name := range rssHeaderActionNames(t, tt) {
+		if name == "AI 总结" {
+			t.Fatalf("manual summary control stayed after the panel opened: %v", rssHeaderActionNames(t, tt))
+		}
+	}
+	rec, err := a.Store.GetAISummary(context.Background(), aiSourceRSS, art.ID)
+	if err != nil || rec == nil || rec.Summary != stub.summaryText {
+		t.Fatalf("cached manual summary = %+v, %v", rec, err)
+	}
+}
+
+// Test intent (YOR-133, 缓存短文默认隐藏): a short article that already has a
+// cached summary stays hidden and unrequested when opened; the cache is kept,
+// and pressing the manual summary button reveals it without a new request.
+func TestRSSReaderCachedShortSummaryStaysHiddenUntilAsked(t *testing.T) {
+	a, w, stub := aiRootTestApp(t)
+	art := seedRSSArticle(t, a, core.RSSArticle{
+		ID:          "art-short-cached",
+		Title:       "Another Short Note",
+		Link:        "https://feeds.example.com/cached",
+		ContentHTML: "<p>Another short note whose summary was cached earlier.</p>",
+		Snippet:     "Another short note whose summary was cached earlier.",
+		IsFullText:  true,
+		Blocks: []core.ArticleBlock{
+			{Type: core.BlockParagraph, Text: "Another short note whose summary was cached earlier."},
+		},
+	})
+	ctx := context.Background()
+	body := articleBlocksPlainText(art.Blocks)
+	const cachedText = "本机已有的短文摘要。"
+	if err := a.Store.SaveAISummary(ctx, core.AISummary{
+		SourceKind:  aiSourceRSS,
+		SourceID:    art.ID,
+		ContentHash: core.AISummaryContentHash(art.Title, body),
+		Summary:     cachedText,
+		Provider:    string(core.AIProviderDeepSeek),
+		Model:       "fake-model",
+		CreatedAt:   time.Now().UnixMilli(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	w.selectWorkspace(WorkspaceRSS)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.Frame()
+	w.selectRSSArticle(art.ID)
+	tt.Frame()
+	tt.Frame()
+
+	if summary, _ := stub.counts(); summary != 0 {
+		t.Fatalf("cached short article sent %d summary requests, want none", summary)
+	}
+	if tt.HasText(cachedText) {
+		t.Fatalf("cached short summary is shown by default: %v", tt.Texts())
+	}
+	rec, err := a.Store.GetAISummary(ctx, aiSourceRSS, art.ID)
+	if err != nil || rec == nil || rec.Summary != cachedText {
+		t.Fatalf("short article's cache was changed or deleted: %+v, %v", rec, err)
+	}
+	rssHeaderAction(t, tt, "AI Summary")
+
+	clickRSSHeaderAction(t, tt, "AI Summary")
+	tt.Frame()
+
+	if summary, _ := stub.counts(); summary != 0 {
+		t.Fatalf("showing the cached summary sent %d requests, want the cache only", summary)
+	}
+	if !tt.HasText(cachedText) {
+		t.Fatalf("cached short summary did not appear after asking: %v", tt.Texts())
+	}
+}
+
+// Test intent (YOR-133, 达到阈值自动总结): an RSS article at or above the
+// 800-token floor still requests and shows its summary when opened, without a
+// manual summary control in the header.
+func TestRSSReaderLongArticleAutoSummarizesAtThreshold(t *testing.T) {
+	a, w, stub := aiRootTestApp(t)
+	body := longSummaryBody()
+	if !core.ShouldAutoSummarize(body) {
+		t.Fatalf("fixture body is below the automatic summary floor: %d tokens", core.AISummaryMinTokens)
+	}
+	art := seedRSSArticle(t, a, core.RSSArticle{
+		ID:          "art-long-read",
+		Title:       "A Long Read",
+		Link:        "https://feeds.example.com/long",
+		ContentHTML: "<p>" + body + "</p>",
+		Snippet:     "A long read.",
+		IsFullText:  true,
+		Blocks: []core.ArticleBlock{
+			{Type: core.BlockParagraph, Text: body},
+		},
+	})
+	w.selectWorkspace(WorkspaceRSS)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.Frame()
+	w.selectRSSArticle(art.ID)
+	tt.Frame()
+	tt.Frame()
+
+	if summary, _ := stub.counts(); summary != 1 {
+		t.Fatalf("long article sent %d summary requests, want one", summary)
+	}
+	if !tt.HasText(stub.summaryText) {
+		t.Fatalf("long article did not show its summary: %v", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI Summary"); !ok {
+		t.Fatal("long article's summary card is missing")
+	}
+	for _, name := range rssHeaderActionNames(t, tt) {
+		if name == "AI Summary" {
+			t.Fatalf("long article kept a manual summary control: %v", rssHeaderActionNames(t, tt))
+		}
+	}
+}
+
+// Test intent (YOR-133, 全文抓回后跨越阈值自动补总结): opening a short
+// summary-only article asks for no summary; when the full-text fetch brings
+// in a body past the floor, the next frame asks for the summary and shows it.
+func TestRSSReaderFullTextCrossingThresholdAutoSummarizes(t *testing.T) {
+	a, w, stub := aiRootTestApp(t)
+	art := seedRSSArticle(t, a, core.RSSArticle{
+		ID:          "art-short-fulltext",
+		Title:       "Short Summary Only",
+		Link:        "https://feeds.example.com/fulltext",
+		Snippet:     "The feed carried only this short sentence.",
+		IsFullText:  false,
+		ContentHTML: "",
+	})
+	deliveries := withAsyncRSSFullText(t)
+	longBody := longSummaryBody()
+	w.onRefetchRSSArticle = func(ctx context.Context, articleID string) (core.RSSArticle, error) {
+		stored, err := a.Store.GetRSSArticle(ctx, articleID)
+		if err != nil || stored == nil {
+			t.Fatalf("article %s not found: %v", articleID, err)
+		}
+		stored.IsFullText = true
+		stored.ContentHTML = "<p>" + longBody + "</p>"
+		stored.Blocks = []core.ArticleBlock{{Type: core.BlockParagraph, Text: longBody}}
+		stored.UpdatedAt = time.Now().UnixMilli()
+		if err := a.Store.SaveRSSArticles(ctx, []core.RSSArticle{*stored}); err != nil {
+			t.Fatal(err)
+		}
+		return *stored, nil
+	}
+
+	w.selectWorkspace(WorkspaceRSS)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.Frame()
+	w.selectRSSArticle(art.ID)
+	tt.Frame()
+	tt.Frame()
+
+	if summary, _ := stub.counts(); summary != 0 {
+		t.Fatalf("short article sent %d summary requests before full text, want none", summary)
+	}
+	if tt.HasText(stub.summaryText) {
+		t.Fatalf("short article shows a summary before full text: %v", tt.Texts())
+	}
+	rssHeaderAction(t, tt, "AI Summary")
+
+	select {
+	case deliver := <-deliveries:
+		deliver()
+	case <-time.After(2 * time.Second):
+		t.Fatal("the full-text fetch never finished")
+	}
+	tt.Frame()
+	tt.Frame()
+
+	if summary, _ := stub.counts(); summary != 1 {
+		t.Fatalf("article crossing the floor sent %d summary requests, want one", summary)
+	}
+	if !tt.HasText(stub.summaryText) {
+		t.Fatalf("article crossing the floor did not show its summary: %v", tt.Texts())
+	}
+	for _, name := range rssHeaderActionNames(t, tt) {
+		if name == "AI Summary" {
+			t.Fatalf("article past the floor kept a manual summary control: %v", rssHeaderActionNames(t, tt))
+		}
 	}
 }
