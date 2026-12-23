@@ -493,7 +493,7 @@ func TestRSSHeadingLevelsRenderDistinctly(t *testing.T) {
 	var h2Widths []float32
 	for _, tc := range want {
 		t.Run(tc.name, func(t *testing.T) {
-			art := core.RSSArticle{ID: "art-headings-" + tc.name, Title: "Heading Steps", IsFullText: true, Blocks: blocks}
+			art := core.RSSArticle{ID: "art-headings-" + tc.name, Title: "Heading Steps", ContentHTML: blocksToTestHTML(blocks), IsFullText: true, Blocks: blocks}
 			_, w, tt := rssReaderScopedWindow(t, art)
 			rssChooseTextSize(t, w, tt, tc.size)
 			if got := w.readingType().Body.Size; got != tc.size {
