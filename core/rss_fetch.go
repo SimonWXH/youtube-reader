@@ -337,10 +337,15 @@ func (f *RSSFetcher) fetchFeedNoWrite(ctx context.Context, feed RSSFeed) (FetchF
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feed.FeedURL, nil)
 	if err != nil {
+		feed.FailureCount++
+		feed.LastError = err.Error()
+		feed.LastErrorAt = now
+		feed.LastFetchedAt = now
 		res.Error = err
-		return res, nil, nil
+		return res, &feed, nil
 	}
 	req.Header.Set("User-Agent", f.userAgent)
+	req.Header.Set("Accept", "application/atom+xml, application/rss+xml, application/json, text/xml, application/xml, */*")
 	if feed.ETag != "" {
 		req.Header.Set("If-None-Match", feed.ETag)
 	}
@@ -348,13 +353,28 @@ func (f *RSSFetcher) fetchFeedNoWrite(ctx context.Context, feed RSSFeed) (FetchF
 		req.Header.Set("If-Modified-Since", feed.LastModified)
 	}
 
-	resp, err := f.client.Do(req)
-	if err != nil {
+	var resp *http.Response
+	var reqErr error
+	for attempt := 0; attempt <= f.maxRetries; attempt++ {
+		resp, reqErr = f.client.Do(req)
+		if reqErr == nil {
+			break
+		}
+		if attempt < f.maxRetries {
+			select {
+			case <-ctx.Done():
+				res.Error = ctx.Err()
+				return res, nil, nil
+			case <-time.After(time.Duration(50*(1<<attempt)) * time.Millisecond):
+			}
+		}
+	}
+	if reqErr != nil {
 		feed.FailureCount++
-		feed.LastError = err.Error()
+		feed.LastError = reqErr.Error()
 		feed.LastErrorAt = now
 		feed.LastFetchedAt = now
-		res.Error = err
+		res.Error = reqErr
 		return res, &feed, nil
 	}
 	defer resp.Body.Close()
