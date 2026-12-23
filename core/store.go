@@ -116,11 +116,44 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 			return nil, err
 		}
 	}
+	if err := s.clearLegacyRSSBlocksJSON(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if _, err := db.Execute(ctx, `PRAGMA journal_mode=WAL`); err != nil {
 		db.Close()
 		return nil, err
 	}
 	return s, nil
+}
+
+// clearLegacyRSSBlocksJSON removes redundant pre-parsed blocks_json from
+// rss_articles once per database, keeping content_html, rendered_html and
+// feed_content_html intact. Readers now parse HTML on demand when opening an
+// article. VACUUM runs only when rows were actually cleared so disk space is
+// reclaimed immediately without penalizing fresh or already-migrated stores.
+func (s *Store) clearLegacyRSSBlocksJSON(ctx context.Context) error {
+	const metaKey = "rss_blocks_json_cleared"
+	rows, err := s.db.Query(ctx, `SELECT value FROM meta WHERE key = ?`, metaKey)
+	if err != nil {
+		return err
+	}
+	if len(rows.Values) > 0 {
+		if v, _ := rows.Values[0][0].(string); v == "1" {
+			return nil
+		}
+	}
+	res, err := s.db.Execute(ctx, `UPDATE rss_articles SET blocks_json = '' WHERE COALESCE(blocks_json, '') != ''`)
+	if err != nil {
+		return err
+	}
+	if res.Changes > 0 {
+		if _, err := s.db.Execute(ctx, `VACUUM`); err != nil {
+			return err
+		}
+	}
+	_, err = s.db.Execute(ctx, `INSERT OR REPLACE INTO meta(key, value) VALUES(?, '1')`, metaKey)
+	return err
 }
 
 // missingTable reports whether the store does not have the named table yet, so

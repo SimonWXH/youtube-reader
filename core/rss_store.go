@@ -285,6 +285,82 @@ func rowToGroup(r []any) RSSGroup {
 // RSS ARTICLES STORAGE & RETENTION
 // ======================================================================================
 
+// SaveRSSFeedFetchBatch persists fetch-state updates for multiple feeds and
+// upserts their articles in a single SQLite transaction. Feed columns owned by
+// the reader (custom title, groups, automatic full-text choice) and article
+// read/starred state are preserved exactly as in SaveRSSFeedFetchState and
+// SaveRSSArticles.
+func (s *Store) SaveRSSFeedFetchBatch(ctx context.Context, feeds []RSSFeed, articles []RSSArticle) error {
+	if len(feeds) == 0 && len(articles) == 0 {
+		return nil
+	}
+	stmts := make([]sqlite.Statement, 0, len(feeds)+len(articles))
+	const feedSQL = `UPDATE rss_feeds SET
+		title=COALESCE(NULLIF(?, ''), title),
+		site_url=COALESCE(NULLIF(?, ''), site_url),
+		avatar_url=COALESCE(NULLIF(?, ''), avatar_url),
+		etag=COALESCE(NULLIF(?, ''), etag),
+		last_modified=COALESCE(NULLIF(?, ''), last_modified),
+		last_fetched_at=?,
+		failure_count=?,
+		last_error=?,
+		last_error_at=?,
+		updated_at=MAX(updated_at, ?)
+	WHERE id=?`
+	for _, f := range feeds {
+		stmts = append(stmts, sqlite.Statement{
+			SQL: feedSQL,
+			Args: []any{
+				f.Title, f.SiteURL, f.AvatarURL, f.ETag, f.LastModified,
+				f.LastFetchedAt, f.FailureCount, f.LastError, f.LastErrorAt, f.UpdatedAt, f.ID,
+			},
+		})
+	}
+	const articleSQL = `INSERT INTO rss_articles(
+		id, feed_id, title, link, guid, author, published_at, snippet,
+		content_html, feed_content_html, is_full_text, hero_image, cover_checked, blocks_json,
+		read, read_at, starred, starred_at, updated_at,
+		rendered_html, rendered_source, base_url, template_version, extractor_version
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	ON CONFLICT(id) DO UPDATE SET
+		feed_id=excluded.feed_id,
+		title=excluded.title,
+		link=excluded.link,
+		guid=excluded.guid,
+		author=excluded.author,
+		published_at=excluded.published_at,
+		snippet=excluded.snippet,
+		content_html=CASE
+			WHEN rss_articles.is_full_text = 1 AND excluded.is_full_text = 0 THEN rss_articles.content_html
+			ELSE COALESCE(NULLIF(excluded.content_html, ''), rss_articles.content_html)
+		END,
+		feed_content_html=COALESCE(NULLIF(excluded.feed_content_html, ''), rss_articles.feed_content_html),
+		is_full_text=MAX(rss_articles.is_full_text, excluded.is_full_text),
+		hero_image=COALESCE(NULLIF(excluded.hero_image, ''), rss_articles.hero_image),
+		cover_checked=MAX(COALESCE(rss_articles.cover_checked, 0), excluded.cover_checked),
+		blocks_json='',
+		updated_at=excluded.updated_at,
+		rendered_html=COALESCE(NULLIF(excluded.rendered_html, ''), rss_articles.rendered_html),
+		rendered_source=COALESCE(NULLIF(excluded.rendered_source, ''), rss_articles.rendered_source),
+		base_url=COALESCE(NULLIF(excluded.base_url, ''), rss_articles.base_url),
+		template_version=COALESCE(NULLIF(excluded.template_version, ''), rss_articles.template_version),
+		extractor_version=COALESCE(NULLIF(excluded.extractor_version, ''), rss_articles.extractor_version)`
+	for _, a := range articles {
+		stmts = append(stmts, sqlite.Statement{
+			SQL: articleSQL,
+			Args: []any{
+				a.ID, a.FeedID, a.Title, a.Link, a.GUID, a.Author, a.PublishedAt, a.Snippet,
+				a.ContentHTML, a.FeedContentHTML, boolInt(a.IsFullText), a.HeroImage,
+				boolInt(strings.TrimSpace(a.HeroImage) != ""), "",
+				boolInt(a.Read), a.ReadAt, boolInt(a.Starred), a.StarredAt, a.UpdatedAt,
+				a.RenderedHTML, a.RenderedSource, a.BaseURL, a.TemplateVersion, a.ExtractorVersion,
+			},
+		})
+	}
+	_, err := s.db.Transaction(ctx, stmts)
+	return err
+}
+
 // SaveRSSArticles inserts or updates articles in the local store.
 //
 // CRITICAL IDEMPOTENCY & READ-STATE PRESERVATION:
@@ -318,10 +394,7 @@ func (s *Store) SaveRSSArticles(ctx context.Context, articles []RSSArticle) erro
 		is_full_text=MAX(rss_articles.is_full_text, excluded.is_full_text),
 		hero_image=COALESCE(NULLIF(excluded.hero_image, ''), rss_articles.hero_image),
 		cover_checked=MAX(COALESCE(rss_articles.cover_checked, 0), excluded.cover_checked),
-		blocks_json=CASE
-			WHEN rss_articles.is_full_text = 1 AND excluded.is_full_text = 0 THEN rss_articles.blocks_json
-			ELSE COALESCE(NULLIF(NULLIF(excluded.blocks_json, ''), '[]'), rss_articles.blocks_json)
-		END,
+		blocks_json='',
 		updated_at=excluded.updated_at,
 		rendered_html=COALESCE(NULLIF(excluded.rendered_html, ''), rss_articles.rendered_html),
 		rendered_source=COALESCE(NULLIF(excluded.rendered_source, ''), rss_articles.rendered_source),
@@ -330,14 +403,13 @@ func (s *Store) SaveRSSArticles(ctx context.Context, articles []RSSArticle) erro
 		extractor_version=COALESCE(NULLIF(excluded.extractor_version, ''), rss_articles.extractor_version)`
 
 	for _, a := range articles {
-		blocksJSON := EncodeBlocksJSON(a.Blocks)
 		stmts = append(stmts, sqlite.Statement{
 			SQL: upsertSQL,
 			Args: []any{
 				a.ID, a.FeedID, a.Title, a.Link, a.GUID, a.Author, a.PublishedAt, a.Snippet,
 				a.ContentHTML, a.FeedContentHTML, boolInt(a.IsFullText), a.HeroImage,
 				// A feed that already carries a cover needs no article page check.
-				boolInt(strings.TrimSpace(a.HeroImage) != ""), blocksJSON,
+				boolInt(strings.TrimSpace(a.HeroImage) != ""), "",
 				boolInt(a.Read), a.ReadAt, boolInt(a.Starred), a.StarredAt, a.UpdatedAt,
 				a.RenderedHTML, a.RenderedSource, a.BaseURL, a.TemplateVersion, a.ExtractorVersion,
 			},
@@ -492,11 +564,11 @@ func (s *Store) SaveRSSArticleExtraction(ctx context.Context, e RSSArticleExtrac
 		},
 	}}
 	if e.Succeeded() {
-		// The extracted body is parsed once here so the reader can render it
-		// from blocks after a restart, without fetching the page again.
-		blocks := ParseHTMLBlocksWithBase(e.SanitizedHTML, e.BaseURL)
+		// Parse blocks solely for the hero-image fallback; blocks_json is left
+		// empty and readers parse rendered_html/content_html on demand.
 		heroImage := strings.TrimSpace(e.LeadImageURL)
 		if heroImage == "" {
+			blocks := ParseHTMLBlocksWithBase(e.SanitizedHTML, e.BaseURL)
 			heroImage = firstBlockImageURL(blocks)
 		}
 		if heroImage == "" {
@@ -511,7 +583,7 @@ func (s *Store) SaveRSSArticleExtraction(ctx context.Context, e RSSArticleExtrac
 			WHERE id=?`,
 			Args: []any{
 				e.SanitizedHTML, string(ArticleContentStateExtracted), e.BaseURL, ArticleTemplateVersion,
-				e.ExtractorVersion, EncodeBlocksJSON(blocks), heroImage, e.FetchedAt, e.ArticleID,
+				e.ExtractorVersion, "", heroImage, e.FetchedAt, e.ArticleID,
 			},
 		})
 	}
@@ -1139,6 +1211,19 @@ func rowToArticle(r []any) RSSArticle {
 	}
 	if len(r) > 22 {
 		a.ExtractorVersion, _ = r[22].(string)
+	}
+	if len(a.Blocks) == 0 {
+		sourceHTML := a.RenderedHTML
+		if strings.TrimSpace(sourceHTML) == "" {
+			sourceHTML = a.ContentHTML
+		}
+		if strings.TrimSpace(sourceHTML) != "" {
+			base := a.BaseURL
+			if base == "" {
+				base = a.Link
+			}
+			a.Blocks = ParseHTMLBlocksWithBase(sourceHTML, base)
+		}
 	}
 	return a
 }

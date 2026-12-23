@@ -196,8 +196,140 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 	if feed.FeedURL == "" {
 		return nil, errors.New("empty feed URL")
 	}
+	res, updatedFeed, articles := f.fetchFeedNoWrite(ctx, feed)
+	var batchFeeds []RSSFeed
+	if updatedFeed != nil {
+		batchFeeds = []RSSFeed{*updatedFeed}
+	}
+	if batchErr := f.store.SaveRSSFeedFetchBatch(ctx, batchFeeds, articles); batchErr != nil {
+		res.Error = batchErr
+		return &res, batchErr
+	}
+	res.ItemsSaved = len(articles)
+	if updatedFeed != nil && len(articles) > 0 {
+		if f.coverFetch {
+			_, _ = FillRSSCovers(ctx, f.store, *updatedFeed, RSSCoverOptions{
+				Client:      f.coverClient,
+				MaxPerFeed:  f.coverMaxPerFeed,
+				Concurrency: f.coverConcurrency,
+			})
+		}
+		_, _ = f.store.CleanOldRSSArticles(ctx, updatedFeed.ID, f.retentionMaxArticles, f.retentionMaxAge, time.Now())
+	}
+	if res.Error != nil {
+		return &res, res.Error
+	}
+	return &res, nil
+}
 
-	res := &FetchFeedResult{
+// FetchAllFeeds fetches all subscribed feeds with bounded concurrency and
+// commits their feed-state updates and article upserts in a single SQLite
+// transaction to eliminate per-feed write lock contention.
+// If force is false, feeds not yet due for refresh are skipped.
+func (f *RSSFetcher) FetchAllFeeds(ctx context.Context, force bool) ([]FetchFeedResult, error) {
+	feeds, err := f.store.ListRSSFeeds(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now()
+	var toFetch []RSSFeed
+	for _, feed := range feeds {
+		if force || f.isDueForFetch(feed, now) {
+			toFetch = append(toFetch, feed)
+		}
+	}
+
+	if len(toFetch) == 0 {
+		return nil, nil
+	}
+
+	type pendingResult struct {
+		res      FetchFeedResult
+		feed     *RSSFeed
+		articles []RSSArticle
+	}
+
+	pending := make([]pendingResult, len(toFetch))
+	sem := make(chan struct{}, f.concurrency)
+	var wg sync.WaitGroup
+
+	for i, feed := range toFetch {
+		wg.Add(1)
+		go func(idx int, target RSSFeed) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				pending[idx].res = FetchFeedResult{
+					FeedID:  target.ID,
+					FeedURL: target.FeedURL,
+					Title:   target.DisplayName(),
+					Error:   ctx.Err(),
+				}
+				return
+			}
+			defer func() { <-sem }()
+
+			res, updatedFeed, articles := f.fetchFeedNoWrite(ctx, target)
+			pending[idx] = pendingResult{
+				res:      res,
+				feed:     updatedFeed,
+				articles: articles,
+			}
+		}(i, feed)
+	}
+
+	wg.Wait()
+
+	var batchFeeds []RSSFeed
+	var batchArticles []RSSArticle
+	for i := range pending {
+		if pending[i].feed != nil {
+			batchFeeds = append(batchFeeds, *pending[i].feed)
+		}
+		if len(pending[i].articles) > 0 {
+			batchArticles = append(batchArticles, pending[i].articles...)
+		}
+	}
+
+	batchErr := f.store.SaveRSSFeedFetchBatch(ctx, batchFeeds, batchArticles)
+	results := make([]FetchFeedResult, len(pending))
+	for i := range pending {
+		res := pending[i].res
+		if batchErr != nil && (pending[i].feed != nil || len(pending[i].articles) > 0) {
+			res.Error = batchErr
+		} else {
+			res.ItemsSaved = len(pending[i].articles)
+		}
+		results[i] = res
+	}
+
+	if batchErr == nil {
+		cleanupNow := time.Now()
+		for i := range pending {
+			if pending[i].feed == nil || len(pending[i].articles) == 0 {
+				continue
+			}
+			if f.coverFetch {
+				_, _ = FillRSSCovers(ctx, f.store, *pending[i].feed, RSSCoverOptions{
+					Client:      f.coverClient,
+					MaxPerFeed:  f.coverMaxPerFeed,
+					Concurrency: f.coverConcurrency,
+				})
+			}
+			_, _ = f.store.CleanOldRSSArticles(ctx, pending[i].feed.ID, f.retentionMaxArticles, f.retentionMaxAge, cleanupNow)
+		}
+	}
+
+	return results, batchErr
+}
+
+// fetchFeedNoWrite fetches, parses, and diffs a single feed without writing
+// feed state or articles to SQLite so FetchAllFeeds can commit them together.
+func (f *RSSFetcher) fetchFeedNoWrite(ctx context.Context, feed RSSFeed) (FetchFeedResult, *RSSFeed, []RSSArticle) {
+	now := time.Now().UnixMilli()
+	res := FetchFeedResult{
 		FeedID:  feed.ID,
 		FeedURL: feed.FeedURL,
 		Title:   feed.DisplayName(),
@@ -205,15 +337,15 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feed.FeedURL, nil)
 	if err != nil {
-		f.recordFeedFailure(ctx, &feed, err.Error())
+		feed.FailureCount++
+		feed.LastError = err.Error()
+		feed.LastErrorAt = now
+		feed.LastFetchedAt = now
 		res.Error = err
-		return res, err
+		return res, &feed, nil
 	}
-
 	req.Header.Set("User-Agent", f.userAgent)
 	req.Header.Set("Accept", "application/atom+xml, application/rss+xml, application/json, text/xml, application/xml, */*")
-
-	// Conditional request headers (If-None-Match / If-Modified-Since)
 	if feed.ETag != "" {
 		req.Header.Set("If-None-Match", feed.ETag)
 	}
@@ -221,7 +353,6 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 		req.Header.Set("If-Modified-Since", feed.LastModified)
 	}
 
-	// Execute with retries
 	var resp *http.Response
 	var reqErr error
 	for attempt := 0; attempt <= f.maxRetries; attempt++ {
@@ -232,24 +363,22 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 		if attempt < f.maxRetries {
 			select {
 			case <-ctx.Done():
-				return nil, ctx.Err()
+				res.Error = ctx.Err()
+				return res, nil, nil
 			case <-time.After(time.Duration(50*(1<<attempt)) * time.Millisecond):
 			}
 		}
 	}
-
 	if reqErr != nil {
-		f.recordFeedFailure(ctx, &feed, reqErr.Error())
+		feed.FailureCount++
+		feed.LastError = reqErr.Error()
+		feed.LastErrorAt = now
+		feed.LastFetchedAt = now
 		res.Error = reqErr
-		return res, reqErr
+		return res, &feed, nil
 	}
 	defer resp.Body.Close()
 
-	now := time.Now().UnixMilli()
-
-	// ==================================================================================
-	// 304 NOT MODIFIED: Conditional request hit - ZERO re-parsing, ZERO data written
-	// ==================================================================================
 	if resp.StatusCode == http.StatusNotModified {
 		if feed.AvatarURL == "" {
 			origin := faviconOriginPage(feed.FeedURL, feed.SiteURL)
@@ -260,36 +389,32 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 		feed.FailureCount = 0
 		feed.LastError = ""
 		feed.LastFetchedAt = now
-		_ = f.store.SaveRSSFeedFetchState(ctx, feed)
 		res.NotModified = true
-		return res, nil
+		return res, &feed, nil
 	}
 
-	// Non-200 HTTP status
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		statusErr := fmt.Sprintf("HTTP %s", resp.Status)
-		f.recordFeedFailure(ctx, &feed, statusErr)
-		err = errors.New(statusErr)
-		res.Error = err
-		return res, err
+		feed.FailureCount++
+		feed.LastError = statusErr
+		feed.LastErrorAt = now
+		feed.LastFetchedAt = now
+		res.Error = errors.New(statusErr)
+		return res, &feed, nil
 	}
 
-	// Parse feed stream using gofeed
 	limitReader := io.LimitReader(resp.Body, MaxFeedBodyBytes)
 	parser := gofeed.NewParser()
 	parsed, parseErr := parser.Parse(limitReader)
 	if parseErr != nil {
-		f.recordFeedFailure(ctx, &feed, fmt.Sprintf("parse error: %v", parseErr))
+		feed.FailureCount++
+		feed.LastError = fmt.Sprintf("parse error: %v", parseErr)
+		feed.LastErrorAt = now
+		feed.LastFetchedAt = now
 		res.Error = parseErr
-		return res, parseErr
+		return res, &feed, nil
 	}
 
-	// Update feed metadata. UpdatedAt is the record's own last-change stamp,
-	// and the shared sync file orders this device's subscription against a
-	// peer's unsubscribe by it, so only a change to what the record publishes
-	// moves it: a refresh that merely revalidates the feed's HTTP headers, or
-	// succeeds with nothing new, is this device's fetch bookkeeping, not a
-	// change to the subscription.
 	before := feed
 	if newETag := getHeader(resp.Header, "ETag"); newETag != "" {
 		feed.ETag = newETag
@@ -324,14 +449,12 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 	if feed.DisplayName() != before.DisplayName() {
 		feed.UpdatedAt = now
 	}
-	_ = f.store.SaveRSSFeedFetchState(ctx, feed)
 
 	res.Title = feed.DisplayName()
 	res.ItemsFetched = len(parsed.Items)
 
 	existing, _ := f.store.ListRSSArticleFingerprints(ctx, feed.ID)
 
-	// Transform parsed items into RSSArticle models
 	articles := make([]RSSArticle, 0, len(parsed.Items))
 	for _, item := range parsed.Items {
 		articleLink := resolveAssetURL(feedBase, item.Link)
@@ -376,19 +499,13 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 		}
 
 		var contentHTML string
-		var blocks []ArticleBlock
 		var isFullText bool
-		// The reader's rendered body is filled from an extraction so an article
-		// opens offline; a feed body needs no second copy beside itself.
 		var renderedHTML, renderedSource, renderBaseURL, templateVersion, extractorVersion string
-		// feedBody is the body the feed itself delivered, kept when extraction
-		// replaces it so the reader can show either version.
 		var feedBody string
 
 		if f.extractFullText && articleLink != "" {
 			extraction, _ := ExtractFullText(ctx, f.client, articleLink, feedContent, snippet)
 			contentHTML = extraction.ContentHTML
-			blocks = extraction.Blocks
 			isFullText = extraction.IsFullText
 			if heroImage == "" && extraction.HeroImage != "" {
 				heroImage = extraction.HeroImage
@@ -405,123 +522,42 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 			if strings.TrimSpace(contentHTML) == "" {
 				contentHTML = "<p>" + html.EscapeString(snippet) + "</p>"
 			}
-			blocks = ParseHTMLBlocks(contentHTML)
 			if heroImage == "" {
-				heroImage = firstBlockImageURL(blocks)
-				if heroImage == "" {
-					heroImage = ExtractHeroImage(contentHTML)
-				}
+				heroImage = ExtractHeroImage(contentHTML)
 			}
 			isFullText = false
 		}
 
 		heroImage = resolveAssetURL(articleBase, heroImage)
-		resolveBlockAssets(blocks, articleBase)
-		// An extracted article keeps the feed's own version beside the full
-		// text; one read from the feed's own text needs no second copy.
 		if isFullText {
 			feedBody = feedContent
 		}
 
 		articles = append(articles, RSSArticle{
-			ID:          artID,
-			FeedID:      feed.ID,
-			Title:       item.Title,
-			Link:        articleLink,
-			GUID:        item.GUID,
-			Author:      author,
-			PublishedAt: publishedAt,
-			Snippet:     snippet,
-			ContentHTML: contentHTML,
-			// The feed's own body, empty when the feed carried none.
+			ID:               artID,
+			FeedID:           feed.ID,
+			Title:            item.Title,
+			Link:             articleLink,
+			GUID:             item.GUID,
+			Author:           author,
+			PublishedAt:      publishedAt,
+			Snippet:          snippet,
+			ContentHTML:      contentHTML,
 			FeedContentHTML:  feedBody,
 			IsFullText:       isFullText,
 			HeroImage:        heroImage,
-			Blocks:           blocks,
 			RenderedHTML:     renderedHTML,
 			RenderedSource:   renderedSource,
 			BaseURL:          renderBaseURL,
 			TemplateVersion:  templateVersion,
 			ExtractorVersion: extractorVersion,
-			Read:             false, // Will not overwrite if already read in DB
-			Starred:          false, // Will not overwrite if already starred in DB
+			Read:             false,
+			Starred:          false,
 			UpdatedAt:        now,
 		})
 	}
 
-	// Persist articles with idempotency preserving read and starred states
-	if err := f.store.SaveRSSArticles(ctx, articles); err != nil {
-		res.Error = err
-		return res, err
-	}
-	res.ItemsSaved = len(articles)
-
-	// Articles whose feed carried no image get one check of their page after
-	// the feed's articles are safely stored.
-	if f.coverFetch && len(articles) > 0 {
-		_, _ = FillRSSCovers(ctx, f.store, feed, RSSCoverOptions{
-			Client:      f.coverClient,
-			MaxPerFeed:  f.coverMaxPerFeed,
-			Concurrency: f.coverConcurrency,
-		})
-	}
-
-	// Clean up old read articles according to retention limits
-	_, _ = f.store.CleanOldRSSArticles(ctx, feed.ID, f.retentionMaxArticles, f.retentionMaxAge, time.Now())
-
-	return res, nil
-}
-
-// FetchAllFeeds fetches all subscribed feeds with bounded concurrency.
-// If force is false, feeds not yet due for refresh are skipped.
-func (f *RSSFetcher) FetchAllFeeds(ctx context.Context, force bool) ([]FetchFeedResult, error) {
-	feeds, err := f.store.ListRSSFeeds(ctx, false)
-	if err != nil {
-		return nil, err
-	}
-
-	now := time.Now()
-	var toFetch []RSSFeed
-	for _, feed := range feeds {
-		if force || f.isDueForFetch(feed, now) {
-			toFetch = append(toFetch, feed)
-		}
-	}
-
-	if len(toFetch) == 0 {
-		return nil, nil
-	}
-
-	results := make([]FetchFeedResult, len(toFetch))
-	sem := make(chan struct{}, f.concurrency)
-	var wg sync.WaitGroup
-
-	for i, feed := range toFetch {
-		wg.Add(1)
-		go func(idx int, target RSSFeed) {
-			defer wg.Done()
-			select {
-			case sem <- struct{}{}:
-			case <-ctx.Done():
-				results[idx] = FetchFeedResult{
-					FeedID:  target.ID,
-					FeedURL: target.FeedURL,
-					Title:   target.DisplayName(),
-					Error:   ctx.Err(),
-				}
-				return
-			}
-			defer func() { <-sem }()
-
-			res, _ := f.FetchFeed(ctx, target)
-			if res != nil {
-				results[idx] = *res
-			}
-		}(i, feed)
-	}
-
-	wg.Wait()
-	return results, nil
+	return res, &feed, articles
 }
 
 func (f *RSSFetcher) isDueForFetch(feed RSSFeed, now time.Time) bool {

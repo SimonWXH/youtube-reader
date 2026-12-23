@@ -433,7 +433,7 @@ func TestRSSReaderShowsSummaryAndTranslatedBody(t *testing.T) {
 		Link:        "https://feeds.example.com/reader",
 		Author:      "Ada Lovelace",
 		PublishedAt: "2026-11-30T09:00:00Z",
-		ContentHTML: "<p>Most apps do not fail because they are broken.</p><p>They fail because nobody looks carefully.</p>",
+		ContentHTML: "<p>Most apps do not fail because they are broken.</p><p>They fail because nobody looks carefully.</p><p>" + longSummaryEnglishBody() + "</p>",
 		Snippet:     "Most apps do not fail because they are broken.",
 		IsFullText:  true,
 		Blocks: []core.ArticleBlock{
@@ -666,7 +666,7 @@ func TestRSSReaderSkipsTranslatingSimplifiedChineseArticleAndTitle(t *testing.T)
 		Link:        "https://feeds.example.com/zh",
 		Author:      "作者",
 		PublishedAt: "2026-11-30T09:00:00Z",
-		ContentHTML: "<p>这是一个关于软件开发和阅读的文章，我们会讨论网络应用和视频频道的设计问题。</p><p>本地优先的阅读器让订阅列表和已读状态留在设备上。</p>",
+		ContentHTML: "<p>这是一个关于软件开发和阅读的文章，我们会讨论网络应用和视频频道的设计问题。</p><p>本地优先的阅读器让订阅列表和已读状态留在设备上。</p><p>" + longSummaryBody() + "</p>",
 		Snippet:     "这是一个关于软件开发和阅读的文章。",
 		IsFullText:  true,
 		Blocks: []core.ArticleBlock{
@@ -718,7 +718,7 @@ func TestRSSReaderSummaryAndTranslationFontSizesFollowSettings(t *testing.T) {
 		Title:       "Polish Your Product",
 		Link:        "https://feeds.example.com/font",
 		PublishedAt: "2026-11-30T09:00:00Z",
-		ContentHTML: "<p>Most apps do not fail because they are broken.</p>",
+		ContentHTML: "<p>Most apps do not fail because they are broken.</p><p>" + longSummaryEnglishBody() + "</p>",
 		IsFullText:  true,
 		Blocks: []core.ArticleBlock{
 			{Type: core.BlockParagraph, Text: "Most apps do not fail because they are broken."},

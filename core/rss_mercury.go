@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/andybalholm/cascadia"
@@ -174,20 +175,26 @@ func extractBestNode(root *xhtml.Node, options mercuryExtractionOptions) (*xhtml
 // blacklist, unless the same string also matches the whitelist. Anchor elements
 // are left alone: a link's own class often matches ("share", "related").
 func stripUnlikelyCandidates(root *xhtml.Node) {
-	for _, node := range descendantsOf(root) {
-		if node.Type != xhtml.ElementNode || node.Data == "a" {
-			continue
+	var walk func(*xhtml.Node)
+	walk = func(current *xhtml.Node) {
+		for child := current.FirstChild; child != nil; {
+			next := child.NextSibling
+			if child.Type == xhtml.ElementNode && child.Data != "a" {
+				signature := attrOf(child, "class") + " " + attrOf(child, "id")
+				if strings.TrimSpace(signature) != "" &&
+					!mercuryCandidateWhitelist.MatchString(signature) &&
+					mercuryCandidateBlacklist.MatchString(signature) {
+					detachNode(child)
+					child = next
+					continue
+				}
+			}
+			walk(child)
+			child = next
 		}
-		signature := attrOf(node, "class") + " " + attrOf(node, "id")
-		if strings.TrimSpace(signature) == "" {
-			continue
-		}
-		if mercuryCandidateWhitelist.MatchString(signature) {
-			continue
-		}
-		if mercuryCandidateBlacklist.MatchString(signature) {
-			detachNode(node)
-		}
+	}
+	if root != nil {
+		walk(root)
 	}
 }
 
@@ -196,14 +203,11 @@ func stripUnlikelyCandidates(root *xhtml.Node) {
 // child is scored as a paragraph.
 func convertShallowDivsToParagraphs(root *xhtml.Node) {
 	brsToParagraphs(root)
-	for _, node := range descendantsOf(root) {
-		if node.Type != xhtml.ElementNode || node.Data != "div" {
-			continue
-		}
-		if !divHasBlockChild(node) {
+	walkDescendants(root, func(node *xhtml.Node) {
+		if node.Type == xhtml.ElementNode && node.Data == "div" && !divHasBlockChild(node) {
 			renameElement(node, "p")
 		}
-	}
+	})
 }
 
 // divHasBlockChild reports whether a div is a layout container rather than a
@@ -211,7 +215,10 @@ func convertShallowDivsToParagraphs(root *xhtml.Node) {
 // a layout div around them became a <p> holding block elements; that produces
 // invalid HTML and merges the whole page into one paragraph block here.
 func divHasBlockChild(node *xhtml.Node) bool {
-	for _, child := range elementChildren(node) {
+	for child := node.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type != xhtml.ElementNode {
+			continue
+		}
 		if mercuryBlockLevelTags[child.Data] || child.Data == "a" || child.Data == "img" {
 			return true
 		}
@@ -316,12 +323,12 @@ func (s *mercuryScorer) scoreContent(root *xhtml.Node) {
 }
 
 func (s *mercuryScorer) scoreParagraphs(root *xhtml.Node) {
-	for _, node := range descendantsOf(root) {
+	walkDescendants(root, func(node *xhtml.Node) {
 		if node.Type != xhtml.ElementNode || (node.Data != "p" && node.Data != "pre") {
-			continue
+			return
 		}
 		if _, seen := s.scores[node]; seen {
-			continue
+			return
 		}
 		s.scores[node] = s.initScore(node)
 		raw := mercuryScoreParagraph(node)
@@ -330,7 +337,7 @@ func (s *mercuryScorer) scoreParagraphs(root *xhtml.Node) {
 		if grandparent := parentElement(parent); grandparent != nil {
 			s.addScore(grandparent, raw/2)
 		}
-	}
+	})
 }
 
 // mercuryTopCandidate picks the highest scoring element, ignoring tags that can
@@ -338,25 +345,29 @@ func (s *mercuryScorer) scoreParagraphs(root *xhtml.Node) {
 func mercuryTopCandidate(root *xhtml.Node, scores map[*xhtml.Node]float64) *xhtml.Node {
 	var candidate *xhtml.Node
 	topScore := 0.0
-	for _, node := range descendantsOf(root) {
+	walkDescendants(root, func(node *xhtml.Node) {
 		if node.Type != xhtml.ElementNode || mercuryNonTopCandidateTags[node.Data] {
-			continue
+			return
 		}
 		score, ok := scores[node]
 		if !ok || score <= topScore {
-			continue
+			return
 		}
 		topScore = score
 		candidate = node
-	}
+	})
 	if candidate == nil {
 		if body := mercuryFirstElement(root, "body"); body != nil {
 			return body
 		}
-		for _, node := range descendantsOf(root) {
-			if node.Type == xhtml.ElementNode {
-				return node
+		var first *xhtml.Node
+		walkDescendants(root, func(node *xhtml.Node) {
+			if first == nil && node.Type == xhtml.ElementNode {
+				first = node
 			}
+		})
+		if first != nil {
+			return first
 		}
 		if root.Type == xhtml.ElementNode {
 			return root
@@ -588,19 +599,20 @@ func cleanMercuryImages(candidate *xhtml.Node) {
 // <base href> or the page itself. Fragments stay fragments and already-schemed
 // values are left alone, so xml:base-style relative text is not rewritten twice.
 func makeMercuryLinksAbsolute(candidate *xhtml.Node, base *url.URL) {
-	for _, node := range selfAndDescendants(candidate) {
+	walkSelfAndDescendants(candidate, func(node *xhtml.Node) {
 		if node.Type != xhtml.ElementNode {
-			continue
+			return
 		}
-		for _, key := range []string{"href", "src"} {
-			if value := attrOf(node, key); value != "" {
-				setAttrOf(node, key, absolutizeMercuryURL(base, value))
-			}
+		if value := attrOf(node, "href"); value != "" {
+			setAttrOf(node, "href", absolutizeMercuryURL(base, value))
+		}
+		if value := attrOf(node, "src"); value != "" {
+			setAttrOf(node, "src", absolutizeMercuryURL(base, value))
 		}
 		if value := attrOf(node, "srcset"); value != "" {
 			setAttrOf(node, "srcset", absolutizeMercurySrcset(base, value))
 		}
-	}
+	})
 }
 
 // markMercuryKeep tags embeds worth keeping with Mercury's keep class: the video
@@ -627,15 +639,15 @@ func markMercuryKeep(candidate *xhtml.Node, pageURL string) {
 // stripMercuryJunkTags removes tags that never carry article text, unless an
 // embed was marked keep.
 func stripMercuryJunkTags(candidate *xhtml.Node) {
-	for _, node := range selfAndDescendants(candidate) {
+	walkSelfAndDescendants(candidate, func(node *xhtml.Node) {
 		if node.Type != xhtml.ElementNode || !mercuryStrippedTags[node.Data] {
-			continue
+			return
 		}
 		if hasClass(node, mercuryKeepClass) {
-			continue
+			return
 		}
 		detachNode(node)
-	}
+	})
 }
 
 // normalizeMercuryHOnes removes H1s, or turns them into H2s when the page uses
@@ -658,22 +670,22 @@ func normalizeMercuryHOnes(candidate *xhtml.Node) {
 // paragraph is looked for among the candidate's descendants.
 func cleanMercuryHeaders(candidate *xhtml.Node, title string) {
 	seenParagraph := false
-	for _, node := range selfAndDescendants(candidate) {
+	walkSelfAndDescendants(candidate, func(node *xhtml.Node) {
 		if node.Type != xhtml.ElementNode {
-			continue
+			return
 		}
 		if node.Data == "p" {
 			seenParagraph = true
-			continue
+			return
 		}
 		if !mercuryHeaderTags[node.Data] {
-			continue
+			return
 		}
 		matchesTitle := title != "" && textOf(node) == title
 		if !seenParagraph || matchesTitle || mercuryNodeWeight(node) < 0 {
 			detachNode(node)
 		}
-	}
+	})
 }
 
 // cleanMercuryConditionally removes containers that are navigation, sharing or
@@ -681,18 +693,18 @@ func cleanMercuryHeaders(candidate *xhtml.Node, title string) {
 // upstream signal sets. Lists and tables are judged per node and never removed
 // wholesale (report section 9).
 func cleanMercuryConditionally(candidate *xhtml.Node, scores map[*xhtml.Node]float64) {
-	for _, node := range selfAndDescendants(candidate) {
+	walkSelfAndDescendants(candidate, func(node *xhtml.Node) {
 		if node.Type != xhtml.ElementNode || !mercuryConditionallyCleanTags[node.Data] {
-			continue
+			return
 		}
 		if !isAttachedTo(node, candidate) {
-			continue
+			return
 		}
 		if hasClass(node, mercuryKeepClass) {
-			continue
+			return
 		}
 		if containsKeptNode(node) {
-			continue
+			return
 		}
 		weight := mercuryNodeWeight(node) + mercuryScoreNode(node)
 		if stored, ok := scores[node]; ok && stored != 0 {
@@ -700,19 +712,20 @@ func cleanMercuryConditionally(candidate *xhtml.Node, scores map[*xhtml.Node]flo
 		}
 		if weight < 0 {
 			detachNode(node)
-			continue
+			return
 		}
 		removeMercuryUnlessContent(node, weight)
-	}
+	})
 }
 
 func containsKeptNode(node *xhtml.Node) bool {
-	for _, descendant := range descendantsOf(node) {
-		if descendant.Type == xhtml.ElementNode && hasClass(descendant, mercuryKeepClass) {
-			return true
+	found := false
+	walkDescendants(node, func(descendant *xhtml.Node) {
+		if !found && descendant.Type == xhtml.ElementNode && hasClass(descendant, mercuryKeepClass) {
+			found = true
 		}
-	}
-	return false
+	})
+	return found
 }
 
 func removeMercuryUnlessContent(node *xhtml.Node, weight float64) {
@@ -724,9 +737,9 @@ func removeMercuryUnlessContent(node *xhtml.Node, weight float64) {
 		return
 	}
 	paragraphs, inputs, images, scripts := 0, 0, 0, 0
-	for _, descendant := range descendantsOf(node) {
+	walkDescendants(node, func(descendant *xhtml.Node) {
 		if descendant.Type != xhtml.ElementNode {
-			continue
+			return
 		}
 		switch descendant.Data {
 		case "p":
@@ -738,7 +751,7 @@ func removeMercuryUnlessContent(node *xhtml.Node, weight float64) {
 		case "script":
 			scripts++
 		}
-	}
+	})
 	if float64(inputs) > float64(paragraphs)/3 {
 		detachNode(node)
 		return
@@ -772,12 +785,11 @@ func removeMercuryUnlessContent(node *xhtml.Node, weight float64) {
 func removeMercuryEmptyParagraphs(candidate *xhtml.Node) {
 	for _, paragraph := range mercuryElementDescendants(candidate, "p") {
 		hasMedia := false
-		for _, descendant := range descendantsOf(paragraph) {
-			if descendant.Type == xhtml.ElementNode && (descendant.Data == "img" || descendant.Data == "iframe") {
+		walkDescendants(paragraph, func(descendant *xhtml.Node) {
+			if !hasMedia && descendant.Type == xhtml.ElementNode && (descendant.Data == "img" || descendant.Data == "iframe") {
 				hasMedia = true
-				break
 			}
-		}
+		})
 		if !hasMedia && textOf(paragraph) == "" {
 			detachNode(paragraph)
 		}
@@ -787,9 +799,9 @@ func removeMercuryEmptyParagraphs(candidate *xhtml.Node) {
 // cleanMercuryAttributes keeps only the attributes the reader view can use and
 // drops author styling.
 func cleanMercuryAttributes(candidate *xhtml.Node) {
-	for _, node := range selfAndDescendants(candidate) {
+	walkSelfAndDescendants(candidate, func(node *xhtml.Node) {
 		if node.Type != xhtml.ElementNode {
-			continue
+			return
 		}
 		keptAttributes := node.Attr[:0]
 		for _, attribute := range node.Attr {
@@ -813,7 +825,7 @@ func cleanMercuryAttributes(candidate *xhtml.Node) {
 				setAttrOf(node, "class", strings.Join(remaining, " "))
 			}
 		}
-	}
+	})
 }
 
 // ---------------------------------------------------------------------------
@@ -958,11 +970,14 @@ func mercuryTruncateRunes(text string, limit int) string {
 	if limit <= 0 {
 		return ""
 	}
-	runes := []rune(text)
-	if len(runes) <= limit {
-		return text
+	count := 0
+	for i := range text {
+		if count == limit {
+			return text[:i]
+		}
+		count++
 	}
-	return string(runes[:limit])
+	return text
 }
 
 func mercuryDirection(document *xhtml.Node, text string) string {
@@ -1588,19 +1603,43 @@ func nextElement(node *xhtml.Node) *xhtml.Node {
 	return nil
 }
 
-func descendantsOf(node *xhtml.Node) []*xhtml.Node {
-	var nodes []*xhtml.Node
+func walkDescendants(node *xhtml.Node, fn func(*xhtml.Node)) {
+	if node == nil {
+		return
+	}
 	var walk func(*xhtml.Node)
 	walk = func(current *xhtml.Node) {
 		for child := current.FirstChild; child != nil; child = child.NextSibling {
-			nodes = append(nodes, child)
+			fn(child)
 			walk(child)
 		}
 	}
-	if node != nil {
-		walk(node)
-	}
+	walk(node)
+}
+
+func descendantsOf(node *xhtml.Node) []*xhtml.Node {
+	var nodes []*xhtml.Node
+	walkDescendants(node, func(child *xhtml.Node) {
+		nodes = append(nodes, child)
+	})
 	return nodes
+}
+
+func walkSelfAndDescendants(node *xhtml.Node, fn func(*xhtml.Node)) {
+	if node == nil {
+		return
+	}
+	fn(node)
+	var walk func(*xhtml.Node)
+	walk = func(current *xhtml.Node) {
+		for child := current.FirstChild; child != nil; {
+			next := child.NextSibling
+			fn(child)
+			walk(child)
+			child = next
+		}
+	}
+	walk(node)
 }
 
 func selfAndDescendants(node *xhtml.Node) []*xhtml.Node {
@@ -1634,24 +1673,84 @@ func textOf(node *xhtml.Node) string {
 		return ""
 	}
 	var builder strings.Builder
+	pendingSpace := false
+	hasText := false
+	writeChunk := func(s string) {
+		start := -1
+		for i := 0; i < len(s); {
+			b := s[i]
+			if b < utf8.RuneSelf {
+				if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f' || b == '\v' {
+					if start >= 0 {
+						if pendingSpace {
+							builder.WriteByte(' ')
+							pendingSpace = false
+						}
+						builder.WriteString(s[start:i])
+						hasText = true
+						start = -1
+					}
+					if hasText {
+						pendingSpace = true
+					}
+					i++
+					continue
+				}
+				if start < 0 {
+					start = i
+				}
+				i++
+				continue
+			}
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if unicode.IsSpace(r) {
+				if start >= 0 {
+					if pendingSpace {
+						builder.WriteByte(' ')
+						pendingSpace = false
+					}
+					builder.WriteString(s[start:i])
+					hasText = true
+					start = -1
+				}
+				if hasText {
+					pendingSpace = true
+				}
+				i += size
+				continue
+			}
+			if start < 0 {
+				start = i
+			}
+			i += size
+		}
+		if start >= 0 {
+			if pendingSpace {
+				builder.WriteByte(' ')
+				pendingSpace = false
+			}
+			builder.WriteString(s[start:])
+			hasText = true
+		}
+	}
 	var walk func(*xhtml.Node)
 	walk = func(current *xhtml.Node) {
 		switch current.Type {
 		case xhtml.TextNode:
-			builder.WriteString(current.Data)
+			writeChunk(current.Data)
 		case xhtml.ElementNode:
 			if current.Data == "script" || current.Data == "style" || current.Data == "noscript" {
 				return
 			}
 			block := mercuryBlockLevelTags[current.Data]
-			if block {
-				builder.WriteString(" ")
+			if block && hasText {
+				pendingSpace = true
 			}
 			for child := current.FirstChild; child != nil; child = child.NextSibling {
 				walk(child)
 			}
-			if block {
-				builder.WriteString(" ")
+			if block && hasText {
+				pendingSpace = true
 			}
 		default:
 			for child := current.FirstChild; child != nil; child = child.NextSibling {
@@ -1660,7 +1759,7 @@ func textOf(node *xhtml.Node) string {
 		}
 	}
 	walk(node)
-	return normalizeSpaces(builder.String())
+	return builder.String()
 }
 
 func renderNodeHTML(node *xhtml.Node) string {
@@ -1688,22 +1787,40 @@ func firstNonEmpty(values ...string) string {
 }
 
 func mercuryElementDescendants(root *xhtml.Node, name string) []*xhtml.Node {
+	if root == nil {
+		return nil
+	}
 	var matches []*xhtml.Node
-	for _, node := range descendantsOf(root) {
-		if node.Type == xhtml.ElementNode && node.Data == name {
-			matches = append(matches, node)
+	var walk func(*xhtml.Node)
+	walk = func(current *xhtml.Node) {
+		for child := current.FirstChild; child != nil; child = child.NextSibling {
+			if child.Type == xhtml.ElementNode && child.Data == name {
+				matches = append(matches, child)
+			}
+			walk(child)
 		}
 	}
+	walk(root)
 	return matches
 }
 
 func mercuryFirstElement(root *xhtml.Node, name string) *xhtml.Node {
-	for _, node := range descendantsOf(root) {
-		if node.Type == xhtml.ElementNode && node.Data == name {
-			return node
-		}
+	if root == nil {
+		return nil
 	}
-	return nil
+	var walk func(*xhtml.Node) *xhtml.Node
+	walk = func(current *xhtml.Node) *xhtml.Node {
+		for child := current.FirstChild; child != nil; child = child.NextSibling {
+			if child.Type == xhtml.ElementNode && child.Data == name {
+				return child
+			}
+			if found := walk(child); found != nil {
+				return found
+			}
+		}
+		return nil
+	}
+	return walk(root)
 }
 
 func compileSelector(selector string) cascadia.Selector {
@@ -1721,11 +1838,11 @@ func mercuryFindAll(root *xhtml.Node, selector string) []*xhtml.Node {
 		return nil
 	}
 	var matches []*xhtml.Node
-	for _, node := range descendantsOf(root) {
+	walkDescendants(root, func(node *xhtml.Node) {
 		if node.Type == xhtml.ElementNode && matcher.Match(node) {
 			matches = append(matches, node)
 		}
-	}
+	})
 	return matches
 }
 
