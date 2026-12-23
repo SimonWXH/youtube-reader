@@ -76,7 +76,11 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 					w.wereadEmptyState(c, t, zh)
 					return
 				}
-				switch wereadTabKey(w.app.WereadTab) {
+				tab := wereadTabKey(w.app.WereadTab)
+				if tab == "today" || tab == "stats" {
+					w.wereadAnnualHeatmap(c, t, zh, inner)
+				}
+				switch tab {
 				case "today":
 					w.wereadTodayView(c, t, zh, inner)
 				case "review":
@@ -532,6 +536,140 @@ func wereadTopHighlight(w *Window, offset int) (core.WereadNote, bool) {
 }
 
 // --- Today ---
+
+// wereadHeatmapColors returns the 5-step intensity ramp (0 = no reading, 4 = >1h)
+// derived from the workspace brand color so both light and dark themes stay legible.
+func wereadHeatmapColors(t mui.Tokens) [5]ui.Color {
+	return [5]ui.Color{
+		t.SurfaceAlt,
+		t.SurfaceAlt.Mix(t.WorkspaceWeChat, 0.28),
+		t.SurfaceAlt.Mix(t.WorkspaceWeChat, 0.50),
+		t.SurfaceAlt.Mix(t.WorkspaceWeChat, 0.74),
+		t.WorkspaceWeChat,
+	}
+}
+
+func wereadHeatmapLevel(seconds int64) int {
+	switch {
+	case seconds <= 0:
+		return 0
+	case seconds <= 900:
+		return 1
+	case seconds <= 1800:
+		return 2
+	case seconds <= 3600:
+		return 3
+	default:
+		return 4
+	}
+}
+
+// wereadAnnualHeatmap renders a Pulse-style 53-week x 7-day reading status
+// heatmap near the top of the WeRead workspace using local WereadReadDays data.
+func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner float32) {
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	// Align the 53-column window to Sunday so every row is a consistent weekday.
+	start := today.AddDate(0, 0, -52*7-int(today.Weekday()))
+
+	byDay := make(map[int]int64, len(w.app.WereadReadDays))
+	for _, d := range w.app.WereadReadDays {
+		if d.Seconds > 0 {
+			byDay[d.Day] += d.Seconds
+		}
+	}
+
+	var activeDays int
+	var totalSeconds int64
+	const weeks = 53
+	const daysPerWeek = 7
+	levels := make([]int, weeks*daysPerWeek)
+	for wk := 0; wk < weeks; wk++ {
+		for dw := 0; dw < daysPerWeek; dw++ {
+			dt := start.AddDate(0, 0, wk*7+dw)
+			if dt.After(today) {
+				levels[wk*daysPerWeek+dw] = -1
+				continue
+			}
+			sec := byDay[wereadDayFromTime(dt)]
+			if sec > 0 {
+				activeDays++
+				totalSeconds += sec
+			}
+			levels[wk*daysPerWeek+dw] = wereadHeatmapLevel(sec)
+		}
+	}
+
+	title := "Annual Reading Activity"
+	lessLabel, moreLabel := "Less", "More"
+	summary := fmt.Sprintf("%d active days · %.1f h", activeDays, float64(totalSeconds)/3600)
+	emptyHint := "No reading activity in the past year yet. Days light up after syncing."
+	loadingHint := "Syncing annual reading data…"
+	if zh {
+		title = "全年阅读热力图"
+		lessLabel, moreLabel = "少", "多"
+		summary = fmt.Sprintf("阅读 %d 天 · %.1f 小时", activeDays, float64(totalSeconds)/3600)
+		emptyHint = "近一年暂无阅读记录，同步后会在这里按日点亮。"
+		loadingHint = "正在同步年度阅读数据…"
+	}
+
+	ramp := wereadHeatmapColors(t)
+	cardPad := mui.Space(3)
+	availW := max(inner-cardPad*2, 220)
+	const gap float32 = 2
+	cell := (availW - float32(weeks-1)*gap) / float32(weeks)
+	if cell > 13 {
+		cell = 13
+	}
+	if cell < 5 {
+		cell = 5
+	}
+	gridW := float32(weeks)*cell + float32(weeks-1)*gap
+	gridH := float32(daysPerWeek)*cell + float32(daysPerWeek-1)*gap
+
+	card := ui.Column(c.Key("weread-annual-heatmap")).FillWidth().
+		Padding(cardPad, cardPad).Gap(mui.Space(2)).
+		Radius(mui.RadiusCard).Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
+		Role(ui.RoleGroup).Label(title)
+	card.Children(func() {
+		ui.Row(c.Key("weread-heatmap-header")).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+			mui.Control.Apply(ui.Text(c, title)).FontSize(12.5).FontWeight(600).TextColor(t.Text).SingleLine()
+			mui.Metadata.Apply(ui.Text(c, summary)).FontSize(11).TextColor(t.Muted).SingleLine().Grow(1)
+			ui.Row(c.Key("weread-heatmap-legend")).AlignItems(ui.Center).Gap(3).Shrink(0).Children(func() {
+				mui.Metadata.Apply(ui.Text(c, lessLabel)).FontSize(10.5).TextColor(t.Muted).SingleLine()
+				for i, col := range ramp {
+					ui.Box(c.Key(fmt.Sprintf("weread-heatmap-leg-%d", i))).Width(9).Height(9).Radius(2).Background(col)
+				}
+				mui.Metadata.Apply(ui.Text(c, moreLabel)).FontSize(10.5).TextColor(t.Muted).SingleLine()
+			})
+		})
+
+		grid := ui.Box(c.Key("weread-heatmap-grid")).Width(gridW).Height(gridH)
+		grid.Draw(func(p *ui.Painter, box ui.Rect) {
+			for wk := 0; wk < weeks; wk++ {
+				for dw := 0; dw < daysPerWeek; dw++ {
+					lv := levels[wk*daysPerWeek+dw]
+					if lv < 0 {
+						continue
+					}
+					r := ui.Rect{
+						X: box.X + float32(wk)*(cell+gap),
+						Y: box.Y + float32(dw)*(cell+gap),
+						W: cell,
+						H: cell,
+					}
+					p.Fill(r, ramp[lv], 2)
+				}
+			}
+		})
+
+		if w.app.WereadSyncing && activeDays == 0 {
+			mui.Metadata.Apply(ui.Text(c, loadingHint)).FontSize(11).TextColor(t.Muted).SingleLine()
+		} else if activeDays == 0 {
+			mui.Metadata.Apply(ui.Text(c, emptyHint)).FontSize(11).TextColor(t.Muted).SingleLine()
+		}
+	})
+}
 
 func (w *Window) wereadTodayView(c *ui.Context, t mui.Tokens, zh bool, inner float32) {
 	now := time.Now()

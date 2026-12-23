@@ -73,6 +73,7 @@ type Tokens struct {
 	Accent     ui.Color // Accent is the only highlight: primary fill, selection, links, the unwatched dot.
 	AccentText ui.Color // AccentText sits on an Accent fill.
 	AccentSoft ui.Color // AccentSoft is the selected-row and segmented-control fill.
+	PillActive ui.Color // PillActive is the elevated rounded pill fill for selected sidebar rows.
 	Danger     ui.Color // Danger is destructive actions and failure copy, always with an icon or words.
 	Warning    ui.Color // Warning is quota-paused and offline notices.
 	Success    ui.Color // Success is the up-to-date mark.
@@ -119,6 +120,7 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 			Accent:      ui.Hex("#7fb1e8"),
 			AccentText:  ui.Hex("#101820"),
 			AccentSoft:  ui.Hex("#26384c"),
+			PillActive:  ui.Hex("#2e3137"),
 			Danger:      ui.Hex("#e78a8a"),
 			Warning:     ui.Hex("#d4ab6a"),
 			Success:     ui.Hex("#8dc7a9"),
@@ -148,6 +150,7 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 		Accent:      ui.Hex("#2f6699"),
 		AccentText:  ui.Hex("#ffffff"),
 		AccentSoft:  ui.Hex("#e7f0f8"),
+		PillActive:  ui.Hex("#ffffff"),
 		Danger:      ui.Hex("#a94b4b"),
 		Warning:     ui.Hex("#8a6224"),
 		Success:     ui.Hex("#397a5b"),

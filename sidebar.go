@@ -73,6 +73,107 @@ func (w *Window) sidebar(c *ui.Context, t mui.Tokens) {
 		default:
 			w.videosSidebar(c, t, sidebar)
 		}
+		w.sidebarStatusFooter(c, t)
+	})
+}
+
+func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
+	zh := localeIsChinese(c.Locale())
+	ws := w.activeWorkspaceName()
+
+	readyText := "Local library ready"
+	if zh {
+		readyText = "本地库就绪"
+	}
+	subText := ""
+	countText := ""
+	switch ws {
+	case WorkspaceRSS:
+		count := len(w.app.RSSArticles)
+		countText = fmt.Sprintf("%d", count)
+		subText = fmt.Sprintf("%d feeds", len(w.app.RSSFeeds))
+		if zh {
+			subText = fmt.Sprintf("%d 个订阅源", len(w.app.RSSFeeds))
+		}
+	case WorkspaceReadLater:
+		count := len(w.app.ReadLaterItems)
+		countText = fmt.Sprintf("%d", count)
+		subText = "Offline reading"
+		if zh {
+			subText = "离线阅读"
+		}
+	default:
+		counts := w.sidebarCounts()
+		countText = fmt.Sprintf("%d", counts.total)
+		subText = fmt.Sprintf("%d channels", len(w.app.Channels))
+		if zh {
+			subText = fmt.Sprintf("%d 个频道", len(w.app.Channels))
+		}
+	}
+
+	settingsLabel, addLabel, refreshLabel := "Settings", "Add", "Refresh"
+	if zh {
+		settingsLabel, addLabel, refreshLabel = "设置", "新增", "刷新"
+	}
+
+	footer := ui.Column(c.Key("sidebar-status-footer")).FillWidth().Shrink(0).
+		Padding(mui.Space(1.5), mui.Space(2.5), mui.Space(2)).Gap(mui.Space(1.5)).
+		Role(ui.RoleGroup).Label("Sidebar status")
+	footer.Draw(func(p *ui.Painter, box ui.Rect) {
+		p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
+	})
+	footer.Children(func() {
+		card := ui.Row(c.Key("sidebar-status-card")).FillWidth().
+			Padding(mui.Space(2), mui.Space(2.5)).Gap(mui.Space(2)).
+			Radius(mui.SidebarPillRadius).Background(t.Surface).
+			Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center)
+		card.Children(func() {
+			ui.Column(c.Key("sidebar-status-meta")).Grow(1).MinWidth(0).Gap(1).Children(func() {
+				ui.Row(c.Key("sidebar-status-title-row")).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Width(6).Height(6).Radius(3).Background(t.Success).Shrink(0)
+					mui.Control.Apply(ui.Text(c, readyText)).FontSize(11.5).FontWeight(500).TextColor(t.Text).SingleLine()
+				})
+				mui.Metadata.Apply(ui.Text(c, subText)).FontSize(10.5).TextColor(t.Muted).SingleLine()
+			})
+			pill := ui.Row(c.Key("sidebar-status-count")).
+				Padding(2, mui.Space(1.75)).Radius(999).Background(t.AccentSoft).
+				AlignItems(ui.Center).Shrink(0)
+			pill.Children(func() {
+				mui.Metadata.Apply(ui.Text(c, countText)).FontSize(10.5).FontWeight(500).TextColor(t.Accent).SingleLine()
+			})
+		})
+
+		links := ui.Row(c.Key("sidebar-footer-links")).FillWidth().Gap(mui.Space(1))
+		links.Children(func() {
+			makeLink := func(key, label string, onClick func()) {
+				btn := ui.ButtonBase(c.Key(key)).Grow(1).Height(26).Radius(mui.RadiusControl).
+					TextColor(t.Muted).Cursor(ui.CursorPointer).Transition(mui.Fade).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Label(label)
+				btn.Children(func() {
+					mui.Control.Apply(ui.Text(c, label)).FontSize(11.5).SingleLine()
+				})
+				btn.Draw(func(p *ui.Painter, box ui.Rect) {
+					if btn.Hovered() {
+						p.Fill(box, t.SurfaceAlt, mui.RadiusControl)
+					}
+				})
+				if btn.Clicked() {
+					onClick()
+				}
+			}
+			makeLink("sidebar-footer-settings", settingsLabel, func() { w.openSettingsWindow() })
+			makeLink("sidebar-footer-add", "+ "+addLabel, func() {
+				switch ws {
+				case WorkspaceRSS:
+					w.openAddRSSDialog()
+				case WorkspaceReadLater:
+					w.openAddLinkDialog()
+				default:
+					w.openAddDialog()
+				}
+			})
+			makeLink("sidebar-footer-refresh", "↻ "+refreshLabel, func() { w.refreshActiveWorkspace() })
+		})
 	})
 }
 
@@ -715,12 +816,13 @@ func (w *Window) moveGroup(id string, to int) bool {
 	return true
 }
 
-// sectionHeader titles a section of the sidebar. Its 13 pt Semibold Muted
-// label is the token pair that clears the 4.5:1 floor on the sidebar
-// surface in both appearances.
+// sectionHeader titles a section of the sidebar in micro-uppercase styling.
+// Its Muted label clears the 4.5:1 floor on the sidebar surface in both
+// appearances.
 func sectionHeader(c *ui.Context, t mui.Tokens, title string) {
-	header := mui.SectionHeader.Apply(ui.Text(c, title)).TextColor(t.Muted).SingleLine()
-	header.Role(ui.RoleHeading).Level(2).Padding(mui.Space(3), mui.Space(2), mui.Space(1))
+	header := mui.SectionHeader.Apply(ui.Text(c, title)).
+		FontSize(10.5).TextColor(t.Muted).SingleLine()
+	header.Role(ui.RoleHeading).Level(2).Label(title).Padding(mui.Space(3), mui.Space(2.5), mui.Space(1))
 }
 
 // sidebarCounts is the trailing count of every sidebar row: videos per
