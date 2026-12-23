@@ -11,13 +11,15 @@ import (
 )
 
 func TestRefreshYoutubeUsesSameFetchPipeline(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	published := now.Add(-2 * time.Hour).Format(time.RFC3339)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case strings.Contains(r.URL.Path, "channels"):
 			w.Write([]byte(`{"items":[{"id":"ch-1","snippet":{"title":"Channel","thumbnails":{"default":{"url":"http://avatar"}}},"contentDetails":{"relatedPlaylists":{"uploads":"uploads-1"}}}]}`))
 		case strings.Contains(r.URL.Path, "playlistItems"):
-			w.Write([]byte(`{"items":[{"contentDetails":{"videoId":"v1"},"snippet":{"title":"Video","description":"","thumbnails":{"default":{"url":"http://thumb"}},"publishedAt":"2026-11-20T10:00:00Z"}}]}`))
+			w.Write([]byte(`{"items":[{"contentDetails":{"videoId":"v1"},"snippet":{"title":"Video","description":"","thumbnails":{"default":{"url":"http://thumb"}},"publishedAt":"` + published + `"}}]}`))
 		case strings.Contains(r.URL.Path, "videos"):
 			w.Write([]byte(`{"items":[{"id":"v1","contentDetails":{"duration":"PT10M0S"},"snippet":{"title":"Video"}}]}`))
 		default:
@@ -33,7 +35,7 @@ func TestRefreshYoutubeUsesSameFetchPipeline(t *testing.T) {
 		Favorites:     map[string]FavoriteRecord{},
 	}
 	settings := Settings{APIKey: "key", NotificationIDs: []string{"ch-1"}, RefreshMinutes: 60}
-	result := RefreshYoutube(context.Background(), client, settings, state, nil, nil, 0, true, time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC))
+	result := RefreshYoutube(context.Background(), client, settings, state, nil, nil, 0, true, now)
 	if !result.Changed || len(result.Videos) != 1 || len(result.Notified) != 1 {
 		b, _ := json.Marshal(result)
 		t.Fatalf("result=%s", b)
