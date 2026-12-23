@@ -338,7 +338,7 @@ func (m *cache) bring(e *entry, targetSide int) {
 	e.loading = false
 	now := m.now()
 	switch {
-	case gone || e.preload:
+	case gone || e.preload || m.entries[e.url] != e:
 		if m.entries[e.url] == e && e.src == nil {
 			delete(m.entries, e.url)
 		}
@@ -356,8 +356,17 @@ func (m *cache) bring(e *entry, targetSide int) {
 			m.evictLocked(e)
 		}
 	}
-	waiters := e.waiters
-	e.waiters = nil
+	var waiters []*ui.Context
+	if m.entries[e.url] == e && !gone && !e.preload && err == nil && e.requestedSide > e.side {
+		// A larger MaxSide was requested while this smaller decode was in flight;
+		// re-queue so both UI and non-UI callers receive the upgraded bitmap.
+		waiters = slices.Clone(e.waiters)
+		e.loading = true
+		m.queue = append(m.queue, e)
+	} else {
+		waiters = e.waiters
+		e.waiters = nil
+	}
 	m.running--
 	m.startLocked()
 	m.mu.Unlock()
@@ -402,6 +411,13 @@ func decode(data []byte, side int) (ui.ImageSource, int64, error) {
 	return b, int64(w) * int64(h) * 4, nil
 }
 
+func (m *cache) evictEntryLocked(e *entry) {
+	e.forgotten = true
+	m.held -= e.size
+	e.size = 0
+	delete(m.entries, e.url)
+}
+
 func (m *cache) evictLocked(keep *entry) {
 	if m.held <= m.limit {
 		return
@@ -412,8 +428,7 @@ func (m *cache) evictLocked(keep *entry) {
 			return
 		}
 		if e != keep {
-			m.held -= e.size
-			delete(m.entries, e.url)
+			m.evictEntryLocked(e)
 		}
 	}
 }
@@ -425,8 +440,7 @@ func (m *cache) trimIdle(maxAge time.Duration) int {
 	removed := 0
 	for _, e := range m.heldOldestFirstLocked() {
 		if now.Sub(e.used) >= maxAge {
-			m.held -= e.size
-			delete(m.entries, e.url)
+			m.evictEntryLocked(e)
 			removed++
 		}
 	}
@@ -443,8 +457,7 @@ func (m *cache) shrinkTo(target int64) {
 		if m.held <= target {
 			return
 		}
-		m.held -= e.size
-		delete(m.entries, e.url)
+		m.evictEntryLocked(e)
 	}
 }
 
@@ -467,8 +480,7 @@ func (m *cache) dropMemory() {
 		if m.held <= target {
 			return
 		}
-		m.held -= e.size
-		delete(m.entries, e.url)
+		m.evictEntryLocked(e)
 	}
 }
 

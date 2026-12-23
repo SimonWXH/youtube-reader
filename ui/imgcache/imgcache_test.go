@@ -48,9 +48,6 @@ func TestCacheBudgetAndOffScreenEviction(t *testing.T) {
 	c := newCache(1000, 2)
 	c.dir = t.TempDir()
 	c.now = func() time.Time { return now }
-	c.decodeFn = func(data []byte, side int) (ui.ImageSource, int64, error) {
-		return nil, 400, nil
-	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/png")
 		_, _ = w.Write(makeTestPNG(t, 4, 4))
@@ -58,7 +55,6 @@ func TestCacheBudgetAndOffScreenEviction(t *testing.T) {
 	defer srv.Close()
 	c.client = srv.Client()
 
-	// Use a tiny fake decoder that returns a non-nil Bitmap via ui.DecodeBitmapScaled.
 	pngBytes := makeTestPNG(t, 10, 10)
 	realSrc, err := ui.DecodeBitmapScaled(pngBytes, 10)
 	if err != nil {
@@ -75,10 +71,17 @@ func TestCacheBudgetAndOffScreenEviction(t *testing.T) {
 	c.request(srv.URL+"/2.png", 100, nil)
 	waitFor(t, time.Second, func() bool { return c.stats().Running == 0 && c.stats().HeldBytes == 800 })
 
+	// While 1.png and 2.png are still within the onScreen grace period,
+	// loading 3.png must not evict them even though HeldBytes exceeds limit.
+	c.request(srv.URL+"/3.png", 100, nil)
+	waitFor(t, time.Second, func() bool { return c.stats().Running == 0 && c.stats().Entries == 3 })
+	if got := c.stats().HeldBytes; got != 1200 {
+		t.Fatalf("fresh on-screen images should be protected; HeldBytes = %d, want 1200", got)
+	}
+
 	// Advance past onScreen grace period so 1.png and 2.png become evictable.
 	now = now.Add(onScreen + time.Second)
-	// Load third image (would be 1200 > 1000), evicting oldest (1.png).
-	c.request(srv.URL+"/3.png", 100, nil)
+	c.request(srv.URL+"/4.png", 100, nil)
 	waitFor(t, time.Second, func() bool { return c.stats().Running == 0 && c.stats().HeldBytes <= 1000 })
 
 	st := c.stats()
@@ -90,13 +93,13 @@ func TestCacheBudgetAndOffScreenEviction(t *testing.T) {
 	}
 	c.mu.Lock()
 	_, has1 := c.entries[srv.URL+"/1.png"]
-	_, has3 := c.entries[srv.URL+"/3.png"]
+	_, has4 := c.entries[srv.URL+"/4.png"]
 	c.mu.Unlock()
 	if has1 {
 		t.Fatalf("expected oldest off-screen image 1.png to be evicted")
 	}
-	if !has3 {
-		t.Fatalf("expected newly loaded image 3.png to remain")
+	if !has4 {
+		t.Fatalf("expected newly loaded image 4.png to remain")
 	}
 
 	// TrimIdle drops everything older than maxAge.
@@ -206,5 +209,54 @@ func TestCacheWorkerLimit(t *testing.T) {
 	}
 	if got := peak.Load(); got == 0 {
 		t.Fatalf("expected at least 1 request to run")
+	}
+}
+
+// Intent: verify evicting an entry while an in-place upgrade decode is in
+// flight does not corrupt HeldBytes (YOR-146 phase 2 review finding).
+func TestEvictionDuringInFlightUpgradeDoesNotCorruptHeld(t *testing.T) {
+	pngBytes := makeTestPNG(t, 10, 10)
+	realSrc, err := ui.DecodeBitmapScaled(pngBytes, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgradeStarted := make(chan struct{})
+	releaseUpgrade := make(chan struct{})
+	var calls atomic.Int32
+
+	c := newCache(DefaultMemoryLimit, 2)
+	c.dir = t.TempDir()
+	c.decodeFn = func(data []byte, side int) (ui.ImageSource, int64, error) {
+		if calls.Add(1) == 2 {
+			close(upgradeStarted)
+			<-releaseUpgrade
+		}
+		return realSrc, int64(side), nil
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "max-age=3600")
+		_, _ = w.Write(pngBytes)
+	}))
+	defer srv.Close()
+	c.client = srv.Client()
+
+	u := srv.URL + "/u.png"
+	c.request(u, 100, nil)
+	waitFor(t, time.Second, func() bool { return c.stats().Running == 0 && c.stats().HeldBytes == 100 })
+
+	// Start in-place upgrade from 100 -> 500 and evict while it is running.
+	c.request(u, 500, nil)
+	<-upgradeStarted
+	c.shrinkTo(0)
+	if got := c.stats().HeldBytes; got != 0 {
+		t.Fatalf("HeldBytes after shrinkTo(0) = %d, want 0", got)
+	}
+	close(releaseUpgrade)
+	waitFor(t, time.Second, func() bool { return c.stats().Running == 0 })
+
+	st := c.stats()
+	if st.HeldBytes != 0 || st.Entries != 0 {
+		t.Fatalf("after evicted upgrade completed: HeldBytes=%d Entries=%d, want 0, 0", st.HeldBytes, st.Entries)
 	}
 }
