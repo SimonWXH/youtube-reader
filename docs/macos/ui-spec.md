@@ -20,7 +20,8 @@
 ## 3. 视频工作区
 
 - 侧栏固定 Library 标题与全宽搜索框在滚动列表之上；列表为 All videos、Favorites、OPML 分组及其频道、未分组。搜索只在当前分组内生效；旧的 `ChannelFilter`/`UnreadOnly` 字段仅为兼容读取，不再画控件。
-- 列表底部 34 pt footer 放 28×28 pt 加号按钮，菜单含 New Group 与 Add Subscription…；列表高度让出 footer，不在其下画行。分组可拖动排序、重命名、右键取消订阅（收藏视频永久保留）；频道可在分组间拖动，未分组区域始终可达。
+- 侧栏视觉（YOR-144 批准）：保留 48 pt 窄轨，260 pt 侧栏选中态采用柔和圆角胶囊（`PillActive` 底色、`SidebarPillRadius = 9`、1 pt 细描边，满足 WCAG AA 4.5:1），未选中线性图标用 `Muted`、选中图标用 `Accent`；分组标题为微大写（10.5 pt）；常规行高 32 pt（`SidebarRowHeight = 32`），不启用树形缩进连线。
+- 侧栏底部固定状态摘要卡与快捷入口（`sidebarStatusFooter`）：展示本地库就绪状态、当前工作区计数与 `Settings / Add / Refresh` 快捷操作，随当前工作区分发；48 pt 窄轨底部的快速添加、刷新与设置图标保留不变。分组可拖动排序、重命名、右键取消订阅（收藏视频永久保留）；频道可在分组间拖动，未分组区域始终可达。
 - 中心网格填满中间区，16:9 缩略图、头像、两行标题、未读点、相对时间；默认 5 列，设置里 2–8 列，按窗宽分配列宽并预留滚动条槽。Shorts 默认隐藏。频道页底部有 28 pt 描边的“载入更早视频 (50 条)”按钮，翻页 token 存本地，耗尽后退化为静态说明。
 - **没有过滤条**：搜索框只在侧栏，网格直接接顶栏；旧文档里的 54 pt dock、22 pt 图标、常驻过滤条均不成立。
 - 详情面板仅选中视频时出现，浮在网格之上 12 pt 内边距处，默认 340 pt、280–480 pt 可拖分隔线调整；展开 420 ms 带约 8% jelly 过冲，收起 220 ms，Reduce Motion 瞬时切换。含 Open on YouTube…、Copy link、Favorite/Unfavorite；Escape 或网格外点击关闭并把焦点还给网格。在 YouTube 打开才标记已读。
@@ -43,6 +44,7 @@
 ## 6. 微信读书工作区
 
 - 四标签固定为 **今日 / 回顾 / 书架 / 统计**（`WereadTab = today | review | shelf | stats`），书架含书籍详情、划线、想法、热门划线与本地笔记；统计基于 `/web/book/readinfo` 日数据，给出阅读时长、每日柱状图、Top 3 与分类偏好。
+- 今日与统计标签页偏上方内置 **全年阅读热力图**（`wereadAnnualHeatmap`，模仿 Pulse 53 周 × 7 天网格），直接使用本机 `WereadReadDays` 年度每日阅读数据渲染；5 级色阶由工作区品牌色与 `SurfaceAlt` 混合生成，兼顾浅/深色可读性，含双语摘要与图例、空数据年提示及同步加载态，不引入新依赖。
 - 登录面板三态：二维码扫码（`wereadLoginTab = qr`，内嵌临时 WebView，轮询Cookie）、手动粘贴 Cookie（`manual`）、局域网配对（`pair`）。Cookie 只要 `wr_skey` 与 `wr_vid` 齐全即视为完整，只写本机 SQLite 的 `meta.weread_web_cookie`，不进同步文件、日志或测试夹具。
 - 一次性配对：`core/weread_pair.go` 开临时 HTTP 服务，TTL 120 秒、6 位十进制码，二维码载荷为 `folio-pair://v1?addr=…&id=…&code=…&exp=…`，仅 `/pair/info` 与 `/pair/claim` 两个端点；公钥用 X25519，领取后立即使码失效并清空内存中的 Cookie。旧官方 Skill 网关解析保留为历史兼容路径，不再是默认数据源。
 

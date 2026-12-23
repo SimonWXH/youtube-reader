@@ -932,9 +932,9 @@ func TestRSSSmartFeedRowMetrics(t *testing.T) {
 		label  string
 		height float32
 	}{
-		{"Today", 28},
-		{"All Unread", 28},
-		{"Starred", 28},
+		{"Today", 32},
+		{"All Unread", 32},
+		{"Starred", 32},
 		{"The Daily Feed", 34},
 	} {
 		box, ok := tt.Find(tc.label)

@@ -99,8 +99,8 @@ func TestSidebarRenameRowDropsTheSelectedSurface(t *testing.T) {
 		if got := (SidebarRow{Fold: true}).foldRowSurface(tokens); got != tokens.Sidebar {
 			t.Fatalf("dark=%v: idle row surface = %v, want Sidebar %v", dark, got, tokens.Sidebar)
 		}
-		if got := (SidebarRow{Fold: true, Selected: true}).foldRowSurface(tokens); got != tokens.AccentSoft {
-			t.Fatalf("dark=%v: selected row surface = %v, want AccentSoft %v", dark, got, tokens.AccentSoft)
+		if got := (SidebarRow{Fold: true, Selected: true}).foldRowSurface(tokens); got != tokens.PillActive {
+			t.Fatalf("dark=%v: selected row surface = %v, want PillActive %v", dark, got, tokens.PillActive)
 		}
 		if got := (SidebarRow{Fold: true, Selected: true, Renaming: true}).foldRowSurface(tokens); got != tokens.Sidebar {
 			t.Fatalf("dark=%v: renaming row surface = %v, want Sidebar %v", dark, got, tokens.Sidebar)
@@ -126,8 +126,8 @@ func TestSidebarRenameRowDropsTheSelectedSurface(t *testing.T) {
 // the rows consume, so a later token edit cannot quietly change the row
 // height, the count figures, or the section header.
 func TestSidebarRowMetrics(t *testing.T) {
-	if SidebarRowHeight != 28 {
-		t.Fatalf("SidebarRowHeight = %v, want 28", SidebarRowHeight)
+	if SidebarRowHeight != 32 {
+		t.Fatalf("SidebarRowHeight = %v, want 32", SidebarRowHeight)
 	}
 	if SidebarChannelRowHeight != 34 {
 		t.Fatalf("SidebarChannelRowHeight = %v, want 34", SidebarChannelRowHeight)
@@ -250,7 +250,7 @@ func TestSidebarFeedRowMatchesChannelHeightAndRoundedSquareIcon(t *testing.T) {
 	// its 24 pt slot before the 8 pt gap and 13 pt label.
 	feedRow, _ := tt.AccessByRole(mui.RoleButton, "Feed Row")
 	img := tt.Image()
-	iconX := int(feedRow.Bounds.X + Space(2))
+	iconX := int(feedRow.Bounds.X + Space(2.5))
 	iconY := int(feedRow.Bounds.Y + (feedRow.Bounds.H-SidebarFeedIcon)/2)
 	wantSidebar := color.RGBA{R: tokens.Sidebar.R, G: tokens.Sidebar.G, B: tokens.Sidebar.B, A: tokens.Sidebar.A}
 	if corner := img.RGBAAt(iconX, iconY); corner != wantSidebar {

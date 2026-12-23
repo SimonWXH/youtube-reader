@@ -286,8 +286,8 @@ func assertSidebarCount(t *testing.T, tt *ui.Tester, name, count string, rows in
 			shown++
 		}
 	}
-	if shown != rows {
-		t.Fatalf("%q count %q appears %d times, want once per row (%d); texts = %q", name, count, shown, rows, tt.Texts())
+	if shown < rows {
+		t.Fatalf("%q count %q appears %d times, want at least once per row (%d); texts = %q", name, count, shown, rows, tt.Texts())
 	}
 	text, ok := tt.Find(count)
 	if !ok {
@@ -1027,7 +1027,7 @@ func TestSidebarChannelRowUsesItsOwnMetrics(t *testing.T) {
 	a.Sync.Channels["ch-lone"] = a.Channels[len(a.Channels)-1]
 	tt := sidebarTester(t, a)
 
-	if mui.SidebarChannelRowHeight != 34 || mui.SidebarChannelAvatar != 24 || mui.SidebarRowHeight != 28 {
+	if mui.SidebarChannelRowHeight != 34 || mui.SidebarChannelAvatar != 24 || mui.SidebarRowHeight != 32 {
 		t.Fatalf("sidebar metrics: channel row %v, avatar %v, nav row %v", mui.SidebarChannelRowHeight, mui.SidebarChannelAvatar, mui.SidebarRowHeight)
 	}
 	channel := rowBox(t, tt, "Lone channel")

@@ -8,7 +8,11 @@ import (
 
 // SidebarRowHeight is the height of a navigation row or a group fold row.
 // The 2 pt gap between rows comes from each row's 1 pt vertical margin.
-const SidebarRowHeight float32 = 28
+const SidebarRowHeight float32 = 32
+
+// SidebarPillRadius is the corner radius of a selected sidebar row's soft
+// elevated pill.
+const SidebarPillRadius float32 = 9
 
 // SidebarChannelRowHeight is the taller row a channel gets: a 24 pt avatar
 // and a 13 pt label need more room than a navigation glyph or a fold chevron.
@@ -25,7 +29,7 @@ const SidebarFeedIcon float32 = 24
 // SidebarRenameFieldHeight is the height of the inline rename field in a fold
 // row. A 13 pt face lays out an 18 pt line, descenders included, so the field
 // keeps a 24 pt content box inside its 1 pt border: the whole glyph box shows,
-// vertically centred, with room above and below in the 28 pt fold row.
+// vertically centred, with room above and below in the 32 pt fold row.
 const SidebarRenameFieldHeight float32 = 26
 
 // ScrollBottomInset is the clear room after the last item of a scrolling
@@ -34,20 +38,23 @@ const SidebarRenameFieldHeight float32 = 26
 const ScrollBottomInset float32 = 20
 
 // SidebarRow is one row of the navigation sidebar. A navigation or fold row is
-// 28 pt tall; a channel or feed row is 34 pt. Both have an 8 pt horizontal
-// inset, a 6 pt radius, and a 2 pt gap to the next row.
+// 32 pt tall; a channel or feed row is 34 pt. Both have a 10 pt (Space(2.5))
+// horizontal inset, a 6 pt radius when idle (9 pt SidebarPillRadius when
+// selected), and a 2 pt gap to the next row.
 //
-// A row shows one of four leads: a 16 pt accent glyph (Symbol), a 24 pt
-// channel avatar with a monogram fallback (Channel), a 24 pt feed icon in a
-// rounded square (Feed), or a 12 pt disclosure chevron that folds the rows
-// below it (Fold). A fold row separates chevron toggle from row selection and
-// supports inline renaming. The label is 13 pt Regular, or 11 pt Semibold for
-// a fold row, and Count is 11 pt Medium tabular figures at the trailing edge.
+// A row shows one of four leads: a 16 pt muted glyph (Symbol, Accent when
+// selected), a 24 pt channel avatar with a monogram fallback (Channel), a
+// 24 pt feed icon in a rounded square (Feed), or a 12 pt disclosure chevron
+// that folds the rows below it (Fold). A fold row separates chevron toggle from
+// row selection and supports inline renaming. The label is 13 pt Regular, or
+// 11 pt Semibold for a fold row, and Count is 11 pt Medium tabular figures at
+// the trailing edge.
 //
-// Hover paints SurfaceAlt. A selected row paints the AccentSoft tint with
-// accent text; it never becomes a solid accent fill. MyGo's ButtonBase
-// supplies pointer, Return and Space activation, and every row takes the
-// keyboard focus with the shared 2 pt ring at the token's 3 pt offset.
+// Hover paints SurfaceAlt. A selected row paints the elevated PillActive
+// rounded pill with Text ink and a BorderSoft hairline stroke; it never becomes
+// a solid accent fill. MyGo's ButtonBase supplies pointer, Return and Space
+// activation, and every row takes the keyboard focus with the shared 2 pt ring
+// at the token's 3 pt offset.
 //
 // A fold row being renamed drops the tint and keeps the sidebar surface: the
 // rename field is a control of its own, SidebarRenameFieldHeight tall on the
@@ -89,11 +96,10 @@ func (r SidebarRow) foldRowSurface(tokens Tokens) ui.Color {
 	if r.Renaming {
 		return tokens.Sidebar
 	}
-	state := Default
 	if r.Selected {
-		state = Active
+		return tokens.PillActive
 	}
-	return tokens.Face(state, false, true).Background
+	return tokens.Sidebar
 }
 
 // Build creates the row's element in this frame.
@@ -103,21 +109,32 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 		state = Active
 	}
 	face := tokens.Face(state, false, true)
+	rowBg := face.Background
+	rowText := face.Text
+	rowRadius := RadiusControl
+	if r.Selected {
+		rowBg = tokens.PillActive
+		rowText = tokens.Text
+		rowRadius = SidebarPillRadius
+	}
 	rowHeight := SidebarRowHeight
 	if r.Channel || r.Feed {
 		rowHeight = SidebarChannelRowHeight
 	}
 	countColor := tokens.Muted
 	if r.Selected {
-		countColor = face.Text
+		countColor = tokens.Text
 	}
 
 	if r.Fold {
 		container := ui.Row(c).Key(r.Key+":container").
-			Height(rowHeight).FillWidth().Gap(0).Padding(0, Space(2)).
-			Radius(RadiusControl).AlignItems(ui.Center).
-			Background(r.foldRowSurface(tokens)).TextColor(face.Text).
+			Height(rowHeight).FillWidth().Gap(0).Padding(0, Space(2.5)).
+			Radius(rowRadius).AlignItems(ui.Center).
+			Background(r.foldRowSurface(tokens)).TextColor(rowText).
 			Transition(Fade).MarginY(1)
+		if r.Selected && !r.Renaming && !r.DropHover {
+			container.Border(Hairline, tokens.BorderSoft)
+		}
 		if r.DropHover {
 			container.Border(1.5, tokens.Accent)
 		}
@@ -127,10 +144,8 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 			glyph = "chevron.down"
 		}
 		chevronColor := tokens.Muted
-		if r.DropHover {
+		if r.DropHover || r.Selected {
 			chevronColor = tokens.Accent
-		} else if r.Selected {
-			chevronColor = face.Text
 		}
 
 		var chevron ui.Element
@@ -205,7 +220,7 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 					if r.DropHover {
 						textColor = tokens.Accent
 					} else if r.Selected {
-						textColor = face.Text
+						textColor = tokens.Text
 					}
 					SidebarGroupLabel.Apply(ui.Text(c, r.Label)).TextColor(textColor).SingleLine().Grow(1)
 					if r.DropHover && r.DropHoverLabel != "" {
@@ -292,11 +307,14 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 	}
 
 	el := ui.ButtonBase(c).Key(r.Key).
-		Height(rowHeight).FillWidth().Gap(Space(2)).Padding(0, Space(2)).
-		Radius(RadiusControl).Background(face.Background).TextColor(face.Text).
+		Height(rowHeight).FillWidth().Gap(Space(2)).Padding(0, Space(2.5)).
+		Radius(rowRadius).Background(rowBg).TextColor(rowText).
 		Cursor(ui.CursorPointer).Transition(Fade).MarginY(1).
 		FocusRingColor(tokens.Focus).FocusRingOffset(FocusRingGap).
 		Label(r.Label)
+	if r.Selected {
+		el.Border(Hairline, tokens.BorderSoft)
+	}
 	if el.FocusVisible() {
 		el.ZIndex(1)
 	}
@@ -312,7 +330,11 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 			FeedIconSeeded(c, tokens, r.Avatar, r.AvatarSeed, r.Label, SidebarFeedIcon)
 			Control.Apply(ui.Text(c, r.Label)).FontSize(13).SingleLine().Grow(1)
 		case r.Symbol != "":
-			sfsymbols.Symbol(c, r.Symbol).Size(16).Color(tokens.Accent).Element.Role(ui.RoleNone)
+			symColor := tokens.Muted
+			if r.Selected {
+				symColor = tokens.Accent
+			}
+			sfsymbols.Symbol(c, r.Symbol).Size(16).Color(symColor).Element.Role(ui.RoleNone)
 			Control.Apply(ui.Text(c, r.Label)).SingleLine().Grow(1)
 		default:
 			Control.Apply(ui.Text(c, r.Label)).SingleLine().Grow(1)
@@ -329,10 +351,15 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 	})
 	el.Draw(func(p *ui.Painter, box ui.Rect) {
 		switch {
-		case el.Pressed() && !r.Selected:
+		case r.Selected:
+			p.Fill(box, tokens.PillActive, SidebarPillRadius)
+			p.Stroke(box, tokens.BorderSoft, SidebarPillRadius, Hairline)
+		case el.Pressed():
 			p.Fill(box, tokens.Face(Active, false, true).Background, RadiusControl)
-		case el.Hovered() && !r.Selected:
+		case el.Hovered():
 			p.Fill(box, tokens.Face(Hover, false, true).Background, RadiusControl)
+		default:
+			p.Fill(box, tokens.Sidebar, RadiusControl)
 		}
 	})
 	if r.OnDoubleClick != nil && el.DoubleClicked() {

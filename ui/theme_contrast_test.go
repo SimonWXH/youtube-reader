@@ -58,6 +58,10 @@ func TestTokenContrastContracts(t *testing.T) {
 		{"dark Muted on SurfaceAlt", dark.Muted, dark.SurfaceAlt},
 		{"dark Warning on Surface", dark.Warning, dark.Surface},
 		{"dark Warning on SurfaceAlt", dark.Warning, dark.SurfaceAlt},
+		{"light Text on PillActive", light.Text, light.PillActive},
+		{"light Accent on PillActive", light.Accent, light.PillActive},
+		{"dark Text on PillActive", dark.Text, dark.PillActive},
+		{"dark Accent on PillActive", dark.Accent, dark.PillActive},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := contrastRatio(tc.fg, tc.bg)
