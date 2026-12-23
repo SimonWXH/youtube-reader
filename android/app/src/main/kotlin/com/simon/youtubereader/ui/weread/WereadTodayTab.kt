@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.WereadBook
+import com.simon.youtubereader.data.WereadMetricToggles
 import com.simon.youtubereader.data.WereadNote
 import com.simon.youtubereader.data.WereadNoteKind
 import com.simon.youtubereader.data.WereadSnapshot
@@ -41,6 +42,7 @@ import java.util.Locale
 @Composable
 fun WereadTodayTab(
     snapshot: WereadSnapshot,
+    metricToggles: WereadMetricToggles = WereadMetricToggles(),
     nowMillis: Long = System.currentTimeMillis(),
     onOpenBook: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -106,6 +108,61 @@ fun WereadTodayTab(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
                 )
+            }
+        }
+
+        if (metricToggles.weekly || metricToggles.avg || metricToggles.recap || metricToggles.rate) {
+            item(key = "today-last-session") {
+                val book = summary.openedBook
+                val progressText = book?.let { "${it.readingProgress}%" } ?: "—"
+                val highlightTotal = summary.todayHighlights + summary.todayThoughts
+                WereadCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        WereadCardLabel(stringResource(R.string.weread_last_session_title))
+                        WereadBadge(
+                            text = stringResource(R.string.weread_metrics_real_badge),
+                            container = MaterialTheme.colorScheme.secondaryContainer,
+                            content = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (metricToggles.weekly) {
+                            WereadMetricMiniCell(
+                                label = stringResource(R.string.weread_metric_duration_short),
+                                value = wereadDuration(summary.todaySeconds, short = true),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (metricToggles.recap) {
+                            WereadMetricMiniCell(
+                                label = stringResource(R.string.weread_metric_streak_short),
+                                value = "${summary.streakDays}d",
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (metricToggles.rate) {
+                            WereadMetricMiniCell(
+                                label = stringResource(R.string.weread_metric_progress_short),
+                                value = progressText,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (metricToggles.avg) {
+                            WereadMetricMiniCell(
+                                label = stringResource(R.string.weread_metric_notes_short),
+                                value = highlightTotal.toString(),
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
             }
         }
 
