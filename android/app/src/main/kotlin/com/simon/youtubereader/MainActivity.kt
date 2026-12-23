@@ -11,11 +11,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.simon.youtubereader.data.AppearanceSettingsStore
 import com.simon.youtubereader.data.SyncRepository
 import com.simon.youtubereader.data.YouTubeSettingsStore
 import com.simon.youtubereader.data.YouTubeWorkScheduler
+import com.simon.youtubereader.data.resolveDarkTheme
 import com.simon.youtubereader.ui.AppRoot
 import com.simon.youtubereader.ui.YouTubeReaderTheme
 import java.util.Locale
@@ -51,28 +55,30 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val repository = remember { SyncRepository(this@MainActivity) }
+            val appearanceStore = remember { AppearanceSettingsStore(this@MainActivity) }
+            var appearance by remember { mutableStateOf(appearanceStore.load()) }
             val folderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                 if (uri != null) {
                     repository.persistTree(uri)
                     recreate()
                 }
             }
-            YouTubeReaderTheme(darkTheme = resolveDarkMode(repository.darkMode)) {
+            val darkTheme = resolveDarkTheme(appearance.themeMode, isSystemInDarkTheme())
+            YouTubeReaderTheme(darkTheme = darkTheme, appearance = appearance) {
                 AppRoot(
                     repository = repository,
                     versionLabel = versionLabel(getString(R.string.app_name), BuildConfig.VERSION_NAME),
                     onRecreate = { recreate() },
                     onPickFolder = { folderLauncher.launch(null) },
+                    appearance = appearance,
+                    onAppearanceChanged = { updated ->
+                        appearance = updated
+                        appearanceStore.save(updated)
+                        repository.darkMode = updated.themeMode.wireName
+                    },
                 )
             }
         }
-    }
-
-    @Composable
-    private fun resolveDarkMode(mode: String): Boolean = when (mode) {
-        "light" -> false
-        "dark" -> true
-        else -> isSystemInDarkTheme()
     }
 
     companion object {

@@ -2,6 +2,8 @@ package com.simon.youtubereader.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,6 +22,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 
 /**
@@ -27,7 +32,8 @@ import androidx.compose.ui.unit.dp
  *
  * Specs come from [MaterialTheme.motionScheme] rather than fixed durations, so
  * gestures keep their velocity when interrupted and Compose snaps them when
- * the system's animation scale is zero (Reduce Motion).
+ * the system's animation scale is zero (Reduce Motion) or when the user enables
+ * the in-app Reduce Motion preference.
  */
 
 /** Elastic press feedback for a surface whose [interactionSource] is shared with its clickable. */
@@ -37,6 +43,8 @@ fun Modifier.pressFeedback(
     enabled: Boolean = true,
     pressedScale: Float = 0.97f,
 ): Modifier {
+    val reduceMotion = LocalReduceMotion.current
+    if (reduceMotion) return this
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (enabled && pressed) pressedScale else 1f,
@@ -63,19 +71,34 @@ fun <T> ExpressiveAnimatedContent(
     label: String = "expressive-content",
     content: @Composable AnimatedContentScope.(T) -> Unit,
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val effects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     AnimatedContent(
         targetState = targetState,
         modifier = modifier,
         transitionSpec = {
-            (fadeIn(effects) + scaleIn(initialScale = 0.97f, animationSpec = spatial)) togetherWith
-                (fadeOut(effects) + scaleOut(targetScale = 0.99f, animationSpec = spatial))
+            if (reduceMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                (fadeIn(effects) + scaleIn(initialScale = 0.97f, animationSpec = spatial)) togetherWith
+                    (fadeOut(effects) + scaleOut(targetScale = 0.99f, animationSpec = spatial))
+            }
         },
         contentKey = contentKey,
         label = label,
         content = content,
     )
+}
+
+/** Returns a haptic trigger that respects the in-app [LocalHapticsEnabled] preference. */
+@Composable
+fun rememberAppHaptic(): (HapticFeedbackType) -> Unit {
+    val enabled = LocalHapticsEnabled.current
+    val haptics: HapticFeedback = LocalHapticFeedback.current
+    return { type ->
+        if (enabled) haptics.performHapticFeedback(type)
+    }
 }
 
 /**

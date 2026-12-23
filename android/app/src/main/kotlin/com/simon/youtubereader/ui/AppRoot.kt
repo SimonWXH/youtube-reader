@@ -52,6 +52,7 @@ import com.simon.youtubereader.data.AiClient
 import com.simon.youtubereader.data.AiReadingDefaults
 import com.simon.youtubereader.data.AiSettings
 import com.simon.youtubereader.data.AiSettingsStore
+import com.simon.youtubereader.data.AppearanceSettings
 import com.simon.youtubereader.data.ArticleItem
 import com.simon.youtubereader.data.ChannelHistoryState
 import com.simon.youtubereader.data.ChannelHistoryStore
@@ -155,6 +156,8 @@ fun AppRoot(
     versionLabel: String,
     onRecreate: () -> Unit,
     onPickFolder: () -> Unit,
+    appearance: AppearanceSettings = AppearanceSettings(),
+    onAppearanceChanged: (AppearanceSettings) -> Unit = {},
 ) {
     var destination by rememberSaveable { mutableStateOf(Destination.Videos) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
@@ -798,6 +801,8 @@ fun AppRoot(
                     onRecreate = onRecreate,
                     onOpenCustomizeBottomBar = { showCustomize = true },
                     onBack = { closeSettings() },
+                    appearance = appearance,
+                    onAppearanceChanged = onAppearanceChanged,
                     youTubeRefreshing = youTubeRefreshing,
                     onYouTubeApiKeyChanged = { scope.launch { refreshYouTube() } },
                     onAiSettingsChanged = { updated ->

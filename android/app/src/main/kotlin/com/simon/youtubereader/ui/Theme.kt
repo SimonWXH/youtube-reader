@@ -1,15 +1,18 @@
 package com.simon.youtubereader.ui
 
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.expressiveLightColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import com.simon.youtubereader.data.AppearanceSettings
 
 /**
  * Ink set for the quiet channel illustration card, ported from the macOS
@@ -116,20 +119,43 @@ val LocalExtendedColors = staticCompositionLocalOf {
  */
 val LocalAppDarkTheme = staticCompositionLocalOf { false }
 
+/** True when the user enabled the in-app Reduce Motion toggle. */
+val LocalReduceMotion = staticCompositionLocalOf { false }
+
+/** True when global haptic feedback is enabled. */
+val LocalHapticsEnabled = staticCompositionLocalOf { true }
+
 /**
  * The app's single theme entry point.
  *
- * Every screen sits inside [MaterialExpressiveTheme] with the expressive motion
- * scheme, so component motion (expanding sheets, morphing buttons) comes from
- * the theme rather than from per-screen animation specs. material3 1.5.0 ships
- * an expressive light scheme only, so dark mode pairs [darkColorScheme] with the
- * same motion scheme.
+ * Every screen sits inside [MaterialExpressiveTheme]. Color schemes come from
+ * Material You dynamic color when enabled and supported (Android 12+), or from
+ * the lightweight HSL tonal palette generator for the 8 preset palettes and
+ * 4 scheme styles, with optional AMOLED pure black surfaces in dark mode.
  */
 @Composable
 fun YouTubeReaderTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    appearance: AppearanceSettings = AppearanceSettings(),
     content: @Composable () -> Unit,
 ) {
+    val context = LocalContext.current
+    val useDynamic = appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val baseScheme = if (appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else {
+        buildFolioColorScheme(
+            seedColor = Color(appearance.palette.seedColorArgb),
+            style = appearance.schemeStyle,
+            darkTheme = darkTheme,
+            amoledPureBlack = appearance.amoledPureBlack,
+        )
+    }
+    val colorScheme = if (useDynamic && darkTheme && appearance.amoledPureBlack) {
+        baseScheme.withAmoledPureBlack()
+    } else {
+        baseScheme
+    }
     val extended = ExtendedColors(
         quietArt = if (darkTheme) DarkQuietArtColors else LightQuietArtColors,
         ai = if (darkTheme) DarkAiColors else LightAiColors,
@@ -140,10 +166,12 @@ fun YouTubeReaderTheme(
     CompositionLocalProvider(
         LocalExtendedColors provides extended,
         LocalAppDarkTheme provides darkTheme,
+        LocalReduceMotion provides appearance.reduceMotion,
+        LocalHapticsEnabled provides appearance.hapticsEnabled,
     ) {
         MaterialExpressiveTheme(
-            colorScheme = if (darkTheme) darkColorScheme() else expressiveLightColorScheme(),
-            motionScheme = MotionScheme.expressive(),
+            colorScheme = colorScheme,
+            motionScheme = if (appearance.reduceMotion) MotionScheme.standard() else MotionScheme.expressive(),
             content = content,
         )
     }
