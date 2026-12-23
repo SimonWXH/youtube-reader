@@ -514,4 +514,18 @@
     <string name="reading_font_builtin">内置默认</string>
     <string name="reading_font_imported">已导入字体</string>
     <string name="reading_font_import_hint">可在 设置 → 阅读字体 中导入 .ttf 或 .otf 字体。</string>
+    <string name="diag_memory_section">内存占用</string>
+    <string name="diag_memory_total_pss">总 PSS</string>
+    <string name="diag_memory_java_pss">Java 堆 (PSS)</string>
+    <string name="diag_memory_native_pss">Native 堆 (PSS)</string>
+    <string name="diag_memory_other_pss">其他 (PSS)</string>
+    <string name="diag_memory_jvm_heap">运行时堆</string>
+    <string name="diag_memory_refresh">刷新</string>
+    <string name="diag_log_section">诊断与运行日志</string>
+    <string name="diag_log_hint">仅记录模块、事件与数量，不包含 Cookie、密钥或正文，且仅保存在本机内存。</string>
+    <string name="diag_log_empty">暂无运行日志。</string>
+    <string name="diag_log_copy">复制</string>
+    <string name="diag_log_clear">清空</string>
+    <string name="diag_log_copied">已复制脱敏日志。</string>
+    <string name="diag_log_cleared">已清空运行日志。</string>
 </resources>

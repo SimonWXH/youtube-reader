@@ -591,6 +591,10 @@ fun SettingsScreen(
                 HorizontalDivider()
             }
             item {
+                DiagnosticsSection()
+                HorizontalDivider()
+            }
+            item {
                 Spacer(Modifier.height(24.dp))
                 Text(
                     versionLabel,

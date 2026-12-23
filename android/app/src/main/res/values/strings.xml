@@ -517,4 +517,18 @@
     <string name="reading_font_builtin">Bundled default</string>
     <string name="reading_font_imported">Imported font</string>
     <string name="reading_font_import_hint">Import .ttf or .otf fonts from Settings → Reading font.</string>
+    <string name="diag_memory_section">Memory Usage</string>
+    <string name="diag_memory_total_pss">Total PSS</string>
+    <string name="diag_memory_java_pss">Java heap (PSS)</string>
+    <string name="diag_memory_native_pss">Native heap (PSS)</string>
+    <string name="diag_memory_other_pss">Other (PSS)</string>
+    <string name="diag_memory_jvm_heap">Runtime heap</string>
+    <string name="diag_memory_refresh">Refresh</string>
+    <string name="diag_log_section">Diagnostics &amp; Runtime Log</string>
+    <string name="diag_log_hint">Records only modules, events, and counts. No cookies, keys, or content. Memory-only on this device.</string>
+    <string name="diag_log_empty">No diagnostic entries yet.</string>
+    <string name="diag_log_copy">Copy</string>
+    <string name="diag_log_clear">Clear</string>
+    <string name="diag_log_copied">Copied sanitized log.</string>
+    <string name="diag_log_cleared">Cleared runtime log.</string>
 </resources>

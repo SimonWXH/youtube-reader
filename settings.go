@@ -1372,6 +1372,8 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 			w.settingsHelper(c, t, words.subscriptionsHelper, false)
 		})
 	})
+
+	w.diagnosticsSection(c, t)
 }
 
 // apiPane holds every API credential the app asks for: the YouTube Data API
