@@ -285,8 +285,6 @@ func rowToGroup(r []any) RSSGroup {
 // RSS ARTICLES STORAGE & RETENTION
 // ======================================================================================
 
-// SaveRSSArticles inserts or updates articles in the local store.
-//
 // SaveRSSFeedFetchBatch persists fetch-state updates for multiple feeds and
 // upserts their articles in a single SQLite transaction. Feed columns owned by
 // the reader (custom title, groups, automatic full-text choice) and article
@@ -363,6 +361,8 @@ func (s *Store) SaveRSSFeedFetchBatch(ctx context.Context, feeds []RSSFeed, arti
 	return err
 }
 
+// SaveRSSArticles inserts or updates articles in the local store.
+//
 // CRITICAL IDEMPOTENCY & READ-STATE PRESERVATION:
 // When an article already exists (by stable ID), its `read`, `read_at`, `starred`,
 // and `starred_at` states are strictly preserved and NEVER overwritten or reset.
@@ -564,11 +564,11 @@ func (s *Store) SaveRSSArticleExtraction(ctx context.Context, e RSSArticleExtrac
 		},
 	}}
 	if e.Succeeded() {
-		// The extracted body is parsed once here so the reader can render it
-		// from blocks after a restart, without fetching the page again.
-		blocks := ParseHTMLBlocksWithBase(e.SanitizedHTML, e.BaseURL)
+		// Parse blocks solely for the hero-image fallback; blocks_json is left
+		// empty and readers parse rendered_html/content_html on demand.
 		heroImage := strings.TrimSpace(e.LeadImageURL)
 		if heroImage == "" {
+			blocks := ParseHTMLBlocksWithBase(e.SanitizedHTML, e.BaseURL)
 			heroImage = firstBlockImageURL(blocks)
 		}
 		if heroImage == "" {

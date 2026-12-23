@@ -196,276 +196,30 @@ func (f *RSSFetcher) FetchFeed(ctx context.Context, feed RSSFeed) (*FetchFeedRes
 	if feed.FeedURL == "" {
 		return nil, errors.New("empty feed URL")
 	}
-
-	res := &FetchFeedResult{
-		FeedID:  feed.ID,
-		FeedURL: feed.FeedURL,
-		Title:   feed.DisplayName(),
+	res, updatedFeed, articles := f.fetchFeedNoWrite(ctx, feed)
+	var batchFeeds []RSSFeed
+	if updatedFeed != nil {
+		batchFeeds = []RSSFeed{*updatedFeed}
 	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feed.FeedURL, nil)
-	if err != nil {
-		f.recordFeedFailure(ctx, &feed, err.Error())
-		res.Error = err
-		return res, err
-	}
-
-	req.Header.Set("User-Agent", f.userAgent)
-	req.Header.Set("Accept", "application/atom+xml, application/rss+xml, application/json, text/xml, application/xml, */*")
-
-	// Conditional request headers (If-None-Match / If-Modified-Since)
-	if feed.ETag != "" {
-		req.Header.Set("If-None-Match", feed.ETag)
-	}
-	if feed.LastModified != "" {
-		req.Header.Set("If-Modified-Since", feed.LastModified)
-	}
-
-	// Execute with retries
-	var resp *http.Response
-	var reqErr error
-	for attempt := 0; attempt <= f.maxRetries; attempt++ {
-		resp, reqErr = f.client.Do(req)
-		if reqErr == nil {
-			break
-		}
-		if attempt < f.maxRetries {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(time.Duration(50*(1<<attempt)) * time.Millisecond):
-			}
-		}
-	}
-
-	if reqErr != nil {
-		f.recordFeedFailure(ctx, &feed, reqErr.Error())
-		res.Error = reqErr
-		return res, reqErr
-	}
-	defer resp.Body.Close()
-
-	now := time.Now().UnixMilli()
-
-	// ==================================================================================
-	// 304 NOT MODIFIED: Conditional request hit - ZERO re-parsing, ZERO data written
-	// ==================================================================================
-	if resp.StatusCode == http.StatusNotModified {
-		if feed.AvatarURL == "" {
-			origin := faviconOriginPage(feed.FeedURL, feed.SiteURL)
-			if favicon := DiscoverFaviconURL(ctx, f.client, origin); favicon != "" {
-				feed.AvatarURL = favicon
-			}
-		}
-		feed.FailureCount = 0
-		feed.LastError = ""
-		feed.LastFetchedAt = now
-		_ = f.store.SaveRSSFeedFetchState(ctx, feed)
-		res.NotModified = true
-		return res, nil
-	}
-
-	// Non-200 HTTP status
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		statusErr := fmt.Sprintf("HTTP %s", resp.Status)
-		f.recordFeedFailure(ctx, &feed, statusErr)
-		err = errors.New(statusErr)
-		res.Error = err
-		return res, err
-	}
-
-	// Parse feed stream using gofeed
-	limitReader := io.LimitReader(resp.Body, MaxFeedBodyBytes)
-	parser := gofeed.NewParser()
-	parsed, parseErr := parser.Parse(limitReader)
-	if parseErr != nil {
-		f.recordFeedFailure(ctx, &feed, fmt.Sprintf("parse error: %v", parseErr))
-		res.Error = parseErr
-		return res, parseErr
-	}
-
-	// Update feed metadata. UpdatedAt is the record's own last-change stamp,
-	// and the shared sync file orders this device's subscription against a
-	// peer's unsubscribe by it, so only a change to what the record publishes
-	// moves it: a refresh that merely revalidates the feed's HTTP headers, or
-	// succeeds with nothing new, is this device's fetch bookkeeping, not a
-	// change to the subscription.
-	before := feed
-	if newETag := getHeader(resp.Header, "ETag"); newETag != "" {
-		feed.ETag = newETag
-	}
-	if newLastMod := getHeader(resp.Header, "Last-Modified"); newLastMod != "" {
-		feed.LastModified = newLastMod
-	}
-	if feed.Title == "" && parsed.Title != "" {
-		feed.Title = parsed.Title
-	}
-	if feed.SiteURL == "" && parsed.Link != "" {
-		feed.SiteURL = parsed.Link
-	}
-	feedBase := feed.FeedURL
-	if feed.SiteURL != "" {
-		feed.SiteURL = resolveAssetURL(feed.FeedURL, feed.SiteURL)
-		feedBase = feed.SiteURL
-	}
-	if feed.AvatarURL == "" {
-		origin := faviconOriginPage(feed.FeedURL, feed.SiteURL)
-		if favicon := DiscoverDirectFaviconURL(ctx, f.client, origin); favicon != "" {
-			feed.AvatarURL = favicon
-		} else if parsed.Image != nil && parsed.Image.URL != "" {
-			feed.AvatarURL = resolveAssetURL(feedBase, parsed.Image.URL)
-		} else if fallback := DiscoverFallbackFaviconURL(ctx, f.client, origin); fallback != "" {
-			feed.AvatarURL = fallback
-		}
-	}
-	feed.FailureCount = 0
-	feed.LastError = ""
-	feed.LastFetchedAt = now
-	if feed.DisplayName() != before.DisplayName() {
-		feed.UpdatedAt = now
-	}
-	_ = f.store.SaveRSSFeedFetchState(ctx, feed)
-
-	res.Title = feed.DisplayName()
-	res.ItemsFetched = len(parsed.Items)
-
-	existing, _ := f.store.ListRSSArticleFingerprints(ctx, feed.ID)
-
-	// Transform parsed items into RSSArticle models
-	articles := make([]RSSArticle, 0, len(parsed.Items))
-	for _, item := range parsed.Items {
-		articleLink := resolveAssetURL(feedBase, item.Link)
-		articleBase := articleLink
-		if articleBase == "" {
-			articleBase = feedBase
-		}
-		dedupKey := ArticleDeduplicationKey(item.GUID, articleLink, item.Title)
-		artID := ArticleID(feed.ID, dedupKey)
-
-		author := ""
-		if item.Author != nil && item.Author.Name != "" {
-			author = item.Author.Name
-		} else if len(item.Authors) > 0 && item.Authors[0].Name != "" {
-			author = item.Authors[0].Name
-		}
-
-		hasExplicitDate := item.PublishedParsed != nil || item.UpdatedParsed != nil
-		publishedAt := time.UnixMilli(now).UTC().Format(time.RFC3339)
-		if item.PublishedParsed != nil {
-			publishedAt = item.PublishedParsed.UTC().Format(time.RFC3339)
-		} else if item.UpdatedParsed != nil {
-			publishedAt = item.UpdatedParsed.UTC().Format(time.RFC3339)
-		}
-
-		feedContent := item.Content
-		if feedContent == "" {
-			feedContent = item.Description
-		}
-		if prev, ok := existing[artID]; ok && prev.HasBody && prev.Title == item.Title && prev.Link == articleLink &&
-			(!hasExplicitDate || prev.PublishedAt == publishedAt) {
-			if prev.IsFullText || (feedContent != "" && !f.extractFullText && sha256.Sum256([]byte(feedContent)) == prev.ContentHash) {
-				continue
-			}
-		}
-
-		snippet := CleanSnippet(item.Description, item.Content, 200)
-
-		heroImage := ""
-		if item.Image != nil && item.Image.URL != "" {
-			heroImage = item.Image.URL
-		}
-
-		var contentHTML string
-		var blocks []ArticleBlock
-		var isFullText bool
-		// The reader's rendered body is filled from an extraction so an article
-		// opens offline; a feed body needs no second copy beside itself.
-		var renderedHTML, renderedSource, renderBaseURL, templateVersion, extractorVersion string
-		// feedBody is the body the feed itself delivered, kept when extraction
-		// replaces it so the reader can show either version.
-		var feedBody string
-
-		if f.extractFullText && articleLink != "" {
-			extraction, _ := ExtractFullText(ctx, f.client, articleLink, feedContent, snippet)
-			contentHTML = extraction.ContentHTML
-			blocks = extraction.Blocks
-			isFullText = extraction.IsFullText
-			if heroImage == "" && extraction.HeroImage != "" {
-				heroImage = extraction.HeroImage
-			}
-			if isFullText {
-				renderedHTML = SanitizeArticleHTML(contentHTML, extraction.BaseURL)
-				renderedSource = string(ArticleContentStateExtracted)
-				renderBaseURL = extraction.BaseURL
-				templateVersion = ArticleTemplateVersion
-				extractorVersion = MercuryExtractorVersion
-			}
-		} else {
-			contentHTML = feedContent
-			if strings.TrimSpace(contentHTML) == "" {
-				contentHTML = "<p>" + html.EscapeString(snippet) + "</p>"
-			}
-			if heroImage == "" {
-				heroImage = ExtractHeroImage(contentHTML)
-			}
-			isFullText = false
-		}
-
-		heroImage = resolveAssetURL(articleBase, heroImage)
-		resolveBlockAssets(blocks, articleBase)
-		// An extracted article keeps the feed's own version beside the full
-		// text; one read from the feed's own text needs no second copy.
-		if isFullText {
-			feedBody = feedContent
-		}
-
-		articles = append(articles, RSSArticle{
-			ID:          artID,
-			FeedID:      feed.ID,
-			Title:       item.Title,
-			Link:        articleLink,
-			GUID:        item.GUID,
-			Author:      author,
-			PublishedAt: publishedAt,
-			Snippet:     snippet,
-			ContentHTML: contentHTML,
-			// The feed's own body, empty when the feed carried none.
-			FeedContentHTML:  feedBody,
-			IsFullText:       isFullText,
-			HeroImage:        heroImage,
-			Blocks:           blocks,
-			RenderedHTML:     renderedHTML,
-			RenderedSource:   renderedSource,
-			BaseURL:          renderBaseURL,
-			TemplateVersion:  templateVersion,
-			ExtractorVersion: extractorVersion,
-			Read:             false, // Will not overwrite if already read in DB
-			Starred:          false, // Will not overwrite if already starred in DB
-			UpdatedAt:        now,
-		})
-	}
-
-	// Persist articles with idempotency preserving read and starred states
-	if err := f.store.SaveRSSArticles(ctx, articles); err != nil {
-		res.Error = err
-		return res, err
+	if batchErr := f.store.SaveRSSFeedFetchBatch(ctx, batchFeeds, articles); batchErr != nil {
+		res.Error = batchErr
+		return &res, batchErr
 	}
 	res.ItemsSaved = len(articles)
-
-	// Articles whose feed carried no image get one check of their page after
-	// the feed's articles are safely stored.
-	if f.coverFetch && len(articles) > 0 {
-		_, _ = FillRSSCovers(ctx, f.store, feed, RSSCoverOptions{
-			Client:      f.coverClient,
-			MaxPerFeed:  f.coverMaxPerFeed,
-			Concurrency: f.coverConcurrency,
-		})
+	if updatedFeed != nil && len(articles) > 0 {
+		if f.coverFetch {
+			_, _ = FillRSSCovers(ctx, f.store, *updatedFeed, RSSCoverOptions{
+				Client:      f.coverClient,
+				MaxPerFeed:  f.coverMaxPerFeed,
+				Concurrency: f.coverConcurrency,
+			})
+		}
+		_, _ = f.store.CleanOldRSSArticles(ctx, updatedFeed.ID, f.retentionMaxArticles, f.retentionMaxAge, time.Now())
 	}
-
-	// Clean up old read articles according to retention limits
-	_, _ = f.store.CleanOldRSSArticles(ctx, feed.ID, f.retentionMaxArticles, f.retentionMaxAge, time.Now())
-
-	return res, nil
+	if res.Error != nil {
+		return &res, res.Error
+	}
+	return &res, nil
 }
 
 // FetchAllFeeds fetches all subscribed feeds with bounded concurrency and
@@ -543,7 +297,7 @@ func (f *RSSFetcher) FetchAllFeeds(ctx context.Context, force bool) ([]FetchFeed
 	results := make([]FetchFeedResult, len(pending))
 	for i := range pending {
 		res := pending[i].res
-		if batchErr != nil && len(pending[i].articles) > 0 {
+		if batchErr != nil && (pending[i].feed != nil || len(pending[i].articles) > 0) {
 			res.Error = batchErr
 		} else {
 			res.ItemsSaved = len(pending[i].articles)

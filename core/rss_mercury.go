@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/andybalholm/cascadia"
@@ -1658,9 +1659,33 @@ func textOf(node *xhtml.Node) string {
 	hasText := false
 	writeChunk := func(s string) {
 		start := -1
-		for i := 0; i < len(s); i++ {
+		for i := 0; i < len(s); {
 			b := s[i]
-			if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f' || b == '\v' {
+			if b < utf8.RuneSelf {
+				if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f' || b == '\v' {
+					if start >= 0 {
+						if pendingSpace {
+							builder.WriteByte(' ')
+							pendingSpace = false
+						}
+						builder.WriteString(s[start:i])
+						hasText = true
+						start = -1
+					}
+					if hasText {
+						pendingSpace = true
+					}
+					i++
+					continue
+				}
+				if start < 0 {
+					start = i
+				}
+				i++
+				continue
+			}
+			r, size := utf8.DecodeRuneInString(s[i:])
+			if unicode.IsSpace(r) {
 				if start >= 0 {
 					if pendingSpace {
 						builder.WriteByte(' ')
@@ -1673,11 +1698,13 @@ func textOf(node *xhtml.Node) string {
 				if hasText {
 					pendingSpace = true
 				}
+				i += size
 				continue
 			}
 			if start < 0 {
 				start = i
 			}
+			i += size
 		}
 		if start >= 0 {
 			if pendingSpace {
