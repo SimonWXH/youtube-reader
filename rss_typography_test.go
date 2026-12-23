@@ -214,13 +214,16 @@ func TestRSSReadingColumnNarrowsWithTheWindow(t *testing.T) {
 // and after a list - lists take the paragraph's spacing, never their own - and
 // a list drawn on the body's 1.6 leading, one line per item.
 func TestRSSReaderBodyRhythm(t *testing.T) {
+	blocks := []core.ArticleBlock{
+		{Type: core.BlockParagraph, Text: "A first paragraph, before the list, long enough to reach a line."},
+		{Type: core.BlockList, Text: "• Conditional requests cost nothing when nothing changed\n• Full text is fetched once and kept\n• Read state is local and merges later"},
+		{Type: core.BlockParagraph, Text: "A second paragraph, after the list, closing the page."},
+	}
 	_, w, _ := rssReaderScopedWindow(t, core.RSSArticle{
-		ID: "art-rhythm", Title: "Rhythm", Link: "https://feeds.example.com/rhythm", IsFullText: true,
-		Blocks: []core.ArticleBlock{
-			{Type: core.BlockParagraph, Text: "A first paragraph, before the list, long enough to reach a line."},
-			{Type: core.BlockList, Text: "• Conditional requests cost nothing when nothing changed\n• Full text is fetched once and kept\n• Read state is local and merges later"},
-			{Type: core.BlockParagraph, Text: "A second paragraph, after the list, closing the page."},
-		},
+		ID: "art-rhythm", Title: "Rhythm", Link: "https://feeds.example.com/rhythm",
+		ContentHTML: "<p>A first paragraph, before the list, long enough to reach a line.</p><ul><li>Conditional requests cost nothing when nothing changed</li><li>Full text is fetched once and kept</li><li>Read state is local and merges later</li></ul><p>A second paragraph, after the list, closing the page.</p>",
+		IsFullText:  true,
+		Blocks:      blocks,
 	})
 	scale := w.readingType()
 	if len(w.rssReader.blocks) != 3 {

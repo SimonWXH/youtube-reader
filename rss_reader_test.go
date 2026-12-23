@@ -1904,7 +1904,7 @@ func TestRSSReaderSectionRailAbsent(t *testing.T) {
 				Text: "A paragraph of prose gives the short piece enough body that its one section's heading can reach the reading line when the mark is clicked."})
 		}
 		_, w, tt := rssReaderScopedWindow(t, core.RSSArticle{
-			ID: "art-one-section", Title: "One Section", Link: "https://feeds.example.com/one", IsFullText: true, Blocks: blocks,
+			ID: "art-one-section", Title: "One Section", Link: "https://feeds.example.com/one", ContentHTML: blocksToTestHTML(blocks), IsFullText: true, Blocks: blocks,
 		})
 		rail := rssReaderTickRail(t, tt)
 		marks := rssReaderSectionMarks(t, rail, 1)
@@ -1950,7 +1950,7 @@ func TestRSSReaderSectionRailAbsent(t *testing.T) {
 			{Type: core.BlockParagraph, Text: "Another short section of prose, still on the same screen."},
 		}
 		_, w, tt := rssReaderScopedWindow(t, core.RSSArticle{
-			ID: "art-fits", Title: "A Short Piece", Link: "https://feeds.example.com/fits", IsFullText: true, Blocks: blocks,
+			ID: "art-fits", Title: "A Short Piece", Link: "https://feeds.example.com/fits", ContentHTML: blocksToTestHTML(blocks), IsFullText: true, Blocks: blocks,
 		})
 		if w.rssReader.scroll.MaxY != 0 {
 			t.Fatalf("the fixture scrolls %v pt, want an article that fits the viewport", w.rssReader.scroll.MaxY)
@@ -2010,7 +2010,7 @@ func TestRSSReaderSectionRailAbsent(t *testing.T) {
 		// default 16 pt step with room to spare and scrolls one step up.
 		blocks = append(blocks, core.ArticleBlock{Type: core.BlockParagraph, Text: tail})
 		_, w, tt := rssReaderScopedWindow(t, core.RSSArticle{
-			ID: "art-grows", Title: "A Piece on Screens", Link: "https://feeds.example.com/grows", IsFullText: true, Blocks: blocks,
+			ID: "art-grows", Title: "A Piece on Screens", Link: "https://feeds.example.com/grows", ContentHTML: blocksToTestHTML(blocks), IsFullText: true, Blocks: blocks,
 		})
 		if w.rssReader.scroll.MaxY != 0 {
 			t.Fatalf("the fixture scrolls %v pt at the default size; this case needs it to fit", w.rssReader.scroll.MaxY)
@@ -2651,7 +2651,7 @@ func TestRSSReaderImageAntiHotlinkAndErrorDegradation(t *testing.T) {
 		Author:      "Alan Turing",
 		PublishedAt: "2026-11-24T10:00:00Z",
 		Snippet:     "An article with an image protected by anti-hotlinking rules.",
-		ContentHTML: "<p>Intro paragraph</p><img src=\"https://anti-hotlink.example.com/secret.png\" alt=\"Architecture Blueprint\"><p>Outro paragraph</p>",
+		ContentHTML: `<p>Intro paragraph before image.</p><img src="https://anti-hotlink.example.com/secret.png" alt="Architecture Blueprint"><p>Outro paragraph after image.</p>`,
 		IsFullText:  true,
 		Blocks: []core.ArticleBlock{
 			{Type: core.BlockParagraph, Text: "Intro paragraph before image."},
