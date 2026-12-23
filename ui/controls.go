@@ -351,10 +351,15 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 	})
 	el.Draw(func(p *ui.Painter, box ui.Rect) {
 		switch {
-		case el.Pressed() && !r.Selected:
+		case r.Selected:
+			p.Fill(box, tokens.PillActive, SidebarPillRadius)
+			p.Stroke(box, tokens.BorderSoft, SidebarPillRadius, Hairline)
+		case el.Pressed():
 			p.Fill(box, tokens.Face(Active, false, true).Background, RadiusControl)
-		case el.Hovered() && !r.Selected:
+		case el.Hovered():
 			p.Fill(box, tokens.Face(Hover, false, true).Background, RadiusControl)
+		default:
+			p.Fill(box, tokens.Sidebar, RadiusControl)
 		}
 	})
 	if r.OnDoubleClick != nil && el.DoubleClicked() {
