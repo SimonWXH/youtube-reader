@@ -46,6 +46,7 @@ import com.simon.youtubereader.data.WereadBook
 import com.simon.youtubereader.data.WereadNote
 import com.simon.youtubereader.data.WereadNoteKind
 import com.simon.youtubereader.ui.pressFeedback
+import com.simon.youtubereader.ui.COVER_MAX_IMAGE_DIMENSION_PX
 import com.simon.youtubereader.ui.rememberNetworkBitmap
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -203,7 +204,7 @@ fun WereadCover(
     modifier: Modifier = Modifier,
     textStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.labelSmall,
 ) {
-    val bitmap by rememberNetworkBitmap(coverUrl)
+    val bitmap by rememberNetworkBitmap(coverUrl, maxDimensionPx = COVER_MAX_IMAGE_DIMENSION_PX)
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
@@ -211,7 +212,7 @@ fun WereadCover(
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
         val image = bitmap
-        if (image != null) {
+        if (image != null && !image.isRecycled) {
             Image(
                 bitmap = image.asImageBitmap(),
                 contentDescription = null,

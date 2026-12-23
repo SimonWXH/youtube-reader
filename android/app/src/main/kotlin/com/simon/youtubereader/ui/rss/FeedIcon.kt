@@ -22,9 +22,11 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.simon.youtubereader.ui.AVATAR_MAX_IMAGE_DIMENSION_PX
 import com.simon.youtubereader.ui.FeedGeometricInk
 import com.simon.youtubereader.ui.FeedGeometricPalette
 import com.simon.youtubereader.ui.LocalExtendedColors
+import com.simon.youtubereader.ui.THUMBNAIL_MAX_IMAGE_DIMENSION_PX
 import com.simon.youtubereader.ui.rememberNetworkBitmap
 
 internal data class GeometricMark(
@@ -65,11 +67,11 @@ fun FeedIcon(
     modifier: Modifier = Modifier,
     size: Dp = 18.dp,
 ) {
-    val bitmap by rememberNetworkBitmap(avatarUrl)
+    val bitmap by rememberNetworkBitmap(avatarUrl, maxDimensionPx = AVATAR_MAX_IMAGE_DIMENSION_PX)
     val cornerRadius = size / 4f
     val resolvedSeed = seed.trim().ifEmpty { title }
     val image = bitmap
-    if (image != null) {
+    if (image != null && !image.isRecycled) {
         Surface(
             modifier = modifier.size(size),
             shape = RoundedCornerShape(cornerRadius),
@@ -185,14 +187,14 @@ fun ArticleThumbnail(
     modifier: Modifier = Modifier,
     size: Dp = 72.dp,
 ) {
-    val bitmap by rememberNetworkBitmap(heroImageUrl)
+    val bitmap by rememberNetworkBitmap(heroImageUrl, maxDimensionPx = THUMBNAIL_MAX_IMAGE_DIMENSION_PX)
     Surface(
         modifier = modifier.size(size),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         val image = bitmap
-        if (image != null) {
+        if (image != null && !image.isRecycled) {
             Image(
                 bitmap = image.asImageBitmap(),
                 contentDescription = null,

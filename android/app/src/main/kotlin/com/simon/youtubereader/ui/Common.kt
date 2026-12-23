@@ -1,5 +1,6 @@
 package com.simon.youtubereader.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
@@ -25,10 +26,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -40,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.ParseException
@@ -184,18 +187,105 @@ fun relativeTime(iso: String, now: Long = System.currentTimeMillis()): String {
     }
 }
 
+/** Android's hardware-accelerated RecordingCanvas throws above 100 MiB per bitmap. */
+internal const val ANDROID_CANVAS_MAX_BITMAP_BYTES: Long = 100L * 1024L * 1024L
+
+/** Per-bitmap decoded memory cap (ARGB_8888 ≈ 4 B/px), kept well below the Canvas limit. */
+internal const val MAX_DECODED_BITMAP_BYTES: Long = 16L * 1024L * 1024L
+
+/** Ceiling for compressed image bytes buffered before decoding bounds. */
+internal const val MAX_DOWNLOADED_IMAGE_BYTES: Int = 20 * 1024 * 1024
+
+internal const val DEFAULT_MAX_IMAGE_DIMENSION_PX: Int = 1280
+internal const val AVATAR_MAX_IMAGE_DIMENSION_PX: Int = 256
+internal const val THUMBNAIL_MAX_IMAGE_DIMENSION_PX: Int = 512
+internal const val COVER_MAX_IMAGE_DIMENSION_PX: Int = 720
+
+private const val MAX_BITMAP_SAMPLE_SIZE: Int = 1 shl 20
+
+/**
+ * Compute a power-of-two `inSampleSize` so the decoded ARGB_8888 bitmap stays
+ * within [maxDimensionPx] on both axes and within [maxBytes] total memory.
+ */
+internal fun computeBitmapSampleSize(
+    width: Int,
+    height: Int,
+    maxDimensionPx: Int = DEFAULT_MAX_IMAGE_DIMENSION_PX,
+    maxBytes: Long = MAX_DECODED_BITMAP_BYTES,
+): Int {
+    if (width <= 0 || height <= 0) return 1
+    val safeMaxDim = maxDimensionPx.coerceAtLeast(1)
+    val safeMaxBytes = maxBytes.coerceAtLeast(4L)
+    var sampleSize = 1
+    while (sampleSize < MAX_BITMAP_SAMPLE_SIZE) {
+        val sampledWidth = ((width.toLong() + sampleSize - 1L) / sampleSize).coerceAtLeast(1L)
+        val sampledHeight = ((height.toLong() + sampleSize - 1L) / sampleSize).coerceAtLeast(1L)
+        val estimatedBytes = sampledWidth * sampledHeight * 4L
+        if (sampledWidth <= safeMaxDim && sampledHeight <= safeMaxDim && estimatedBytes <= safeMaxBytes) {
+            break
+        }
+        sampleSize *= 2
+    }
+    return sampleSize
+}
+
+internal fun isBitmapSafeForCanvas(byteCount: Long, allocationByteCount: Long = byteCount): Boolean =
+    byteCount > 0L &&
+        byteCount <= ANDROID_CANVAS_MAX_BITMAP_BYTES &&
+        allocationByteCount <= ANDROID_CANVAS_MAX_BITMAP_BYTES
+
+internal fun readBoundedBytes(input: InputStream, maxBytes: Int = MAX_DOWNLOADED_IMAGE_BYTES): ByteArray? {
+    if (maxBytes <= 0) return null
+    val buffer = ByteArray(8 * 1024)
+    val out = ByteArrayOutputStream()
+    var total = 0
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        total += read
+        if (total > maxBytes) return null
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
+}
+
+private fun decodeBoundedBitmap(bytes: ByteArray, maxDimensionPx: Int): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val sampleSize = computeBitmapSampleSize(bounds.outWidth, bounds.outHeight, maxDimensionPx)
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+    if (!isBitmapSafeForCanvas(bitmap.byteCount.toLong(), bitmap.allocationByteCount.toLong())) {
+        bitmap.recycle()
+        return null
+    }
+    return bitmap
+}
+
 /** Decoded thumbnails, so a recycled list row does not re-download and re-decode. */
 private object ThumbnailCache {
-    private val bitmaps = object : android.util.LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
+    private const val MAX_CACHE_BYTES = 8 * 1024 * 1024
+
+    private val bitmaps = object : android.util.LruCache<String, Bitmap>(MAX_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
 
-    fun get(url: String): android.graphics.Bitmap? = bitmaps.get(url)
+    private fun key(url: String, maxDimensionPx: Int): String = "$maxDimensionPx|$url"
 
-    fun getFirst(urls: List<String>): android.graphics.Bitmap? = urls.firstNotNullOfOrNull { bitmaps.get(it) }
+    fun getFirst(urls: List<String>, maxDimensionPx: Int): Bitmap? =
+        urls.firstNotNullOfOrNull { url ->
+            bitmaps.get(key(url, maxDimensionPx))?.takeUnless { it.isRecycled }
+        }
 
-    fun put(url: String, bitmap: android.graphics.Bitmap) {
-        bitmaps.put(url, bitmap)
+    fun put(url: String, maxDimensionPx: Int, bitmap: Bitmap) {
+        if (bitmap.isRecycled) return
+        if (!isBitmapSafeForCanvas(bitmap.byteCount.toLong(), bitmap.allocationByteCount.toLong())) return
+        if (bitmap.byteCount > MAX_CACHE_BYTES) return
+        bitmaps.put(key(url, maxDimensionPx), bitmap)
     }
 }
 
@@ -225,7 +315,7 @@ internal fun refererForImageUrl(rawUrl: String): String? = try {
     null
 }
 
-private fun loadNetworkBitmap(url: String): android.graphics.Bitmap? {
+private fun loadNetworkBitmap(url: String, maxDimensionPx: Int): Bitmap? {
     val connection = try {
         (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 6000
@@ -243,7 +333,13 @@ private fun loadNetworkBitmap(url: String): android.graphics.Bitmap? {
     }
     return try {
         if (connection.responseCode !in 200..299) return null
-        connection.inputStream.use { BitmapFactory.decodeStream(it) }
+        val contentLength = connection.contentLengthLong
+        if (contentLength > MAX_DOWNLOADED_IMAGE_BYTES.toLong()) return null
+        val bytes = connection.inputStream.use { readBoundedBytes(it, MAX_DOWNLOADED_IMAGE_BYTES) }
+            ?: return null
+        decodeBoundedBitmap(bytes, maxDimensionPx)
+    } catch (_: OutOfMemoryError) {
+        null
     } catch (_: Exception) {
         null
     } finally {
@@ -260,13 +356,23 @@ private fun loadNetworkBitmap(url: String): android.graphics.Bitmap? {
  * transient drop, and a recycled row tries again.
  */
 @Composable
-internal fun rememberNetworkBitmap(url: String): State<android.graphics.Bitmap?> =
-    rememberNetworkBitmapFor(thumbnailCandidateUrls(url, emptyList()))
+internal fun rememberNetworkBitmap(
+    url: String,
+    maxDimensionPx: Int = DEFAULT_MAX_IMAGE_DIMENSION_PX,
+): State<Bitmap?> =
+    rememberNetworkBitmapFor(thumbnailCandidateUrls(url, emptyList()), maxDimensionPx)
 
 @Composable
-private fun rememberNetworkBitmapFor(candidates: List<String>): State<android.graphics.Bitmap?> =
-    produceState<android.graphics.Bitmap?>(initialValue = ThumbnailCache.getFirst(candidates), candidates) {
-        val cached = ThumbnailCache.getFirst(candidates)
+private fun rememberNetworkBitmapFor(
+    candidates: List<String>,
+    maxDimensionPx: Int = DEFAULT_MAX_IMAGE_DIMENSION_PX,
+): State<Bitmap?> =
+    produceState<Bitmap?>(
+        initialValue = ThumbnailCache.getFirst(candidates, maxDimensionPx),
+        candidates,
+        maxDimensionPx,
+    ) {
+        val cached = ThumbnailCache.getFirst(candidates, maxDimensionPx)
         if (cached != null) {
             value = cached
             return@produceState
@@ -274,11 +380,11 @@ private fun rememberNetworkBitmapFor(candidates: List<String>): State<android.gr
         value = null
         if (candidates.isEmpty()) return@produceState
         val loaded = withContext(Dispatchers.IO) {
-            var result: android.graphics.Bitmap? = null
+            var result: Bitmap? = null
             var winner = ""
             for (pass in 0 until 2) {
                 for (candidate in candidates) {
-                    val bitmap = loadNetworkBitmap(candidate)
+                    val bitmap = loadNetworkBitmap(candidate, maxDimensionPx)
                     if (bitmap != null) {
                         result = bitmap
                         winner = candidate
@@ -292,7 +398,7 @@ private fun rememberNetworkBitmapFor(candidates: List<String>): State<android.gr
         }
         val bitmap = loaded.first
         if (bitmap != null) {
-            ThumbnailCache.put(loaded.second, bitmap)
+            ThumbnailCache.put(loaded.second, maxDimensionPx, bitmap)
         }
         value = bitmap
     }
@@ -305,7 +411,7 @@ fun ChannelAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
 ) {
-    val bitmap by rememberNetworkBitmap(url)
+    val bitmap by rememberNetworkBitmap(url, maxDimensionPx = AVATAR_MAX_IMAGE_DIMENSION_PX)
     Surface(
         modifier = modifier.size(size),
         shape = CircleShape,
@@ -313,7 +419,7 @@ fun ChannelAvatar(
         contentColor = contentColorFor(MaterialTheme.colorScheme.secondaryContainer),
     ) {
         val image = bitmap
-        if (image != null) {
+        if (image != null && !image.isRecycled) {
             Image(
                 bitmap = image.asImageBitmap(),
                 contentDescription = null,
@@ -343,13 +449,16 @@ fun NetworkThumbnail(
     placeholderIcon: ImageVector? = Icons.Filled.PlayArrow,
     fallbackUrls: List<String> = emptyList(),
 ) {
-    val loadedBitmap by rememberNetworkBitmapFor(thumbnailCandidateUrls(url, fallbackUrls))
+    val loadedBitmap by rememberNetworkBitmapFor(
+        thumbnailCandidateUrls(url, fallbackUrls),
+        maxDimensionPx = DEFAULT_MAX_IMAGE_DIMENSION_PX,
+    )
     val bitmap = loadedBitmap
     Surface(
         modifier = modifier.fillMaxWidth().aspectRatio(16f / 9f),
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
-        if (bitmap != null) {
+        if (bitmap != null && !bitmap.isRecycled) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = null,
