@@ -23,8 +23,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -50,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -58,10 +61,16 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
+import com.simon.youtubereader.data.QuickShelveUndo
+import com.simon.youtubereader.data.ReadingAppearanceStore
+import com.simon.youtubereader.data.ReadingFontStore
 import com.simon.youtubereader.data.WereadErrorKind
+import com.simon.youtubereader.data.WereadLocalLogic
+import com.simon.youtubereader.data.WereadLocalPrefsStore
 import com.simon.youtubereader.data.WereadPopularResult
 import com.simon.youtubereader.data.WereadRepository
 import com.simon.youtubereader.data.WereadSyncResult
+import com.simon.youtubereader.ui.ReadingAppearanceSheet
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.pressFeedback
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +100,34 @@ fun WereadScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val localPrefsStore = remember { WereadLocalPrefsStore(context) }
+    val appearanceStore = remember { ReadingAppearanceStore(context) }
+    val fontStore = remember { ReadingFontStore(context) }
+
+    var uiState by remember { mutableStateOf(localPrefsStore.load()) }
+    var readingTheme by remember { mutableStateOf(appearanceStore.loadTheme()) }
+    var readingFontSizeSp by remember { mutableStateOf(appearanceStore.loadFontSizeSp()) }
+    var selectedFontId by remember { mutableStateOf(fontStore.selectedId()) }
+    val importedFonts = remember { fontStore.importedFonts() }
+    val selectedFont = remember(selectedFontId, importedFonts) {
+        importedFonts.firstOrNull { it.id == selectedFontId }
+    }
+
+    var showShelvesSheet by remember { mutableStateOf(false) }
+    var showListsSheet by remember { mutableStateOf(false) }
+    var listsTargetBookId by remember { mutableStateOf<String?>(null) }
+    var showMetricsSheet by remember { mutableStateOf(false) }
+    var showAppearanceSheet by remember { mutableStateOf(false) }
+    var showQuickShelve by remember { mutableStateOf(false) }
+    var quickShelveUndo by remember { mutableStateOf<QuickShelveUndo?>(null) }
+
+    fun updateUiState(next: com.simon.youtubereader.data.WereadUiState) {
+        uiState = next
+        localPrefsStore.save(next)
+    }
+
     var snapshot by remember { mutableStateOf(repository.loadSnapshot()) }
     var syncing by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<WereadNotice?>(null) }
@@ -275,6 +311,12 @@ fun WereadScreen(
                 }
             },
             actions = {
+                IconButton(onClick = { showAppearanceSheet = true }) {
+                    Icon(Icons.Filled.FormatSize, stringResource(R.string.reading_typography))
+                }
+                IconButton(onClick = { showMetricsSheet = true }) {
+                    Icon(Icons.Filled.Tune, stringResource(R.string.weread_metrics_sheet_title))
+                }
                 IconButton(
                     onClick = {
                         if (snapshot.loggedIn || repository.hasSavedCookie()) {
@@ -389,6 +431,10 @@ fun WereadScreen(
                         TAB_SHELF -> WereadShelfTab(
                             snapshot = snapshot,
                             syncing = syncing,
+                            uiState = uiState,
+                            readingTheme = readingTheme,
+                            readingFontSizeSp = readingFontSizeSp,
+                            selectedFont = selectedFont,
                             detailBookId = detailBookId,
                             popularLoadingFor = popularLoadingFor,
                             popularError = popularError,
@@ -396,6 +442,20 @@ fun WereadScreen(
                             onCloseDetail = { detailBookId = null },
                             onSyncNotes = { bookId -> syncNow(login = false, targetBookId = bookId) },
                             onLoadPopular = { id -> loadPopular(id) },
+                            onOpenShelvesVisibility = { showShelvesSheet = true },
+                            onOpenListsForBook = { bookId ->
+                                listsTargetBookId = bookId
+                                showListsSheet = true
+                            },
+                            onOpenNewList = {
+                                listsTargetBookId = null
+                                showListsSheet = true
+                            },
+                            onDeleteList = { listId ->
+                                updateUiState(WereadLocalLogic.deleteList(uiState, listId))
+                            },
+                            onOpenQuickShelve = { showQuickShelve = true },
+                            onOpenAppearance = { showAppearanceSheet = true },
                             onAddLocalNote = { bookId, content ->
                                 scope.launch {
                                     snapshot = withContext(Dispatchers.IO) {
@@ -411,9 +471,13 @@ fun WereadScreen(
                                 }
                             },
                         )
-                        TAB_STATS -> WereadStatsTab(snapshot = snapshot)
+                        TAB_STATS -> WereadStatsTab(
+                            snapshot = snapshot,
+                            metricToggles = uiState.metrics,
+                        )
                         else -> WereadTodayTab(
                             snapshot = snapshot,
+                            metricToggles = uiState.metrics,
                             onOpenBook = { bookId ->
                                 detailBookId = bookId
                                 tab = TAB_SHELF
@@ -423,6 +487,84 @@ fun WereadScreen(
                 }
             }
         }
+    }
+
+    if (showShelvesSheet) {
+        WereadShelfVisibilitySheet(
+            visibleShelves = uiState.visibleShelves,
+            onToggle = { status ->
+                updateUiState(WereadLocalLogic.toggleShelfVisibility(uiState, status))
+            },
+            onDismiss = { showShelvesSheet = false },
+        )
+    }
+
+    if (showListsSheet) {
+        WereadListsSheet(
+            lists = uiState.customLists,
+            targetBookId = listsTargetBookId,
+            onToggleBookInList = { listId, bookId ->
+                updateUiState(WereadLocalLogic.toggleBookInList(uiState, listId, bookId))
+            },
+            onCreateList = { name, initialBookId ->
+                updateUiState(WereadLocalLogic.createList(uiState, name, initialBookId))
+            },
+            onDismiss = { showListsSheet = false },
+        )
+    }
+
+    if (showMetricsSheet) {
+        WereadMetricsSheet(
+            toggles = uiState.metrics,
+            onUpdate = { next -> updateUiState(uiState.copy(metrics = next)) },
+            onDismiss = { showMetricsSheet = false },
+        )
+    }
+
+    if (showAppearanceSheet) {
+        ReadingAppearanceSheet(
+            theme = readingTheme,
+            onThemeChange = {
+                readingTheme = it
+                appearanceStore.saveTheme(it)
+            },
+            fontSizeSp = readingFontSizeSp,
+            onFontSizeChange = {
+                readingFontSizeSp = it
+                appearanceStore.saveFontSizeSp(it)
+            },
+            importedFonts = importedFonts,
+            selectedFontId = selectedFontId,
+            onSelectFont = { id ->
+                selectedFontId = id
+                fontStore.setSelected(id)
+            },
+            onDismiss = { showAppearanceSheet = false },
+        )
+    }
+
+    if (showQuickShelve) {
+        WereadQuickShelveOverlay(
+            books = snapshot.books,
+            startIndex = 0,
+            lastUndo = quickShelveUndo,
+            onAssign = { bookId, status ->
+                val (next, undo) = WereadLocalLogic.quickShelveAssign(uiState, bookId, status)
+                quickShelveUndo = undo
+                updateUiState(next)
+            },
+            onRemoveOverride = { bookId ->
+                val (next, undo) = WereadLocalLogic.quickShelveRemoveOverride(uiState, bookId)
+                if (undo != null) quickShelveUndo = undo
+                updateUiState(next)
+            },
+            onUndo = {
+                val undo = quickShelveUndo ?: return@WereadQuickShelveOverlay
+                updateUiState(WereadLocalLogic.quickShelveUndo(uiState, undo))
+                quickShelveUndo = null
+            },
+            onClose = { showQuickShelve = false },
+        )
     }
 }
 

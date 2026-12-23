@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -18,20 +19,27 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FormatSize
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -48,21 +56,32 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simon.youtubereader.R
+import com.simon.youtubereader.data.ImportedFont
+import com.simon.youtubereader.data.ReadingThemePreset
 import com.simon.youtubereader.data.WereadBook
+import com.simon.youtubereader.data.WereadCustomList
 import com.simon.youtubereader.data.WereadErrorKind
+import com.simon.youtubereader.data.WereadLocalLogic
 import com.simon.youtubereader.data.WereadLocalNote
 import com.simon.youtubereader.data.WereadNote
 import com.simon.youtubereader.data.WereadNoteKind
 import com.simon.youtubereader.data.WereadPopularHighlight
+import com.simon.youtubereader.data.WereadShelfStatus
 import com.simon.youtubereader.data.WereadSnapshot
 import com.simon.youtubereader.data.WereadTime
+import com.simon.youtubereader.data.WereadUiState
 import com.simon.youtubereader.ui.pressFeedback
+import com.simon.youtubereader.ui.readingFontFamily
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,6 +99,10 @@ private const val DETAIL_REVIEWS = "reviews"
 fun WereadShelfTab(
     snapshot: WereadSnapshot,
     syncing: Boolean,
+    uiState: WereadUiState = WereadUiState(),
+    readingTheme: ReadingThemePreset = ReadingThemePreset.SOFT,
+    readingFontSizeSp: Int = ReadingThemePreset.DEFAULT_FONT_SIZE_SP,
+    selectedFont: ImportedFont? = null,
     detailBookId: String?,
     popularLoadingFor: String?,
     popularError: WereadErrorKind?,
@@ -87,6 +110,12 @@ fun WereadShelfTab(
     onCloseDetail: () -> Unit,
     onSyncNotes: (String) -> Unit,
     onLoadPopular: (String) -> Unit,
+    onOpenShelvesVisibility: () -> Unit = {},
+    onOpenListsForBook: (String) -> Unit = {},
+    onOpenNewList: () -> Unit = {},
+    onDeleteList: (String) -> Unit = {},
+    onOpenQuickShelve: () -> Unit = {},
+    onOpenAppearance: () -> Unit = {},
     onAddLocalNote: (String, String) -> Unit,
     onDeleteLocalNote: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -98,11 +127,17 @@ fun WereadShelfTab(
                 snapshot = snapshot,
                 book = book,
                 syncing = syncing,
+                status = WereadLocalLogic.effectiveStatus(book, uiState.shelfOverrides),
+                readingTheme = readingTheme,
+                readingFontSizeSp = readingFontSizeSp,
+                selectedFont = selectedFont,
                 popularLoading = popularLoadingFor == book.bookId,
                 popularError = popularError,
                 onBack = onCloseDetail,
                 onSyncNotes = { onSyncNotes(book.bookId) },
                 onLoadPopular = { onLoadPopular(book.bookId) },
+                onOpenLists = { onOpenListsForBook(book.bookId) },
+                onOpenAppearance = onOpenAppearance,
                 onAddLocalNote = { content -> onAddLocalNote(book.bookId, content) },
                 onDeleteLocalNote = onDeleteLocalNote,
                 modifier = modifier,
@@ -110,96 +145,260 @@ fun WereadShelfTab(
             return
         }
     }
-    WereadShelfGrid(
+    WereadShelfOverview(
         books = snapshot.books,
+        uiState = uiState,
         onOpenDetail = onOpenDetail,
+        onOpenShelvesVisibility = onOpenShelvesVisibility,
+        onOpenNewList = onOpenNewList,
+        onDeleteList = onDeleteList,
+        onOpenQuickShelve = onOpenQuickShelve,
         modifier = modifier,
     )
 }
 
 @Composable
-private fun WereadShelfGrid(
+private fun WereadShelfOverview(
     books: List<WereadBook>,
+    uiState: WereadUiState,
     onOpenDetail: (String) -> Unit,
+    onOpenShelvesVisibility: () -> Unit,
+    onOpenNewList: () -> Unit,
+    onDeleteList: (String) -> Unit,
+    onOpenQuickShelve: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var filter by rememberSaveable { mutableStateOf(SHELF_ALL) }
-    val readingCount = books.count { !it.finished }
-    val finishedCount = books.count { it.finished }
-    val visible = when (filter) {
-        SHELF_READING -> books.filter { !it.finished }
-        SHELF_FINISHED -> books.filter { it.finished }
-        else -> books
+    val grouped = remember(books, uiState.shelfOverrides, uiState.visibleShelves) {
+        WereadLocalLogic.booksByShelf(books, uiState.shelfOverrides, uiState.visibleShelves)
     }
-    Column(modifier = modifier.fillMaxSize()) {
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "shelf-all") {
-                FilterChip(
-                    selected = filter == SHELF_ALL,
-                    onClick = { filter = SHELF_ALL },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            stringResource(R.string.weread_shelf_all, books.size),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        )
-                    },
-                    modifier = Modifier.height(48.dp),
-                )
-            }
-            item(key = "shelf-reading") {
-                FilterChip(
-                    selected = filter == SHELF_READING,
-                    onClick = { filter = SHELF_READING },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            stringResource(R.string.weread_shelf_reading, readingCount),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        )
-                    },
-                    modifier = Modifier.height(48.dp),
-                )
-            }
-            item(key = "shelf-finished") {
-                FilterChip(
-                    selected = filter == SHELF_FINISHED,
-                    onClick = { filter = SHELF_FINISHED },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            stringResource(R.string.weread_shelf_finished, finishedCount),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        )
-                    },
-                    modifier = Modifier.height(48.dp),
-                )
+    val booksById = remember(books) { books.associateBy { it.bookId } }
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(key = "shelf-actions") {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "act-shelves") {
+                    FilledTonalButton(
+                        onClick = onOpenShelvesVisibility,
+                        modifier = Modifier.height(40.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    ) {
+                        Icon(Icons.Filled.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.weread_action_shelves), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                item(key = "act-quick") {
+                    FilledTonalButton(
+                        onClick = onOpenQuickShelve,
+                        enabled = books.isNotEmpty(),
+                        modifier = Modifier.height(40.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    ) {
+                        Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.weread_action_quick_shelve), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                item(key = "act-new-list") {
+                    OutlinedButton(
+                        onClick = onOpenNewList,
+                        modifier = Modifier.height(40.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.weread_action_new_list), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
             }
         }
-        if (visible.isEmpty()) {
+
+        if (uiState.customLists.isNotEmpty()) {
+            item(key = "custom-lists-section") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.weread_custom_lists_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        WereadBadge(
+                            text = stringResource(R.string.weread_local_only_badge),
+                            container = MaterialTheme.colorScheme.tertiaryContainer,
+                            content = MaterialTheme.colorScheme.onTertiaryContainer,
+                        )
+                    }
+                    uiState.customLists.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            pair.forEach { list ->
+                                WereadCustomListCard(
+                                    list = list,
+                                    booksById = booksById,
+                                    onDelete = { onDeleteList(list.id) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        items(grouped, key = { it.first.wire }) { (status, statusBooks) ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(wereadShelfStatusColor(status)),
+                        )
+                        Text(
+                            text = wereadShelfStatusLabel(status),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = statusBooks.size.toString(),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                if (statusBooks.isEmpty()) {
+                    WereadEmptyHint(stringResource(R.string.weread_shelf_empty))
+                } else {
+                    statusBooks.chunked(3).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            row.forEach { book ->
+                                WereadBookGridCard(
+                                    book = book,
+                                    onClick = { onOpenDetail(book.bookId) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            repeat(3 - row.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "shelf-bottom-spacer") { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun WereadCustomListCard(
+    list: WereadCustomList,
+    booksById: Map<String, WereadBook>,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val covers = list.bookIds.mapNotNull { booksById[it] }.take(3)
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(86.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                 contentAlignment = Alignment.Center,
             ) {
-                WereadEmptyHint(stringResource(R.string.weread_shelf_empty))
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                gridItems(visible, key = { it.id }) { book ->
-                    WereadBookGridCard(book = book, onClick = { onOpenDetail(book.bookId) })
+                if (covers.isEmpty()) {
+                    Icon(
+                        Icons.Filled.Layers,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    )
+                } else {
+                    if (covers.size >= 2) {
+                        WereadCover(
+                            title = wereadBookTitle(covers[1]),
+                            coverUrl = covers[1].coverUrl,
+                            modifier = Modifier
+                                .width(44.dp)
+                                .height(62.dp)
+                                .offset(x = (-18).dp)
+                                .rotate(-8f),
+                        )
+                    }
+                    if (covers.size >= 3) {
+                        WereadCover(
+                            title = wereadBookTitle(covers[2]),
+                            coverUrl = covers[2].coverUrl,
+                            modifier = Modifier
+                                .width(44.dp)
+                                .height(62.dp)
+                                .offset(x = 18.dp)
+                                .rotate(8f),
+                        )
+                    }
+                    WereadCover(
+                        title = wereadBookTitle(covers[0]),
+                        coverUrl = covers[0].coverUrl,
+                        modifier = Modifier.width(48.dp).height(68.dp),
+                    )
                 }
-                item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(3) }) {
-                    Spacer(Modifier.height(12.dp))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = list.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = stringResource(R.string.weread_lists_count, list.bookIds.size),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = stringResource(R.string.weread_detail_note_delete),
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -207,11 +406,14 @@ private fun WereadShelfGrid(
 }
 
 @Composable
-private fun WereadBookGridCard(book: WereadBook, onClick: () -> Unit) {
+private fun WereadBookGridCard(
+    book: WereadBook,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val interactionSource = remember { MutableInteractionSource() }
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
             .pressFeedback(interactionSource)
             .clip(RoundedCornerShape(16.dp))
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
@@ -257,17 +459,26 @@ private fun WereadBookDetail(
     snapshot: WereadSnapshot,
     book: WereadBook,
     syncing: Boolean,
+    status: WereadShelfStatus,
+    readingTheme: ReadingThemePreset,
+    readingFontSizeSp: Int,
+    selectedFont: ImportedFont?,
     popularLoading: Boolean,
     popularError: WereadErrorKind?,
     onBack: () -> Unit,
     onSyncNotes: () -> Unit,
     onLoadPopular: () -> Unit,
+    onOpenLists: () -> Unit,
+    onOpenAppearance: () -> Unit,
     onAddLocalNote: (String) -> Unit,
     onDeleteLocalNote: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val locale = rememberWereadLocale()
+    val fontFamily = remember(selectedFont) { readingFontFamily(selectedFont) }
+    val readerCardBg = Color(readingTheme.backgroundArgb)
+    val readerCardFg = Color(readingTheme.textArgb)
     var detailTab by rememberSaveable(book.bookId) { mutableStateOf(DETAIL_HIGHLIGHTS) }
     var showNoteDialog by remember { mutableStateOf(false) }
     var noteDraft by remember { mutableStateOf("") }
@@ -399,6 +610,25 @@ private fun WereadBookDetail(
                     ) {
                         Text(stringResource(R.string.weread_detail_new_note))
                     }
+                    OutlinedButton(
+                        onClick = onOpenLists,
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.weread_lists_add_title))
+                    }
+                    OutlinedButton(
+                        onClick = onOpenAppearance,
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Icon(Icons.Filled.FormatSize, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.reading_typography))
+                    }
+                    WereadBadge(
+                        text = wereadShelfStatusLabel(status),
+                        container = wereadShelfStatusColor(status).copy(alpha = 0.16f),
+                        content = wereadShelfStatusColor(status),
+                    )
                 }
             }
         }
@@ -479,12 +709,26 @@ private fun WereadBookDetail(
                 }
             }
             else -> item(key = "detail-highlights") {
-                WereadCard {
+                WereadCard(
+                    containerColor = readerCardBg,
+                    contentColor = readerCardFg,
+                ) {
                     if (highlights.isEmpty()) {
                         WereadEmptyHint(stringResource(R.string.weread_detail_no_highlights))
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            highlights.forEach { note -> WereadNoteRow(note, book, locale) }
+                            highlights.forEach { note ->
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = wereadNoteText(note),
+                                        fontFamily = fontFamily,
+                                        fontSize = readingFontSizeSp.sp,
+                                        lineHeight = (readingFontSizeSp * 1.55f).sp,
+                                        color = readerCardFg,
+                                    )
+                                    WereadNoteMeta(note, book, locale)
+                                }
+                            }
                         }
                     }
                 }

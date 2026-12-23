@@ -113,10 +113,13 @@ import com.simon.youtubereader.data.ArticleItem
 import com.simon.youtubereader.data.FullTextFetchPhase
 import com.simon.youtubereader.data.ReadLaterHighlight
 import com.simon.youtubereader.data.ReadLaterHighlightRange
+import com.simon.youtubereader.data.ReadingAppearanceStore
 import com.simon.youtubereader.data.ReadingFontStore
+import com.simon.youtubereader.data.ReadingThemePreset
 import com.simon.youtubereader.data.TranslationDisplayMode
 import com.simon.youtubereader.ui.LocalAppDarkTheme
 import com.simon.youtubereader.ui.NetworkThumbnail
+import com.simon.youtubereader.ui.ReadingAppearanceSheet
 import com.simon.youtubereader.ui.readingFontFamily
 import com.simon.youtubereader.ui.relativeTime
 import kotlinx.coroutines.CancellationException
@@ -360,7 +363,14 @@ fun ArticleDetailScreen(
     val readerPrefs = remember {
         context.getSharedPreferences("reader", android.content.Context.MODE_PRIVATE)
     }
-    val readingFont = remember { ReadingFontStore(context).selectedFont() }
+    val readingFontStore = remember { ReadingFontStore(context) }
+    val appearanceStore = remember { ReadingAppearanceStore(context) }
+    var selectedFontId by remember { mutableStateOf(readingFontStore.selectedId()) }
+    val importedFonts = remember { readingFontStore.importedFonts() }
+    val readingFont = remember(selectedFontId, importedFonts) {
+        importedFonts.firstOrNull { it.id == selectedFontId }
+    }
+    var readingTheme by remember { mutableStateOf(appearanceStore.loadTheme()) }
     val readingFace = remember(readingFont?.id) { readingFontFamily(readingFont) }
     val scriptNonce = remember(isReadLater) { if (isReadLater) UUID.randomUUID().toString() else "" }
     val scrollState = rememberScrollState()
@@ -1182,64 +1192,32 @@ fun ArticleDetailScreen(
     }
 
     if (showTextSize) {
-        ModalBottomSheet(onDismissRequest = { showTextSize = false }) {
-            val widthLabels = listOf(
-                stringResource(R.string.reading_width_narrow),
-                stringResource(R.string.reading_width_medium),
-                stringResource(R.string.reading_width_wide),
-            )
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(stringResource(R.string.reading_typography), style = MaterialTheme.typography.titleMedium)
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(stringResource(R.string.reading_font_size), style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        stringResource(R.string.reading_font_size_value, fontSizeSp),
-                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    IconButton(
-                        onClick = {
-                            fontSizeSp = (fontSizeSp - 1).coerceAtLeast(ArticleTemplate.MIN_FONT_SIZE_SP)
-                        },
-                        enabled = fontSizeSp > ArticleTemplate.MIN_FONT_SIZE_SP,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(Icons.Filled.Remove, stringResource(R.string.reading_font_decrease))
-                    }
-                    Slider(
-                        value = fontSizeSp.toFloat(),
-                        onValueChange = { fontSizeSp = it.roundToInt() },
-                        valueRange = ArticleTemplate.MIN_FONT_SIZE_SP.toFloat()..ArticleTemplate.MAX_FONT_SIZE_SP.toFloat(),
-                        steps = ArticleTemplate.MAX_FONT_SIZE_SP - ArticleTemplate.MIN_FONT_SIZE_SP - 1,
-                        modifier = Modifier.weight(1f),
-                    )
-                    IconButton(
-                        onClick = {
-                            fontSizeSp = (fontSizeSp + 1).coerceAtMost(ArticleTemplate.MAX_FONT_SIZE_SP)
-                        },
-                        enabled = fontSizeSp < ArticleTemplate.MAX_FONT_SIZE_SP,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(Icons.Filled.Add, stringResource(R.string.reading_font_increase))
-                    }
-                }
-
+        val widthLabels = listOf(
+            stringResource(R.string.reading_width_narrow),
+            stringResource(R.string.reading_width_medium),
+            stringResource(R.string.reading_width_wide),
+        )
+        ReadingAppearanceSheet(
+            theme = readingTheme,
+            onThemeChange = {
+                readingTheme = it
+                appearanceStore.saveTheme(it)
+            },
+            fontSizeSp = fontSizeSp,
+            onFontSizeChange = {
+                fontSizeSp = it
+                appearanceStore.saveFontSizeSp(it)
+            },
+            importedFonts = importedFonts,
+            selectedFontId = selectedFontId,
+            onSelectFont = { id ->
+                selectedFontId = id
+                readingFontStore.setSelected(id)
+            },
+            minFontSizeSp = ArticleTemplate.MIN_FONT_SIZE_SP,
+            maxFontSizeSp = ArticleTemplate.MAX_FONT_SIZE_SP,
+            onDismiss = { showTextSize = false },
+            extraContent = {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1280,9 +1258,8 @@ fun ArticleDetailScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
-            }
-        }
+            },
+        )
     }
 
     if (showChapters) {
