@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
+	"github.com/simon/youtube-reader/ui/imgcache"
 	"github.com/simon/youtube-reader/core"
 )
 
@@ -168,11 +168,11 @@ func TestWereadShelfRendersRealCoverURL(t *testing.T) {
 		_, _ = w.Write(pngBytes)
 	}))
 	defer server.Close()
-	netimage.SetClient(server.Client())
+	imgcache.SetClient(server.Client())
 	coverURL := server.URL + "/cover.png"
 	t.Cleanup(func() {
-		netimage.Forget(coverURL)
-		netimage.SetClient(http.DefaultClient)
+		imgcache.Forget(coverURL)
+		imgcache.SetClient(http.DefaultClient)
 	})
 
 	a, w := setupWorkspaceTestApp(t)

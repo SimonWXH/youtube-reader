@@ -6,7 +6,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
+	"github.com/simon/youtube-reader/ui/imgcache"
 )
 
 // FeedIcon renders a subscription feed's icon at the size a feed row gives
@@ -38,9 +38,9 @@ func FeedIconSeededAccessible(c *ui.Context, tokens Tokens, url, seed, title, la
 func feedIconElement(c *ui.Context, tokens Tokens, url, seed, title string, size float32) ui.Element {
 	radius := size / 4
 	if url != "" {
-		opts := netimage.Options{MaxSide: int(size * 2)}
-		if src, _ := netimage.Load(c, url, opts); src != nil {
-			return netimage.Image(c, url, opts).Size(size, size).Radius(radius)
+		opts := imgcache.Options{MaxSide: int(size * 2)}
+		if src, _ := imgcache.Load(c, url, opts); src != nil {
+			return imgcache.Image(c, url, opts).Size(size, size).Radius(radius)
 		}
 	}
 	if strings.TrimSpace(seed) == "" {
@@ -132,9 +132,9 @@ func ChannelAvatar(c *ui.Context, tokens Tokens, url, title string, size float32
 // deterministic monogram in every other state, both rounded to radius.
 func mediaTile(c *ui.Context, tokens Tokens, url, title string, size, radius float32) {
 	if url != "" {
-		opts := netimage.Options{MaxSide: int(size * 2)}
-		if src, _ := netimage.Load(c, url, opts); src != nil {
-			netimage.Image(c, url, opts).Size(size, size).Radius(radius)
+		opts := imgcache.Options{MaxSide: int(size * 2)}
+		if src, _ := imgcache.Load(c, url, opts); src != nil {
+			imgcache.Image(c, url, opts).Size(size, size).Radius(radius)
 			return
 		}
 	}
@@ -177,8 +177,8 @@ func ArticleThumbnail(c *ui.Context, tokens Tokens, heroURL, avatarURL, seed, fe
 	frame := ui.Box(c).Size(w, h).Radius(RadiusControl).Clip().Background(tokens.SurfaceAlt).
 		Role(ui.RoleImage).Label(articleImageLabel(c.Locale(), articleTitle))
 	if strings.TrimSpace(heroURL) != "" {
-		opts := netimage.Options{MaxSide: int(w * 2)}
-		if src, _ := netimage.Load(c, heroURL, opts); src != nil {
+		opts := imgcache.Options{MaxSide: int(w * 2)}
+		if src, _ := imgcache.Load(c, heroURL, opts); src != nil {
 			frame.Children(func() {
 				ui.Image(c, src).Fit(ui.Cover).Fill()
 			})
@@ -199,9 +199,9 @@ func ArticleThumbnail(c *ui.Context, tokens Tokens, heroURL, avatarURL, seed, fe
 // radius of its own.
 func Thumbnail(c *ui.Context, tokens Tokens, url string, w, h float32) {
 	if url != "" {
-		src, err := netimage.Load(c, url, netimage.Options{MaxSide: thumbMaxSide(w)})
+		src, err := imgcache.Load(c, url, imgcache.Options{MaxSide: thumbMaxSide(w)})
 		if src != nil {
-			thumbnailFrame(netimage.Image(c, url, netimage.Options{MaxSide: thumbMaxSide(w)}), w, h)
+			thumbnailFrame(imgcache.Image(c, url, imgcache.Options{MaxSide: thumbMaxSide(w)}), w, h)
 			return
 		}
 		if err != nil {

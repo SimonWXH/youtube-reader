@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
+	"github.com/simon/youtube-reader/ui/imgcache"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
 )
@@ -832,7 +832,7 @@ func (w *Window) detailHero(c *ui.Context, t mui.Tokens, v core.Video, width flo
 		})
 		return
 	}
-	src, err := netimage.Load(c, v.ThumbnailURL, netimage.Options{MaxSide: detailHeroSide})
+	src, err := imgcache.Load(c, v.ThumbnailURL, imgcache.Options{MaxSide: detailHeroSide})
 	switch {
 	case src != nil:
 		frame.Children(func() {

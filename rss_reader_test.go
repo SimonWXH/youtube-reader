@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
+	"github.com/simon/youtube-reader/ui/imgcache"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
 )
@@ -954,10 +954,10 @@ func rssAccessNames(tt *ui.Tester) []string {
 // holds its place and never depends on a network fetch.
 func stubNetImages(t *testing.T) {
 	t.Helper()
-	netimage.SetClient(&http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+	imgcache.SetClient(&http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
 		return nil, errors.New("offline in tests")
 	})})
-	t.Cleanup(func() { netimage.SetClient(http.DefaultClient) })
+	t.Cleanup(func() { imgcache.SetClient(http.DefaultClient) })
 }
 
 // TestRSSReaderDate pins the reading header's compact stamp: a same-day
