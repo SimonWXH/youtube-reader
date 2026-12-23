@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"image/png"
 	"net/http"
 	"os"
@@ -814,11 +815,36 @@ func rssReaderTestArticle() core.RSSArticle {
 		Author:      "Ada Lovelace",
 		PublishedAt: "2026-11-23T08:00:00Z",
 		Snippet:     "For a decade the open web's newsreading protocol was treated as plumbing.",
-		ContentHTML: "<p>placeholder</p>",
+		ContentHTML: blocksToTestHTML(blocks),
 		IsFullText:  true,
 		Blocks:      blocks,
 		UpdatedAt:   time.Now().UnixMilli(),
 	}
+}
+
+func blocksToTestHTML(blocks []core.ArticleBlock) string {
+	var b strings.Builder
+	for _, blk := range blocks {
+		switch blk.Type {
+		case core.BlockHeading:
+			lvl := blk.Level
+			if lvl < 1 || lvl > 6 {
+				lvl = 2
+			}
+			fmt.Fprintf(&b, "<h%d>%s</h%d>", lvl, html.EscapeString(blk.Text), lvl)
+		case core.BlockBlockquote:
+			fmt.Fprintf(&b, "<blockquote><p>%s</p></blockquote>", html.EscapeString(blk.Text))
+		case core.BlockCode:
+			fmt.Fprintf(&b, "<pre><code>%s</code></pre>", html.EscapeString(blk.Text))
+		case core.BlockList:
+			fmt.Fprintf(&b, "<ul><li>%s</li></ul>", html.EscapeString(blk.Text))
+		case core.BlockImage:
+			fmt.Fprintf(&b, `<img src="%s" alt="%s">`, html.EscapeString(blk.URL), html.EscapeString(blk.Alt))
+		default:
+			fmt.Fprintf(&b, "<p>%s</p>", html.EscapeString(blk.Text))
+		}
+	}
+	return b.String()
 }
 
 // rssReaderTestWindow builds an app with one full-text article and one
@@ -1308,7 +1334,7 @@ func rssRailTestArticle() core.RSSArticle {
 		Author:      "Ada Lovelace",
 		PublishedAt: "2026-11-23T08:00:00Z",
 		Snippet:     "A standfirst belongs to no section at all.",
-		ContentHTML: "<p>placeholder</p>",
+		ContentHTML: blocksToTestHTML(blocks),
 		IsFullText:  true,
 		Blocks:      blocks,
 		UpdatedAt:   time.Now().UnixMilli(),
@@ -1692,7 +1718,7 @@ func TestRSSReaderSectionPreviewWithoutProse(t *testing.T) {
 	}
 	_, _, tt := rssReaderScopedWindow(t, core.RSSArticle{
 		ID: "art-preview-prose", Title: "Preview Without Prose",
-		Link: "https://feeds.example.com/prose", IsFullText: true, Blocks: blocks,
+		Link: "https://feeds.example.com/prose", ContentHTML: blocksToTestHTML(blocks), IsFullText: true, Blocks: blocks,
 	})
 	rail := rssReaderTickRail(t, tt)
 	marks := rssReaderSectionMarks(t, rail, 2)
@@ -1737,7 +1763,7 @@ func TestRSSReaderSectionRailMerges(t *testing.T) {
 			})
 	}
 	a, w, tt := rssReaderScopedWindow(t, core.RSSArticle{
-		ID: "art-rail-long", Title: "A Long Read", Link: "https://feeds.example.com/long", IsFullText: true, Blocks: blocks,
+		ID: "art-rail-long", Title: "A Long Read", Link: "https://feeds.example.com/long", ContentHTML: blocksToTestHTML(blocks), IsFullText: true, Blocks: blocks,
 	})
 	sections := rssSections(a.SelectedRSSArticle().Blocks)
 	if len(sections) != 40 {
@@ -1831,7 +1857,7 @@ func TestRSSReaderSectionRailAbsent(t *testing.T) {
 			{Type: core.BlockParagraph, Text: "A third-level heading is a level of the page, not a section of it, so the rail has nothing to mark."},
 		}
 		_, w, tt := rssReaderScopedWindow(t, core.RSSArticle{
-			ID: "art-no-sections", Title: "No Sections", Link: "https://feeds.example.com/none", IsFullText: true, Blocks: blocks,
+			ID: "art-no-sections", Title: "No Sections", Link: "https://feeds.example.com/none", ContentHTML: blocksToTestHTML(blocks), IsFullText: true, Blocks: blocks,
 		})
 		// The lane is not a rail at all: nothing is named to the accessibility
 		// tree, so a screen reader never hears of a rail with no marks.
