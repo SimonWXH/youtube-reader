@@ -1,5 +1,7 @@
 package com.simon.youtubereader.data
 
+import android.content.ContentValues
+import android.database.sqlite.SQLiteDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -9,31 +11,111 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * App-private cache of videos fetched from subscribed channels. Fetching runs
- * in the background worker, so the video page reads this cache rather than the
- * network; the list survives restarts and stays available offline. Rows are
- * capped so one long-lived channel cannot grow the file without bound.
+ * App-private cache of videos fetched from subscribed channels. On Android,
+ * rows live in SQLite (`youtube_videos.sqlite`) with a one-time lossless
+ * migration from legacy `youtube_videos.json`. Fetching runs in the background
+ * worker, so the video page reads this cache rather than the network; the list
+ * survives restarts and stays available offline. Rows are capped so one
+ * long-lived channel cannot grow the store without bound.
  */
 class YouTubeVideoStore(
     private val cacheFile: File,
     private val maxVideos: Int = DEFAULT_MAX_VIDEOS,
 ) {
     private val mutex = Mutex()
+    private val useSqlite = AndroidSqliteStore.isAndroidSqliteAvailable()
+    private val sqlite: AndroidSqliteStore? = if (useSqlite) {
+        AndroidSqliteStore(AndroidSqliteStore.sqliteFileFor(cacheFile), SCHEMA_STATEMENTS)
+    } else {
+        null
+    }
 
     suspend fun load(): List<VideoItem> = withContext(Dispatchers.IO) {
-        mutex.withLock { readLocked() }
+        mutex.withLock {
+            val db = sqlite ?: return@withLock readLegacyJson()
+            ensureMigrated(db)
+            readFromSqlite(db)
+        }
     }
 
     /** Replace the cache with the given videos, deduped and capped by [selectCachedVideos]. */
     suspend fun replace(videos: List<VideoItem>): List<VideoItem> = withContext(Dispatchers.IO) {
         mutex.withLock {
             val kept = selectCachedVideos(videos, maxVideos)
-            writeLocked(kept)
+            val db = sqlite
+            if (db != null) {
+                writeToSqlite(db, kept)
+            } else {
+                writeLegacyJson(kept)
+            }
             kept
         }
     }
 
-    private fun readLocked(): List<VideoItem> {
+    private fun ensureMigrated(db: AndroidSqliteStore) {
+        if (db.getMeta(AndroidSqliteStore.KEY_MIGRATED_FROM_JSON) == "1") return
+        val legacy = readLegacyJson()
+        db.inTransaction { rawDb ->
+            if (legacy.isNotEmpty()) {
+                for (v in selectCachedVideos(legacy, maxVideos)) {
+                    upsertVideo(rawDb, v)
+                }
+            }
+            db.putMeta(rawDb, AndroidSqliteStore.KEY_MIGRATED_FROM_JSON, "1")
+        }
+    }
+
+    private fun readFromSqlite(db: AndroidSqliteStore): List<VideoItem> {
+        val rawDb = db.writable()
+        val out = ArrayList<VideoItem>()
+        rawDb.rawQuery(
+            "SELECT id, title, channel_id, channel_title, thumbnail_url, published_at, duration, description, is_backfilled " +
+                "FROM videos ORDER BY published_at DESC",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                out += VideoItem(
+                    id = c.getString(0) ?: "",
+                    title = c.getString(1) ?: "",
+                    channelId = c.getString(2) ?: "",
+                    channelTitle = c.getString(3) ?: "",
+                    thumbnailUrl = c.getString(4) ?: "",
+                    publishedAt = c.getString(5) ?: "",
+                    duration = c.getString(6) ?: "",
+                    description = c.getString(7) ?: "",
+                    isBackfilled = c.getInt(8) != 0,
+                )
+            }
+        }
+        return out
+    }
+
+    private fun writeToSqlite(db: AndroidSqliteStore, videos: List<VideoItem>) {
+        db.inTransaction { rawDb ->
+            rawDb.delete("videos", null, null)
+            for (v in videos) {
+                upsertVideo(rawDb, v)
+            }
+            db.putMeta(rawDb, AndroidSqliteStore.KEY_MIGRATED_FROM_JSON, "1")
+        }
+    }
+
+    private fun upsertVideo(rawDb: SQLiteDatabase, v: VideoItem) {
+        val cv = ContentValues().apply {
+            put("id", v.id)
+            put("title", v.title)
+            put("channel_id", v.channelId)
+            put("channel_title", v.channelTitle)
+            put("thumbnail_url", v.thumbnailUrl)
+            put("published_at", v.publishedAt)
+            put("duration", v.duration)
+            put("description", v.description)
+            put("is_backfilled", if (v.isBackfilled) 1 else 0)
+        }
+        rawDb.insertWithOnConflict("videos", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    private fun readLegacyJson(): List<VideoItem> {
         if (!cacheFile.exists()) return emptyList()
         return try {
             val root = JSONObject(cacheFile.readText(Charsets.UTF_8))
@@ -59,7 +141,7 @@ class YouTubeVideoStore(
         }
     }
 
-    private fun writeLocked(videos: List<VideoItem>) {
+    private fun writeLegacyJson(videos: List<VideoItem>) {
         val arr = JSONArray()
         for (v in videos) {
             arr.put(
@@ -88,6 +170,23 @@ class YouTubeVideoStore(
     companion object {
         const val CACHE_FILE_NAME = "youtube_videos.json"
         const val DEFAULT_MAX_VIDEOS = 400
+        private val SCHEMA_STATEMENTS = listOf(
+            AndroidSqliteStore.META_TABLE_SQL,
+            """
+            CREATE TABLE IF NOT EXISTS videos (
+                id TEXT PRIMARY KEY NOT NULL,
+                title TEXT NOT NULL,
+                channel_id TEXT NOT NULL,
+                channel_title TEXT NOT NULL,
+                thumbnail_url TEXT NOT NULL,
+                published_at TEXT NOT NULL,
+                duration TEXT NOT NULL,
+                description TEXT NOT NULL,
+                is_backfilled INTEGER NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+            "CREATE INDEX IF NOT EXISTS idx_videos_published_at ON videos(published_at DESC)",
+        )
     }
 }
 
