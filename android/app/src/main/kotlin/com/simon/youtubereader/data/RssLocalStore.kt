@@ -137,6 +137,7 @@ class RssLocalStore(
                         when (outcome) {
                             is FeedFetchOutcome.Updated -> {
                                 val existingCovers = queryFeedHeroImages(tx, feed.id)
+                                val existingChecked = queryFeedCoverChecked(tx, feed.id)
                                 val resolvedTitle = feed.title.ifBlank { outcome.feed.title }
                                 val resolvedAvatar = outcome.avatarUrl.ifBlank { existingMeta?.avatarUrl.orEmpty() }
                                 val fullText = existingMeta?.fullTextEnabled ?: DEFAULT_FULL_TEXT_ENABLED
@@ -160,7 +161,7 @@ class RssLocalStore(
                                     } else {
                                         art.heroImageUrl
                                     }
-                                    upsertArticle(tx, feed.id, art.copy(heroImageUrl = finalHero), coverChecked = null)
+                                    upsertArticle(tx, feed.id, art.copy(heroImageUrl = finalHero), coverChecked = art.id in existingChecked)
                                 }
                                 capFeedArticles(tx, feed.id, maxArticlesPerFeed)
                             }
@@ -836,6 +837,20 @@ class RssLocalStore(
         return out
     }
 
+    private fun queryFeedCoverChecked(tx: SQLiteDatabase, feedId: String): Set<String> {
+        val out = HashSet<String>()
+        tx.rawQuery(
+            "SELECT id FROM articles WHERE feed_id = ? AND cover_checked != 0",
+            arrayOf(feedId),
+        ).use { c ->
+            while (c.moveToNext()) {
+                val id = c.getString(0) ?: continue
+                out += id
+            }
+        }
+        return out
+    }
+
     private fun querySingleHeroImage(tx: SQLiteDatabase, feedId: String, articleId: String): String? {
         tx.rawQuery(
             "SELECT hero_image_url FROM articles WHERE feed_id = ? AND id = ? LIMIT 1",
@@ -898,6 +913,12 @@ class RssLocalStore(
                 "SELECT id FROM articles WHERE feed_id = ? ORDER BY published_at_millis DESC, id ASC LIMIT ?" +
                 ")",
             arrayOf<Any>(feedId, feedId, limit),
+        )
+        tx.execSQL(
+            "DELETE FROM extractions WHERE feed_id = ? AND article_id NOT IN (" +
+                "SELECT id FROM articles WHERE feed_id = ?" +
+                ")",
+            arrayOf<Any>(feedId, feedId),
         )
     }
 

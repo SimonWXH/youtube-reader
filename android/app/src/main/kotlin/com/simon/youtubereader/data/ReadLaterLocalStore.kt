@@ -68,7 +68,7 @@ class ReadLaterLocalStore(private val cacheFile: File) {
                 ensureMigrated(db)
                 db.writable().rawQuery(
                     "SELECT item_id, url, title, sanitized_html, base_url, author, date_published, lead_image_url, excerpt, word_count, fetched_at, error_kind, retry_after_at " +
-                        "FROM extractions WHERE url = ? AND length(sanitized_html) > 0 LIMIT 1",
+                        "FROM extractions WHERE url = ? AND error_kind = '' AND length(trim(sanitized_html)) > 0 LIMIT 1",
                     arrayOf(canonicalUrl),
                 ).use { c ->
                     return@withLock if (c.moveToFirst()) readExtraction(c) else null

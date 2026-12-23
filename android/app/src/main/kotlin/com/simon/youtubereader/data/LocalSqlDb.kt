@@ -17,32 +17,48 @@ class AndroidSqliteStore(
     val dbFile: File,
     private val schemaStatements: List<String>,
 ) : Closeable {
-    private var database: SQLiteDatabase? = null
-
     @Synchronized
     fun writable(): SQLiteDatabase {
-        val existing = database
-        if (existing != null && existing.isOpen) return existing
-        dbFile.parentFile?.mkdirs()
-        val db = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
-        try {
-            db.execSQL("PRAGMA journal_mode=WAL")
-            db.execSQL("PRAGMA synchronous=NORMAL")
-            for (sql in schemaStatements) {
-                db.execSQL(sql)
+        val key = dbFile.canonicalPath
+        synchronized(SHARED_LOCK) {
+            val existing = SHARED_DBS[key]
+            if (existing != null && existing.isOpen) {
+                ensureSchema(existing, key)
+                return existing
             }
-        } catch (t: Throwable) {
-            db.close()
-            throw t
+            dbFile.parentFile?.mkdirs()
+            val db = SQLiteDatabase.openOrCreateDatabase(dbFile, null)
+            try {
+                // Use enableWriteAheadLogging() rather than execSQL("PRAGMA journal_mode=WAL"),
+                // because Android's SQLite throws SQLiteException when execSQL receives result rows.
+                db.enableWriteAheadLogging()
+                db.rawQuery("PRAGMA busy_timeout=5000", null).use { it.moveToFirst() }
+                db.execSQL("PRAGMA synchronous=NORMAL")
+                ensureSchema(db, key)
+            } catch (t: Throwable) {
+                db.close()
+                throw t
+            }
+            SHARED_DBS[key] = db
+            return db
         }
-        database = db
-        return db
+    }
+
+    private fun ensureSchema(db: SQLiteDatabase, key: String) {
+        if (key in INITIALIZED_KEYS) return
+        for (sql in schemaStatements) {
+            db.execSQL(sql)
+        }
+        INITIALIZED_KEYS += key
     }
 
     @Synchronized
     override fun close() {
-        database?.close()
-        database = null
+        val key = dbFile.canonicalPath
+        synchronized(SHARED_LOCK) {
+            INITIALIZED_KEYS.remove(key)
+            SHARED_DBS.remove(key)?.close()
+        }
     }
 
     inline fun <T> inTransaction(block: (SQLiteDatabase) -> T): T {
@@ -73,10 +89,24 @@ class AndroidSqliteStore(
     }
 
     companion object {
+        private val SHARED_LOCK = Any()
+        private val SHARED_DBS = HashMap<String, SQLiteDatabase>()
+        private val INITIALIZED_KEYS = HashSet<String>()
+
         const val META_TABLE_SQL =
             "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)"
 
         const val KEY_MIGRATED_FROM_JSON = "migrated_from_json"
+
+        private val cachedSqliteAvailable: Boolean by lazy {
+            try {
+                val method = SQLiteDatabase::class.java.getMethod("releaseMemory")
+                method.invoke(null)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
 
         fun sqliteFileFor(legacyJsonFile: File): File {
             val baseName = legacyJsonFile.name.removeSuffix(".json")
@@ -88,13 +118,7 @@ class AndroidSqliteStore(
          * JVM unit tests (without Robolectric), `android.jar` stubs throw
          * `RuntimeException("Method ... not mocked")`.
          */
-        fun isAndroidSqliteAvailable(): Boolean = try {
-            val method = SQLiteDatabase::class.java.getMethod("releaseMemory")
-            method.invoke(null)
-            true
-        } catch (_: Throwable) {
-            false
-        }
+        fun isAndroidSqliteAvailable(): Boolean = cachedSqliteAvailable
     }
 }
 
