@@ -32,7 +32,15 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            // Use the debug keystore for local unsigned release verification so
+            // assembleRelease produces an installable APK for size and runtime checks.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 }
