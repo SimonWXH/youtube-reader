@@ -275,7 +275,7 @@ func (w *Window) rssSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) {
 		TrackScroll(w.workspaceSidebarScroll(WorkspaceRSS)).
 		Padding(0, mui.Space(2), mui.Space(2)+mui.ScrollBottomInset).Children(func() {
 		// 1. Smart Feeds: Today, All Unread and Starred, each an icon and a
-		// right-aligned unread count on the shared 28 pt row.
+		// right-aligned unread count on the shared 32 pt row.
 		sectionHeader(c, t, words.header)
 		nav.row(c, t, mui.SidebarRow{
 			Key: "rss-today", Label: words.today, Symbol: "sun.max", Count: fmt.Sprintf("%d", todayUnreadCount),

@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
+	mui "github.com/simon/youtube-reader/ui"
 )
 
 // sidebarFooterApp is a window with a handful of ungrouped channels, so the
@@ -215,4 +216,53 @@ func TestQuickAddFollowsTheActiveWorkspace(t *testing.T) {
 		t.Fatal("Quick Add in Read Later did not open the Add link panel")
 	}
 	_ = a
+}
+
+func TestSidebarStatusFooterBilingualAndWorkspaces(t *testing.T) {
+	a, w := sidebarFooterApp(t, 2)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.SetLocale("en")
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "Sidebar status"); !ok {
+		t.Fatal("missing en Sidebar status group")
+	}
+	if !tt.HasText("Local library ready") || !tt.HasText("2 channels") {
+		t.Fatalf("missing en footer status text: %v", tt.Texts())
+	}
+
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "侧栏状态"); !ok {
+		t.Fatal("missing zh 侧栏状态 group")
+	}
+	if !tt.HasText("本地库就绪") || !tt.HasText("2 个频道") {
+		t.Fatalf("missing zh footer status text: %v", tt.Texts())
+	}
+
+	w.selectWorkspace(WorkspaceRSS)
+	a.RSSFeeds = []core.RSSFeed{{ID: "f-1", Title: "Feed 1"}}
+	tt.Frame()
+	if !tt.HasText("1 个订阅源") {
+		t.Fatalf("missing RSS feed count in footer: %v", tt.Texts())
+	}
+
+	w.selectWorkspace(WorkspaceReadLater)
+	rlTester := ui.NewTester(func(c *ui.Context) {
+		tokens := mui.NewTokens(c.Theme(), false)
+		w.sidebarStatusFooter(c, tokens)
+	}, 260, 120)
+	rlTester.SetLocale("zh-Hans")
+	rlTester.Frame()
+	if !rlTester.HasText("离线阅读") {
+		t.Fatalf("missing Read Later subtitle in footer: %v", rlTester.Texts())
+	}
+}
+
+func TestSidebarStatusFooterNilAppSafe(t *testing.T) {
+	w := &Window{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		tokens := mui.NewTokens(c.Theme(), false)
+		w.sidebarStatusFooter(c, tokens)
+	}, 260, 120)
+	tt.Frame()
 }

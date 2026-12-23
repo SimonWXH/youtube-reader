@@ -627,47 +627,50 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 	gridW := float32(weeks)*cell + float32(weeks-1)*gap
 	gridH := float32(daysPerWeek)*cell + float32(daysPerWeek-1)*gap
 
-	card := ui.Column(c.Key("weread-annual-heatmap")).FillWidth().
-		Padding(cardPad, cardPad).Gap(mui.Space(2)).
-		Radius(mui.RadiusCard).Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
-		Role(ui.RoleGroup).Label(title)
-	card.Children(func() {
-		ui.Row(c.Key("weread-heatmap-header")).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
-			mui.Control.Apply(ui.Text(c, title)).FontSize(12.5).FontWeight(600).TextColor(t.Text).SingleLine()
-			mui.Metadata.Apply(ui.Text(c, summary)).FontSize(11).TextColor(t.Muted).SingleLine().Grow(1)
-			ui.Row(c.Key("weread-heatmap-legend")).AlignItems(ui.Center).Gap(3).Shrink(0).Children(func() {
-				mui.Metadata.Apply(ui.Text(c, lessLabel)).FontSize(10.5).TextColor(t.Muted).SingleLine()
-				for i, col := range ramp {
-					ui.Box(c.Key(fmt.Sprintf("weread-heatmap-leg-%d", i))).Width(9).Height(9).Radius(2).Background(col)
-				}
-				mui.Metadata.Apply(ui.Text(c, moreLabel)).FontSize(10.5).TextColor(t.Muted).SingleLine()
+	wrap := ui.Column(c.Key("weread-annual-heatmap-wrap")).FillWidth().Padding(0, 0, wereadCardGap, 0)
+	wrap.Children(func() {
+		card := ui.Column(c.Key("weread-annual-heatmap")).FillWidth().
+			Padding(cardPad, cardPad).Gap(mui.Space(2)).
+			Radius(mui.RadiusCard).Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
+			Role(ui.RoleGroup).Label(title)
+		card.Children(func() {
+			ui.Row(c.Key("weread-heatmap-header")).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+				mui.Control.Apply(ui.Text(c, title)).FontSize(12.5).FontWeight(600).TextColor(t.Text).SingleLine()
+				mui.Metadata.Apply(ui.Text(c, summary)).FontSize(11).TextColor(t.Muted).SingleLine().Grow(1)
+				ui.Row(c.Key("weread-heatmap-legend")).AlignItems(ui.Center).Gap(3).Shrink(0).Children(func() {
+					mui.Metadata.Apply(ui.Text(c, lessLabel)).FontSize(10.5).TextColor(t.Muted).SingleLine()
+					for i, col := range ramp {
+						ui.Box(c.Key(fmt.Sprintf("weread-heatmap-leg-%d", i))).Width(9).Height(9).Radius(2).Background(col)
+					}
+					mui.Metadata.Apply(ui.Text(c, moreLabel)).FontSize(10.5).TextColor(t.Muted).SingleLine()
+				})
 			})
-		})
 
-		grid := ui.Box(c.Key("weread-heatmap-grid")).Width(gridW).Height(gridH)
-		grid.Draw(func(p *ui.Painter, box ui.Rect) {
-			for wk := 0; wk < weeks; wk++ {
-				for dw := 0; dw < daysPerWeek; dw++ {
-					lv := levels[wk*daysPerWeek+dw]
-					if lv < 0 {
-						continue
+			grid := ui.Box(c.Key("weread-heatmap-grid")).Width(gridW).Height(gridH)
+			grid.Draw(func(p *ui.Painter, box ui.Rect) {
+				for wk := 0; wk < weeks; wk++ {
+					for dw := 0; dw < daysPerWeek; dw++ {
+						lv := levels[wk*daysPerWeek+dw]
+						if lv < 0 {
+							continue
+						}
+						r := ui.Rect{
+							X: box.X + float32(wk)*(cell+gap),
+							Y: box.Y + float32(dw)*(cell+gap),
+							W: cell,
+							H: cell,
+						}
+						p.Fill(r, ramp[lv], 2)
 					}
-					r := ui.Rect{
-						X: box.X + float32(wk)*(cell+gap),
-						Y: box.Y + float32(dw)*(cell+gap),
-						W: cell,
-						H: cell,
-					}
-					p.Fill(r, ramp[lv], 2)
 				}
+			})
+
+			if w.app.WereadSyncing && activeDays == 0 {
+				mui.Metadata.Apply(ui.Text(c, loadingHint)).FontSize(11).TextColor(t.Muted).SingleLine()
+			} else if activeDays == 0 {
+				mui.Metadata.Apply(ui.Text(c, emptyHint)).FontSize(11).TextColor(t.Muted).SingleLine()
 			}
 		})
-
-		if w.app.WereadSyncing && activeDays == 0 {
-			mui.Metadata.Apply(ui.Text(c, loadingHint)).FontSize(11).TextColor(t.Muted).SingleLine()
-		} else if activeDays == 0 {
-			mui.Metadata.Apply(ui.Text(c, emptyHint)).FontSize(11).TextColor(t.Muted).SingleLine()
-		}
 	})
 }
 

@@ -29,7 +29,7 @@ const SidebarFeedIcon float32 = 24
 // SidebarRenameFieldHeight is the height of the inline rename field in a fold
 // row. A 13 pt face lays out an 18 pt line, descenders included, so the field
 // keeps a 24 pt content box inside its 1 pt border: the whole glyph box shows,
-// vertically centred, with room above and below in the 28 pt fold row.
+// vertically centred, with room above and below in the 32 pt fold row.
 const SidebarRenameFieldHeight float32 = 26
 
 // ScrollBottomInset is the clear room after the last item of a scrolling
@@ -38,20 +38,23 @@ const SidebarRenameFieldHeight float32 = 26
 const ScrollBottomInset float32 = 20
 
 // SidebarRow is one row of the navigation sidebar. A navigation or fold row is
-// 28 pt tall; a channel or feed row is 34 pt. Both have an 8 pt horizontal
-// inset, a 6 pt radius, and a 2 pt gap to the next row.
+// 32 pt tall; a channel or feed row is 34 pt. Both have a 10 pt (Space(2.5))
+// horizontal inset, a 6 pt radius when idle (9 pt SidebarPillRadius when
+// selected), and a 2 pt gap to the next row.
 //
-// A row shows one of four leads: a 16 pt accent glyph (Symbol), a 24 pt
-// channel avatar with a monogram fallback (Channel), a 24 pt feed icon in a
-// rounded square (Feed), or a 12 pt disclosure chevron that folds the rows
-// below it (Fold). A fold row separates chevron toggle from row selection and
-// supports inline renaming. The label is 13 pt Regular, or 11 pt Semibold for
-// a fold row, and Count is 11 pt Medium tabular figures at the trailing edge.
+// A row shows one of four leads: a 16 pt muted glyph (Symbol, Accent when
+// selected), a 24 pt channel avatar with a monogram fallback (Channel), a
+// 24 pt feed icon in a rounded square (Feed), or a 12 pt disclosure chevron
+// that folds the rows below it (Fold). A fold row separates chevron toggle from
+// row selection and supports inline renaming. The label is 13 pt Regular, or
+// 11 pt Semibold for a fold row, and Count is 11 pt Medium tabular figures at
+// the trailing edge.
 //
-// Hover paints SurfaceAlt. A selected row paints the AccentSoft tint with
-// accent text; it never becomes a solid accent fill. MyGo's ButtonBase
-// supplies pointer, Return and Space activation, and every row takes the
-// keyboard focus with the shared 2 pt ring at the token's 3 pt offset.
+// Hover paints SurfaceAlt. A selected row paints the elevated PillActive
+// rounded pill with Text ink and a BorderSoft hairline stroke; it never becomes
+// a solid accent fill. MyGo's ButtonBase supplies pointer, Return and Space
+// activation, and every row takes the keyboard focus with the shared 2 pt ring
+// at the token's 3 pt offset.
 //
 // A fold row being renamed drops the tint and keeps the sidebar surface: the
 // rename field is a control of its own, SidebarRenameFieldHeight tall on the
@@ -141,10 +144,8 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 			glyph = "chevron.down"
 		}
 		chevronColor := tokens.Muted
-		if r.DropHover {
+		if r.DropHover || r.Selected {
 			chevronColor = tokens.Accent
-		} else if r.Selected {
-			chevronColor = face.Text
 		}
 
 		var chevron ui.Element
@@ -219,7 +220,7 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 					if r.DropHover {
 						textColor = tokens.Accent
 					} else if r.Selected {
-						textColor = face.Text
+						textColor = tokens.Text
 					}
 					SidebarGroupLabel.Apply(ui.Text(c, r.Label)).TextColor(textColor).SingleLine().Grow(1)
 					if r.DropHover && r.DropHoverLabel != "" {

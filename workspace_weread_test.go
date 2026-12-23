@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
+	mui "github.com/simon/youtube-reader/ui"
 )
 
 // The WeRead workspace opens on an empty shelf until a web cookie signs in.
@@ -281,5 +282,80 @@ func TestWereadFourTabsReadLocalLibrary(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Fatalf("Chinese Stats/nav missing %q; texts=%v", want, tt.Texts())
 		}
+	}
+}
+
+func TestWereadHeatmapLevelsAndColors(t *testing.T) {
+	cases := []struct {
+		sec  int64
+		want int
+	}{
+		{0, 0},
+		{-10, 0},
+		{1, 1},
+		{900, 1},
+		{901, 2},
+		{1800, 2},
+		{1801, 3},
+		{3600, 3},
+		{3601, 4},
+	}
+	for _, tc := range cases {
+		if got := wereadHeatmapLevel(tc.sec); got != tc.want {
+			t.Fatalf("wereadHeatmapLevel(%d) = %d, want %d", tc.sec, got, tc.want)
+		}
+	}
+	for _, dark := range []bool{false, true} {
+		tokens := mui.NewTokens(nil, dark)
+		ramp := wereadHeatmapColors(tokens)
+		if ramp[0] != tokens.SurfaceAlt {
+			t.Fatalf("dark=%v: level 0 = %+v, want SurfaceAlt", dark, ramp[0])
+		}
+		if ramp[4] != tokens.WorkspaceWeChat {
+			t.Fatalf("dark=%v: level 4 = %+v, want WorkspaceWeChat", dark, ramp[4])
+		}
+	}
+}
+
+func TestWereadAnnualHeatmapStates(t *testing.T) {
+	a := newTestApp(t, t.TempDir())
+	defer a.Close()
+	a.WereadBooks = []core.WereadBook{{ID: "wb-1", Title: "Test Book"}}
+	a.WereadTab = "today"
+	w := &Window{app: a, selectedIndex: new(int)}
+
+	// Empty state (zh-Hans)
+	tt := ui.NewTester(func(c *ui.Context) {
+		tokens := mui.NewTokens(c.Theme(), false)
+		w.wechatNotesMainArea(c, tokens, 900)
+	}, 900, 700)
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	if !tt.HasText("全年阅读热力图") {
+		t.Fatalf("missing zh heatmap title: %v", tt.Texts())
+	}
+	if !tt.HasText("近一年暂无阅读记录，同步后会在这里按日点亮。") {
+		t.Fatalf("missing zh empty hint: %v", tt.Texts())
+	}
+
+	// Loading state (en)
+	a.WereadSyncing = true
+	tt.SetLocale("en")
+	tt.Frame()
+	if !tt.HasText("Annual Reading Activity") {
+		t.Fatalf("missing en heatmap title: %v", tt.Texts())
+	}
+	if !tt.HasText("Syncing annual reading data…") {
+		t.Fatalf("missing en loading hint: %v", tt.Texts())
+	}
+
+	// Populated state
+	a.WereadSyncing = false
+	a.WereadReadDays = []core.WereadReadingDay{
+		{BookID: "wb-1", Day: wereadDayFromTime(time.Now()), Seconds: 1800},
+	}
+	tt.Frame()
+	if !tt.HasText("1 active days · 0.5 h") {
+		t.Fatalf("unexpected populated summary: %v", tt.Texts())
 	}
 }

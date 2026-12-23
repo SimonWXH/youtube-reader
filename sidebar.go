@@ -78,6 +78,9 @@ func (w *Window) sidebar(c *ui.Context, t mui.Tokens) {
 }
 
 func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
+	if w.app == nil {
+		return
+	}
 	zh := localeIsChinese(c.Locale())
 	ws := w.activeWorkspaceName()
 
@@ -111,14 +114,14 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 		}
 	}
 
-	settingsLabel, addLabel, refreshLabel := "Settings", "Add", "Refresh"
+	settingsLabel, addLabel, refreshLabel, footerLabel := "Settings", "Add", "Refresh", "Sidebar status"
 	if zh {
-		settingsLabel, addLabel, refreshLabel = "设置", "新增", "刷新"
+		settingsLabel, addLabel, refreshLabel, footerLabel = "设置", "新增", "刷新", "侧栏状态"
 	}
 
 	footer := ui.Column(c.Key("sidebar-status-footer")).FillWidth().Shrink(0).
 		Padding(mui.Space(1.5), mui.Space(2.5), mui.Space(2)).Gap(mui.Space(1.5)).
-		Role(ui.RoleGroup).Label("Sidebar status")
+		Role(ui.RoleGroup).Label(footerLabel)
 	footer.Draw(func(p *ui.Painter, box ui.Rect) {
 		p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
@@ -820,7 +823,7 @@ func (w *Window) moveGroup(id string, to int) bool {
 // Its Muted label clears the 4.5:1 floor on the sidebar surface in both
 // appearances.
 func sectionHeader(c *ui.Context, t mui.Tokens, title string) {
-	header := mui.SectionHeader.Apply(ui.Text(c, title)).
+	header := mui.SectionHeader.Apply(ui.Text(c, strings.ToUpper(title))).
 		FontSize(10.5).TextColor(t.Muted).SingleLine()
 	header.Role(ui.RoleHeading).Level(2).Label(title).Padding(mui.Space(3), mui.Space(2.5), mui.Space(1))
 }
