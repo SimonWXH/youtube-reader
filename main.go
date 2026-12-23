@@ -5,15 +5,16 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
+	"github.com/simon/youtube-reader/ui/imgcache"
 )
 
 const (
@@ -79,13 +80,63 @@ func runNotifyOnly(app *App) {
 	}
 }
 
+const (
+	defaultGoMemLimit    int64 = 128 << 20 // 128 MiB soft cap when GOMEMLIMIT is unset
+	idleReclaimDelay           = 3 * time.Second
+	idleImageTrimMaxAge        = 30 * time.Second
+)
+
+// configureMemoryPolicy applies the default Go soft memory limit when the user
+// has not supplied GOMEMLIMIT in the environment. It returns true when the
+// default was applied.
+func configureMemoryPolicy(getenv func(string) string, setLimit func(int64) int64) bool {
+	if strings.TrimSpace(getenv("GOMEMLIMIT")) != "" {
+		return false
+	}
+	setLimit(defaultGoMemLimit)
+	return true
+}
+
+type idleReclaimer struct {
+	mu      sync.Mutex
+	timer   *time.Timer
+	delay   time.Duration
+	reclaim func()
+}
+
+func newIdleReclaimer(delay time.Duration, reclaim func()) *idleReclaimer {
+	return &idleReclaimer{delay: delay, reclaim: reclaim}
+}
+
+func (r *idleReclaimer) Schedule() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.timer != nil {
+		r.timer.Stop()
+	}
+	r.timer = time.AfterFunc(r.delay, func() {
+		if r.reclaim != nil {
+			r.reclaim()
+		}
+	})
+}
+
+var appIdleReclaimer = newIdleReclaimer(idleReclaimDelay, func() {
+	imgcache.TrimIdle(idleImageTrimMaxAge)
+	debug.FreeOSMemory()
+})
+
 func realMain() {
+	configureMemoryPolicy(os.Getenv, debug.SetMemoryLimit)
 	declareLanguages()
-	// Pictures download through one client: it bounds every download netimage
+	// Pictures download through one client: it bounds every download imgcache
 	// makes so a server that stalls ends in the reader's failed-image
 	// placeholder instead of holding the frame, and it sends the Referer a
 	// picture's host requires so a CDN that guards against hotlinking serves it.
-	netimage.SetClient(core.NewImageClient(core.DefaultImageTimeout))
+	imgcache.SetClient(core.NewImageClient(core.DefaultImageTimeout))
 	app, err := LoadApp()
 	if err != nil {
 		log.Fatal(err)
@@ -140,6 +191,9 @@ func realMain() {
 		win := mygo.NewWindow(options)
 		window.window = win
 		window.watchMainWindowFrame()
+		win.OnBlur(func() {
+			appIdleReclaimer.Schedule()
+		})
 		// The menu bar carries Settings… at Command-Comma and mirrors every
 		// toolbar command, so the toolbar is never the only way to act.
 		window.installMenu()

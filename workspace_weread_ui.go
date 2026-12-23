@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
+	"github.com/simon/youtube-reader/ui/imgcache"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
 )
@@ -1027,8 +1027,8 @@ func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 func (w *Window) wereadShelfCover(c *ui.Context, t mui.Tokens, zh bool, b core.WereadBook, cardW float32) ui.Element {
 	box := ui.Box(c).FillWidth().Height(wereadCoverHigh).Radius(4).Clip().Background(t.SurfaceAlt)
 	if url := strings.TrimSpace(b.CoverURL); url != "" {
-		opts := netimage.Options{MaxSide: int(max(cardW, wereadCoverHigh) * 2)}
-		if src, _ := netimage.Load(c, url, opts); src != nil {
+		opts := imgcache.Options{MaxSide: int(max(cardW, wereadCoverHigh) * 2)}
+		if src, _ := imgcache.Load(c, url, opts); src != nil {
 			box.Children(func() {
 				ui.Image(c, src).Fit(ui.Cover).Fill().Role(ui.RoleImage).Label(wereadCoverLabel(zh, b))
 			})

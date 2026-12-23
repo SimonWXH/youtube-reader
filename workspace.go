@@ -209,6 +209,7 @@ func (w *Window) selectWorkspace(target string) {
 		_ = w.app.SetActiveWorkspace(target)
 	}
 	w.restoreWorkspaceState(target)
+	appIdleReclaimer.Schedule()
 }
 
 // selectWorkspaceByIndex selects the workspace at position index in current order.

@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/netimage"
+	"github.com/simon/youtube-reader/ui/imgcache"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
 )
@@ -1707,8 +1707,8 @@ func (w *Window) rssImageBlock(c *ui.Context, t mui.Tokens, key string, block co
 	frame := ui.Row(c.Key(key)).FillWidth().
 		Radius(mui.RadiusCard).Clip().Background(t.SurfaceAlt).Center().
 		Role(ui.RoleImage).Label(label)
-	opts := netimage.Options{MaxSide: int(rssReadingColumnFor(size) * 2)}
-	src, err := netimage.Load(c, url, opts)
+	opts := imgcache.Options{MaxSide: int(rssReadingColumnFor(size) * 2)}
+	src, err := imgcache.Load(c, url, opts)
 	switch {
 	case src != nil:
 		imageW, imageH := ui.ImageSize(src)
