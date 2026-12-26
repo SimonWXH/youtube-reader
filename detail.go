@@ -189,8 +189,8 @@ func (w *Window) view(c *ui.Context) {
 	c.OnWindowShortcut(ui.Cmd, ui.Key4, func() { w.selectWorkspaceByIndex(3) })
 
 	t := c.Theme()
-	tokens := mui.NewTokens(t, t.Dark)
-	settings := w.app.settingsSnapshot()
+	settings := windowSettings(w.app)
+	tokens, themed := resolveWindowAppearance(t, settings)
 	d := &w.detail
 
 	windowTotal := windowWidth(c)
@@ -250,27 +250,34 @@ func (w *Window) view(c *ui.Context) {
 	// reader) beside the rail, with no library sidebar; the other workspaces
 	// keep the sidebar column the toggle folds away.
 	showSidebar := !w.sidebarHidden && w.activeWorkspaceName() != WorkspaceReadLater && w.activeWorkspaceName() != WorkspaceWeChatNotes
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		// Zone A hook: a folded sidebar has no column, split or grip.
-		layoutSidebar := sidebar
-		var line ui.Element
-		if !showSidebar {
-			layoutSidebar = 0
-		} else {
-			ui.Column(c).Width(sidebar).Shrink(0).Clip().Children(func() {
-				w.sidebar(c, tokens)
+	renderBody := func() {
+		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+			// Zone A hook: a folded sidebar has no column, split or grip.
+			layoutSidebar := sidebar
+			var line ui.Element
+			if !showSidebar {
+				layoutSidebar = 0
+			} else {
+				ui.Column(c).Width(sidebar).Shrink(0).Clip().Children(func() {
+					w.sidebar(c, tokens)
+				})
+				line = w.sidebarDivider(c, tokens, sidebar, 0, sidebarTotal)
+			}
+			ui.Column(c).Grow(1).MinWidth(0).Clip().Children(func() {
+				w.mainArea(c, tokens, shown, layoutSidebar)
 			})
-			line = w.sidebarDivider(c, tokens, sidebar, 0, sidebarTotal)
-		}
-		ui.Column(c).Grow(1).MinWidth(0).Clip().Children(func() {
-			w.mainArea(c, tokens, shown, layoutSidebar)
+			if showSidebar {
+				w.sidebarDividerGrip(c, tokens, line, sidebar, shown, sidebarTotal)
+			}
 		})
-		if showSidebar {
-			w.sidebarDividerGrip(c, tokens, line, sidebar, shown, sidebarTotal)
+		if d.progress > 0 || open {
+			w.detailOverlay(c, tokens, d.progress, shown, windowTotal)
 		}
-	})
-	if d.progress > 0 || open {
-		w.detailOverlay(c, tokens, d.progress, shown, windowTotal)
+	}
+	if w.inShell {
+		renderBody()
+	} else {
+		ui.Themed(c, &themed).Fill().Background(tokens.App).Children(renderBody)
 	}
 
 	if d.returnFocus {
@@ -353,7 +360,7 @@ func (w *Window) advanceDetails(c *ui.Context, open bool, fitted float32) float3
 		d.progress = target
 		return d.shown
 	}
-	if c.Preferences().ReduceMotion {
+	if prefersReducedMotion(c, windowSettings(w.app)) {
 		d.animating = false
 		d.progress = target
 		return d.shown
@@ -829,7 +836,7 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 			})
 
 			isFav := w.app.Sync.IsFavorite(v.ID)
-			bouncing := detailFavBounceID == v.ID && !detailFavBounceAt.IsZero() && time.Since(detailFavBounceAt) < 220*time.Millisecond
+			bouncing := !prefersReducedMotion(c, windowSettings(w.app)) && detailFavBounceID == v.ID && !detailFavBounceAt.IsZero() && time.Since(detailFavBounceAt) < 220*time.Millisecond
 			label := words.favorite
 			favSymbol := "star"
 			favColor := t.Text

@@ -158,6 +158,13 @@ type status struct {
 	// is raised once as an alert when it begins, and the popover shows its
 	// resume time.
 	PausedUntil time.Time
+	// Local appearance and motion preferences carried from statusInput so
+	// statusPanelView resolves the same palette and motion policy as the main
+	// window.
+	ThemeMode    string
+	PaletteID    string
+	SchemeStyle  string
+	ReduceMotion bool
 }
 
 // statusInput is everything the status surface reads. The clock is an input so
@@ -190,7 +197,16 @@ func deriveStatusIn(in statusInput) status {
 	pausedUntil, paused := stampTime(settings.QuotaPausedUntil)
 	paused = paused && in.Now.Before(pausedUntil)
 
-	m := status{State: statusUpToDate, Primary: statusRefreshNow, Secondary: statusOpenSettings, Locale: in.Locale}
+	m := status{
+		State:        statusUpToDate,
+		Primary:      statusRefreshNow,
+		Secondary:    statusOpenSettings,
+		Locale:       in.Locale,
+		ThemeMode:    settings.ThemeMode,
+		PaletteID:    settings.PaletteID,
+		SchemeStyle:  settings.SchemeStyle,
+		ReduceMotion: settings.ReduceMotion,
+	}
 	if paused {
 		m.PausedUntil = pausedUntil
 	}
@@ -585,8 +601,13 @@ func pausedAlertIn(locale string, until time.Time) (title, message, detail strin
 // appearances of every state without a menu bar.
 func statusPanelView(m status, actions statusActions, arrow float32) func(*ui.Context) {
 	return func(c *ui.Context) {
-		theme := c.Theme()
-		tokens := mui.NewTokens(theme, theme.Dark)
+		appearance := core.Settings{
+			ThemeMode:    m.ThemeMode,
+			PaletteID:    m.PaletteID,
+			SchemeStyle:  m.SchemeStyle,
+			ReduceMotion: m.ReduceMotion,
+		}
+		tokens, themed := resolveWindowAppearance(c.Theme(), appearance)
 		// The window is clear and the panel and its arrow are the only paint:
 		// their union is the one shape the system's window shadow takes, with
 		// its hairline, and nothing fills the strip or the corners. The arrow's
@@ -596,68 +617,71 @@ func statusPanelView(m status, actions statusActions, arrow float32) func(*ui.Co
 		if arrow < 0 {
 			strip = 0
 		}
-		root := ui.Column(c).Key("status-panel").Width(statusPopoverWidth)
-		root.Draw(func(p *ui.Painter, box ui.Rect) {
-			panel := ui.Rect{X: box.X, Y: box.Y + strip, W: box.W, H: box.H - strip}
-			p.Fill(panel, tokens.Surface, mui.RadiusWindow)
-			p.Stroke(panel, tokens.Border, mui.RadiusWindow, mui.Hairline)
-			if arrow < 0 {
-				return
-			}
-			cx, cy := box.X+arrow, panel.Y
-			half := statusArrowSide / 2
-			p.Transform(ui.Rotation(45), cx, cy, func() {
-				// The smallest token corner keeps the tip from reading as a
-				// spike, as the system's own arrow is rounded.
-				p.Fill(ui.Rect{X: cx - half, Y: cy - half, W: statusArrowSide, H: statusArrowSide}, tokens.Surface, mui.RadiusCheck)
-			})
-		})
-		root.Children(func() {
-			if strip > 0 {
-				ui.Box(c).Height(strip).Shrink(0)
-			}
-			ui.Column(c).MaxHeight(statusPopoverMaxHeight).Children(func() {
-				// Heading: the state's glyph beside its title, with the body copy
-				// aligned under the title.
-				ui.Column(c).Padding(mui.Space(3)).Children(func() {
-					ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Start).Children(func() {
-						// The glyph is decorative: the title carries the state, so it
-						// stays out of the accessible tree.
-						glyph := sfsymbols.Symbol(c, statusSymbol(m.State)).Size(18).
-							Color(statusGlyphColor(m.State, tokens)).Element.Role(ui.RoleNone)
-						if m.State == statusRefreshing && !c.Preferences().ReduceMotion {
-							// The shape turns while the refresh runs, and rests where
-							// the desktop asks for less motion: the words still say so.
-							glyph = glyph.Rotate(glyph.Loop("status-refreshing", time.Second, ui.Linear) * 360)
-						}
-						// The text column shrinks to the width the row gives it:
-						// without MinWidth(0) a long unbroken failure URL holds
-						// its full intrinsic width and the body paints past the
-						// panel's edge instead of wrapping.
-						ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-							mui.PopoverTitle.Apply(ui.Text(c, m.Title)).TextColor(tokens.Text).SingleLine()
-							// A transport failure quotes the request it failed and
-							// the reason at the end of that sentence; the six lines
-							// keep the reason visible instead of ellipsizing it
-							// behind the URL.
-							mui.PopoverBody.Apply(ui.Text(c, m.Body)).TextColor(tokens.Muted).MaxLines(6).Wrap()
-						})
-					})
-				})
-				ui.Row(c).Height(mui.Hairline).FillWidth().Background(tokens.BorderSoft).MarginY(mui.Space(2))
-				if len(m.Details) > 0 {
-					// The rows scroll only once the panel reaches its cap, which is
-					// what a status of many failures would need.
-					ui.Scroll(c).Grow(1).Children(func() {
-						ui.Column(c).Padding(0, mui.Space(3), 0).Children(func() {
-							for _, d := range m.Details {
-								statusDetailRow(c, tokens, d)
-							}
-						})
-					})
+		ui.Themed(c, &themed).Background(ui.Transparent).Children(func() {
+			root := ui.Column(c).Key("status-panel").Width(statusPopoverWidth)
+			root.Draw(func(p *ui.Painter, box ui.Rect) {
+				panel := ui.Rect{X: box.X, Y: box.Y + strip, W: box.W, H: box.H - strip}
+				p.Fill(panel, tokens.Surface, mui.RadiusWindow)
+				p.Stroke(panel, tokens.Border, mui.RadiusWindow, mui.Hairline)
+				if arrow < 0 {
+					return
 				}
-				ui.Row(c).Gap(mui.Space(2)).Padding(mui.Space(3)).Children(func() {
-					statusActionButtons(c, tokens, m, actions)
+				cx, cy := box.X+arrow, panel.Y
+				half := statusArrowSide / 2
+				p.Transform(ui.Rotation(45), cx, cy, func() {
+					// The smallest token corner keeps the tip from reading as a
+					// spike, as the system's own arrow is rounded.
+					p.Fill(ui.Rect{X: cx - half, Y: cy - half, W: statusArrowSide, H: statusArrowSide}, tokens.Surface, mui.RadiusCheck)
+				})
+			})
+			root.Children(func() {
+				if strip > 0 {
+					ui.Box(c).Height(strip).Shrink(0)
+				}
+				ui.Column(c).MaxHeight(statusPopoverMaxHeight).Children(func() {
+					// Heading: the state's glyph beside its title, with the body copy
+					// aligned under the title.
+					ui.Column(c).Padding(mui.Space(3)).Children(func() {
+						ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Start).Children(func() {
+							// The glyph is decorative: the title carries the state, so it
+							// stays out of the accessible tree.
+							glyph := sfsymbols.Symbol(c, statusSymbol(m.State)).Size(18).
+								Color(statusGlyphColor(m.State, tokens)).Element.Role(ui.RoleNone)
+							if m.State == statusRefreshing && !prefersReducedMotion(c, appearance) {
+								// The shape turns while the refresh runs, and rests where
+								// the desktop or local setting asks for less motion: the
+								// words still say so.
+								glyph = glyph.Rotate(glyph.Loop("status-refreshing", time.Second, ui.Linear) * 360)
+							}
+							// The text column shrinks to the width the row gives it:
+							// without MinWidth(0) a long unbroken failure URL holds
+							// its full intrinsic width and the body paints past the
+							// panel's edge instead of wrapping.
+							ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+								mui.PopoverTitle.Apply(ui.Text(c, m.Title)).TextColor(tokens.Text).SingleLine()
+								// A transport failure quotes the request it failed and
+								// the reason at the end of that sentence; the six lines
+								// keep the reason visible instead of ellipsizing it
+								// behind the URL.
+								mui.PopoverBody.Apply(ui.Text(c, m.Body)).TextColor(tokens.Muted).MaxLines(6).Wrap()
+							})
+						})
+					})
+					ui.Row(c).Height(mui.Hairline).FillWidth().Background(tokens.BorderSoft).MarginY(mui.Space(2))
+					if len(m.Details) > 0 {
+						// The rows scroll only once the panel reaches its cap, which is
+						// what a status of many failures would need.
+						ui.Scroll(c).Grow(1).Children(func() {
+							ui.Column(c).Padding(0, mui.Space(3), 0).Children(func() {
+								for _, d := range m.Details {
+									statusDetailRow(c, tokens, d)
+								}
+							})
+						})
+					}
+					ui.Row(c).Gap(mui.Space(2)).Padding(mui.Space(3)).Children(func() {
+						statusActionButtons(c, tokens, m, actions)
+					})
 				})
 			})
 		})

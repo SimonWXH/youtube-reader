@@ -92,6 +92,63 @@ func (w *Window) anyModalOpen() bool {
 	return w.addDialog.open || w.addRSSDialog.open || w.addLinkDialog.open || w.wereadLoginOpen || w.cmdPalette().open
 }
 
+func windowSettings(app *App) core.Settings {
+	if app == nil {
+		return core.Settings{}
+	}
+	return app.settingsSnapshot()
+}
+
+// resolveWindowAppearance resolves the effective dark mode, palette tokens,
+// and matching ui.Theme from saved local settings. When ThemeMode overrides
+// the system appearance, the derived ui.Theme starts from the opposite base
+// theme so un-overridden system fields (scrollbars, pressed plates) match.
+func resolveWindowAppearance(base *ui.Theme, settings core.Settings) (mui.Tokens, ui.Theme) {
+	if base == nil {
+		base = ui.LightTheme()
+	}
+	dark := mui.ResolveThemeDark(settings.ThemeMode, base.Dark)
+	tokens := mui.NewTokensForPalette(base, dark, settings.PaletteID, settings.SchemeStyle)
+	themed := *base
+	if dark != base.Dark {
+		if dark {
+			themed = *ui.DarkTheme()
+		} else {
+			themed = *ui.LightTheme()
+		}
+		if base.Spacing > 0 {
+			themed.Spacing = base.Spacing
+		}
+		if base.FontSize > 0 {
+			themed.FontSize = base.FontSize
+		}
+		if base.TooltipDelay != 0 {
+			themed.TooltipDelay = base.TooltipDelay
+		}
+		if base.Radius > 0 {
+			themed.Radius = base.Radius
+		}
+	}
+	themed.Dark = dark
+	themed.Background = tokens.App
+	themed.Surface = tokens.Surface
+	themed.SurfaceHover = tokens.SurfaceHover
+	themed.Border = tokens.Border
+	themed.Text = tokens.Text
+	themed.TextMuted = tokens.Muted
+	themed.Accent = tokens.Accent
+	themed.AccentText = tokens.AccentText
+	themed.Danger = tokens.Danger
+	themed.Warning = tokens.Warning
+	themed.Success = tokens.Success
+	themed.Focus = tokens.Focus
+	return tokens, themed
+}
+
+func prefersReducedMotion(c *ui.Context, settings core.Settings) bool {
+	return (c != nil && c.Preferences().ReduceMotion) || settings.ReduceMotion
+}
+
 // shell is the window root: the full-width unified top bar across the top, then
 // the navigation rail and the panes beneath it. The top bar owns the top-left
 // corner where the macOS traffic lights sit, so the rail sits cleanly below it
@@ -99,7 +156,12 @@ func (w *Window) anyModalOpen() bool {
 // anywhere on the window for the Raindrop import.
 func (w *Window) shell(c *ui.Context) {
 	t := c.Theme()
-	tokens := mui.NewTokens(t, t.Dark)
+	settings := windowSettings(w.app)
+	tokens, themed := resolveWindowAppearance(t, settings)
+	railTokens := tokens
+	if !settings.RailFollowTheme {
+		railTokens = mui.NewTokens(t, themed.Dark)
+	}
 	w.frame = c
 	w.inShell = true
 	defer func() { w.inShell = false }()
@@ -113,28 +175,30 @@ func (w *Window) shell(c *ui.Context) {
 		c.AddToast(toast)
 	}
 	w.pendingToasts = nil
-	root := ui.Column(c.Key("app-shell")).Fill().Background(tokens.App)
-	root.Children(func() {
-		w.toolbar(c, tokens)
-		ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			if !maximized {
-				w.rail(c, tokens)
+	ui.Themed(c, &themed).Fill().Background(tokens.App).Children(func() {
+		root := ui.Column(c.Key("app-shell")).Fill().Background(tokens.App)
+		root.Children(func() {
+			w.toolbar(c, tokens)
+			ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+				if !maximized {
+					w.rail(c, railTokens)
+				}
+				ui.Column(c).Grow(1).MinWidth(0).Children(func() { w.view(c) })
+			})
+			// The add-subscription, add-RSS, add-link, WeRead login and drop panels
+			// are modal surfaces over the whole window, rail and toolbar included.
+			w.addDialogModal(c, tokens)
+			w.addRSSDialogModal(c, tokens)
+			w.addLinkModal(c, tokens)
+			w.wereadLoginModal(c, tokens)
+			w.commandPaletteModal(c, tokens)
+			if root.FileDragOver() {
+				w.readLaterDropOverlay(c, tokens)
 			}
-			ui.Column(c).Grow(1).MinWidth(0).Children(func() { w.view(c) })
+			if files := root.DroppedFiles(); len(files) > 0 {
+				w.handleDroppedFiles(c, tokens, files)
+			}
 		})
-		// The add-subscription, add-RSS, add-link, WeRead login and drop panels
-		// are modal surfaces over the whole window, rail and toolbar included.
-		w.addDialogModal(c, tokens)
-		w.addRSSDialogModal(c, tokens)
-		w.addLinkModal(c, tokens)
-		w.wereadLoginModal(c, tokens)
-		w.commandPaletteModal(c, tokens)
-		if root.FileDragOver() {
-			w.readLaterDropOverlay(c, tokens)
-		}
-		if files := root.DroppedFiles(); len(files) > 0 {
-			w.handleDroppedFiles(c, tokens, files)
-		}
 	})
 }
 

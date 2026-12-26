@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"image/color"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
+	mui "github.com/simon/youtube-reader/ui"
 )
 
 func TestToolbarMarkAllReadVideos(t *testing.T) {
@@ -186,5 +189,148 @@ func TestVideoBulkReadToastBilingual(t *testing.T) {
 		if got := videoBulkReadToast(tc.locale, tc.changed); got != tc.want {
 			t.Fatalf("videoBulkReadToast(%q, %d) = %q, want %q", tc.locale, tc.changed, got, tc.want)
 		}
+	}
+}
+
+func sameRGBA(got color.Color, want ui.Color) bool {
+	r, g, b, a := got.RGBA()
+	return absDiff(int(r>>8), int(want.R)) <= 2 &&
+		absDiff(int(g>>8), int(want.G)) <= 2 &&
+		absDiff(int(b>>8), int(want.B)) <= 2 &&
+		absDiff(int(a>>8), int(want.A)) <= 2
+}
+
+func TestResolveWindowAppearanceOverridesSystemThemeAndPreservesBaseMetrics(t *testing.T) {
+	lightBase := ui.LightTheme()
+	lightBase.Spacing = 6
+	lightBase.FontSize = 15
+	lightBase.TooltipDelay = 300 * time.Millisecond
+	lightBase.Radius = 9
+
+	tokens, themed := resolveWindowAppearance(lightBase, core.Settings{
+		ThemeMode:   "dark",
+		PaletteID:   "ocean",
+		SchemeStyle: "vibrant",
+	})
+	wantTokens := mui.NewTokensForPalette(lightBase, true, "ocean", "vibrant")
+	if !tokens.Dark || !themed.Dark {
+		t.Fatalf("dark override got tokens.Dark=%v themed.Dark=%v, want true", tokens.Dark, themed.Dark)
+	}
+	if tokens != wantTokens {
+		t.Fatalf("tokens mismatch: got %+v want %+v", tokens, wantTokens)
+	}
+	if themed.Background != wantTokens.App || themed.Surface != wantTokens.Surface || themed.Accent != wantTokens.Accent {
+		t.Fatalf("themed colors not derived from palette tokens: %+v", themed)
+	}
+	if themed.Spacing != 6 || themed.FontSize != 15 || themed.TooltipDelay != 300*time.Millisecond || themed.Radius != 9 {
+		t.Fatalf("base metrics lost on flip: spacing=%v font=%v delay=%v radius=%v",
+			themed.Spacing, themed.FontSize, themed.TooltipDelay, themed.Radius)
+	}
+	if themed.Scrollbar != ui.DarkTheme().Scrollbar {
+		t.Fatalf("scrollbar = %+v, want dark theme scrollbar %+v", themed.Scrollbar, ui.DarkTheme().Scrollbar)
+	}
+
+	darkBase := ui.DarkTheme()
+	lightTokens, lightThemed := resolveWindowAppearance(darkBase, core.Settings{
+		ThemeMode:   "light",
+		PaletteID:   "forest",
+		SchemeStyle: "neutral",
+	})
+	if lightTokens.Dark || lightThemed.Dark {
+		t.Fatalf("light override got tokens.Dark=%v themed.Dark=%v, want false", lightTokens.Dark, lightThemed.Dark)
+	}
+	if lightThemed.Scrollbar != ui.LightTheme().Scrollbar {
+		t.Fatalf("scrollbar = %+v, want light theme scrollbar %+v", lightThemed.Scrollbar, ui.LightTheme().Scrollbar)
+	}
+
+	sysTokens, sysThemed := resolveWindowAppearance(darkBase, core.Settings{ThemeMode: "system"})
+	if !sysTokens.Dark || !sysThemed.Dark || sysTokens != mui.NewTokens(darkBase, true) {
+		t.Fatalf("system mode did not preserve baseline dark tokens: %+v", sysTokens)
+	}
+}
+
+func exactRGBA(got color.Color, want ui.Color) bool {
+	r, g, b, a := got.RGBA()
+	return uint8(r>>8) == want.R && uint8(g>>8) == want.G && uint8(b>>8) == want.B && uint8(a>>8) == want.A
+}
+
+func TestShellAppliesAppearanceAndRailFollowTheme(t *testing.T) {
+	makeWin := func(railFollow bool) *Window {
+		a := &App{
+			Dir:      t.TempDir(),
+			Selected: "all",
+			Settings: core.Settings{
+				APIKey:          "test-key",
+				ThemeMode:       "dark",
+				PaletteID:       "ocean",
+				SchemeStyle:     "vibrant",
+				RailFollowTheme: railFollow,
+			},
+			Sync: core.SyncState{
+				Favorites:  map[string]core.FavoriteRecord{},
+				ReadStates: map[string]map[string]core.ReadRecord{},
+				Channels:   map[string]core.Channel{},
+			},
+		}
+		return &Window{app: a, selectedIndex: new(int)}
+	}
+	wantPalette := mui.NewTokensForPalette(ui.LightTheme(), true, "ocean", "vibrant")
+	wantNeutralDark := mui.NewTokens(ui.LightTheme(), true)
+	if wantPalette.Sidebar == wantNeutralDark.Sidebar {
+		t.Fatalf("test fixture sidebar colors match (%v); pick a palette that differs from neutral dark", wantPalette.Sidebar)
+	}
+
+	// RailFollowTheme=false keeps rail on neutral dark sidebar while toolbar and content take the Ocean palette.
+	wNeutral := makeWin(false)
+	ttNeutral := ui.NewTester(wNeutral.shell, 1280, 808)
+	ttNeutral.Frame()
+	ttNeutral.Advance(mui.MotionInteraction + 20*time.Millisecond)
+	ttNeutral.Frame()
+	img := ttNeutral.Image()
+	// Sample empty toolbar space left of the centered ⌘K command pill.
+	if got := img.At(200, 20); !exactRGBA(got, wantPalette.Sidebar) {
+		t.Fatalf("toolbar pixel = %v, want ocean dark sidebar %v", got, wantPalette.Sidebar)
+	}
+	if got := img.At(350, 60); !exactRGBA(got, wantPalette.App) {
+		t.Fatalf("content pixel = %v, want ocean dark app %v", got, wantPalette.App)
+	}
+	if got := img.At(24, 400); !exactRGBA(got, wantNeutralDark.Sidebar) {
+		t.Fatalf("rail pixel (follow=false) = %v, want neutral dark sidebar %v", got, wantNeutralDark.Sidebar)
+	}
+
+	// RailFollowTheme=true switches the rail sidebar surface to the selected Ocean palette.
+	wFollow := makeWin(true)
+	ttFollow := ui.NewTester(wFollow.shell, 1280, 808)
+	ttFollow.Frame()
+	ttFollow.Advance(mui.MotionInteraction + 20*time.Millisecond)
+	ttFollow.Frame()
+	if got := ttFollow.Image().At(24, 400); !exactRGBA(got, wantPalette.Sidebar) {
+		t.Fatalf("rail pixel (follow=true) = %v, want ocean dark sidebar %v", got, wantPalette.Sidebar)
+	}
+}
+
+func TestPrefersReducedMotionCombinesSystemAndLocalSetting(t *testing.T) {
+	cases := []struct {
+		name   string
+		sys    bool
+		local  bool
+		want   bool
+	}{
+		{"neither", false, false, false},
+		{"local only", false, true, true},
+		{"system only", true, false, true},
+		{"both", true, true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got bool
+			tt := ui.NewTesterWith(func(c *ui.Context) {
+				got = prefersReducedMotion(c, core.Settings{ReduceMotion: tc.local})
+			}, 200, 200, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.sys}})
+			tt.Frame()
+			if got != tc.want {
+				t.Fatalf("prefersReducedMotion(sys=%v, local=%v) = %v, want %v", tc.sys, tc.local, got, tc.want)
+			}
+		})
 	}
 }
