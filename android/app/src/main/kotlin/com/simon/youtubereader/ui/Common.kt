@@ -130,13 +130,24 @@ fun OfflineBanner(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalAppDarkTheme.current
+    val containerColor = if (isDark) {
+        androidx.compose.ui.graphics.Color(0xFF3B2B14)
+    } else {
+        androidx.compose.ui.graphics.Color(0xFFFFF3DC)
+    }
+    val contentColor = if (isDark) {
+        androidx.compose.ui.graphics.Color(0xFFF3D29B)
+    } else {
+        androidx.compose.ui.graphics.Color(0xFF5C3E0E)
+    }
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp),
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.82f),
-        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        color = containerColor,
+        contentColor = contentColor,
     ) {
         Row(
             modifier = Modifier
@@ -160,7 +171,7 @@ fun OfflineBanner(
                 Text(
                     text = retryLabel,
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    color = contentColor,
                 )
             }
         }

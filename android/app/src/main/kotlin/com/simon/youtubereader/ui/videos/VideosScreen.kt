@@ -99,7 +99,9 @@ import com.simon.youtubereader.data.ChannelInfo
 import com.simon.youtubereader.data.VideoItem
 import com.simon.youtubereader.data.youTubeThumbnailFallbacks
 import com.simon.youtubereader.ui.ChannelAvatar
+import com.simon.youtubereader.ui.LoadingSkeleton
 import com.simon.youtubereader.ui.NetworkThumbnail
+import com.simon.youtubereader.ui.OfflineBanner
 import com.simon.youtubereader.ui.ReadDot
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
@@ -379,13 +381,9 @@ fun VideosScreen(
                 }
             }
 
-            when (state.status) {
-                Status.Loading -> StatePane(
-                    icon = { CircularProgressIndicator() },
-                    title = stringResource(R.string.loading_videos),
-                    body = "",
-                )
-                Status.Offline -> StatePane(
+            when {
+                state.status == Status.Loading -> LoadingSkeleton()
+                state.status == Status.Offline && videos.isEmpty() -> StatePane(
                     icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
                     title = stringResource(R.string.offline_title),
                     body = stringResource(
@@ -394,7 +392,7 @@ fun VideosScreen(
                     primaryLabel = stringResource(R.string.action_choose_folder),
                     onPrimary = onChooseFolder,
                 )
-                Status.Error -> StatePane(
+                state.status == Status.Error -> StatePane(
                     icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
                     title = stringResource(R.string.error_sync_title),
                     body = stringResource(R.string.error_sync_body),
@@ -402,14 +400,21 @@ fun VideosScreen(
                     primaryLabel = stringResource(R.string.action_retry),
                     onPrimary = onRefresh,
                 )
-                Status.EmptySetup -> StatePane(
+                state.status == Status.EmptySetup -> StatePane(
                     icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
                     title = stringResource(R.string.empty_setup_title),
                     body = stringResource(R.string.empty_setup_body_videos),
                     primaryLabel = stringResource(R.string.action_choose_folder),
                     onPrimary = onChooseFolder,
                 )
-                Status.Ready, Status.FilteredEmpty -> {
+                else -> {
+                    if (state.status == Status.Offline) {
+                        OfflineBanner(
+                            message = stringResource(R.string.offline_banner_message),
+                            retryLabel = stringResource(R.string.offline_banner_retry),
+                            onRetry = onRefresh,
+                        )
+                    }
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),

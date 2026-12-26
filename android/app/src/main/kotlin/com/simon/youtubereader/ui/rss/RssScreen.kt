@@ -41,7 +41,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,7 +86,9 @@ import com.simon.youtubereader.R
 import com.simon.youtubereader.data.AiReadingDefaults
 import com.simon.youtubereader.data.ArticleItem
 import com.simon.youtubereader.data.FeedError
+import com.simon.youtubereader.ui.LoadingSkeleton
 import com.simon.youtubereader.ui.LocalExtendedColors
+import com.simon.youtubereader.ui.OfflineBanner
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
 import com.simon.youtubereader.ui.WorkspaceUiState
@@ -292,17 +293,21 @@ fun RssScreen(
             }
         }
 
+        if (state.status == Status.Offline && articles.isNotEmpty()) {
+            OfflineBanner(
+                message = stringResource(R.string.offline_banner_message),
+                retryLabel = stringResource(R.string.offline_banner_retry),
+                onRetry = onRefresh,
+            )
+        }
+
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { _ ->
-            when (state.status) {
-            Status.Loading -> StatePane(
-                icon = { CircularProgressIndicator() },
-                title = stringResource(R.string.loading_articles),
-                body = "",
-            )
-            Status.Offline -> StatePane(
+            when {
+            state.status == Status.Loading -> LoadingSkeleton()
+            state.status == Status.Offline && articles.isEmpty() -> StatePane(
                 icon = { Icon(Icons.AutoMirrored.Filled.Article, null, Modifier.size(32.dp)) },
                 title = stringResource(R.string.offline_title),
                 body = stringResource(
@@ -311,7 +316,7 @@ fun RssScreen(
                 primaryLabel = stringResource(R.string.action_choose_folder),
                 onPrimary = onChooseFolder,
             )
-            Status.Error -> StatePane(
+            state.status == Status.Error -> StatePane(
                 icon = { Icon(Icons.AutoMirrored.Filled.Article, null, Modifier.size(32.dp)) },
                 title = stringResource(R.string.error_sync_title),
                 body = stringResource(R.string.error_sync_body),
@@ -319,14 +324,14 @@ fun RssScreen(
                 primaryLabel = stringResource(R.string.action_retry),
                 onPrimary = onRefresh,
             )
-            Status.EmptySetup -> StatePane(
+            state.status == Status.EmptySetup -> StatePane(
                 icon = { Icon(Icons.AutoMirrored.Filled.Article, null, Modifier.size(32.dp)) },
                 title = stringResource(R.string.empty_setup_title),
                 body = stringResource(R.string.empty_setup_body_rss),
                 primaryLabel = stringResource(R.string.action_choose_folder),
                 onPrimary = onChooseFolder,
             )
-            Status.FilteredEmpty -> PullToRefreshBox(
+            state.status == Status.FilteredEmpty -> PullToRefreshBox(
                 isRefreshing = state.rssRefreshing,
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize(),
@@ -346,7 +351,7 @@ fun RssScreen(
                     onPrimary = onClearFilters,
                 )
             }
-            Status.Ready -> PullToRefreshBox(
+            else -> PullToRefreshBox(
                 isRefreshing = state.rssRefreshing,
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize(),
@@ -358,11 +363,7 @@ fun RssScreen(
                             title = stringResource(R.string.empty_rss_feeds_title),
                             body = stringResource(R.string.empty_rss_feeds_body),
                         )
-                        state.rssRefreshing -> StatePane(
-                            icon = { CircularProgressIndicator() },
-                            title = stringResource(R.string.loading_articles),
-                            body = "",
-                        )
+                        state.rssRefreshing -> LoadingSkeleton()
                         state.rssFeedErrors.isNotEmpty() -> StatePane(
                             icon = {
                                 Icon(
