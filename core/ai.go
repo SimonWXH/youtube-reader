@@ -720,6 +720,41 @@ func (c *AIClient) ChatStream(ctx context.Context, settings AISettings, req AICh
 		return nil, fmt.Errorf("%s stream returned HTTP %d: %s", AIProviderName(provider), resp.StatusCode, redactAIKey(message, key))
 	}
 
+	if !strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+		if err != nil {
+			return nil, fmt.Errorf("read AI response: %w", err)
+		}
+		var parsed struct {
+			Model   string `json:"model"`
+			Choices []struct {
+				Message      aiChatMessage `json:"message"`
+				FinishReason string        `json:"finish_reason"`
+			} `json:"choices"`
+			Usage AIUsage `json:"usage"`
+		}
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			return nil, fmt.Errorf("decode AI response: %w", err)
+		}
+		if len(parsed.Choices) == 0 {
+			return nil, errors.New("AI response has no choices")
+		}
+		text := parsed.Choices[0].Message.Content
+		if onDelta != nil && text != "" {
+			onDelta(text)
+		}
+		answeredModel := model
+		if parsed.Model != "" {
+			answeredModel = parsed.Model
+		}
+		return &AIChatResponse{
+			Content:      text,
+			Model:        answeredModel,
+			FinishReason: parsed.Choices[0].FinishReason,
+			Usage:        parsed.Usage,
+		}, nil
+	}
+
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	var content strings.Builder

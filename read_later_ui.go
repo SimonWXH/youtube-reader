@@ -366,6 +366,7 @@ func (w *Window) readLaterListColumn(c *ui.Context, t mui.Tokens) {
 				}
 			})
 		})
+		w.readLaterUndoToast(c, t)
 	})
 }
 
@@ -461,6 +462,11 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 				if translated != "" && translated != item.Title {
 					ui.Text(c, translated).FontSize(11).TextColor(t.Muted).MaxLines(1).Wrap()
 				}
+				if ex := w.readLater.loaded[item.ID]; ex != nil {
+					if excerpt := strings.TrimSpace(ex.Dek); excerpt != "" {
+						ui.Text(c, excerpt).FontSize(11.5).TextColor(t.Muted).MaxLines(2).Wrap()
+					}
+				}
 				ui.Row(c).FillWidth().Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
 					mui.FeedIconSeeded(c, t, iconURL, iconSeed, iconSeed, 14)
 					meta := host
@@ -472,6 +478,14 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 					}
 					if meta != "" {
 						mui.Metadata.Apply(ui.Text(c, meta)).TextColor(t.Muted).SingleLine().Grow(1)
+					}
+					if w.app != nil {
+						if hlCount := len(w.app.ReadLaterHighlightsFor(item.ID)); hlCount > 0 {
+							ui.Row(c).Gap(2).Padding(1, 5).Radius(8).Background(readLaterHighlightFill(t)).AlignItems(ui.Center).Children(func() {
+								sfsymbols.Symbol(c, "highlighter").Size(9).Color(t.Text).Element.Role(ui.RoleNone)
+								ui.Text(c, itoa(hlCount)).FontSize(10).FontWeight(600).TextColor(t.Text).SingleLine()
+							})
+						}
 					}
 				})
 			})
@@ -676,6 +690,47 @@ func (w *Window) deleteReadLaterItem(c *ui.Context, id string) {
 	}
 	w.toast(c, msg, false)
 	w.invalidateMainWindow()
+}
+
+// readLaterUndoToast renders an inline undo bar when a recently deleted item
+// can still be restored via App.UndoDeleteReadLaterItem.
+func (w *Window) readLaterUndoToast(c *ui.Context, t mui.Tokens) ui.Element {
+	if w.app == nil {
+		return ui.Element{}
+	}
+	title := w.app.PendingReadLaterUndoTitle()
+	if title == "" {
+		return ui.Element{}
+	}
+	zh := localeIsChinese(c.Locale())
+	msg := fmt.Sprintf("Deleted \"%s\"", title)
+	undoLbl := "Undo"
+	if zh {
+		msg = fmt.Sprintf("已删除「%s」", title)
+		undoLbl = "撤销"
+	}
+	bar := ui.Row(c.Key("read-later-undo-toast")).FillWidth().Shrink(0).
+		Padding(mui.Space(2), mui.Space(3)).Gap(mui.Space(2)).
+		Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+		AlignItems(ui.Center)
+	bar.Children(func() {
+		ui.Text(c, msg).FontSize(12).TextColor(t.Text).SingleLine().Grow(1)
+		btn := ui.ButtonBase(c.Key("read-later-undo-button")).Height(24).Padding(0, mui.Space(2.5)).
+			Radius(mui.RadiusControl).Label(undoLbl).
+			Background(t.AccentSoft).Border(mui.Hairline, t.Accent).TextColor(t.Accent).
+			Cursor(ui.CursorPointer)
+		btn.Children(func() {
+			ui.Text(c, undoLbl).FontSize(11.5).FontWeight(600).TextColor(t.Accent).SingleLine()
+		})
+		if btn.Clicked() {
+			if ok, err := w.app.UndoDeleteReadLaterItem(); err != nil {
+				w.toast(c, err.Error(), true)
+			} else if ok {
+				w.invalidateMainWindow()
+			}
+		}
+	})
+	return bar
 }
 
 func (w *Window) readLaterReaderColumn(c *ui.Context, t mui.Tokens, readerWidth float32) {

@@ -276,7 +276,12 @@ func (w *Window) startAISummary(kind, id, title, body, hash string, force bool) 
 	store := w.aiStore()
 	aiStart(func() {
 		defer cancel()
-		rec, _, err := core.SummarizeArticle(ctx, client, store, cfg, kind, id, title, body, force)
+		rec, _, err := core.SummarizeArticleStream(ctx, client, store, cfg, kind, id, title, body, force, func(chunk string) {
+			if chunk == "" {
+				return
+			}
+			aiDeliver(func() { w.applyAISummaryChunk(kind, id, hash, chunk) })
+		})
 		aiDeliver(func() { w.applyAISummary(kind, id, hash, rec, err) })
 	})
 }
