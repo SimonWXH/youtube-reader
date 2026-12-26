@@ -613,3 +613,44 @@ func TestMarkAllVideosRead(t *testing.T) {
 		t.Fatalf("second call: changed=%d, SaveSyncCalls=%d, want 0 and 1", changed, a.SaveSyncCalls)
 	}
 }
+
+func TestMarkAllReadForWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC)
+	a := &App{
+		Dir: dir,
+		Settings: core.Settings{
+			ActiveWorkspace: WorkspaceReadLater,
+			SyncPath:        filepath.Join(dir, "sync.json"),
+		},
+		Sync:   core.SyncState{},
+		Videos: []core.Video{{ID: "vid-rl", Title: "Stay Unread"}},
+		now:    func() time.Time { return now },
+	}
+	// Non-Videos/non-RSS workspaces must be a no-op.
+	changed, err := a.MarkAllReadForWorkspace()
+	if err != nil || changed != 0 {
+		t.Fatalf("ReadLater workspace: changed=%d err=%v, want 0 nil", changed, err)
+	}
+	if a.Sync.IsRead("vid-rl") {
+		t.Fatal("MarkAllReadForWorkspace in ReadLater workspace marked a video read")
+	}
+
+	a.Settings.ActiveWorkspace = WorkspaceWeChatNotes
+	changed, err = a.MarkAllReadForWorkspace()
+	if err != nil || changed != 0 {
+		t.Fatalf("WeRead workspace: changed=%d err=%v, want 0 nil", changed, err)
+	}
+	if a.Sync.IsRead("vid-rl") {
+		t.Fatal("MarkAllReadForWorkspace in WeRead workspace marked a video read")
+	}
+
+	a.Settings.ActiveWorkspace = WorkspaceVideos
+	changed, err = a.MarkAllReadForWorkspace()
+	if err != nil || changed != 1 {
+		t.Fatalf("Videos workspace: changed=%d err=%v, want 1 nil", changed, err)
+	}
+	if !a.Sync.IsRead("vid-rl") {
+		t.Fatal("expected visible video to be marked read in Videos workspace")
+	}
+}

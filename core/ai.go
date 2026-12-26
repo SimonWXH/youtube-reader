@@ -385,7 +385,7 @@ func (c *AIClient) ListModels(ctx context.Context, settings AISettings, provider
 	if err != nil {
 		return nil, fmt.Errorf("%w: %q", ErrAIUnknownProvider, provider)
 	}
-	if custom := strings.TrimRight(strings.TrimSpace(settings.CustomBaseURL), "/"); custom != "" {
+	if custom := strings.TrimRight(strings.TrimSpace(settings.CustomBaseURL), "/"); custom != "" && provider == settings.ActiveProvider() {
 		base = custom
 	}
 	key := settings.APIKeyFor(provider)
@@ -400,9 +400,17 @@ func (c *AIClient) ListModels(ctx context.Context, settings AISettings, provider
 	httpReq.Header.Set("Accept", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+key)
 
-	client := c.client
-	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second}
+	baseClient := c.client
+	if baseClient == nil {
+		baseClient = http.DefaultClient
+	}
+	// Clone without Client.Timeout so long SSE responses are bounded by ctx
+	// rather than cut off mid-stream at 60s.
+	client := &http.Client{
+		Transport:     baseClient.Transport,
+		CheckRedirect: baseClient.CheckRedirect,
+		Jar:           baseClient.Jar,
+		Timeout:       0,
 	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
@@ -493,7 +501,7 @@ func (c *AIClient) Chat(ctx context.Context, settings AISettings, req AIChatRequ
 	if err != nil {
 		return nil, fmt.Errorf("%w: %q", ErrAIUnknownProvider, req.Provider)
 	}
-	if custom := strings.TrimRight(strings.TrimSpace(settings.CustomBaseURL), "/"); custom != "" {
+	if custom := strings.TrimRight(strings.TrimSpace(settings.CustomBaseURL), "/"); custom != "" && provider == settings.ActiveProvider() {
 		base = custom
 	}
 	key := settings.APIKeyFor(provider)
@@ -549,9 +557,17 @@ func (c *AIClient) Chat(ctx context.Context, settings AISettings, req AIChatRequ
 		}
 	}
 
-	client := c.client
-	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second}
+	baseClient := c.client
+	if baseClient == nil {
+		baseClient = http.DefaultClient
+	}
+	// Clone without Client.Timeout so long SSE responses are bounded by ctx
+	// rather than cut off mid-stream at 60s.
+	client := &http.Client{
+		Transport:     baseClient.Transport,
+		CheckRedirect: baseClient.CheckRedirect,
+		Jar:           baseClient.Jar,
+		Timeout:       0,
 	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
@@ -633,7 +649,7 @@ func (c *AIClient) ChatStream(ctx context.Context, settings AISettings, req AICh
 	if err != nil {
 		return nil, fmt.Errorf("%w: %q", ErrAIUnknownProvider, req.Provider)
 	}
-	if custom := strings.TrimRight(strings.TrimSpace(settings.CustomBaseURL), "/"); custom != "" {
+	if custom := strings.TrimRight(strings.TrimSpace(settings.CustomBaseURL), "/"); custom != "" && provider == settings.ActiveProvider() {
 		base = custom
 	}
 	key := settings.APIKeyFor(provider)
@@ -687,9 +703,17 @@ func (c *AIClient) ChatStream(ctx context.Context, settings AISettings, req AICh
 		}
 	}
 
-	client := c.client
-	if client == nil {
-		client = &http.Client{Timeout: 60 * time.Second}
+	baseClient := c.client
+	if baseClient == nil {
+		baseClient = http.DefaultClient
+	}
+	// Clone without Client.Timeout so long SSE responses are bounded by ctx
+	// rather than cut off mid-stream at 60s.
+	client := &http.Client{
+		Transport:     baseClient.Transport,
+		CheckRedirect: baseClient.CheckRedirect,
+		Jar:           baseClient.Jar,
+		Timeout:       0,
 	}
 	resp, err := client.Do(httpReq)
 	if err != nil {

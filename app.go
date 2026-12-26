@@ -1314,10 +1314,14 @@ func (a *App) MarkAllVideosRead(videos []core.Video) int {
 // MarkAllReadForWorkspace marks all unread items in the active workspace scope
 // (RSS or Videos) as read in a single batch write and returns the count changed.
 func (a *App) MarkAllReadForWorkspace() (int, error) {
-	if a.settingsSnapshot().ActiveWorkspace == WorkspaceRSS {
+	switch a.settingsSnapshot().ActiveWorkspace {
+	case WorkspaceRSS:
 		return a.MarkRSSReadScope(a.RSSBulkReadScope())
+	case WorkspaceVideos:
+		return a.MarkAllVideosRead(a.VisibleVideos()), nil
+	default:
+		return 0, nil
 	}
-	return a.MarkAllVideosRead(a.VisibleVideos()), nil
 }
 
 func (a *App) ToggleFavorite(video core.Video) {

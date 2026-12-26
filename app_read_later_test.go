@@ -198,9 +198,10 @@ func TestReadLaterSoftDeleteUndo(t *testing.T) {
 
 	now := time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC)
 	a := &App{
-		Dir:   dir,
-		Store: store,
-		now:   func() time.Time { return now },
+		Dir:      dir,
+		Store:    store,
+		Settings: core.Settings{SyncPath: filepath.Join(dir, "sync.json")},
+		now:      func() time.Time { return now },
 	}
 	item, err := a.AddReadLaterLink("https://example.com/undo-me")
 	if err != nil {
@@ -221,15 +222,22 @@ func TestReadLaterSoftDeleteUndo(t *testing.T) {
 	if err != nil || stored == nil || !stored.Deleted {
 		t.Fatalf("tombstone missing after soft delete: %+v, err=%v", stored, err)
 	}
+	tombstoneUpdatedAt := stored.UpdatedAt
 	if got := a.PendingReadLaterUndoTitle(); got != item.Title {
 		t.Fatalf("PendingReadLaterUndoTitle = %q, want %q", got, item.Title)
 	}
 
-	// Restore within undo window.
-	now = now.Add(2 * time.Second)
+	// Restore within the same millisecond: updated_at must still strictly advance.
 	ok, err := a.UndoDeleteReadLaterItem()
 	if err != nil || !ok {
 		t.Fatalf("UndoDeleteReadLaterItem = (%v, %v), want (true, nil)", ok, err)
+	}
+	restored, err := store.GetReadLaterItem(context.Background(), item.ID)
+	if err != nil || restored == nil || restored.Deleted {
+		t.Fatalf("restored item missing or still deleted: %+v, err=%v", restored, err)
+	}
+	if restored.UpdatedAt <= tombstoneUpdatedAt {
+		t.Fatalf("restored updated_at = %d, want > %d", restored.UpdatedAt, tombstoneUpdatedAt)
 	}
 	if a.ReadLaterItemByID(item.ID) == nil {
 		t.Fatal("restored item missing from live list")
@@ -253,5 +261,9 @@ func TestReadLaterSoftDeleteUndo(t *testing.T) {
 	}
 	if a.ReadLaterItemByID(item.ID) != nil {
 		t.Fatal("item should remain deleted after undo window expires")
+	}
+	expiredStored, err := store.GetReadLaterItem(context.Background(), item.ID)
+	if err != nil || expiredStored == nil || !expiredStored.Deleted {
+		t.Fatalf("tombstone missing after expiry: %+v, err=%v", expiredStored, err)
 	}
 }
