@@ -90,6 +90,7 @@ type aiManagerState struct {
 	aaOpen          bool                           // Aa typography popover open in reader
 	aaCopiedKey     string                         // summary key that was just copied
 	aaCopiedUntil   time.Time                      // deadline for "Copied" feedback
+	rlSourceFilter  string                         // active host filter in Read Later list
 }
 
 func aiSourceKey(kind, id string) string { return kind + "\x00" + id }

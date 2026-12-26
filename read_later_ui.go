@@ -257,13 +257,22 @@ func (w *Window) filteredReadLaterItems() []core.ReadLaterItem {
 		return items[i].ID < items[j].ID
 	})
 	q := strings.ToLower(strings.TrimSpace(w.readLater.search))
-	if q == "" {
+	hostFilter := strings.ToLower(strings.TrimSpace(w.ai.rlSourceFilter))
+	if q == "" && hostFilter == "" {
 		return items
 	}
 	promptHash := w.aiCurrentPromptHash()
 	out := items[:0]
 	for _, item := range items {
-		hay := strings.ToLower(item.Title + " " + readLaterHost(item.URL) + " " + item.URL)
+		host := strings.ToLower(readLaterHost(item.URL))
+		if hostFilter != "" && host != hostFilter {
+			continue
+		}
+		if q == "" {
+			out = append(out, item)
+			continue
+		}
+		hay := strings.ToLower(item.Title + " " + host + " " + item.URL)
 		if tr := w.aiLookupTranslation(promptHash, item.Title); tr != "" {
 			hay += " " + strings.ToLower(tr)
 		}
@@ -323,6 +332,7 @@ func (w *Window) readLaterListColumn(c *ui.Context, t mui.Tokens) {
 				field.Focus()
 			}
 		})
+		w.readLaterSourceFilterStrip(c, t)
 
 		if len(items) == 0 {
 			msg := "No saved pages yet"
@@ -1266,6 +1276,65 @@ func (w *Window) handleDroppedFiles(c *ui.Context, t mui.Tokens, files []string)
 	}
 	w.toast(c, msg, false)
 	w.invalidateMainWindow()
+}
+
+// readLaterSourceFilterStrip renders bilingual source filter chips (All / 全部
+// plus each unique host in Read Later) right under the search bar.
+func (w *Window) readLaterSourceFilterStrip(c *ui.Context, t mui.Tokens) {
+	if w.app == nil || len(w.app.ReadLaterItems) == 0 {
+		return
+	}
+	seen := map[string]bool{}
+	var hosts []string
+	for _, item := range w.app.ReadLaterItems {
+		h := readLaterHost(item.URL)
+		if h == "" || seen[h] {
+			continue
+		}
+		seen[h] = true
+		hosts = append(hosts, h)
+	}
+	if len(hosts) == 0 {
+		return
+	}
+	sort.Strings(hosts)
+	zh := localeIsChinese(c.Locale())
+	allLbl := "All"
+	if zh {
+		allLbl = "全部"
+	}
+	strip := ui.Row(c.Key("read-later-source-filter")).FillWidth().Shrink(0).
+		Padding(mui.Space(1.5), mui.Space(3.5)).Gap(mui.Space(1.5)).AlignItems(ui.Center)
+	strip.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
+	})
+	drawChip := func(key, label, value string) {
+		active := strings.EqualFold(w.ai.rlSourceFilter, value)
+		bg, fg, bd := t.SurfaceAlt, t.Muted, t.BorderSoft
+		if active {
+			bg, fg, bd = t.AccentSoft, t.Accent, t.Accent
+		}
+		chip := ui.ButtonBase(c.Key(key)).Height(22).Padding(0, mui.Space(2)).Radius(11).
+			Label(label).Background(bg).Border(mui.Hairline, bd).TextColor(fg).
+			Cursor(ui.CursorPointer)
+		chip.Children(func() {
+			ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
+		})
+		if chip.Clicked() {
+			w.ai.rlSourceFilter = value
+			w.invalidateMainWindow()
+		}
+	}
+	strip.Children(func() {
+		drawChip("read-later-source-all", allLbl, "")
+		for _, h := range hosts {
+			if len(h) > 18 {
+				drawChip("read-later-source:"+h, h[:18], h)
+			} else {
+				drawChip("read-later-source:"+h, h, h)
+			}
+		}
+	})
 }
 
 // addLinkModal is the rail quick add's Add link panel in Read Later.

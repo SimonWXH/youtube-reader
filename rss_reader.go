@@ -1245,6 +1245,45 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 	})
 	st.viewport = body.LayoutBounds()
 	st.blocks = bounds
+	w.rssLeftProgressRail(c, t)
+}
+
+// rssLeftProgressRail draws a subtle vertical reading-progress track along the
+// left edge of the RSS article body, matching the Read Later left rail.
+func (w *Window) rssLeftProgressRail(c *ui.Context, t mui.Tokens) {
+	st := &w.rssReader
+	zh := localeIsChinese(c.Locale())
+	label := "Reading progress"
+	if zh {
+		label = "阅读进度"
+	}
+	rail := ui.Box(c.Key("rss-left-progress-rail")).
+		Absolute().Left(readLaterRailEdgeGap).Top(0).Bottom(0).Width(readLaterRailWidth).
+		Role(ui.RoleGroup).Label(label)
+	rail.Draw(func(p *ui.Painter, r ui.Rect) {
+		trackTop := r.Y + readLaterTrackInsetY
+		trackH := r.H - 2*readLaterTrackInsetY
+		if trackH <= 0 {
+			return
+		}
+		x := r.X + 4
+		p.Fill(ui.Rect{X: x, Y: trackTop, W: 2, H: trackH}, t.BorderSoft, 1)
+		maxScroll := float32(0)
+		if len(st.blocks) > 0 {
+			last := st.blocks[len(st.blocks)-1]
+			if total := (last.Y + last.H) - st.viewport.Y; total > st.viewport.H {
+				maxScroll = total - st.viewport.H
+			}
+		}
+		frac := float32(0)
+		if maxScroll > 0 {
+			frac = clamp(st.scroll.Y/maxScroll, 0, 1)
+		}
+		fillH := trackH * frac
+		if fillH > 2 {
+			p.Fill(ui.Rect{X: x, Y: trackTop, W: 2, H: fillH}, t.Accent, 1)
+		}
+	})
 }
 
 // rssReaderBlocks is the body the reader draws for an article: its parsed
