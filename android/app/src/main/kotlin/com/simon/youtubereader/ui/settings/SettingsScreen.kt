@@ -455,7 +455,7 @@ fun SettingsScreen(
                         subtitle = stringResource(R.string.settings_reduce_motion_subtitle),
                         icon = Icons.Outlined.Tune,
                         checked = appearance.reduceMotion,
-                        shape = groupItemShape(0, 2),
+                        shape = groupItemShape(0, 4),
                         onCheckedChange = { updateAppearance(appearance.copy(reduceMotion = it)) },
                     )
                     SettingsCardSwitch(
@@ -463,8 +463,24 @@ fun SettingsScreen(
                         subtitle = stringResource(R.string.settings_haptics_subtitle),
                         icon = Icons.Outlined.TouchApp,
                         checked = appearance.hapticsEnabled,
-                        shape = groupItemShape(1, 2),
+                        shape = groupItemShape(1, 4),
                         onCheckedChange = { onAppearanceChanged(appearance.copy(hapticsEnabled = it)) },
+                    )
+                    SettingsCardSwitch(
+                        title = stringResource(R.string.settings_dock_follow_theme_title),
+                        subtitle = stringResource(R.string.settings_dock_follow_theme_subtitle),
+                        icon = Icons.Outlined.Palette,
+                        checked = appearance.dockFollowTheme,
+                        shape = groupItemShape(2, 4),
+                        onCheckedChange = { onAppearanceChanged(appearance.copy(dockFollowTheme = it)) },
+                    )
+                    SettingsCardSwitch(
+                        title = stringResource(R.string.settings_font_scale_13_title),
+                        subtitle = stringResource(R.string.settings_font_scale_13_subtitle),
+                        icon = Icons.Outlined.FontDownload,
+                        checked = appearance.fontScale13,
+                        shape = groupItemShape(3, 4),
+                        onCheckedChange = { onAppearanceChanged(appearance.copy(fontScale13 = it)) },
                     )
                 }
             }
