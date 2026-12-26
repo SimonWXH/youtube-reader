@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -678,6 +679,130 @@ func TestChannelUnsubscribeEvidenceScreenshots(t *testing.T) {
 	a.Selected = "channel:" + chGrouped.ID
 	tt.Frame()
 	saveScreenshot(t, tt, filepath.Join(dir, "sidebar-after-resubscribe.png"))
+}
+
+// TestChannelHoverShowsUnsubscribeAfter450ms checks that hovering a grouped or
+// ungrouped channel row keeps the quick unsubscribe button hidden before
+// 450 ms, resets on early leave, shows it after 450 ms, keeps it visible when
+// moving onto the button itself, and invokes the unsubscribe confirmation
+// dialog on click.
+func TestChannelHoverShowsUnsubscribeAfter450ms(t *testing.T) {
+	origDialog := dialogMessage
+	defer func() { dialogMessage = origDialog }()
+
+	for _, tc := range []struct {
+		locale string
+		prefix string
+		group  bool
+		title  string
+		id     string
+	}{
+		{"en", "Unsubscribe ", true, "Veritasium", "ch-grouped"},
+		{"en", "Unsubscribe ", false, "3Blue1Brown", "ch-ungrouped"},
+		{"zh-Hans", "取消订阅 ", true, "Veritasium", "ch-grouped"},
+		{"zh-Hans", "取消订阅 ", false, "3Blue1Brown", "ch-ungrouped"},
+	} {
+		t.Run(tc.locale+"/"+tc.id, func(t *testing.T) {
+			dir := t.TempDir()
+			a := newTestApp(t, dir)
+			defer a.Close()
+			a.Settings.SyncPath = filepath.Join(dir, "sync.json")
+
+			chGrouped := core.Channel{ID: "ch-grouped", Title: "Veritasium"}
+			chUngrouped := core.Channel{ID: "ch-ungrouped", Title: "3Blue1Brown"}
+			g := core.ChannelGroup{ID: "group-tech", Name: "Tech", ChannelIDs: []string{chGrouped.ID}, UpdatedAt: 100}
+			a.Sync.Groups = map[string]core.ChannelGroup{"group-tech": g}
+			a.Groups = []core.ChannelGroup{g}
+			a.Sync.Channels = map[string]core.Channel{
+				chGrouped.ID:   chGrouped,
+				chUngrouped.ID: chUngrouped,
+			}
+			a.Channels = []core.Channel{chGrouped, chUngrouped}
+			_ = a.SetGroupCollapsed("group-tech", false)
+
+			w := &Window{app: a, selectedIndex: new(int)}
+			tt := ui.NewTester(w.view, 1280, 840)
+			tt.SetLocale(tc.locale)
+			tt.Frame()
+
+			wantBtn := tc.prefix + tc.title
+			if _, ok := tt.AccessByRole(ui.RoleButton, wantBtn); ok {
+				t.Fatalf("unsubscribe button %q shown while idle", wantBtn)
+			}
+
+			row, ok := tt.AccessByRole(ui.RoleButton, tc.title)
+			if !ok {
+				t.Fatalf("channel row %q not found", tc.title)
+			}
+
+			// Hovering less than 450 ms must not show the button.
+			tt.Move(row.Bounds.X+40, row.Bounds.Y+row.Bounds.H/2)
+			tt.Advance(300 * time.Millisecond)
+			tt.Frame()
+			if _, ok := tt.AccessByRole(ui.RoleButton, wantBtn); ok {
+				t.Fatalf("unsubscribe button %q appeared after only 300ms", wantBtn)
+			}
+
+			// Leaving early resets the 450 ms timer.
+			tt.Move(1, 1)
+			tt.Advance(100 * time.Millisecond)
+			tt.Frame()
+			tt.Move(row.Bounds.X+40, row.Bounds.Y+row.Bounds.H/2)
+			tt.Advance(300 * time.Millisecond)
+			tt.Frame()
+			if _, ok := tt.AccessByRole(ui.RoleButton, wantBtn); ok {
+				t.Fatalf("unsubscribe button %q appeared before 450ms after re-hover", wantBtn)
+			}
+
+			// Completing 450 ms reveals the button.
+			tt.Advance(200 * time.Millisecond)
+			tt.Frame()
+			btn, ok := tt.AccessByRole(ui.RoleButton, wantBtn)
+			if !ok {
+				t.Fatalf("unsubscribe button %q did not appear after 500ms hover", wantBtn)
+			}
+			if btn.Bounds.X < row.Bounds.X || btn.Bounds.X+btn.Bounds.W > row.Bounds.X+row.Bounds.W {
+				t.Fatalf("unsubscribe button %+v lies outside channel row %+v", btn.Bounds, row.Bounds)
+			}
+
+			// Moving onto the button keeps it visible.
+			tt.Move(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+			tt.Advance(150 * time.Millisecond)
+			tt.Frame()
+			btn, ok = tt.AccessByRole(ui.RoleButton, wantBtn)
+			if !ok {
+				t.Fatalf("unsubscribe button %q disappeared when pointer moved onto it", wantBtn)
+			}
+
+			if shotDir := os.Getenv("MYGO_SETTINGS_SCREENSHOTS"); shotDir != "" && tc.group {
+				if err := os.MkdirAll(shotDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				saveScreenshot(t, tt, filepath.Join(shotDir, "sidebar-hover-unsub-"+tc.locale+".png"))
+			}
+
+			// Clicking the button opens the unsubscribe confirmation dialog and
+			// confirming removes the channel without selecting it.
+			var gotOpts mygo.MessageOptions
+			dialogMessage = func(opts mygo.MessageOptions) (mygo.MessageResult, error) {
+				gotOpts = opts
+				return mygo.MessageResult{Button: 1}, nil
+			}
+			tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+			tt.Frame()
+			if !strings.Contains(gotOpts.Title, tc.title) {
+				t.Fatalf("dialog title = %q, want channel %q", gotOpts.Title, tc.title)
+			}
+			if a.Selected == "channel:"+tc.id {
+				t.Fatalf("clicking unsubscribe selected channel %q", tc.id)
+			}
+			for _, remaining := range a.Channels {
+				if remaining.ID == tc.id {
+					t.Fatalf("channel %q still subscribed after confirm", tc.id)
+				}
+			}
+		})
+	}
 }
 
 func saveScreenshot(t *testing.T, tt *ui.Tester, path string) {

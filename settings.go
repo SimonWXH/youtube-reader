@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -16,6 +19,21 @@ import (
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
 )
+
+//go:embed mygo.json
+var embeddedAppManifest []byte
+
+func appManifestVersion() string {
+	var manifest struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(embeddedAppManifest, &manifest); err == nil {
+		if v := strings.TrimSpace(manifest.Version); v != "" {
+			return v
+		}
+	}
+	return "dev"
+}
 
 // The Settings window takes its geometry from the agreed design (board A4,
 // 4.6, and the gap table's row E): a separate 520 x 540 window with a 52 pt
@@ -402,6 +420,15 @@ type settingsWords struct {
 	firefoxExtReveal, firefoxExtCopyPath, firefoxExtCheckReceiver                string
 	firefoxExtPathCopied, firefoxExtRevealFailed                                 string
 	firefoxExtHealthChecking, firefoxExtHealthOK, firefoxExtHealthErrFmt         string
+	appearanceThemeMode, appearanceSystem, appearanceLight, appearanceDark       string
+	appearancePalette, appearanceStyle, appearanceReadingTheme                   string
+	appearanceRail, appearanceRailFollow, appearanceRailHelper                   string
+	appearanceMotion, appearanceReduceMotion, appearanceReduceMotionHelper       string
+	appearanceLocalHelper, appearanceReset                                       string
+	aboutTagline, aboutRuntime, aboutPlatform, aboutLibrary                      string
+	aboutLibraryChannelOne, aboutLibraryChannelsFmt                              string
+	aboutLibraryFeedOne, aboutLibraryFeedsFmt                                    string
+	aboutLibraryReadLaterOne, aboutLibraryReadLaterFmt                           string
 }
 
 // settingsCopy returns the Settings window's words in locale.
@@ -468,6 +495,31 @@ func settingsCopy(locale string) settingsWords {
 			firefoxExtHealthChecking: "正在检测本机接收端…",
 			firefoxExtHealthOK:       "接收端运行正常（127.0.0.1:17832）",
 			firefoxExtHealthErrFmt:   "接收端未响应：%s",
+			appearanceThemeMode:      "主题模式",
+			appearanceSystem:         "跟随系统",
+			appearanceLight:          "浅色",
+			appearanceDark:           "深色",
+			appearancePalette:        "色板",
+			appearanceStyle:          "色彩风格",
+			appearanceReadingTheme:   "阅读主题",
+			appearanceRail:           "导航轨",
+			appearanceRailFollow:     "跟随主题色板",
+			appearanceRailHelper:     "开启后，左侧窄导航轨采用所选色板与风格。",
+			appearanceMotion:         "动效",
+			appearanceReduceMotion:   "减少动效",
+			appearanceReduceMotionHelper: "瞬时切换位移与滑动过渡，仅保留柔和颜色变化。",
+			appearanceLocalHelper:    "外观偏好仅保存在这台 Mac 上，不会同步。",
+			appearanceReset:          "恢复默认",
+			aboutTagline:             "克制、本地优先的个人订阅阅读器。",
+			aboutRuntime:             "运行环境",
+			aboutPlatform:            "平台架构",
+			aboutLibrary:             "本地资料库",
+			aboutLibraryChannelOne:   "1 个频道",
+			aboutLibraryChannelsFmt:  "%d 个频道",
+			aboutLibraryFeedOne:      "1 个订阅源",
+			aboutLibraryFeedsFmt:     "%d 个订阅源",
+			aboutLibraryReadLaterOne: "1 篇稍后读",
+			aboutLibraryReadLaterFmt: "%d 篇稍后读",
 		}
 	}
 	return settingsWords{
@@ -531,6 +583,31 @@ func settingsCopy(locale string) settingsWords {
 		firefoxExtHealthChecking: "Checking local receiver…",
 		firefoxExtHealthOK:       "Receiver ready (127.0.0.1:17832)",
 		firefoxExtHealthErrFmt:   "Receiver unavailable: %s",
+		appearanceThemeMode:      "Theme mode",
+		appearanceSystem:         "System",
+		appearanceLight:          "Light",
+		appearanceDark:           "Dark",
+		appearancePalette:        "Palette",
+		appearanceStyle:          "Color style",
+		appearanceReadingTheme:   "Reading theme",
+		appearanceRail:           "Navigation rail",
+		appearanceRailFollow:     "Follow theme palette",
+		appearanceRailHelper:     "Uses the selected palette and style on the left navigation rail.",
+		appearanceMotion:         "Motion",
+		appearanceReduceMotion:   "Reduce motion",
+		appearanceReduceMotionHelper: "Snaps spatial movement and sliding transitions while keeping color fades gentle.",
+		appearanceLocalHelper:    "Stored on this Mac only. Never synced.",
+		appearanceReset:          "Reset defaults",
+		aboutTagline:             "A calm, local-first personal subscription reader.",
+		aboutRuntime:             "Runtime",
+		aboutPlatform:            "Platform",
+		aboutLibrary:             "Local library",
+		aboutLibraryChannelOne:   "1 channel",
+		aboutLibraryChannelsFmt:  "%d channels",
+		aboutLibraryFeedOne:      "1 feed",
+		aboutLibraryFeedsFmt:     "%d feeds",
+		aboutLibraryReadLaterOne: "1 Read Later item",
+		aboutLibraryReadLaterFmt: "%d Read Later items",
 	}
 }
 
@@ -783,33 +860,50 @@ func (w *Window) invalidateMainWindow() {
 // so it never touches the native window.
 func (w *Window) settingsView(c *ui.Context) {
 	t := c.Theme()
-	tokens := mui.NewTokens(t, t.Dark)
 	settings := w.app.settingsSnapshot()
+	dark := mui.ResolveThemeDark(settings.ThemeMode, t.Dark)
+	tokens := mui.NewTokensForPalette(t, dark, settings.PaletteID, settings.SchemeStyle)
+	themed := *t
+	themed.Dark = dark
+	themed.Background = tokens.App
+	themed.Surface = tokens.Surface
+	themed.Border = tokens.Border
+	themed.Text = tokens.Text
+	themed.TextMuted = tokens.Muted
+	themed.Accent = tokens.Accent
+	themed.AccentText = tokens.AccentText
+	themed.Focus = tokens.Focus
 	c.OnWindowShortcut(0, ui.KeyEscape, w.closeSettingsWindow)
-	ui.Column(c).Fill().Background(tokens.App).Children(func() {
-		w.settingsTitleBar(c, tokens)
-		w.settingsPaneBar(c, tokens)
-		ui.Scroll(c).Grow(1).Children(func() {
-			// The body's bottom inset is small: the shorter panes fit 368 pt
-			// almost exactly, and a pane that overflows, as the AI pane or a
-			// long channel list does, still scrolls under it.
-			ui.Column(c).FillWidth().Padding(mui.Space(4), mui.Space(5), mui.Space(2)).Gap(mui.Space(3)).Children(func() {
-				switch w.settingsWindow.pane {
-				case settingsBackups:
-					w.backupsPane(c, tokens, settings)
-				case settingsNotifications:
-					w.notificationsPane(c, tokens, settings)
-				case settingsAPI:
-					w.apiPane(c, tokens, settings)
-				case settingsReading:
-					w.readingPane(c, tokens, settings)
-				default:
-					w.generalPane(c, tokens, settings)
-				}
+	ui.Themed(c, &themed).Fill().Background(tokens.App).Children(func() {
+		ui.Column(c).Fill().Background(tokens.App).Children(func() {
+			w.settingsTitleBar(c, tokens)
+			w.settingsPaneBar(c, tokens)
+			ui.Scroll(c).Grow(1).Children(func() {
+				// The body's bottom inset is small: the shorter panes fit 368 pt
+				// almost exactly, and a pane that overflows, as the AI pane or a
+				// long channel list does, still scrolls under it.
+				ui.Column(c).FillWidth().Padding(mui.Space(4), mui.Space(5), mui.Space(2)).Gap(mui.Space(3)).Children(func() {
+					switch w.settingsWindow.pane {
+					case settingsAppearance:
+						w.appearancePane(c, tokens, settings)
+					case settingsBackups:
+						w.backupsPane(c, tokens, settings)
+					case settingsNotifications:
+						w.notificationsPane(c, tokens, settings)
+					case settingsAPI:
+						w.apiPane(c, tokens, settings)
+					case settingsReading:
+						w.readingPane(c, tokens, settings)
+					case settingsAbout:
+						w.aboutPane(c, tokens, settings)
+					default:
+						w.generalPane(c, tokens, settings)
+					}
+				})
 			})
 		})
+		w.fontPickerDialog(c, tokens)
 	})
-	w.fontPickerDialog(c, tokens)
 }
 
 // settingsTitleBar draws the 52 pt bar under the window controls: the active
@@ -1376,6 +1470,336 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 				w.importOPML(c)
 			})
 			w.settingsHelper(c, t, words.subscriptionsHelper, false)
+		})
+	})
+}
+
+func normalizedThemeMode(mode string) string {
+	switch mode {
+	case "light", "dark":
+		return mode
+	default:
+		return "system"
+	}
+}
+
+func normalizedPaletteID(id string) string {
+	return mui.PaletteByID(id).ID
+}
+
+func normalizedSchemeStyleID(id string) string {
+	return mui.SchemeStyleByID(id).ID
+}
+
+func normalizedReadingThemeID(id string) string {
+	return mui.ReadingThemeByID(id).ID
+}
+
+func appearanceIsDefault(s core.Settings) bool {
+	return normalizedThemeMode(s.ThemeMode) == "system" &&
+		normalizedPaletteID(s.PaletteID) == mui.DefaultPaletteID &&
+		normalizedSchemeStyleID(s.SchemeStyle) == mui.DefaultSchemeStyle &&
+		normalizedReadingThemeID(s.ReadingTheme) == mui.DefaultReadingThemeID &&
+		!s.RailFollowTheme &&
+		!s.ReduceMotion
+}
+
+// settingsSegmented builds a compact segmented control using the same metrics
+// as the settings pane bar.
+func (w *Window) settingsSegmented(c *ui.Context, t mui.Tokens, key, label string, options []settingsChoice, selectedValue string, onSelect func(string)) {
+	selected := 0
+	for i, opt := range options {
+		if opt.value == selectedValue {
+			selected = i
+			break
+		}
+	}
+	parts := ui.SegmentedBase(c.Key(key), &selected, len(options))
+	track := parts.Track.Height(settingsControlH).Shrink(0).Padding(settingsSegmentInset).Gap(settingsSegmentGap).
+		Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+		AlignItems(ui.Center).Label(label)
+	track.Children(func() {
+		for i, opt := range options {
+			segment := parts.Segment(i).Height(settingsSegmentH).Padding(0, settingsSegmentPadX).
+				Radius(settingsSegmentRadius).Center().FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			if i == selected {
+				segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
+				segment.Children(func() {
+					mui.Secondary.Apply(ui.Text(c, opt.label)).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
+				})
+				continue
+			}
+			segment.Background(t.SurfaceAlt)
+			segment.Children(func() {
+				mui.Secondary.Apply(ui.Text(c, opt.label)).TextColor(t.Muted).SingleLine()
+			})
+		}
+	})
+	if track.Changed() && selected >= 0 && selected < len(options) && onSelect != nil {
+		onSelect(options[selected].value)
+	}
+}
+
+// appearancePane exposes the six local-only appearance and motion preferences
+// stored in core.Settings. Changes persist immediately and never enter sync.json.
+func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Settings) {
+	locale := c.Locale()
+	zh := localeIsChinese(locale)
+	words := settingsCopy(locale)
+
+	themeMode := normalizedThemeMode(settings.ThemeMode)
+	themeChoices := []settingsChoice{
+		{value: "system", label: words.appearanceSystem},
+		{value: "light", label: words.appearanceLight},
+		{value: "dark", label: words.appearanceDark},
+	}
+	w.settingsRow(c, t, words.appearanceThemeMode, func() {
+		w.settingsSegmented(c, t, "settings-theme-mode", words.appearanceThemeMode, themeChoices, themeMode, func(next string) {
+			w.saveSettings(func(s *core.Settings) bool {
+				if s.ThemeMode == next {
+					return false
+				}
+				s.ThemeMode = next
+				return true
+			})
+		})
+	})
+
+	activePalette := normalizedPaletteID(settings.PaletteID)
+	w.settingsRow(c, t, words.appearancePalette, func() {
+		ui.Column(c).FillWidth().Gap(mui.Space(2)).Children(func() {
+			for rowStart := 0; rowStart < len(mui.PresetPalettes); rowStart += 4 {
+				end := rowStart + 4
+				if end > len(mui.PresetPalettes) {
+					end = len(mui.PresetPalettes)
+				}
+				ui.Row(c).FillWidth().Gap(mui.Space(2)).Children(func() {
+					for _, pal := range mui.PresetPalettes[rowStart:end] {
+						pal := pal
+						name := pal.NameEn
+						if zh {
+							name = pal.NameZh
+						}
+						selected := pal.ID == activePalette
+						bg, border, ink, bw := t.Surface, t.Border, t.Text, mui.Hairline
+						if selected {
+							bg, border, ink, bw = t.AccentSoft, t.Accent, t.OnAccentSoft, 1.5
+						}
+						btn := ui.ButtonBase(c.Key("settings-palette-"+pal.ID)).
+							Grow(1).MinWidth(0).Height(32).Padding(0, mui.Space(2)).Gap(mui.Space(2)).
+							Radius(mui.RadiusControl).Background(bg).Border(bw, border).TextColor(ink).
+							AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).
+							Role(ui.RoleRadio).AccessSelected(selected).Label(name).Tooltip(name).
+							FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+						btn.Children(func() {
+							ui.Box(c).Size(14, 14).Shrink(0).Radius(7).
+								Background(ui.Hex(pal.Hex)).Border(mui.Hairline, t.BorderSoft)
+							labelText := ui.Text(c, name)
+							if selected {
+								mui.Secondary.Apply(labelText).FontWeight(int(mui.Semibold)).TextColor(ink).SingleLine()
+							} else {
+								mui.Secondary.Apply(labelText).TextColor(ink).SingleLine()
+							}
+						})
+						btn.Draw(func(p *ui.Painter, r ui.Rect) {
+							if !selected {
+								if face, ok := buttonPressFace(btn, t); ok {
+									p.Fill(ui.Rect{X: r.X - 1, Y: r.Y - 1, W: r.W + 2, H: r.H + 2}, face, mui.RadiusControl)
+								}
+							}
+						})
+						if btn.Clicked() {
+							w.saveSettings(func(s *core.Settings) bool {
+								if s.PaletteID == pal.ID {
+									return false
+								}
+								s.PaletteID = pal.ID
+								return true
+							})
+						}
+					}
+				})
+			}
+		})
+	})
+
+	activeStyle := normalizedSchemeStyleID(settings.SchemeStyle)
+	styleChoices := make([]settingsChoice, 0, len(mui.SchemeStyles))
+	for _, st := range mui.SchemeStyles {
+		label := st.NameEn
+		if zh {
+			label = st.NameZh
+		}
+		styleChoices = append(styleChoices, settingsChoice{value: st.ID, label: label})
+	}
+	w.settingsRow(c, t, words.appearanceStyle, func() {
+		w.settingsSegmented(c, t, "settings-scheme-style", words.appearanceStyle, styleChoices, activeStyle, func(next string) {
+			w.saveSettings(func(s *core.Settings) bool {
+				if s.SchemeStyle == next {
+					return false
+				}
+				s.SchemeStyle = next
+				return true
+			})
+		})
+	})
+
+	activeReadingTheme := normalizedReadingThemeID(settings.ReadingTheme)
+	ui.Row(c).AlignItems(ui.Center).Gap(mui.Space(3)).Children(func() {
+		ui.Box(c).Width(settingsLabelColumn).Shrink(0).AlignItems(ui.Start).Justify(ui.Center).Children(func() {
+			mui.Control.Apply(ui.Text(c, words.appearanceReadingTheme)).TextColor(t.Text).SingleLine()
+		})
+		ui.Row(c).Grow(1).MinWidth(0).Gap(mui.Space(2)).Children(func() {
+			for _, rt := range mui.ReadingThemes {
+				rt := rt
+				name := rt.NameEn
+				if zh {
+					name = rt.NameZh
+				}
+				selected := rt.ID == activeReadingTheme
+				bg, border, ink, bw := t.Surface, t.Border, t.Text, mui.Hairline
+				if selected {
+					bg, border, ink, bw = t.AccentSoft, t.Accent, t.OnAccentSoft, 1.5
+				}
+				btn := ui.ButtonBase(c.Key("settings-reading-theme-"+rt.ID)).
+					Grow(1).MinWidth(0).Height(34).Padding(0, mui.Space(2)).Gap(mui.Space(2)).
+					Radius(mui.RadiusControl).Background(bg).Border(bw, border).TextColor(ink).
+					AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).
+					Role(ui.RoleRadio).AccessSelected(selected).Label(name).Tooltip(name).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				btn.Children(func() {
+					ui.Box(c).Size(24, 18).Shrink(0).Radius(mui.RadiusCheck).
+						Background(rt.Bg).Border(mui.Hairline, rt.Border).Center().Children(func() {
+						mui.Helper.Apply(ui.Text(c, "Aa")).TextColor(rt.Fg).SingleLine()
+					})
+					labelText := ui.Text(c, name)
+					if selected {
+						mui.Secondary.Apply(labelText).FontWeight(int(mui.Semibold)).TextColor(ink).SingleLine()
+					} else {
+						mui.Secondary.Apply(labelText).TextColor(ink).SingleLine()
+					}
+				})
+				btn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if !selected {
+						if face, ok := buttonPressFace(btn, t); ok {
+							p.Fill(ui.Rect{X: r.X - 1, Y: r.Y - 1, W: r.W + 2, H: r.H + 2}, face, mui.RadiusControl)
+						}
+					}
+				})
+				if btn.Clicked() {
+					w.saveSettings(func(s *core.Settings) bool {
+						if s.ReadingTheme == rt.ID {
+							return false
+						}
+						s.ReadingTheme = rt.ID
+						return true
+					})
+				}
+			}
+		})
+	})
+
+	w.settingsDivider(c, t)
+
+	railFollow := settings.RailFollowTheme
+	w.settingsRow(c, t, words.appearanceRail, func() {
+		ui.Row(c).Height(settingsControlH).AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+			if w.settingsSwitch(c, t, "settings-rail-follow-theme", &railFollow, words.appearanceRailFollow).Changed() {
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.RailFollowTheme == railFollow {
+						return false
+					}
+					s.RailFollowTheme = railFollow
+					return true
+				})
+			}
+			mui.Control.Apply(ui.Text(c, words.appearanceRailFollow)).TextColor(t.Text).SingleLine()
+		})
+		w.settingsHelper(c, t, words.appearanceRailHelper, false)
+	})
+
+	reduceMotion := settings.ReduceMotion
+	w.settingsRow(c, t, words.appearanceMotion, func() {
+		ui.Row(c).Height(settingsControlH).AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+			if w.settingsSwitch(c, t, "settings-reduce-motion", &reduceMotion, words.appearanceReduceMotion).Changed() {
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.ReduceMotion == reduceMotion {
+						return false
+					}
+					s.ReduceMotion = reduceMotion
+					return true
+				})
+			}
+			mui.Control.Apply(ui.Text(c, words.appearanceReduceMotion)).TextColor(t.Text).SingleLine()
+		})
+		w.settingsHelper(c, t, words.appearanceReduceMotionHelper, false)
+	})
+
+	w.settingsDivider(c, t)
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(mui.Space(2)).Children(func() {
+		w.settingsHelper(c, t, words.appearanceLocalHelper, false)
+		w.settingsButton(c, t, "settings-appearance-reset", words.appearanceReset, nil, settingsButtonSecondary, !appearanceIsDefault(settings), "", func() {
+			w.saveSettings(func(s *core.Settings) bool {
+				if appearanceIsDefault(*s) {
+					return false
+				}
+				s.ThemeMode = "system"
+				s.PaletteID = mui.DefaultPaletteID
+				s.SchemeStyle = mui.DefaultSchemeStyle
+				s.ReadingTheme = mui.DefaultReadingThemeID
+				s.RailFollowTheme = false
+				s.ReduceMotion = false
+				return true
+			})
+		})
+	})
+}
+
+func aboutCountLabel(n int, one, manyFmt string) string {
+	if n == 1 {
+		return one
+	}
+	return fmt.Sprintf(manyFmt, n)
+}
+
+// aboutPane presents the app identity, version, runtime details, safe local
+// counts, and the live diagnostics section (memory metrics and sanitized log).
+func (w *Window) aboutPane(c *ui.Context, t mui.Tokens, _ core.Settings) {
+	words := settingsCopy(c.Locale())
+	version := appManifestVersion()
+
+	ui.Column(c).FillWidth().Gap(mui.Space(1)).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+			mui.SectionHeader.Apply(ui.Text(c, "folio")).FontSize(18).TextColor(t.Text).SingleLine()
+			ui.Row(c).Height(22).Padding(0, mui.Space(2)).Radius(mui.RadiusControl).
+				Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center).Children(func() {
+				mui.Metadata.Apply(ui.Text(c, "v"+version)).TextColor(t.Muted).SingleLine()
+			})
+		})
+		mui.Secondary.Apply(ui.Text(c, words.aboutTagline)).TextColor(t.Muted).MaxLines(2).Wrap()
+	})
+
+	metaRow := func(label string, value func()) {
+		ui.Row(c).FillWidth().Height(22).AlignItems(ui.Center).Gap(mui.Space(3)).Children(func() {
+			ui.Box(c).Width(settingsLabelColumn).Shrink(0).AlignItems(ui.Start).Children(func() {
+				mui.Control.Apply(ui.Text(c, label)).TextColor(t.Text).SingleLine()
+			})
+			ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Children(value)
+		})
+	}
+	ui.Column(c).FillWidth().Gap(mui.Space(1)).Children(func() {
+		metaRow(words.aboutRuntime, func() {
+			mui.Secondary.Apply(ui.Text(c, runtime.Version())).TextColor(t.Muted).SingleLine()
+		})
+		metaRow(words.aboutPlatform, func() {
+			mui.Secondary.Apply(ui.Text(c, runtime.GOOS+"/"+runtime.GOARCH)).TextColor(t.Muted).SingleLine()
+		})
+		metaRow(words.aboutLibrary, func() {
+			ui.Row(c).Gap(mui.Space(4)).AlignItems(ui.Center).Children(func() {
+				mui.Secondary.Apply(ui.Text(c, aboutCountLabel(len(w.app.Channels), words.aboutLibraryChannelOne, words.aboutLibraryChannelsFmt))).TextColor(t.Muted).SingleLine()
+				mui.Secondary.Apply(ui.Text(c, aboutCountLabel(len(w.app.RSSFeeds), words.aboutLibraryFeedOne, words.aboutLibraryFeedsFmt))).TextColor(t.Muted).SingleLine()
+				mui.Secondary.Apply(ui.Text(c, aboutCountLabel(len(w.app.ReadLaterItems), words.aboutLibraryReadLaterOne, words.aboutLibraryReadLaterFmt))).TextColor(t.Muted).SingleLine()
+			})
 		})
 	})
 

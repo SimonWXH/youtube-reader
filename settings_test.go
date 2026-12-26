@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -15,6 +18,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
+	mui "github.com/simon/youtube-reader/ui"
 )
 
 // settingsTestApp is the smallest app that renders every pane of the Settings
@@ -1603,5 +1607,197 @@ func TestSettingsReadingTranslationDisplayPersists(t *testing.T) {
 	clickVisible("Bilingual")
 	if got := loadSettingsFile(t, a.Dir).AI.TranslationDisplay; got != core.TranslationDisplayBilingual {
 		t.Fatalf("saved translationDisplay = %q, want %q", got, core.TranslationDisplayBilingual)
+	}
+}
+
+// TestSettingsAppearancePaneControlsPersist checks that the Appearance pane
+// renders its own local appearance controls (not General), updates the
+// Settings window surface live, persists all six preferences, and resets them.
+func TestSettingsAppearancePaneControlsPersist(t *testing.T) {
+	a := settingsTestApp(t)
+	_, tt := settingsTester(t, a, settingsAppearance)
+
+	if tt.HasText("Refresh interval") || tt.HasText("Show Shorts") {
+		t.Fatalf("Appearance pane still reuses General body: %v", tt.Texts())
+	}
+	if !tt.HasText("Theme mode") || !tt.HasText("Palette") || !tt.HasText("Color style") || !tt.HasText("Reading theme") || !tt.HasText("Reduce motion") {
+		t.Fatalf("Appearance pane is missing controls: %v", tt.Texts())
+	}
+
+	lightCorner := tt.Image().RGBAAt(10, 10)
+	if err := tt.Click("Dark"); err != nil {
+		t.Fatalf("click Dark theme mode: %v", err)
+	}
+	tt.Frame()
+	if got := loadSettingsFile(t, a.Dir).ThemeMode; got != "dark" {
+		t.Fatalf("ThemeMode = %q, want dark", got)
+	}
+	darkCorner := tt.Image().RGBAAt(10, 10)
+	if darkCorner == lightCorner {
+		t.Fatalf("window background stayed %v after switching Theme mode to Dark", darkCorner)
+	}
+
+	if err := tt.Click("Forest"); err != nil {
+		t.Fatalf("click Forest palette: %v", err)
+	}
+	tt.Frame()
+	if got := loadSettingsFile(t, a.Dir).PaletteID; got != "forest" {
+		t.Fatalf("PaletteID = %q, want forest", got)
+	}
+	forestCorner := tt.Image().RGBAAt(10, 10)
+	if forestCorner == darkCorner {
+		t.Fatalf("window background stayed %v after switching palette to Forest", forestCorner)
+	}
+
+	if err := tt.Click("Vibrant"); err != nil {
+		t.Fatalf("click Vibrant style: %v", err)
+	}
+	tt.Frame()
+	if got := loadSettingsFile(t, a.Dir).SchemeStyle; got != "vibrant" {
+		t.Fatalf("SchemeStyle = %q, want vibrant", got)
+	}
+
+	if err := tt.Click("Night"); err != nil {
+		t.Fatalf("click Night reading theme: %v", err)
+	}
+	tt.Frame()
+	if got := loadSettingsFile(t, a.Dir).ReadingTheme; got != "night" {
+		t.Fatalf("ReadingTheme = %q, want night", got)
+	}
+
+	if err := tt.Click("Follow theme palette"); err != nil {
+		t.Fatalf("click Follow theme palette: %v", err)
+	}
+	tt.Frame()
+	if !loadSettingsFile(t, a.Dir).RailFollowTheme {
+		t.Fatal("RailFollowTheme was not persisted as true")
+	}
+
+	if err := tt.Click("Reduce motion"); err != nil {
+		t.Fatalf("click Reduce motion: %v", err)
+	}
+	tt.Frame()
+	if !loadSettingsFile(t, a.Dir).ReduceMotion {
+		t.Fatal("ReduceMotion was not persisted as true")
+	}
+
+	if err := tt.Click("Reset defaults"); err != nil {
+		t.Fatalf("click Reset defaults: %v", err)
+	}
+	tt.Frame()
+	after := loadSettingsFile(t, a.Dir)
+	if after.ThemeMode != "system" || after.PaletteID != mui.DefaultPaletteID || after.SchemeStyle != mui.DefaultSchemeStyle || after.ReadingTheme != mui.DefaultReadingThemeID || after.RailFollowTheme || after.ReduceMotion {
+		t.Fatalf("Reset defaults left unexpected settings: %+v", after)
+	}
+	if btn, ok := tt.AccessByRole(ui.RoleButton, "Reset defaults"); !ok || !btn.Disabled {
+		t.Fatalf("Reset defaults button = %+v (ok=%v), want disabled after reset", btn, ok)
+	}
+}
+
+// TestSettingsAboutPaneShowsVersionAndDiagnostics checks that About &
+// Diagnostics presents app metadata, safe counts, and the diagnostics section,
+// and that General no longer embeds diagnostics.
+func TestSettingsAboutPaneShowsVersionAndDiagnostics(t *testing.T) {
+	a := settingsTestApp(t)
+	a.RSSFeeds = []core.RSSFeed{{ID: "feed-1", Title: "Example Feed"}}
+	a.ReadLaterItems = []core.ReadLaterItem{{ID: "rl-1", Title: "Saved Article"}}
+
+	_, generalTT := settingsTester(t, a, settingsGeneral)
+	if generalTT.HasText("Memory Usage") || generalTT.HasText("Diagnostics & Runtime Log") {
+		t.Fatalf("General pane still renders diagnostics: %v", generalTT.Texts())
+	}
+
+	_, tt := settingsTester(t, a, settingsAbout)
+	if tt.HasText("Refresh interval") || tt.HasText("Show Shorts") {
+		t.Fatalf("About pane still reuses General body: %v", tt.Texts())
+	}
+	for _, want := range []string{
+		"folio",
+		"v" + appManifestVersion(),
+		runtime.Version(),
+		runtime.GOOS + "/" + runtime.GOARCH,
+		"2 channels",
+		"1 feed",
+		"1 Read Later item",
+		"Memory Usage",
+		"Diagnostics & Runtime Log",
+		"Refresh",
+		"Copy",
+		"Clear",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("About pane missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	for _, want := range []string{
+		"关于与诊断",
+		"运行环境",
+		"平台架构",
+		"本地资料库",
+		"2 个频道",
+		"1 个订阅源",
+		"1 篇稍后读",
+		"内存占用",
+		"诊断与运行日志",
+	} {
+		if !tt.HasText(want) {
+			t.Errorf("About pane (zh-Hans) missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+}
+
+// TestSettingsAppearanceAndAboutScreenshots writes PNG renders for visual
+// inspection when MYGO_SETTINGS_SCREENSHOTS is set.
+func TestSettingsAppearanceAndAboutScreenshots(t *testing.T) {
+	dir := os.Getenv("MYGO_SETTINGS_SCREENSHOTS")
+	if dir == "" {
+		t.Skip("MYGO_SETTINGS_SCREENSHOTS is unset")
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := settingsTestApp(t)
+	a.RSSFeeds = []core.RSSFeed{{ID: "feed-1", Title: "Example Feed"}}
+	a.ReadLaterItems = []core.ReadLaterItem{{ID: "rl-1", Title: "Saved Article"}}
+	a.Settings.PaletteID = "ocean"
+	a.Settings.SchemeStyle = "tonal_spot"
+	a.Settings.ReadingTheme = "soft"
+	for _, pane := range []struct {
+		id   settingsPane
+		name string
+	}{
+		{settingsAppearance, "appearance"},
+		{settingsAbout, "about"},
+	} {
+		for _, locale := range []string{"en", "zh-Hans"} {
+			for _, dark := range []bool{false, true} {
+				w := &Window{app: a, selectedIndex: new(int)}
+				w.settingsWindow.pane = pane.id
+				tt := ui.NewTesterWith(w.settingsView, int(settingsWindowWidth), int(settingsWindowHeight), ui.TesterOptions{
+					Dark: dark,
+				})
+				tt.SetLocale(locale)
+				tt.SetScale(2)
+				tt.Frame()
+				tt.Advance(mui.MotionInteraction + 50*time.Millisecond)
+				tt.Frame()
+				themeName := "light"
+				if dark {
+					themeName = "dark"
+				}
+				var buf bytes.Buffer
+				if err := png.Encode(&buf, tt.Image()); err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(dir, "settings-"+pane.name+"-"+locale+"-"+themeName+".png")
+				if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				t.Logf("wrote %s", path)
+			}
+		}
 	}
 }

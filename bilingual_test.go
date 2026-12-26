@@ -143,6 +143,22 @@ func TestSettingsWordsAndPanesInBothLanguages(t *testing.T) {
 		{en.eraseFavorites, zh.eraseFavorites},
 		{en.notificationsDenied, zh.notificationsDenied},
 		{en.openSystemSettings, zh.openSystemSettings},
+		{en.appearanceThemeMode, zh.appearanceThemeMode},
+		{en.appearanceSystem, zh.appearanceSystem},
+		{en.appearanceLight, zh.appearanceLight},
+		{en.appearanceDark, zh.appearanceDark},
+		{en.appearancePalette, zh.appearancePalette},
+		{en.appearanceStyle, zh.appearanceStyle},
+		{en.appearanceReadingTheme, zh.appearanceReadingTheme},
+		{en.appearanceRail, zh.appearanceRail},
+		{en.appearanceRailFollow, zh.appearanceRailFollow},
+		{en.appearanceMotion, zh.appearanceMotion},
+		{en.appearanceReduceMotion, zh.appearanceReduceMotion},
+		{en.appearanceReset, zh.appearanceReset},
+		{en.aboutTagline, zh.aboutTagline},
+		{en.aboutRuntime, zh.aboutRuntime},
+		{en.aboutPlatform, zh.aboutPlatform},
+		{en.aboutLibrary, zh.aboutLibrary},
 	}
 	for _, pair := range pairs {
 		if pair[0] == "" || pair[1] == "" || pair[0] == pair[1] {
@@ -153,6 +169,12 @@ func TestSettingsWordsAndPanesInBothLanguages(t *testing.T) {
 		t.Errorf("Chinese settings words = %q/%q, want API 密钥/语言", zh.apiKey, zh.language)
 	}
 	// Pane titles follow the language; the stored pane names do not change.
+	if got := settingsAppearance.titleIn("zh-Hans"); got != "外观" {
+		t.Errorf("Appearance pane in Chinese = %q, want 外观", got)
+	}
+	if got := settingsAbout.titleIn("zh-Hans"); got != "关于与诊断" {
+		t.Errorf("About pane in Chinese = %q, want 关于与诊断", got)
+	}
 	if got := settingsBackups.titleIn("zh-Hans"); got != "备份与同步" {
 		t.Errorf("Backups pane in Chinese = %q, want 备份与同步", got)
 	}
