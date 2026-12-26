@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -241,29 +242,62 @@ func (w *Window) toolbarToggleUnreadFilter() {
 	}
 }
 
+func videoBulkReadToast(locale string, changed int) string {
+	zh := localeIsChinese(locale)
+	switch {
+	case changed == 0 && zh:
+		return "没有需要标记的视频"
+	case changed == 0:
+		return "No videos to mark"
+	case changed == 1 && zh:
+		return "已将 1 个视频标记为已读"
+	case changed == 1:
+		return "Marked 1 video as read"
+	case zh:
+		return fmt.Sprintf("已将 %d 个视频标记为已读", changed)
+	}
+	return fmt.Sprintf("Marked %d videos as read", changed)
+}
+
 func (w *Window) toolbarMarkAllRead() {
-	if w.app == nil || w.offline {
+	if w.app == nil {
 		return
 	}
 	locale := effectiveLocale()
+	if w.frame != nil && w.frame.Valid() {
+		locale = w.frame.Locale()
+	}
 	zh := localeIsChinese(locale)
-	if w.activeWorkspaceName() == WorkspaceRSS {
-		msg := "Marked all RSS articles as read"
+	if w.offline {
+		msg := "Offline: couldn't mark all as read"
 		if zh {
-			msg = "已将全部 RSS 文章标为已读"
+			msg = "当前离线，无法全部标为已读"
 		}
-		if w.frame != nil {
-			w.toast(w.frame, msg, false)
-		}
+		w.toast(w.frame, msg, true)
 		return
 	}
-	msg := "Marked all videos as read"
-	if zh {
-		msg = "已将全部视频标为已读"
+	ws := w.activeWorkspaceName()
+	if ws != WorkspaceRSS && ws != WorkspaceVideos {
+		return
 	}
-	if w.frame != nil {
-		w.toast(w.frame, msg, false)
+	changed, err := w.app.MarkAllReadForWorkspace()
+	if err != nil {
+		msg := "Couldn't update the read state"
+		if zh {
+			msg = "无法更新已读状态"
+		}
+		w.toast(w.frame, msg, true)
+		return
 	}
+	msg := videoBulkReadToast(locale, changed)
+	if ws == WorkspaceRSS {
+		msg = rssBulkReadToast(locale, changed)
+	}
+	w.toast(w.frame, msg, false)
+	if w.frame != nil && w.frame.Valid() {
+		w.frame.Invalidate()
+	}
+	w.invalidateMainWindow()
 }
 
 // toolbarControl is one borderless 28 pt toolbar control. It takes the
