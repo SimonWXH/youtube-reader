@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
@@ -175,6 +177,8 @@ func (w *Window) gridContentWidth(padding float32) float32 {
 
 func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v core.Video, m gridMetrics) {
 	selected := w.app.SelectedVideoID == v.ID
+	read := w.app.Sync.IsRead(v.ID)
+	favorited := w.app.Sync.IsFavorite(v.ID)
 	face := t.Surface
 	card := ui.Column(c).Height(m.Height).Margin(-gridCellInset).Radius(mui.RadiusCard).Background(face).Clip().Transition(mui.Fade)
 	hovered := card.Hovered()
@@ -183,11 +187,29 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 		card.Background(face)
 	}
 	card.Children(func() {
-		ui.Row(c).Height(m.Height - gridCardTextBlock).FillWidth().Children(func() {
+		ui.Box(c).Height(m.Height - gridCardTextBlock).FillWidth().Clip().Children(func() {
 			mui.Thumbnail(c, t, v.ThumbnailURL, 0, 0)
+			if favorited {
+				starLabel := "Favorited"
+				if localeIsChinese(c.Locale()) {
+					starLabel = "已收藏"
+				}
+				ui.Row(c).Key("video-card-star:"+v.ID).Absolute().Top(6).Right(6).
+					Size(22, 22).Radius(11).Background(ui.Hex("#000000").Alpha(0.58)).
+					Center().Role(ui.RoleImage).Label(starLabel).Children(func() {
+					sfsymbols.Symbol(c, "star.fill").Size(11).Color(ui.Hex("#F5C451")).Element.Role(ui.RoleNone)
+				})
+			}
+			if dur := formatVideoDuration(v.Duration); dur != "" {
+				ui.Row(c).Key("video-card-duration:"+v.ID).Absolute().Bottom(6).Right(6).
+					Height(18).Padding(0, 6).Radius(4).Background(ui.Hex("#000000").Alpha(0.68)).
+					AlignItems(ui.Center).Children(func() {
+					ui.Text(c, dur).FontSize(10.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
+				})
+			}
 		})
 		ui.Column(c).Grow(1).Padding(mui.Space(2)).Gap(mui.Space(1)).Children(func() {
-			mui.CardTitle.Apply(ui.Text(c, v.Title)).TextColor(cardTitleColor(t, selected)).
+			mui.CardTitle.Apply(ui.Text(c, v.Title)).TextColor(cardTitleColorForVideo(t, selected, read)).
 				Height(mui.CardTitle.LineHeight * 2).MaxLines(2).Wrap().Label(v.Title)
 			w.videoCardFooter(c, t, v)
 		})
@@ -276,6 +298,33 @@ func cardTitleColor(t mui.Tokens, selected bool) ui.Color {
 		return t.Accent
 	}
 	return t.Text
+}
+
+// cardTitleColorForVideo softens watched video titles to muted ink when not selected.
+func cardTitleColorForVideo(t mui.Tokens, selected, read bool) ui.Color {
+	if selected {
+		return t.Accent
+	}
+	if read {
+		return t.Muted
+	}
+	return t.Text
+}
+
+// formatVideoDuration formats an ISO-8601 YouTube duration (e.g. PT12M34S) as
+// a compact clock string (12:34 or 1:02:03) for the video card corner pill.
+func formatVideoDuration(raw string) string {
+	secs, ok := core.DurationSeconds(raw)
+	if !ok || secs <= 0 {
+		return ""
+	}
+	h := secs / 3600
+	m := (secs % 3600) / 60
+	s := secs % 60
+	if h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
+	}
+	return fmt.Sprintf("%d:%02d", m, s)
 }
 
 // coverCardCorners paints behind over the square corners a card's radius cuts

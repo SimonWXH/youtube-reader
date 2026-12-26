@@ -28,8 +28,10 @@ const (
 // frame; tests replace both with inline functions so a click settles before
 // the test's next frame.
 var (
-	wereadSyncStart   = func(job func()) { go job() }
-	wereadSyncDeliver = mygo.RunOnMain
+	wereadSyncStart      = func(job func()) { go job() }
+	wereadSyncDeliver    = mygo.RunOnMain
+	wereadRecallCopiedAt time.Time
+	wereadRecallFlipAt   time.Time
 )
 
 func (w *Window) wereadContentScroll() *ui.ScrollState {
@@ -77,7 +79,7 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 					return
 				}
 				tab := wereadTabKey(w.app.WereadTab)
-				if tab == "today" || tab == "stats" {
+				if tab == "today" {
 					w.wereadAnnualHeatmap(c, t, zh, inner)
 				}
 				switch tab {
@@ -221,6 +223,8 @@ func (w *Window) wereadNav(c *ui.Context, t mui.Tokens, zh bool) {
 		}
 
 		ui.Box(c).Height(1).FillWidth().Background(t.BorderSoft)
+
+		w.wereadSidebarPulseHeatmap(c, t, zh)
 
 		syncLabel := "Sync"
 		if zh {
@@ -790,12 +794,115 @@ func (w *Window) wereadTodayBook(today int, todayByBook map[string]int64) (core.
 	return core.WereadBook{}, false
 }
 
-func (w *Window) wereadRecallCard(c *ui.Context, t mui.Tokens, zh bool, inner float32, review bool) {
-	card := w.wereadCard(c, t)
+// wereadSidebarPulseHeatmap renders a compact 13-week x 7-day Pulse card
+// inside the WeRead left navigation rail.
+func (w *Window) wereadSidebarPulseHeatmap(c *ui.Context, t mui.Tokens, zh bool) {
+	now := time.Now()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	const weeks = 13
+	const daysPerWeek = 7
+	start := today.AddDate(0, 0, -(weeks-1)*7-int(today.Weekday()))
+
+	byDay := make(map[int]int64, len(w.app.WereadReadDays))
+	for _, d := range w.app.WereadReadDays {
+		if d.Seconds > 0 {
+			byDay[d.Day] += d.Seconds
+		}
+	}
+	levels := make([]int, weeks*daysPerWeek)
+	activeDays := 0
+	for wk := 0; wk < weeks; wk++ {
+		for dw := 0; dw < daysPerWeek; dw++ {
+			dt := start.AddDate(0, 0, wk*7+dw)
+			if dt.After(today) {
+				levels[wk*daysPerWeek+dw] = -1
+				continue
+			}
+			sec := byDay[wereadDayFromTime(dt)]
+			if sec > 0 {
+				activeDays++
+			}
+			levels[wk*daysPerWeek+dw] = wereadHeatmapLevel(sec)
+		}
+	}
+	title := "13w Pulse"
+	countLabel := fmt.Sprintf("%dd", activeDays)
+	if zh {
+		title = "近 13 周"
+		countLabel = fmt.Sprintf("%d 天", activeDays)
+	}
+	ramp := wereadHeatmapColors(t)
+	const gap float32 = 2
+	const cell float32 = 5
+	gridW := float32(weeks)*cell + float32(weeks-1)*gap
+	gridH := float32(daysPerWeek)*cell + float32(daysPerWeek-1)*gap
+
+	card := ui.Column(c.Key("weread-sidebar-pulse")).FillWidth().
+		Padding(mui.Space(1.5), mui.Space(1.5)).Gap(mui.Space(1)).
+		Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
+		Role(ui.RoleGroup).Label(title)
 	card.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Text(c, title).FontSize(10).FontWeight(600).TextColor(t.Muted).SingleLine().Grow(1)
+			ui.Text(c, countLabel).FontSize(10).TextColor(t.Faint).SingleLine()
+		})
+		grid := ui.Box(c.Key("weread-sidebar-pulse-grid")).Width(gridW).Height(gridH)
+		grid.Draw(func(p *ui.Painter, box ui.Rect) {
+			for wk := 0; wk < weeks; wk++ {
+				for dw := 0; dw < daysPerWeek; dw++ {
+					lv := levels[wk*daysPerWeek+dw]
+					if lv < 0 {
+						continue
+					}
+					r := ui.Rect{
+						X: box.X + float32(wk)*(cell+gap),
+						Y: box.Y + float32(dw)*(cell+gap),
+						W: cell,
+						H: cell,
+					}
+					p.Fill(r, ramp[lv], 1.5)
+				}
+			}
+		})
+	})
+}
+
+func (w *Window) wereadRecallCard(c *ui.Context, t mui.Tokens, zh bool, inner float32, review bool) {
+	note, hasNote := wereadTopHighlight(w, w.wereadRecallOffset)
+	card := w.wereadCard(c, t)
+	card.Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(1)).Children(func() {
 			title := zhText(zh, "旧句重逢", "Old quote again")
 			mui.CardTitle.Apply(ui.Text(c, title)).TextColor(t.Muted).SingleLine().Grow(1)
+			if hasNote && strings.TrimSpace(note.Content) != "" {
+				copied := !wereadRecallCopiedAt.IsZero() && time.Since(wereadRecallCopiedAt) < 1600*time.Millisecond
+				copyLabel := zhText(zh, "复制", "Copy")
+				symbol := "doc.on.doc"
+				iconColor := t.Muted
+				if copied {
+					copyLabel = zhText(zh, "已复制", "Copied")
+					symbol = "checkmark"
+					iconColor = t.Accent
+				}
+				copyBtn := ui.ButtonBase(c.Key("weread-recall-copy")).Height(24).Padding(0, mui.Space(1.5)).
+					Radius(mui.RadiusControl).Label(copyLabel).Cursor(ui.CursorPointer).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				copyBtn.Children(func() {
+					ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
+						sfsymbols.Symbol(c, symbol).Size(10.5).Color(iconColor).Element.Role(ui.RoleNone)
+						ui.Text(c, copyLabel).FontSize(11).TextColor(iconColor).SingleLine()
+					})
+				})
+				if copyBtn.Clicked() {
+					quote := strings.TrimSpace(note.Content)
+					c.WriteClipboardThen(quote, func(err error) {
+						if err == nil {
+							wereadRecallCopiedAt = time.Now()
+							w.invalidateMainWindow()
+						}
+					})
+				}
+			}
 			nextLabel := zhText(zh, "换一句", "Another quote")
 			nextBook := zhText(zh, "换一本", "Another book")
 			for _, action := range []struct{ key, label string }{
@@ -814,11 +921,13 @@ func (w *Window) wereadRecallCard(c *ui.Context, t mui.Tokens, zh bool, inner fl
 					if action.key == "weread-recall-book" {
 						w.wereadRecallOffset += 3
 					}
+					wereadRecallFlipAt = time.Now()
 					w.invalidateMainWindow()
 				}
 			}
 		})
 		note, ok := wereadTopHighlight(w, w.wereadRecallOffset)
+		_ = hasNote
 		if !ok {
 			ui.Text(c, zhText(zh, "还没有划线，先读几页吧。", "No highlights yet; read a few pages first.")).
 				FontSize(12).TextColor(t.Muted).Wrap()
@@ -828,11 +937,17 @@ func (w *Window) wereadRecallCard(c *ui.Context, t mui.Tokens, zh bool, inner fl
 		if quote == "" {
 			quote = zhText(zh, "（无划线文字）", "(empty highlight)")
 		}
-		ui.Text(c, "“"+quote+"”").FontSize(12.5).TextColor(t.Text).MaxLines(2).Wrap()
-		sub := wereadNoteBookLabel(w, note)
-		if sub != "" {
-			ui.Text(c, sub).FontSize(11).TextColor(t.Muted).SingleLine()
+		quoteCol := ui.Column(c.Key(fmt.Sprintf("weread-recall-quote-%d", w.wereadRecallOffset))).FillWidth().Gap(mui.Space(1)).Transition(mui.Fade)
+		if !wereadRecallFlipAt.IsZero() && time.Since(wereadRecallFlipAt) < 200*time.Millisecond {
+			quoteCol.Opacity(0.35)
 		}
+		quoteCol.Children(func() {
+			ui.Text(c, "“"+quote+"”").FontSize(12.5).TextColor(t.Text).MaxLines(2).Wrap()
+			sub := wereadNoteBookLabel(w, note)
+			if sub != "" {
+				ui.Text(c, sub).FontSize(11).TextColor(t.Muted).SingleLine()
+			}
+		})
 	})
 }
 
@@ -1396,38 +1511,41 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 	if rng == "" {
 		rng = "month"
 	}
-	rangeTabs := ui.Row(c.Key("weread-stats-ranges")).FillWidth().AlignItems(ui.Center).Gap(mui.Space(1))
+	rangeTabs := ui.Row(c.Key("weread-stats-ranges")).AlignItems(ui.Center).Gap(2).
+		Padding(3, 3).Radius(8).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft)
 	rangeTabs.Children(func() {
-		{
-			for _, tab := range []struct{ key, zh, en string }{
-				{"week", "周", "Week"},
-				{"month", "月", "Month"},
-				{"year", "年", "Year"},
-				{"all", "全部", "All"},
-			} {
-				tab := tab
-				label := zhText(zh, tab.zh, tab.en)
-				selected := rng == tab.key
-				btn := ui.ButtonBase(c.Key("weread-stats-range:"+tab.key)).Height(24).Padding(0, mui.Space(1.5)).
-					Radius(mui.RadiusControl).Label(label).Cursor(ui.CursorPointer).
-					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		for _, tab := range []struct{ key, zh, en string }{
+			{"week", "周", "Week"},
+			{"month", "月", "Month"},
+			{"year", "年", "Year"},
+			{"all", "全部", "All"},
+		} {
+			tab := tab
+			label := zhText(zh, tab.zh, tab.en)
+			selected := rng == tab.key
+			btn := ui.ButtonBase(c.Key("weread-stats-range:"+tab.key)).Height(24).Padding(0, mui.Space(2.5)).
+				Radius(6).Label(label).Cursor(ui.CursorPointer).
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			if selected {
+				btn.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
+			}
+			btn.Children(func() {
+				color := t.Muted
 				if selected {
-					btn.Background(t.Accent.Alpha(0.12))
+					color = t.Text
 				}
-				btn.Children(func() {
-					color := t.Muted
-					if selected {
-						color = t.Accent
-					}
-					ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(color).SingleLine()
-				})
-				if btn.Clicked() {
-					w.app.WereadStatsRange = tab.key
-					w.invalidateMainWindow()
-				}
+				ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(color).SingleLine()
+			})
+			if btn.Clicked() {
+				w.app.WereadStatsRange = tab.key
+				w.invalidateMainWindow()
 			}
 		}
 	})
+	ui.Box(c).Height(mui.Space(2))
+	if rng == "year" || rng == "all" {
+		w.wereadAnnualHeatmap(c, t, zh, inner)
+	}
 
 	summary, bars, topBooks, categories, rangeLabel := w.wereadStatsData(rng, zh)
 	w.wereadTopbar(c, t, rangeLabel, zhText(zh, "阅读统计", "Reading stats"))
