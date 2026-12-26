@@ -33,8 +33,23 @@ const (
 	MotionLayout = 240 * time.Millisecond
 )
 
-// Ease is the app's only motion curve.
-var Ease = ui.CubicBezier(0.22, 1, 0.36, 1)
+// Motion easing curves matched to folio-macos-clean.html.
+// Under Reduce Motion MyGo skips movement and width transitions while keeping
+// colour transitions smooth.
+var (
+	// Ease is the default deceleration curve (cubic-bezier(.22, 1, .36, 1)).
+	Ease = ui.CubicBezier(0.22, 1, 0.36, 1)
+	// EaseSpatialDecel is used for chart and bar growth animations.
+	EaseSpatialDecel = ui.CubicBezier(0, 0, 0.2, 1)
+	// EaseJelly gives interactive pills and dots a subtle overshoot.
+	EaseJelly = ui.CubicBezier(0.22, 1.24, 0.36, 1)
+	// EaseDrawer drives sidebars, inspector drawers, and split panes.
+	EaseDrawer = ui.CubicBezier(0.32, 0.72, 0, 1)
+	// EaseExit accelerates dismissing popovers, sheets, and detail panes.
+	EaseExit = ui.CubicBezier(0.3, 0, 1, 1)
+	// EaseEffectsFast is the crisp curve for hover, border, and color shifts.
+	EaseEffectsFast = ui.CubicBezier(0.2, 0, 0, 1)
+)
 
 // Fade is the colour transition shared by buttons, rows, and cards. MyGo
 // keeps colour transitions smooth under Reduce Motion.
@@ -63,20 +78,25 @@ type Tokens struct {
 	Dark       bool
 	App        ui.Color // App is the content and detail background.
 	Sidebar    ui.Color // Sidebar is the navigation column behind its rows.
-	Surface    ui.Color // Surface is cards, inputs, and popover panels.
-	SurfaceAlt ui.Color // SurfaceAlt is one step lower: hover, disabled, segmented slots.
-	Border     ui.Color // Border is a 1 pt panel rule and control outline.
-	BorderSoft ui.Color // BorderSoft is the lighter card outline and in-group rule.
-	Text       ui.Color // Text is body copy and titles.
-	Muted      ui.Color // Muted is secondary copy and metadata.
-	Faint      ui.Color // Faint is the disabled-state label only: in light it clears 4.5:1 on a flat Surface but not on SurfaceAlt, the sidebar, or the app background, while in dark it passes on all of them, so secondary and metadata text uses Muted.
-	Accent     ui.Color // Accent is the only highlight: primary fill, selection, links, the unwatched dot.
-	AccentText ui.Color // AccentText sits on an Accent fill.
-	AccentSoft ui.Color // AccentSoft is the selected-row and segmented-control fill.
-	PillActive ui.Color // PillActive is the elevated rounded pill fill for selected sidebar rows.
-	Danger     ui.Color // Danger is destructive actions and failure copy, always with an icon or words.
-	Warning    ui.Color // Warning is quota-paused and offline notices.
-	Success    ui.Color // Success is the up-to-date mark.
+	Surface      ui.Color // Surface is cards, inputs, and popover panels.
+	SurfaceAlt   ui.Color // SurfaceAlt is one step lower: hover, disabled, segmented slots.
+	SurfaceHover ui.Color // SurfaceHover is the hovered row or chip fill.
+	Border       ui.Color // Border is a 1 pt panel rule and control outline.
+	BorderSoft   ui.Color // BorderSoft is the lighter card outline and in-group rule.
+	Text         ui.Color // Text is body copy and titles.
+	Muted        ui.Color // Muted is secondary copy and metadata.
+	Faint        ui.Color // Faint is the disabled-state label only: in light it clears 4.5:1 on a flat Surface but not on SurfaceAlt, the sidebar, or the app background, while in dark it passes on all of them, so secondary and metadata text uses Muted.
+	Accent       ui.Color // Accent is the only highlight: primary fill, selection, links, the unwatched dot.
+	AccentText   ui.Color // AccentText sits on an Accent fill.
+	AccentSoft   ui.Color // AccentSoft is the selected-row and segmented-control fill.
+	OnAccentSoft ui.Color // OnAccentSoft is text/icon ink sitting on AccentSoft.
+	PillActive   ui.Color // PillActive is the elevated rounded pill fill for selected sidebar rows.
+	Danger       ui.Color // Danger is destructive actions and failure copy, always with an icon or words.
+	DangerSoft   ui.Color // DangerSoft is the tinted backdrop for destructive notices.
+	Warning      ui.Color // Warning is quota-paused and offline notices.
+	WarningSoft  ui.Color // WarningSoft is the tinted backdrop for warning notices.
+	Success      ui.Color // Success is the up-to-date mark.
+	SuccessSoft  ui.Color // SuccessSoft is the tinted backdrop for success notices.
 	Focus      ui.Color // Focus draws the 2 pt ring.
 	Shadow     ui.Color // Shadow is a legacy shadow ink; the L1 popover ink is specified with the elevation geometry.
 	// ModalScrim is the L2 backdrop over the window behind an in-window
@@ -110,20 +130,25 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 			Dark:        true,
 			App:         ui.Hex("#191a1c"),
 			Sidebar:     ui.Hex("#1f2023"),
-			Surface:     ui.Hex("#25272b"),
-			SurfaceAlt:  ui.Hex("#2c2e33"),
-			Border:      ui.Hex("#3a3d43"),
-			BorderSoft:  ui.Hex("#303237"),
-			Text:        ui.Hex("#f2f2f3"),
-			Muted:       ui.Hex("#a8acb3"),
-			Faint:       ui.Hex("#9a9ea6"),
-			Accent:      ui.Hex("#7fb1e8"),
-			AccentText:  ui.Hex("#101820"),
-			AccentSoft:  ui.Hex("#26384c"),
-			PillActive:  ui.Hex("#2e3137"),
-			Danger:      ui.Hex("#e78a8a"),
-			Warning:     ui.Hex("#d4ab6a"),
-			Success:     ui.Hex("#8dc7a9"),
+			Surface:      ui.Hex("#25272b"),
+			SurfaceAlt:   ui.Hex("#2c2e33"),
+			SurfaceHover: ui.Hex("#34373e"),
+			Border:       ui.Hex("#3a3d43"),
+			BorderSoft:   ui.Hex("#303237"),
+			Text:         ui.Hex("#f2f2f3"),
+			Muted:        ui.Hex("#a8acb3"),
+			Faint:        ui.Hex("#9a9ea6"),
+			Accent:       ui.Hex("#7fb1e8"),
+			AccentText:   ui.Hex("#101820"),
+			AccentSoft:   ui.Hex("#26384c"),
+			OnAccentSoft: ui.Hex("#c9e1fa"),
+			PillActive:   ui.Hex("#2e3137"),
+			Danger:       ui.Hex("#e78a8a"),
+			DangerSoft:   ui.RGBA(231, 138, 138, 0.14),
+			Warning:      ui.Hex("#d4ab6a"),
+			WarningSoft:  ui.RGBA(212, 171, 106, 0.15),
+			Success:      ui.Hex("#8dc7a9"),
+			SuccessSoft:  ui.RGBA(141, 199, 169, 0.14),
 			Focus:       ui.Hex("#9cc7f5"),
 			Shadow:      ui.RGBA(0, 0, 0, 0.36),
 			ModalScrim:  ui.RGBA(0, 0, 0, 0.44),
@@ -140,20 +165,25 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 	return Tokens{
 		App:         ui.Hex("#f7f7f5"),
 		Sidebar:     ui.Hex("#f1f1ee"),
-		Surface:     ui.Hex("#ffffff"),
-		SurfaceAlt:  ui.Hex("#f5f5f3"),
-		Border:      ui.Hex("#d9d9d4"),
-		BorderSoft:  ui.Hex("#e8e8e4"),
-		Text:        ui.Hex("#1f2023"),
-		Muted:       ui.Hex("#666970"),
-		Faint:       ui.Hex("#6f7278"),
-		Accent:      ui.Hex("#2f6699"),
-		AccentText:  ui.Hex("#ffffff"),
-		AccentSoft:  ui.Hex("#e7f0f8"),
-		PillActive:  ui.Hex("#ffffff"),
-		Danger:      ui.Hex("#a94b4b"),
-		Warning:     ui.Hex("#8a6224"),
-		Success:     ui.Hex("#397a5b"),
+		Surface:      ui.Hex("#ffffff"),
+		SurfaceAlt:   ui.Hex("#f5f5f3"),
+		SurfaceHover: ui.Hex("#e9e9e5"),
+		Border:       ui.Hex("#d9d9d4"),
+		BorderSoft:   ui.Hex("#e8e8e4"),
+		Text:         ui.Hex("#1f2023"),
+		Muted:        ui.Hex("#666970"),
+		Faint:        ui.Hex("#6f7278"),
+		Accent:       ui.Hex("#2f6699"),
+		AccentText:   ui.Hex("#ffffff"),
+		AccentSoft:   ui.Hex("#e7f0f8"),
+		OnAccentSoft: ui.Hex("#1c4469"),
+		PillActive:   ui.Hex("#ffffff"),
+		Danger:       ui.Hex("#a94b4b"),
+		DangerSoft:   ui.Hex("#f9ecec"),
+		Warning:      ui.Hex("#8a6224"),
+		WarningSoft:  ui.Hex("#f7f0e2"),
+		Success:      ui.Hex("#397a5b"),
+		SuccessSoft:  ui.Hex("#e6f2ec"),
 		Focus:       ui.Hex("#2f6699"),
 		Shadow:      ui.RGBA(28, 30, 33, 0.12),
 		ModalScrim:  ui.RGBA(0, 0, 0, 0.32),
