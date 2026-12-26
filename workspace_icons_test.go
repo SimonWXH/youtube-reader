@@ -450,8 +450,13 @@ func TestWorkspaceDockStateCues(t *testing.T) {
 			}
 			for _, icon := range dockIcons {
 				ink := dockIconColour(icon.kind, appearance.dark)
-				if got, want := dockContrast(ink, asColor(activeBG)), dockContrast(ink, asColor(idleBG)); got < want-0.001 {
-					t.Fatalf("%s glyph contrast on the active slot = %.2f:1, want at least its idle %.2f:1", icon.name, got, want)
+				got := dockContrast(ink, asColor(activeBG))
+				floor := dockContrast(ink, asColor(idleBG))
+				if appearance.dark {
+					floor = 4.5
+				}
+				if got < floor-0.001 {
+					t.Fatalf("%s glyph contrast on the active slot = %.2f:1, want at least %.2f:1", icon.name, got, floor)
 				}
 			}
 

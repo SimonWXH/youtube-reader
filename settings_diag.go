@@ -90,6 +90,83 @@ func cachedOrSampleMemory(force bool) memorySnapshot {
 	return diagLastSample
 }
 
+const holdConfirmDuration = 1500 * time.Millisecond
+
+type holdButtonState struct {
+	holding bool
+	startAt time.Time
+	fired   bool
+}
+
+var (
+	holdBtnMu     sync.Mutex
+	holdBtnStates = map[string]*holdButtonState{}
+)
+
+func getHoldState(key string) *holdButtonState {
+	holdBtnMu.Lock()
+	defer holdBtnMu.Unlock()
+	st, ok := holdBtnStates[key]
+	if !ok {
+		st = &holdButtonState{}
+		holdBtnStates[key] = st
+	}
+	return st
+}
+
+// holdConfirmButton draws a 1.5s hold-to-confirm destructive action button with
+// a horizontal danger progress fill. Releasing early cancels the action.
+func (w *Window) holdConfirmButton(c *ui.Context, t mui.Tokens, key, label string, enabled bool, onConfirm func()) {
+	st := getHoldState(key)
+	btn := ui.ButtonBase(c).Key(key).Height(settingsControlH).
+		Padding(0, mui.Space(3)).Radius(mui.RadiusControl).
+		Background(t.Surface).Border(mui.Hairline, t.Border).
+		Label(label).TextColor(t.Text).Cursor(ui.CursorPointer)
+	if !enabled {
+		btn = btn.Disabled(true).TextColor(t.Faint)
+		st.holding = false
+		st.fired = false
+	}
+	var progress float32
+	if enabled && btn.Pressed() {
+		if !st.holding {
+			st.holding = true
+			st.startAt = time.Now()
+			st.fired = false
+		}
+		elapsed := time.Since(st.startAt)
+		if elapsed >= holdConfirmDuration {
+			progress = 1
+			if !st.fired {
+				st.fired = true
+				if onConfirm != nil {
+					onConfirm()
+				}
+			}
+		} else {
+			progress = float32(elapsed) / float32(holdConfirmDuration)
+			c.Invalidate()
+		}
+	} else {
+		st.holding = false
+		st.fired = false
+	}
+	btn.Draw(func(p *ui.Painter, r ui.Rect) {
+		if progress > 0 {
+			fillW := r.W * progress
+			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: fillW, H: r.H}, ui.RGBA(t.Danger.R, t.Danger.G, t.Danger.B, 0.24), mui.RadiusControl)
+		}
+	})
+	btn.Children(func() {
+		mui.Secondary.Apply(ui.Text(c, label)).TextColor(func() ui.Color {
+			if !enabled {
+				return t.Faint
+			}
+			return t.Text
+		}()).SingleLine()
+	})
+}
+
 func (w *Window) diagnosticsSection(c *ui.Context, t mui.Tokens) {
 	words := diagCopy(c.Locale())
 	snap := cachedOrSampleMemory(false)
@@ -131,7 +208,7 @@ func (w *Window) diagnosticsSection(c *ui.Context, t mui.Tokens) {
 				w.toast(c, words.logCopied, false)
 			})
 		})
-		w.settingsButton(c, t, "settings-diag-log-clear", words.logClear, nil, settingsButtonSecondary, len(entries) > 0, "", func() {
+		w.holdConfirmButton(c, t, "settings-diag-log-clear", words.logClear, len(entries) > 0, func() {
 			core.DefaultDiagLog.Clear()
 			w.toast(c, words.logCleared, false)
 			w.refreshSettingsWindow()
