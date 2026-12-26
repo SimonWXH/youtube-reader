@@ -29,6 +29,12 @@ data class ReadLaterItem(
     val title: String,
     val source: ReadLaterSource,
     val thumbnailUrl: String = "",
+    /**
+     * Optional two-line preview text. Note: Go `core.ReadLaterItem` does not yet have
+     * an `Excerpt` field, so macOS rewrites of `youtube-reader-sync.json` will drop it;
+     * until Go adds the field, treat synced `excerpt` values as Android-only hints.
+     */
+    val excerpt: String = "",
     val sourceRef: String = "",
     val starred: Boolean = false,
     val starredAt: Long = 0L,
@@ -37,6 +43,10 @@ data class ReadLaterItem(
     val deleted: Boolean = false,
     val deletedAt: Long = 0L,
 ) {
+    /** Returns a whitespace-normalized excerpt preview suitable for two-line list rows. */
+    fun twoLineExcerpt(maxChars: Int = DEFAULT_EXCERPT_MAX_CHARS): String =
+        formatExcerpt(excerpt, maxChars)
+
     fun applyStar(starred: Boolean, now: Long): ReadLaterItem {
         if (starred == this.starred) return this
         val stamp = maxOf(now, updatedAt)
@@ -57,11 +67,25 @@ data class ReadLaterItem(
         )
     }
 
+    fun isWithinUndoWindow(now: Long, windowMillis: Long = UNDO_WINDOW_MILLIS): Boolean =
+        deleted && deletedAt > 0L && now >= deletedAt && (now - deletedAt) <= windowMillis
+
+    fun undoDelete(now: Long): ReadLaterItem {
+        if (!deleted) return this
+        val stamp = maxOf(now, updatedAt + 1L)
+        return copy(
+            deleted = false,
+            deletedAt = 0L,
+            updatedAt = stamp,
+        )
+    }
+
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("url", url)
         put("title", title)
         if (thumbnailUrl.isNotEmpty()) put("thumbnailUrl", thumbnailUrl)
+        if (excerpt.isNotEmpty()) put("excerpt", excerpt)
         put("source", source.wireValue)
         if (sourceRef.isNotEmpty()) put("sourceRef", sourceRef)
         put("starred", starred)
@@ -73,6 +97,16 @@ data class ReadLaterItem(
     }
 
     companion object {
+        const val UNDO_WINDOW_MILLIS: Long = 8_000L
+        const val DEFAULT_EXCERPT_MAX_CHARS: Int = 120
+
+        fun formatExcerpt(raw: String, maxChars: Int = DEFAULT_EXCERPT_MAX_CHARS): String {
+            val collapsed = raw.replace(Regex("\\s+"), " ").trim()
+            if (collapsed.isEmpty() || maxChars <= 0) return ""
+            if (collapsed.length <= maxChars) return collapsed
+            return collapsed.take(maxChars).trimEnd() + "…"
+        }
+
         fun fromJson(keyId: String, obj: JSONObject): ReadLaterItem? {
             val id = obj.optString("id", keyId).ifEmpty { keyId }
             val url = obj.optString("url", "").trim()
@@ -83,6 +117,7 @@ data class ReadLaterItem(
                 url = url,
                 title = obj.optString("title", "").trim(),
                 thumbnailUrl = obj.optString("thumbnailUrl", "").trim(),
+                excerpt = obj.optString("excerpt", "").trim(),
                 source = source,
                 sourceRef = obj.optString("sourceRef", "").trim(),
                 starred = obj.optBoolean("starred", false),

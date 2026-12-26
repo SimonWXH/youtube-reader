@@ -192,4 +192,36 @@ class ReadLaterModelsTest {
         )!!
         assertEquals("https://example.com/cover.png", csv.items.single().thumbnailUrl)
     }
+
+    @Test
+    fun excerptRoundTripsAndCollapsesToTwoLinePreview() {
+        val raw = "First line.\n\nSecond   line\twith   extra spacing."
+        val item = ReadLaterIdentity.newItem("https://example.com/excerpt", "Excerpt", ReadLaterSource.MANUAL, now = 1000L)!!
+            .copy(excerpt = raw)
+        val roundTripped = ReadLaterItem.fromJson(item.id, JSONObject(item.toJson().toString()))!!
+        assertEquals(raw, roundTripped.excerpt)
+        assertEquals("First line. Second line with extra spacing.", roundTripped.twoLineExcerpt())
+        assertEquals("First line.…", roundTripped.twoLineExcerpt(maxChars = 11))
+
+        val legacy = JSONObject("""{"id":"later:old2","url":"https://example.com/old2","title":"Old","source":"manual","createdAt":1,"updatedAt":1}""")
+        assertEquals("", ReadLaterItem.fromJson("later:old2", legacy)!!.excerpt)
+        assertEquals("A B", ReadLaterRepository.buildExcerpt("  A\n\nB  "))
+        assertEquals("A B", ReadLaterRepository.toArticleItem(item.copy(excerpt = "A\nB"), null).summary)
+    }
+
+    @Test
+    fun softDeleteUndoWindowAndUndoDeleteWork() {
+        val item = ReadLaterIdentity.newItem("https://example.com/undo", "Undo", ReadLaterSource.MANUAL, now = 1000L)!!
+        val deleted = item.applyDelete(2000L)
+        assertTrue(deleted.isWithinUndoWindow(2000L))
+        assertTrue(deleted.isWithinUndoWindow(2000L + ReadLaterItem.UNDO_WINDOW_MILLIS))
+        assertFalse(deleted.isWithinUndoWindow(2000L + ReadLaterItem.UNDO_WINDOW_MILLIS + 1L))
+        assertFalse(deleted.isWithinUndoWindow(1999L))
+
+        val restored = deleted.undoDelete(5000L)
+        assertFalse(restored.deleted)
+        assertEquals(0L, restored.deletedAt)
+        assertEquals(5000L, restored.updatedAt)
+        assertEquals(item, item.undoDelete(5000L))
+    }
 }

@@ -21,6 +21,37 @@ data class WereadTopBook(val title: String, val seconds: Long)
 
 data class WereadCategoryShare(val title: String, val percent: Double)
 
+data class WereadHeatmapCell(
+    val day: Int,
+    val seconds: Long,
+    val level: Int,
+)
+
+/**
+ * 24-hour activity bucket derived strictly from timestamped [WereadNote.createTime]
+ * entries because [WereadReadingDay] carries daily granularity only.
+ */
+data class WereadHourBucket(
+    val hour: Int,
+    val count: Int,
+)
+
+data class WereadAuthorRank(
+    val author: String,
+    val seconds: Long,
+    val bookCount: Int,
+)
+
+/**
+ * Placeholder rank for publishers. [WereadBook] currently caches no publisher field,
+ * so [WereadStats.compute] keeps this list empty instead of fabricating values.
+ */
+data class WereadPublisherRank(
+    val publisher: String,
+    val seconds: Long,
+    val bookCount: Int,
+)
+
 data class WereadStatsResult(
     val summary: WereadStatsSummary,
     val bars: List<WereadBar>,
@@ -28,6 +59,10 @@ data class WereadStatsResult(
     val categories: List<WereadCategoryShare>,
     val rangeLabel: String,
     val rangeKey: String,
+    val heatmap: List<WereadHeatmapCell> = emptyList(),
+    val hourlyActivity: List<WereadHourBucket> = emptyList(),
+    val authors: List<WereadAuthorRank> = emptyList(),
+    val publishers: List<WereadPublisherRank> = emptyList(),
 )
 
 /** Today's reading numbers, shared by the Today tab header and its cards. */
@@ -269,7 +304,94 @@ object WereadStats {
                 .map { (title, secs) -> WereadCategoryShare(title, secs.toDouble() * 100.0 / catTotal.toDouble()) }
                 .sortedWith(compareByDescending<WereadCategoryShare> { it.percent }.thenBy { it.title })
         }
-        return WereadStatsResult(summary, bars, topBooks, categories, rangeLabel, range)
+        val heatmap = buildYearHeatmap(year, secondsByDay)
+        val hourlyActivity = buildHourlyActivity(notes, timeZone) { noteDay ->
+            range == RANGE_ALL || inRange(noteDay)
+        }
+        val authors = buildAuthorRank(books, byBook)
+        // WereadBook does not cache a publisher field; never fabricate publisher rows.
+        val publishers = emptyList<WereadPublisherRank>()
+        return WereadStatsResult(
+            summary = summary,
+            bars = bars,
+            topBooks = topBooks,
+            categories = categories,
+            rangeLabel = rangeLabel,
+            rangeKey = range,
+            heatmap = heatmap,
+            hourlyActivity = hourlyActivity,
+            authors = authors,
+            publishers = publishers,
+        )
+    }
+
+    private fun buildYearHeatmap(year: Int, secondsByDay: Map<Int, Long>): List<WereadHeatmapCell> {
+        val yearStart = year * 10000 + 101
+        val yearEnd = year * 10000 + 1231
+        val maxSeconds = secondsByDay.entries
+            .filter { it.key in yearStart..yearEnd && it.value > 0L }
+            .maxOfOrNull { it.value } ?: 0L
+        val cells = ArrayList<WereadHeatmapCell>(366)
+        for (m in 1..12) {
+            val daysInMonth = WereadTime.daysInMonth(year, m)
+            for (d in 1..daysInMonth) {
+                val day = year * 10000 + m * 100 + d
+                val secs = (secondsByDay[day] ?: 0L).coerceAtLeast(0L)
+                val level = when {
+                    secs <= 0L || maxSeconds <= 0L -> 0
+                    secs * 4 >= maxSeconds * 3 -> 4
+                    secs * 2 >= maxSeconds -> 3
+                    secs * 4 >= maxSeconds -> 2
+                    else -> 1
+                }
+                cells += WereadHeatmapCell(day = day, seconds = secs, level = level)
+            }
+        }
+        return cells
+    }
+
+    private fun buildHourlyActivity(
+        notes: List<WereadNote>,
+        timeZone: TimeZone,
+        includeDay: (Int) -> Boolean,
+    ): List<WereadHourBucket> {
+        val counts = IntArray(24)
+        val cal = Calendar.getInstance(timeZone)
+        for (n in notes) {
+            val raw = n.createTime
+            if (raw <= 0L) continue
+            val day = WereadTime.dayFromTimestamp(raw, timeZone)
+            if (day <= 0 || !includeDay(day)) continue
+            val millis = if (raw > 1_000_000_000_000L) raw else raw * 1000L
+            cal.timeInMillis = millis
+            val hour = cal.get(Calendar.HOUR_OF_DAY).coerceIn(0, 23)
+            counts[hour]++
+        }
+        return (0..23).map { h -> WereadHourBucket(hour = h, count = counts[h]) }
+    }
+
+    private fun buildAuthorRank(
+        books: List<WereadBook>,
+        secondsByBook: Map<String, Long>,
+    ): List<WereadAuthorRank> {
+        val secondsByAuthor = HashMap<String, Long>()
+        val booksByAuthor = HashMap<String, MutableSet<String>>()
+        for ((bookId, secs) in secondsByBook) {
+            if (secs <= 0L) continue
+            val author = books.firstOrNull { it.bookId == bookId }?.author?.trim().orEmpty()
+            if (author.isEmpty()) continue
+            secondsByAuthor[author] = (secondsByAuthor[author] ?: 0L) + secs
+            booksByAuthor.getOrPut(author) { HashSet() }.add(bookId)
+        }
+        return secondsByAuthor.entries
+            .map { (author, secs) ->
+                WereadAuthorRank(
+                    author = author,
+                    seconds = secs,
+                    bookCount = booksByAuthor[author]?.size ?: 0,
+                )
+            }
+            .sortedWith(compareByDescending<WereadAuthorRank> { it.seconds }.thenBy { it.author })
     }
 
     private fun monthDayLabel(day: Int, timeZone: TimeZone, locale: Locale): String {

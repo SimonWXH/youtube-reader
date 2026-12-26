@@ -68,6 +68,7 @@ class ReadLaterRepository internal constructor(
         }
         val plain = ArticleBlocks.plainTextForSummary(sanitized)
         val wordCount = ReadLaterIdentity.estimateWordCount(plain).coerceAtLeast(extracted.wordCount)
+        val excerpt = extracted.excerpt.trim().ifBlank { buildExcerpt(plain) }
         return store.saveExtraction(
             ReadLaterExtraction(
                 itemId = item.id,
@@ -78,7 +79,7 @@ class ReadLaterRepository internal constructor(
                 author = extracted.author,
                 datePublished = extracted.datePublished,
                 leadImageUrl = extracted.leadImageUrl,
-                excerpt = extracted.excerpt,
+                excerpt = excerpt,
                 wordCount = wordCount,
                 fetchedAt = now,
             ),
@@ -86,6 +87,10 @@ class ReadLaterRepository internal constructor(
     }
 
     companion object {
+        /** Builds a concise two-line excerpt from extracted plain text. */
+        fun buildExcerpt(plainText: String, maxChars: Int = ReadLaterItem.DEFAULT_EXCERPT_MAX_CHARS): String =
+            ReadLaterItem.formatExcerpt(plainText, maxChars)
+
         /** Adapts a Read Later item + optional extraction into [ArticleItem] for the shared reader UI. */
         fun toArticleItem(
             item: ReadLaterItem,
@@ -113,7 +118,7 @@ class ReadLaterRepository internal constructor(
                 author = extraction?.author.orEmpty(),
                 publishedAt = published,
                 publishedAtMillis = item.createdAt,
-                summary = extraction?.excerpt.orEmpty(),
+                summary = extraction?.excerpt.orEmpty().ifBlank { item.twoLineExcerpt() },
                 heroImageUrl = extraction?.leadImageUrl.orEmpty(),
                 renderedHtml = if (succeeded) extraction.sanitizedHtml else "",
                 renderedSource = if (succeeded) "extracted" else "read-later",

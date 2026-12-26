@@ -1,7 +1,10 @@
 package com.simon.youtubereader.data
 
 import android.content.Context
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,12 +43,62 @@ enum class AiProviderId(
         chatPath = "/chat/completions",
         modelsPath = "/models",
     ),
+    OPENAI(
+        wireName = "openai",
+        displayName = "OpenAI",
+        defaultModel = "gpt-4o-mini",
+        defaultBaseUrl = "https://api.openai.com/v1",
+        chatPath = "/chat/completions",
+        modelsPath = "/models",
+    ),
+    GEMINI(
+        wireName = "gemini",
+        displayName = "Gemini",
+        defaultModel = "gemini-2.0-flash",
+        defaultBaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
+        chatPath = "/chat/completions",
+        modelsPath = "/models",
+    ),
     ;
 
     companion object {
-        fun fromWireName(raw: String?): AiProviderId = when (raw?.trim()) {
+        fun fromWireName(raw: String?): AiProviderId = when (raw?.trim()?.lowercase()) {
             DEEPSEEK.wireName -> DEEPSEEK
+            OPENAI.wireName -> OPENAI
+            GEMINI.wireName -> GEMINI
             else -> OPENCODE_GO
+        }
+    }
+}
+
+/** Preset summary lengths selectable in Settings and used when composing the summary prompt. */
+enum class AiSummaryLength(
+    val wireName: String,
+    val instruction: String,
+    val maxTokens: Int,
+) {
+    SHORT(
+        wireName = "short",
+        instruction = "篇幅简洁：用 1 句核心结论和最多 3 条要点概括。",
+        maxTokens = 768,
+    ),
+    STANDARD(
+        wireName = "standard",
+        instruction = "篇幅适中：先用 1 句话说明核心信息，再用 4 到 6 条要点列出关键事实。",
+        maxTokens = 2048,
+    ),
+    DETAILED(
+        wireName = "detailed",
+        instruction = "篇幅详尽：分主题展开核心结论、关键数据、背景脉络与限制条件。",
+        maxTokens = 3072,
+    ),
+    ;
+
+    companion object {
+        fun fromWireName(raw: String?): AiSummaryLength = when (raw?.trim()?.lowercase()) {
+            SHORT.wireName -> SHORT
+            DETAILED.wireName -> DETAILED
+            else -> STANDARD
         }
     }
 }
@@ -58,16 +111,25 @@ data class AiSettings(
     val provider: AiProviderId = AiProviderId.OPENCODE_GO,
     val openCodeGoApiKey: String = "",
     val deepSeekApiKey: String = "",
+    val openAiApiKey: String = "",
+    val geminiApiKey: String = "",
     val translationPrompt: String = "",
     val autoTranslateTitles: Boolean = true,
     val autoTranslateBody: Boolean = true,
     /** Model ids chosen in Settings from each provider's fetched list; empty uses the provider default. */
     val openCodeGoModel: String = "",
     val deepSeekModel: String = "",
+    val openAiModel: String = "",
+    val geminiModel: String = "",
+    val summaryLength: AiSummaryLength = AiSummaryLength.STANDARD,
+    val summaryPrompt: String = "",
+    val targetLanguage: String = AiReadingDefaults.DEFAULT_TRANSLATION_LANGUAGE,
 ) {
     fun apiKeyFor(target: AiProviderId = provider): String = when (target) {
         AiProviderId.OPENCODE_GO -> openCodeGoApiKey.trim()
         AiProviderId.DEEPSEEK -> deepSeekApiKey.trim()
+        AiProviderId.OPENAI -> openAiApiKey.trim()
+        AiProviderId.GEMINI -> geminiApiKey.trim()
     }
 
     fun isConfigured(target: AiProviderId = provider): Boolean = apiKeyFor(target).isNotEmpty()
@@ -75,6 +137,8 @@ data class AiSettings(
     fun modelFor(target: AiProviderId = provider): String = when (target) {
         AiProviderId.OPENCODE_GO -> openCodeGoModel.trim()
         AiProviderId.DEEPSEEK -> deepSeekModel.trim()
+        AiProviderId.OPENAI -> openAiModel.trim()
+        AiProviderId.GEMINI -> geminiModel.trim()
     }
 }
 
@@ -86,11 +150,20 @@ class AiSettingsStore(context: Context) {
         provider = AiProviderId.fromWireName(prefs.getString(KEY_PROVIDER, null)),
         openCodeGoApiKey = prefs.getString(KEY_OPENCODE_GO_KEY, "").orEmpty(),
         deepSeekApiKey = prefs.getString(KEY_DEEPSEEK_KEY, "").orEmpty(),
+        openAiApiKey = prefs.getString(KEY_OPENAI_KEY, "").orEmpty(),
+        geminiApiKey = prefs.getString(KEY_GEMINI_KEY, "").orEmpty(),
         translationPrompt = prefs.getString(KEY_TRANSLATION_PROMPT, "").orEmpty(),
         autoTranslateTitles = prefs.getBoolean(KEY_AUTO_TRANSLATE_TITLES, true),
         autoTranslateBody = prefs.getBoolean(KEY_AUTO_TRANSLATE_BODY, true),
         openCodeGoModel = prefs.getString(KEY_OPENCODE_GO_MODEL, "").orEmpty(),
         deepSeekModel = prefs.getString(KEY_DEEPSEEK_MODEL, "").orEmpty(),
+        openAiModel = prefs.getString(KEY_OPENAI_MODEL, "").orEmpty(),
+        geminiModel = prefs.getString(KEY_GEMINI_MODEL, "").orEmpty(),
+        summaryLength = AiSummaryLength.fromWireName(prefs.getString(KEY_SUMMARY_LENGTH, null)),
+        summaryPrompt = prefs.getString(KEY_SUMMARY_PROMPT, "").orEmpty(),
+        targetLanguage = prefs.getString(KEY_TARGET_LANGUAGE, AiReadingDefaults.DEFAULT_TRANSLATION_LANGUAGE)
+            .orEmpty()
+            .ifBlank { AiReadingDefaults.DEFAULT_TRANSLATION_LANGUAGE },
     )
 
     fun save(settings: AiSettings) {
@@ -98,11 +171,18 @@ class AiSettingsStore(context: Context) {
             .putString(KEY_PROVIDER, settings.provider.wireName)
             .putString(KEY_OPENCODE_GO_KEY, settings.openCodeGoApiKey.trim())
             .putString(KEY_DEEPSEEK_KEY, settings.deepSeekApiKey.trim())
+            .putString(KEY_OPENAI_KEY, settings.openAiApiKey.trim())
+            .putString(KEY_GEMINI_KEY, settings.geminiApiKey.trim())
             .putString(KEY_TRANSLATION_PROMPT, settings.translationPrompt)
             .putBoolean(KEY_AUTO_TRANSLATE_TITLES, settings.autoTranslateTitles)
             .putBoolean(KEY_AUTO_TRANSLATE_BODY, settings.autoTranslateBody)
             .putString(KEY_OPENCODE_GO_MODEL, settings.openCodeGoModel.trim())
             .putString(KEY_DEEPSEEK_MODEL, settings.deepSeekModel.trim())
+            .putString(KEY_OPENAI_MODEL, settings.openAiModel.trim())
+            .putString(KEY_GEMINI_MODEL, settings.geminiModel.trim())
+            .putString(KEY_SUMMARY_LENGTH, settings.summaryLength.wireName)
+            .putString(KEY_SUMMARY_PROMPT, settings.summaryPrompt)
+            .putString(KEY_TARGET_LANGUAGE, settings.targetLanguage.trim().ifBlank { AiReadingDefaults.DEFAULT_TRANSLATION_LANGUAGE })
             .apply()
     }
 
@@ -111,11 +191,18 @@ class AiSettingsStore(context: Context) {
         private const val KEY_PROVIDER = "provider"
         private const val KEY_OPENCODE_GO_KEY = "opencode_go_api_key"
         private const val KEY_DEEPSEEK_KEY = "deepseek_api_key"
+        private const val KEY_OPENAI_KEY = "openai_api_key"
+        private const val KEY_GEMINI_KEY = "gemini_api_key"
         private const val KEY_TRANSLATION_PROMPT = "translation_prompt"
         private const val KEY_AUTO_TRANSLATE_TITLES = "auto_translate_titles"
         private const val KEY_AUTO_TRANSLATE_BODY = "auto_translate_body"
         private const val KEY_OPENCODE_GO_MODEL = "opencode_go_model"
         private const val KEY_DEEPSEEK_MODEL = "deepseek_model"
+        private const val KEY_OPENAI_MODEL = "openai_model"
+        private const val KEY_GEMINI_MODEL = "gemini_model"
+        private const val KEY_SUMMARY_LENGTH = "summary_length"
+        private const val KEY_SUMMARY_PROMPT = "summary_prompt"
+        private const val KEY_TARGET_LANGUAGE = "target_language"
     }
 }
 
@@ -159,16 +246,57 @@ object AiReadingDefaults {
     const val AI_TRANSLATE_BATCH_COUNT = 16
     const val AI_AUTO_TITLE_LIMIT = 25
 
-    fun resolveTranslationPrompt(customPrompt: String): String {
+    fun resolveTranslationPrompt(
+        customPrompt: String,
+        targetLanguage: String = DEFAULT_TRANSLATION_LANGUAGE,
+    ): String {
         val base = customPrompt.trim().ifEmpty { DEFAULT_TRANSLATION_PROMPT }
-        return "$base\n\n目标语言：$DEFAULT_TRANSLATION_LANGUAGE。$TRANSLATION_OUTPUT_RULE"
+        val lang = targetLanguage.trim().ifEmpty { DEFAULT_TRANSLATION_LANGUAGE }
+        return "$base\n\n目标语言：$lang。$TRANSLATION_OUTPUT_RULE"
     }
 
-    fun translationPromptHash(customPrompt: String): String =
-        sha256Hex(resolveTranslationPrompt(customPrompt))
+    fun resolveSummaryPrompt(
+        customPrompt: String,
+        length: AiSummaryLength = AiSummaryLength.STANDARD,
+        targetLanguage: String = DEFAULT_TRANSLATION_LANGUAGE,
+    ): String {
+        val base = customPrompt.trim().ifEmpty { SUMMARY_INSTRUCTION }
+        val lang = targetLanguage.trim().ifEmpty { DEFAULT_TRANSLATION_LANGUAGE }
+        return "$base\n\n${length.instruction}\n输出语言：$lang。"
+    }
+
+    fun translationPromptHash(
+        customPrompt: String,
+        targetLanguage: String = DEFAULT_TRANSLATION_LANGUAGE,
+    ): String = sha256Hex(resolveTranslationPrompt(customPrompt, targetLanguage))
 
     fun summaryContentHash(title: String, body: String): String =
         sha256Hex("${title.trim()}\u0000${body.trim()}")
+
+    fun summaryCacheHash(
+        title: String,
+        body: String,
+        length: AiSummaryLength = AiSummaryLength.STANDARD,
+        customPrompt: String = "",
+        targetLanguage: String = DEFAULT_TRANSLATION_LANGUAGE,
+    ): String {
+        val cleanPrompt = customPrompt.trim()
+        val cleanLang = targetLanguage.trim().ifEmpty { DEFAULT_TRANSLATION_LANGUAGE }
+        if (length == AiSummaryLength.STANDARD && cleanPrompt.isEmpty() && isSimplifiedChineseTarget(cleanLang)) {
+            return summaryContentHash(title, body)
+        }
+        return sha256Hex("${title.trim()}\u0000${body.trim()}\u0000${length.wireName}\u0000$cleanPrompt\u0000$cleanLang")
+    }
+
+    fun isSimplifiedChineseTarget(targetLanguage: String): Boolean {
+        val normalized = targetLanguage.trim().lowercase()
+        if (normalized.isEmpty()) return true
+        return normalized.contains("simplified chinese") ||
+            normalized.contains("简体") ||
+            normalized == "zh-cn" ||
+            normalized == "zh-hans" ||
+            normalized == "zh"
+    }
 
     fun translationKey(promptHash: String, text: String): String =
         sha256Hex("$promptHash\u0000${text.trim()}")
@@ -370,6 +498,30 @@ interface AiTransport {
     fun getJson(url: String, headers: Map<String, String>): HttpResult =
         throw AiException("GET is not supported by this transport")
 
+    /**
+     * POSTs [jsonBody] as an SSE stream, invoking [onEvent] for each `data:` payload
+     * until `[DONE]` or EOF. Non-2xx responses return their status and error body without
+     * calling [onEvent].
+     */
+    fun postJsonStream(
+        url: String,
+        headers: Map<String, String>,
+        jsonBody: String,
+        onEvent: (String) -> Unit,
+    ): HttpResult = throw AiException("Streaming is not supported by this transport")
+
+    /**
+     * Same as [postJsonStream], additionally allowing callers to register a cancel hook
+     * that aborts a blocked read (e.g. via `HttpURLConnection.disconnect()`).
+     */
+    fun postJsonStream(
+        url: String,
+        headers: Map<String, String>,
+        jsonBody: String,
+        onEvent: (String) -> Unit,
+        onCancelRegister: ((() -> Unit) -> Unit)?,
+    ): HttpResult = postJsonStream(url, headers, jsonBody, onEvent)
+
     data class HttpResult(
         val code: Int,
         val body: String,
@@ -421,6 +573,59 @@ class HttpAiTransport(
         }
     }
 
+    override fun postJsonStream(
+        url: String,
+        headers: Map<String, String>,
+        jsonBody: String,
+        onEvent: (String) -> Unit,
+    ): AiTransport.HttpResult = postJsonStream(url, headers, jsonBody, onEvent, onCancelRegister = null)
+
+    override fun postJsonStream(
+        url: String,
+        headers: Map<String, String>,
+        jsonBody: String,
+        onEvent: (String) -> Unit,
+        onCancelRegister: ((() -> Unit) -> Unit)?,
+    ): AiTransport.HttpResult {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
+            doOutput = true
+            doInput = true
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "text/event-stream")
+            for ((k, v) in headers) {
+                setRequestProperty(k, v)
+            }
+        }
+        onCancelRegister?.invoke { connection.disconnect() }
+        return try {
+            connection.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.write(jsonBody)
+            }
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val errText = connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                return AiTransport.HttpResult(code = code, body = errText)
+            }
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+                while (true) {
+                    if (Thread.currentThread().isInterrupted) break
+                    val line = reader.readLine() ?: break
+                    if (!line.startsWith("data:")) continue
+                    val data = line.removePrefix("data:").trim()
+                    if (data.isEmpty()) continue
+                    if (data == "[DONE]") break
+                    onEvent(data)
+                }
+            }
+            AiTransport.HttpResult(code = code, body = "")
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun readHttpResult(connection: HttpURLConnection): AiTransport.HttpResult {
         val code = connection.responseCode
         val stream = if (code in 200..299) connection.inputStream else connection.errorStream
@@ -437,8 +642,48 @@ open class AiClient(
     private val transport: AiTransport = HttpAiTransport(),
     private val openCodeGoBaseUrl: String = AiProviderId.OPENCODE_GO.defaultBaseUrl,
     private val deepSeekBaseUrl: String = AiProviderId.DEEPSEEK.defaultBaseUrl,
+    private val openAiBaseUrl: String = AiProviderId.OPENAI.defaultBaseUrl,
+    private val geminiBaseUrl: String = AiProviderId.GEMINI.defaultBaseUrl,
     private val sessionIdFactory: () -> String = ::randomSessionId,
 ) {
+    private fun baseUrlFor(provider: AiProviderId): String = when (provider) {
+        AiProviderId.OPENCODE_GO -> openCodeGoBaseUrl
+        AiProviderId.DEEPSEEK -> deepSeekBaseUrl
+        AiProviderId.OPENAI -> openAiBaseUrl
+        AiProviderId.GEMINI -> geminiBaseUrl
+    }.trimEnd('/')
+
+    private fun buildChatPayload(
+        resolvedModel: String,
+        messages: List<AiMessage>,
+        stream: Boolean,
+        temperature: Double?,
+        maxTokens: Int,
+    ): JSONObject = JSONObject().apply {
+        put("model", resolvedModel)
+        put("stream", stream)
+        if (temperature != null) put("temperature", temperature)
+        if (maxTokens > 0) put("max_tokens", maxTokens)
+        val arr = JSONArray()
+        for (m in messages) {
+            arr.put(
+                JSONObject()
+                    .put("role", m.role.trim().ifEmpty { "user" })
+                    .put("content", m.content),
+            )
+        }
+        put("messages", arr)
+    }
+
+    private fun buildAuthHeaders(provider: AiProviderId, key: String): LinkedHashMap<String, String> =
+        LinkedHashMap<String, String>().apply {
+            put("Authorization", "Bearer $key")
+            if (provider == AiProviderId.OPENCODE_GO) {
+                val sid = sessionIdFactory().trim()
+                if (sid.isNotEmpty()) put("x-opencode-session", sid)
+            }
+        }
+
     open suspend fun chat(
         settings: AiSettings,
         messages: List<AiMessage>,
@@ -455,37 +700,14 @@ open class AiClient(
         val resolvedModel = model.trim()
             .ifEmpty { settings.modelFor(provider) }
             .ifEmpty { provider.defaultModel }
-        val payload = JSONObject().apply {
-            put("model", resolvedModel)
-            put("stream", false)
-            if (temperature != null) put("temperature", temperature)
-            if (maxTokens > 0) put("max_tokens", maxTokens)
-            val arr = JSONArray()
-            for (m in messages) {
-                arr.put(
-                    JSONObject()
-                        .put("role", m.role.trim().ifEmpty { "user" })
-                        .put("content", m.content),
-                )
-            }
-            put("messages", arr)
-        }
-
-        val base = when (provider) {
-            AiProviderId.OPENCODE_GO -> openCodeGoBaseUrl
-            AiProviderId.DEEPSEEK -> deepSeekBaseUrl
-        }.trimEnd('/')
-        val endpoint = "$base${provider.chatPath}"
-        val headers = LinkedHashMap<String, String>().apply {
-            put("Authorization", "Bearer $key")
-            if (provider == AiProviderId.OPENCODE_GO) {
-                val sid = sessionIdFactory().trim()
-                if (sid.isNotEmpty()) put("x-opencode-session", sid)
-            }
-        }
+        val payload = buildChatPayload(resolvedModel, messages, stream = false, temperature, maxTokens)
+        val endpoint = "${baseUrlFor(provider)}${provider.chatPath}"
+        val headers = buildAuthHeaders(provider, key)
 
         val result = try {
             transport.postJson(endpoint, headers, payload.toString())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: IOException) {
             throw AiException("${provider.displayName} request failed: ${redactKey(e.message.orEmpty(), key)}")
         } catch (e: Exception) {
@@ -499,9 +721,7 @@ open class AiClient(
         }
 
         if (result.code !in 200..299) {
-            val apiMsg = parsed?.optJSONObject("error")?.optString("message")?.trim().orEmpty()
-            val detail = apiMsg.ifEmpty { result.body.trim().take(400) }.ifEmpty { "HTTP ${result.code}" }
-            throw AiException("${provider.displayName} returned HTTP ${result.code}: ${redactKey(detail, key)}")
+            throwForHttpError(provider, result.code, result.body, key, parsed)
         }
         if (parsed == null) {
             throw AiException("Invalid ${provider.displayName} response")
@@ -526,6 +746,93 @@ open class AiClient(
     }
 
     /**
+     * Streams an OpenAI-compatible SSE chat completion, invoking [onDelta] for each
+     * non-empty content delta chunk. Cancelling the calling coroutine stops reading
+     * and propagates [kotlinx.coroutines.CancellationException] unwrapped.
+     */
+    open suspend fun chatStream(
+        settings: AiSettings,
+        messages: List<AiMessage>,
+        onDelta: (String) -> Unit,
+        explicitProvider: AiProviderId? = null,
+        model: String = "",
+        temperature: Double? = null,
+        maxTokens: Int = 0,
+    ): AiChatResponse = withContext(Dispatchers.IO) {
+        val provider = explicitProvider ?: settings.provider
+        val key = settings.apiKeyFor(provider)
+        if (key.isEmpty()) throw AiMissingKeyException(provider)
+        if (messages.isEmpty()) throw AiException("AI request has no messages")
+
+        val resolvedModel = model.trim()
+            .ifEmpty { settings.modelFor(provider) }
+            .ifEmpty { provider.defaultModel }
+        val payload = buildChatPayload(resolvedModel, messages, stream = true, temperature, maxTokens)
+        val endpoint = "${baseUrlFor(provider)}${provider.chatPath}"
+        val headers = buildAuthHeaders(provider, key)
+
+        val content = StringBuilder()
+        var answeredModel = resolvedModel
+        var finishReason = ""
+        val activeJob = coroutineContext[Job]
+        var cancelHandle: kotlinx.coroutines.DisposableHandle? = null
+
+        val result = try {
+            transport.postJsonStream(
+                url = endpoint,
+                headers = headers,
+                jsonBody = payload.toString(),
+                onEvent = { event ->
+                    if (activeJob != null && !activeJob.isActive) {
+                        throw CancellationException("AI stream cancelled")
+                    }
+                    val parsed = parseSseChunk(event) ?: return@postJsonStream
+                    if (parsed.model.isNotEmpty()) answeredModel = parsed.model
+                    if (parsed.finishReason.isNotEmpty()) finishReason = parsed.finishReason
+                    if (parsed.delta.isNotEmpty()) {
+                        content.append(parsed.delta)
+                        onDelta(parsed.delta)
+                    }
+                },
+                onCancelRegister = { abort ->
+                    cancelHandle = activeJob?.invokeOnCompletion { cause ->
+                        if (cause != null) abort()
+                    }
+                },
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            if (activeJob != null && !activeJob.isActive) {
+                throw CancellationException("AI stream cancelled")
+            }
+            throw AiException("${provider.displayName} request failed: ${redactKey(e.message.orEmpty(), key)}")
+        } catch (e: Exception) {
+            if (activeJob != null && !activeJob.isActive) {
+                throw CancellationException("AI stream cancelled")
+            }
+            throw AiException("${provider.displayName} request failed: ${redactKey(e.message.orEmpty(), key)}")
+        } finally {
+            cancelHandle?.dispose()
+        }
+
+        if (activeJob != null && !activeJob.isActive) {
+            throw CancellationException("AI stream cancelled")
+        }
+
+        if (result.code !in 200..299) {
+            throwForHttpError(provider, result.code, result.body, key)
+        }
+
+        AiChatResponse(
+            provider = provider,
+            model = answeredModel,
+            content = content.toString(),
+            finishReason = finishReason,
+        )
+    }
+
+    /**
      * Asks [provider] (default [AiSettings.provider]) for the chat model ids its
      * OpenAI-compatible `/models` endpoint lists, in the provider's order.
      * Non-chat entries such as OpenCode Go's embedding models are left out.
@@ -538,11 +845,7 @@ open class AiClient(
         val provider = explicitProvider ?: settings.provider
         val key = settings.apiKeyFor(provider)
         if (key.isEmpty()) throw AiMissingKeyException(provider)
-        val base = when (provider) {
-            AiProviderId.OPENCODE_GO -> openCodeGoBaseUrl
-            AiProviderId.DEEPSEEK -> deepSeekBaseUrl
-        }.trimEnd('/')
-        val endpoint = "$base${provider.modelsPath}"
+        val endpoint = "${baseUrlFor(provider)}${provider.modelsPath}"
         val headers = LinkedHashMap<String, String>().apply {
             put("Authorization", "Bearer $key")
         }
@@ -598,8 +901,16 @@ open class AiClient(
         title: String,
         body: String,
         force: Boolean = false,
+        onDelta: ((String) -> Unit)? = null,
     ): AiSummaryOutcome {
-        val hash = AiReadingDefaults.summaryContentHash(title, body)
+        val targetLang = settings.targetLanguage.trim().ifEmpty { AiReadingDefaults.DEFAULT_TRANSLATION_LANGUAGE }
+        val hash = AiReadingDefaults.summaryCacheHash(
+            title = title,
+            body = body,
+            length = settings.summaryLength,
+            customPrompt = settings.summaryPrompt,
+            targetLanguage = targetLang,
+        )
         if (!force && cache != null) {
             val existing = cache.getSummary(sourceKind, sourceId)
             if (existing != null && existing.contentHash == hash && existing.summary.isNotBlank()) {
@@ -640,19 +951,35 @@ open class AiClient(
         if (excerpted) {
             evidence = "The evidence comes from excerpts across the article. Do not imply that omitted sections were reviewed.\n$evidence"
         }
-        var userMessage = "请用简体中文总结下面的文章，保留关键数字、对比基准、单位与限定条件。\n\n标题：$trimmedTitle\n\n$evidence"
+        var userMessage = "请用 $targetLang 总结下面的文章，保留关键数字、对比基准、单位与限定条件。\n\n标题：$trimmedTitle\n\n$evidence"
         if (excerpted) {
             userMessage += "\n\n注意：以上材料只是全文摘录，未覆盖全文；请勿暗示已阅读省略部分，并在摘要末尾标注「${AiReadingDefaults.SUMMARY_EXCERPT_NOTICE}」。"
         }
-        val resp = chat(
-            settings = settings,
-            messages = listOf(
-                AiMessage("system", AiReadingDefaults.SUMMARY_INSTRUCTION),
-                AiMessage("user", userMessage),
-            ),
-            temperature = 0.3,
-            maxTokens = 2048,
+        val systemPrompt = AiReadingDefaults.resolveSummaryPrompt(
+            customPrompt = settings.summaryPrompt,
+            length = settings.summaryLength,
+            targetLanguage = targetLang,
         )
+        val summaryMessages = listOf(
+            AiMessage("system", systemPrompt),
+            AiMessage("user", userMessage),
+        )
+        val resp = if (onDelta != null) {
+            chatStream(
+                settings = settings,
+                messages = summaryMessages,
+                onDelta = onDelta,
+                temperature = 0.3,
+                maxTokens = settings.summaryLength.maxTokens,
+            )
+        } else {
+            chat(
+                settings = settings,
+                messages = summaryMessages,
+                temperature = 0.3,
+                maxTokens = settings.summaryLength.maxTokens,
+            )
+        }
         var summary = resp.content.trim()
         if (summary.isEmpty()) {
             throw AiException("The AI returned an empty summary")
@@ -684,11 +1011,12 @@ open class AiClient(
         texts: List<String>,
     ): List<String> {
         if (texts.isEmpty()) return emptyList()
-        val prompt = AiReadingDefaults.resolveTranslationPrompt(settings.translationPrompt)
-        val promptHash = AiReadingDefaults.translationPromptHash(settings.translationPrompt)
+        val prompt = AiReadingDefaults.resolveTranslationPrompt(settings.translationPrompt, settings.targetLanguage)
+        val promptHash = AiReadingDefaults.translationPromptHash(settings.translationPrompt, settings.targetLanguage)
         val out = texts.toMutableList()
+        val skipSimplified = AiReadingDefaults.isSimplifiedChineseTarget(settings.targetLanguage)
         val skipped = BooleanArray(texts.size) { i ->
-            texts[i].isNotBlank() && AiReadingDefaults.isSimplifiedChineseText(texts[i])
+            skipSimplified && texts[i].isNotBlank() && AiReadingDefaults.isSimplifiedChineseText(texts[i])
         }
 
         val missingIndices = ArrayList<Int>()
@@ -788,6 +1116,46 @@ open class AiClient(
             val bytes = ByteArray(16)
             random.nextBytes(bytes)
             return "ses_" + bytes.joinToString("") { "%02x".format(it) }
+        }
+
+        internal data class SseChunk(
+            val delta: String,
+            val model: String = "",
+            val finishReason: String = "",
+        )
+
+        internal fun parseSseChunk(data: String): SseChunk? {
+            val trimmed = data.trim()
+            if (trimmed.isEmpty() || trimmed == "[DONE]") return null
+            val obj = try {
+                JSONObject(trimmed)
+            } catch (_: Exception) {
+                return null
+            }
+            val model = obj.optString("model", "")
+            val choices = obj.optJSONArray("choices") ?: return null
+            if (choices.length() == 0) return null
+            val first = choices.optJSONObject(0) ?: return null
+            val delta = first.optJSONObject("delta")?.optString("content").orEmpty()
+            val finishReason = first.optString("finish_reason", "")
+            return SseChunk(delta = delta, model = model, finishReason = finishReason)
+        }
+
+        internal fun throwForHttpError(
+            provider: AiProviderId,
+            code: Int,
+            body: String,
+            key: String,
+            parsedBody: JSONObject? = null,
+        ): Nothing {
+            val parsed = parsedBody ?: try {
+                JSONObject(body)
+            } catch (_: Exception) {
+                null
+            }
+            val apiMsg = parsed?.optJSONObject("error")?.optString("message")?.trim().orEmpty()
+            val detail = apiMsg.ifEmpty { body.trim().take(400) }.ifEmpty { "HTTP $code" }
+            throw AiException("${provider.displayName} returned HTTP $code: ${redactKey(detail, key)}")
         }
 
         internal fun redactKey(message: String, key: String): String {
