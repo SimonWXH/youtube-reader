@@ -375,7 +375,8 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 	selected := w.app != nil && w.app.SelectedReadLaterID == item.ID
 	row := ui.ButtonBase(c).Key("read-later-item:"+item.ID).
 		FillWidth().Padding(mui.Space(2), mui.Space(2.25)).Radius(mui.RadiusControl).
-		Cursor(ui.CursorPointer).Transition(mui.Fade).
+		Cursor(ui.CursorPointer).
+		Transition(ui.ElementTransition{Height: true, Animation: &ui.Snappy}).
 		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 		Role(ui.RoleListItem).Label(item.Title)
 
@@ -469,15 +470,15 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 				}
 				ui.Row(c).FillWidth().Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
 					mui.FeedIconSeeded(c, t, iconURL, iconSeed, iconSeed, 14)
-					meta := host
-					if date != "" {
-						if meta != "" {
-							meta += " · "
-						}
-						meta += date
+					if host != "" {
+						ui.Row(c).Padding(1, 5).Radius(6).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, host).FontSize(10).FontWeight(500).TextColor(t.Muted).SingleLine()
+						})
 					}
-					if meta != "" {
-						mui.Metadata.Apply(ui.Text(c, meta)).TextColor(t.Muted).SingleLine().Grow(1)
+					if date != "" {
+						mui.Metadata.Apply(ui.Text(c, date)).TextColor(t.Muted).SingleLine().Grow(1)
+					} else {
+						ui.Spacer(c)
 					}
 					if w.app != nil {
 						if hlCount := len(w.app.ReadLaterHighlightsFor(item.ID)); hlCount > 0 {
@@ -1060,12 +1061,12 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 			// The selection scope is read after its paragraphs are built so
 			// the frame that draws a fresh drag already offers to save it.
 			w.captureReadLaterSelection(item.ID, scope.SelectedTexts(), idToBlock)
-			w.readLaterOutlineRail(c, t, item, ex.Blocks)
+			w.readLaterHighlightRail(c, t, item, ex.Blocks, highlights)
 		})
 		// The right rail is built after the body so its geometry reads this
 		// frame's block bounds rather than the previous frame's.
-		w.readLaterHighlightRail(c, t, item, ex.Blocks, highlights)
-		ui.Box(c.Key("read-later-highlight-edge-gap")).Width(readLaterRailEdgeGap).Shrink(0)
+		w.readLaterOutlineRail(c, t, item, ex.Blocks)
+		ui.Box(c.Key("read-later-outline-edge-gap")).Width(readLaterRailEdgeGap).Shrink(0)
 		if st.pendingItem == item.ID && len(st.pendingRanges) > 0 {
 			w.readLaterSelectionPill(c, t, item, readerWidth)
 		}

@@ -213,11 +213,11 @@ func (w *Window) readLaterOutlineRail(c *ui.Context, t mui.Tokens, item core.Rea
 	st.outlineHover = -1
 	outline := readLaterOutlineSections(blocks)
 	if len(outline) == 0 {
-		ui.Box(c.Key("read-later-outline-rail")).Absolute().Left(readLaterRailEdgeGap).Top(0).Bottom(0).Width(readLaterRailWidth).Shrink(0)
+		ui.Box(c.Key("read-later-outline-rail")).Width(readLaterRailWidth).Shrink(0)
 		return
 	}
 	zh := localeIsChinese(c.Locale())
-	rail := ui.Column(c.Key("read-later-outline-rail")).Absolute().Left(readLaterRailEdgeGap).Top(0).Bottom(0).
+	rail := ui.Column(c.Key("read-later-outline-rail")).
 		Width(readLaterRailWidth).Shrink(0).Role(ui.RoleGroup).Label(readLaterOutlineLabel(zh))
 	if st.outlineTickCount > 0 {
 		if x, y, over := rail.PointerPosition(); over {
@@ -331,7 +331,7 @@ func (w *Window) readLaterHighlightRail(c *ui.Context, t mui.Tokens, item core.R
 	st.highlightAnchors = anchors
 	st.highlightCount = len(anchors)
 	zh := localeIsChinese(c.Locale())
-	rail := ui.Column(c.Key("read-later-highlight-rail")).Width(readLaterRailWidth).Shrink(0).
+	rail := ui.Column(c.Key("read-later-highlight-rail")).Absolute().Left(readLaterRailEdgeGap).Top(0).Bottom(0).Width(readLaterRailWidth).Shrink(0).
 		Role(ui.RoleGroup).Label(readLaterHighlightRailLabel(zh))
 	if len(anchors) > 0 && st.highlightRail.W > 0 {
 		if x, y, over := rail.PointerPosition(); over {

@@ -109,14 +109,14 @@ func TestReadLaterReaderDrawsOutlineRailAndHighlightSpans(t *testing.T) {
 	if !ok {
 		t.Fatal("the read later highlight rail has no accessible group")
 	}
-	if got := outlineRail.Bounds.X; got != body.Bounds.X+readLaterRailEdgeGap {
-		t.Fatalf("the outline rail starts at %v, want %v pt inside the body's left edge %v",
+	if got := highlightRail.Bounds.X; got != body.Bounds.X+readLaterRailEdgeGap {
+		t.Fatalf("the highlight rail starts at %v, want %v pt inside the body's left edge %v",
 			got, readLaterRailEdgeGap, body.Bounds.X)
 	}
 	if img := tt.Image(); img != nil {
-		if want := float32(img.Bounds().Dx()) - readLaterRailEdgeGap; highlightRail.Bounds.X+highlightRail.Bounds.W != want {
-			t.Fatalf("the highlight rail ends at %v, want %v (%v pt inside the pane's right edge)",
-				highlightRail.Bounds.X+highlightRail.Bounds.W, want, readLaterRailEdgeGap)
+		if want := float32(img.Bounds().Dx()) - readLaterRailEdgeGap; outlineRail.Bounds.X+outlineRail.Bounds.W != want {
+			t.Fatalf("the outline rail ends at %v, want %v (%v pt inside the pane's right edge)",
+				outlineRail.Bounds.X+outlineRail.Bounds.W, want, readLaterRailEdgeGap)
 		}
 	}
 	// The outline includes level-1 headings, not just the RSS parser's level-2.
