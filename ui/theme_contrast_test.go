@@ -130,6 +130,7 @@ func TestPaletteMatrixContrast(t *testing.T) {
 						{"Text on Sidebar", tok.Text, tok.Sidebar},
 						{"Text on PillActive", tok.Text, tok.PillActive},
 						{"AccentText on Accent", tok.AccentText, tok.Accent},
+						{"OnAccentSoft on AccentSoft", tok.OnAccentSoft, tok.AccentSoft},
 						{"Faint on Surface", tok.Faint, tok.Surface},
 						{"Warning on Surface", tok.Warning, tok.Surface},
 					} {

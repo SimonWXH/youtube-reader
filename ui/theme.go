@@ -21,9 +21,10 @@ import (
 // outside this file. Connecting the missing semantic colours would need a
 // native module or a framework change.
 
-// Motion durations. Every animation in the app uses Ease, the one shared
-// cubic-bezier(.22, 1, .36, 1) curve. Under Reduce Motion MyGo skips movement
-// and width transitions but keeps colour transitions smooth.
+// Motion durations. Animations use the shared easing curves defined below
+// (Ease, EaseSpatialDecel, EaseJelly, EaseDrawer, EaseExit, EaseEffectsFast).
+// Under Reduce Motion MyGo skips movement and width transitions but keeps
+// colour transitions smooth.
 const (
 	// MotionInteraction is hover, press, and selection colour changes.
 	MotionInteraction = 120 * time.Millisecond
