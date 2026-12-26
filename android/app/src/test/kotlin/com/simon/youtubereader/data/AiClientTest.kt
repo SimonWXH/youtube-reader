@@ -446,4 +446,156 @@ class AiClientTest {
         assertEquals("kimi-k3", client.chat(selected.copy(openCodeGoModel = "   "), listOf(AiMessage("user", "hi"))).model)
         assertEquals(listOf("deepseek-v4.1-flash", "deepseek-chat", "deepseek-reasoner", "kimi-k3"), sentModels)
     }
+
+    @Test
+    fun openAiAndGeminiPresetsRouteToExpectedEndpoints() = runBlocking {
+        val urls = mutableListOf<String>()
+        val transport = object : AiTransport {
+            override fun postJson(url: String, headers: Map<String, String>, jsonBody: String): AiTransport.HttpResult {
+                urls += url
+                val payload = JSONObject(jsonBody)
+                val reply = JSONObject()
+                    .put("model", payload.getString("model"))
+                    .put(
+                        "choices",
+                        JSONArray().put(
+                            JSONObject().put(
+                                "message",
+                                JSONObject().put("role", "assistant").put("content", "ok"),
+                            ),
+                        ),
+                    )
+                return AiTransport.HttpResult(200, reply.toString())
+            }
+        }
+        val client = AiClient(transport = transport)
+        val openAiResp = client.chat(
+            AiSettings(provider = AiProviderId.OPENAI, openAiApiKey = "sk-openai-test"),
+            listOf(AiMessage("user", "hi")),
+        )
+        val geminiResp = client.chat(
+            AiSettings(provider = AiProviderId.GEMINI, geminiApiKey = "sk-gemini-test"),
+            listOf(AiMessage("user", "hi")),
+        )
+        assertEquals(AiProviderId.OPENAI, AiProviderId.fromWireName("openai"))
+        assertEquals(AiProviderId.GEMINI, AiProviderId.fromWireName("gemini"))
+        assertEquals("gpt-4o-mini", openAiResp.model)
+        assertEquals("gemini-2.0-flash", geminiResp.model)
+        assertEquals("https://api.openai.com/v1/chat/completions", urls[0])
+        assertEquals("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", urls[1])
+    }
+
+    @Test
+    fun chatStreamEmitsDeltasInOrderAndPropagatesCancellation() = runBlocking {
+        val deltas = mutableListOf<String>()
+        val transport = object : AiTransport {
+            override fun postJson(url: String, headers: Map<String, String>, jsonBody: String): AiTransport.HttpResult =
+                throw AssertionError("expected streaming endpoint")
+
+            override fun postJsonStream(
+                url: String,
+                headers: Map<String, String>,
+                jsonBody: String,
+                onEvent: (String) -> Unit,
+            ): AiTransport.HttpResult {
+                val payload = JSONObject(jsonBody)
+                assertTrue(payload.getBoolean("stream"))
+                onEvent("""{"model":"gpt-4o-mini","choices":[{"delta":{"content":"Hello "}}]}""")
+                onEvent("not-json-ignored")
+                onEvent("""{"model":"gpt-4o-mini","choices":[{"delta":{"content":"world"},"finish_reason":"stop"}]}""")
+                return AiTransport.HttpResult(200, "")
+            }
+        }
+        val client = AiClient(transport = transport)
+        val resp = client.chatStream(
+            settings = AiSettings(provider = AiProviderId.OPENAI, openAiApiKey = "sk-openai-test"),
+            messages = listOf(AiMessage("user", "hi")),
+            onDelta = { deltas += it },
+        )
+        assertEquals(listOf("Hello ", "world"), deltas)
+        assertEquals("Hello world", resp.content)
+        assertEquals("stop", resp.finishReason)
+        assertEquals("gpt-4o-mini", resp.model)
+
+        var cancelled = false
+        val cancelTransport = object : AiTransport {
+            override fun postJson(url: String, headers: Map<String, String>, jsonBody: String): AiTransport.HttpResult =
+                throw AssertionError("unexpected")
+
+            override fun postJsonStream(
+                url: String,
+                headers: Map<String, String>,
+                jsonBody: String,
+                onEvent: (String) -> Unit,
+            ): AiTransport.HttpResult {
+                onEvent("""{"choices":[{"delta":{"content":"part1"}}]}""")
+                onEvent("""{"choices":[{"delta":{"content":"part2"}}]}""")
+                return AiTransport.HttpResult(200, "")
+            }
+        }
+        val job = kotlinx.coroutines.Job()
+        try {
+            kotlinx.coroutines.withContext(job) {
+                AiClient(transport = cancelTransport).chatStream(
+                    settings = AiSettings(provider = AiProviderId.OPENAI, openAiApiKey = "sk-openai-test"),
+                    messages = listOf(AiMessage("user", "hi")),
+                    onDelta = { job.cancel() },
+                )
+            }
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            cancelled = true
+        }
+        assertTrue(cancelled)
+    }
+
+    @Test
+    fun summarizeArticleAppliesLengthPromptAndTargetLanguageWithStreaming() = runBlocking {
+        var capturedSystem = ""
+        var capturedUser = ""
+        var capturedMaxTokens = 0
+        val streamed = mutableListOf<String>()
+        val transport = object : AiTransport {
+            override fun postJson(url: String, headers: Map<String, String>, jsonBody: String): AiTransport.HttpResult =
+                throw AssertionError("expected streaming summary")
+
+            override fun postJsonStream(
+                url: String,
+                headers: Map<String, String>,
+                jsonBody: String,
+                onEvent: (String) -> Unit,
+            ): AiTransport.HttpResult {
+                val payload = JSONObject(jsonBody)
+                capturedMaxTokens = payload.getInt("max_tokens")
+                val messages = payload.getJSONArray("messages")
+                capturedSystem = messages.getJSONObject(0).getString("content")
+                capturedUser = messages.getJSONObject(1).getString("content")
+                onEvent("""{"model":"gemini-2.0-flash","choices":[{"delta":{"content":"Short "}}]}""")
+                onEvent("""{"model":"gemini-2.0-flash","choices":[{"delta":{"content":"summary"}}]}""")
+                return AiTransport.HttpResult(200, "")
+            }
+        }
+        val settings = AiSettings(
+            provider = AiProviderId.GEMINI,
+            geminiApiKey = "sk-gemini-test",
+            summaryLength = AiSummaryLength.SHORT,
+            summaryPrompt = "Focus on engineering tradeoffs.",
+            targetLanguage = "English",
+        )
+        val outcome = AiClient(transport = transport).summarizeArticle(
+            settings = settings,
+            cache = null,
+            sourceKind = "rss",
+            sourceId = "art:1",
+            title = "Test",
+            body = "Paragraph body.",
+            onDelta = { streamed += it },
+        )
+        assertEquals(AiSummaryLength.SHORT.maxTokens, capturedMaxTokens)
+        assertTrue(capturedSystem.contains("Focus on engineering tradeoffs."))
+        assertTrue(capturedSystem.contains(AiSummaryLength.SHORT.instruction))
+        assertTrue(capturedSystem.contains("English"))
+        assertTrue(capturedUser.contains("English"))
+        assertEquals(listOf("Short ", "summary"), streamed)
+        assertEquals("Short summary", outcome.record.summary)
+    }
 }

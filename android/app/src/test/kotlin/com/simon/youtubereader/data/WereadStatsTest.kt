@@ -133,4 +133,41 @@ class WereadStatsTest {
         assertTrue(fallback.topBooks.any { it.title == "Alpha" && it.seconds == 1000L })
         assertTrue(fallback.topBooks.any { it.title == "Gamma" && it.seconds == 500L })
     }
+
+    @Test
+    fun heatmapHourlyActivityAndAuthorRankUseRealCachedFieldsOnly() {
+        val authoredBooks = listOf(
+            WereadBook(id = "weread:b1", bookId = "b1", title = "Alpha", author = "Alice", category = "认知"),
+            WereadBook(id = "weread:b2", bookId = "b2", title = "Beta", author = "Bob", category = "商业"),
+            WereadBook(id = "weread:b3", bookId = "b3", title = "Gamma", author = "   ", category = "科技"),
+        )
+        val extraDays = days + WereadReadingDay("b3", 20261215, 900)
+        val result = WereadStats.compute(authoredBooks, notes, extraDays, WereadStats.RANGE_MONTH, now, false, utc)
+
+        assertEquals(365, result.heatmap.size)
+        val dec17 = result.heatmap.first { it.day == 20261217 }
+        val dec02 = result.heatmap.first { it.day == 20261202 }
+        val jan01 = result.heatmap.first { it.day == 20260101 }
+        assertEquals(1200L, dec17.seconds)
+        assertEquals(3, dec17.level)
+        assertEquals(1800L, dec02.seconds)
+        assertEquals(4, dec02.level)
+        assertEquals(0L, jan01.seconds)
+        assertEquals(0, jan01.level)
+
+        assertEquals(24, result.hourlyActivity.size)
+        assertEquals(1, result.hourlyActivity[9].count)
+        assertEquals(2, result.hourlyActivity[10].count)
+        assertEquals(0, result.hourlyActivity[3].count)
+
+        assertEquals(2, result.authors.size)
+        assertEquals("Bob", result.authors[0].author)
+        assertEquals(2100L, result.authors[0].seconds)
+        assertEquals(1, result.authors[0].bookCount)
+        assertEquals("Alice", result.authors[1].author)
+        assertEquals(1800L, result.authors[1].seconds)
+
+        // WereadBook caches no publisher field, so publishers must stay empty.
+        assertTrue(result.publishers.isEmpty())
+    }
 }
