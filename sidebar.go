@@ -3,18 +3,38 @@ package main
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
 )
 
+const channelHoverUnsubDelay = 450 * time.Millisecond
+
+type sidebarHoverState struct {
+	channelID string
+	startedAt time.Time
+}
+
 var (
-	sidebarChannelHoverID string
-	sidebarChannelHoverAt time.Time
+	sidebarHoverMu     sync.Mutex
+	sidebarHoverStates = map[*Window]*sidebarHoverState{}
 )
+
+func (w *Window) sidebarHover() *sidebarHoverState {
+	sidebarHoverMu.Lock()
+	defer sidebarHoverMu.Unlock()
+	st, ok := sidebarHoverStates[w]
+	if !ok {
+		st = &sidebarHoverState{}
+		sidebarHoverStates[w] = st
+	}
+	return st
+}
 
 // The plus menu's icons, made once from the app's own SVG line set.
 var (
@@ -246,28 +266,7 @@ func (w *Window) videosSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) 
 					}
 					for _, ch := range ungrouped {
 						ch := ch
-						row := nav.row(c, t, mui.SidebarRow{
-							Key: "all-channels:" + ch.ID, Label: ch.Title, Channel: true, Avatar: ch.AvatarURL,
-							Count:    fmt.Sprintf("%d", counts.perChannel[ch.ID]),
-							Selected: w.app.Selected == "channel:"+ch.ID,
-							OnClick: func() {
-								if w.renamingGroupID != "" {
-									w.commitRenameGroup(w.renamingGroupID, w.renamingGroupName)
-								}
-								w.app.SelectDestination("channel:" + ch.ID)
-							},
-							OnContextMenu: func(m *ui.Menu) {
-								if m.Item(unsubscribeMenuLabel(c.Locale())).Chosen() {
-									w.confirmUnsubscribeChannel(c, ch)
-								}
-							},
-						})
-						row.Drag(channelDrag{ID: ch.ID})
-						if row.Dragging() {
-							chDrag.alive = true
-							chDrag.channelID = ch.ID
-							row.Opacity(0.4)
-						}
+						w.renderChannelRow(c, t, nav, ch, "all-channels:"+ch.ID, counts.perChannel[ch.ID], &chDrag)
 					}
 				})
 			} else if channelDragActive {
@@ -469,21 +468,102 @@ func (w *Window) confirmMarkAllVideosRead(c *ui.Context, scope string, videos []
 }
 
 // trackChannelHover tracks how long a channel row has been hovered so the
-// quick unsubscribe action appears only after a 450ms hover delay.
-func trackChannelHover(channelID string, hovered bool) bool {
+// quick unsubscribe action appears only after a 450ms hover delay. It returns
+// whether the action should render and how long until the delay completes.
+func trackChannelHover(st *sidebarHoverState, channelID string, hovered bool, now time.Time) (bool, time.Duration) {
 	if hovered {
-		if sidebarChannelHoverID != channelID {
-			sidebarChannelHoverID = channelID
-			sidebarChannelHoverAt = time.Now()
-			return false
+		if st.channelID != channelID || st.startedAt.IsZero() {
+			st.channelID = channelID
+			st.startedAt = now
+			return false, channelHoverUnsubDelay
 		}
-		return time.Since(sidebarChannelHoverAt) >= 450*time.Millisecond
+		elapsed := now.Sub(st.startedAt)
+		if elapsed >= channelHoverUnsubDelay {
+			return true, 0
+		}
+		return false, channelHoverUnsubDelay - elapsed
 	}
-	if sidebarChannelHoverID == channelID {
-		sidebarChannelHoverID = ""
-		sidebarChannelHoverAt = time.Time{}
+	if st.channelID == channelID {
+		st.channelID = ""
+		st.startedAt = time.Time{}
 	}
-	return false
+	return false, 0
+}
+
+// renderChannelRow builds one video channel row and overlays a compact
+// unsubscribe button at its trailing edge once hovered for 450ms. The wrapper
+// keeps the button visible as the pointer moves from the row onto the button.
+func (w *Window) renderChannelRow(c *ui.Context, t mui.Tokens, nav *sidebarNav, ch core.Channel, rowKey string, count int, chDrag *channelDragFrame) bool {
+	st := w.sidebarHover()
+	slot := ui.Row(c.Key(rowKey + ":hover-wrap")).FillWidth().AlignItems(ui.Center)
+	hovered := slot.Hovered() && w.channelDraggingID == ""
+	showUnsub, wait := trackChannelHover(st, rowKey, hovered, c.Now())
+	if wait > 0 {
+		c.After(wait)
+	}
+	var row ui.Element
+	var unsubBtn ui.Element
+	slot.Children(func() {
+		row = nav.row(c, t, mui.SidebarRow{
+			Key: rowKey, Label: ch.Title, Channel: true, Avatar: ch.AvatarURL,
+			Count:    fmt.Sprintf("%d", count),
+			Selected: w.app.Selected == "channel:"+ch.ID,
+			OnClick: func() {
+				if w.renamingGroupID != "" {
+					w.commitRenameGroup(w.renamingGroupID, w.renamingGroupName)
+				}
+				w.app.SelectDestination("channel:" + ch.ID)
+			},
+			OnContextMenu: func(m *ui.Menu) {
+				if m.Item(unsubscribeMenuLabel(c.Locale())).Chosen() {
+					w.confirmUnsubscribeChannel(c, ch)
+				}
+			},
+		})
+		row.Drag(channelDrag{ID: ch.ID})
+		if row.Dragging() {
+			chDrag.alive = true
+			chDrag.channelID = ch.ID
+			row.Opacity(0.4)
+		}
+		if showUnsub {
+			const unsubSize float32 = 22
+			label := unsubscribeMenuLabel(c.Locale())
+			unsubBtn = ui.ButtonBase(c.Key(rowKey+":unsubscribe")).
+				Absolute().Right(mui.Space(1.5)).Top((mui.SidebarChannelRowHeight+2-unsubSize)/2).
+				Size(unsubSize, unsubSize).Padding(0).Center().ZIndex(2).
+				Radius(mui.RadiusControl).
+				Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
+				Cursor(ui.CursorPointer).
+				Label(label+" "+ch.Title).Tooltip(label).
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			unsubBtn.Children(func() {
+				ink := t.Muted
+				if unsubBtn.Hovered() || unsubBtn.Pressed() {
+					ink = t.Danger
+				}
+				sfsymbols.Symbol(c, "xmark").Size(10).Color(ink).Element.Role(ui.RoleNone)
+			})
+			unsubBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+				switch {
+				case unsubBtn.Pressed():
+					p.Fill(r, t.Danger.Alpha(0.16), mui.RadiusControl)
+					p.Stroke(r, t.Danger.Alpha(0.45), mui.RadiusControl, mui.Hairline)
+				case unsubBtn.Hovered():
+					p.Fill(r, t.DangerSoft, mui.RadiusControl)
+					p.Stroke(r, t.Danger.Alpha(0.35), mui.RadiusControl, mui.Hairline)
+				}
+			})
+			if unsubBtn.Clicked() {
+				w.confirmUnsubscribeChannel(c, ch)
+			}
+		}
+	})
+	rowFocused := row.Focused() || (showUnsub && unsubBtn.Focused())
+	if rowFocused {
+		slot.ZIndex(1)
+	}
+	return rowFocused
 }
 
 // confirmUnsubscribeChannel displays a confirmation dialog and unsubscribes the
@@ -734,29 +814,9 @@ func (w *Window) groupSection(c *ui.Context, t mui.Tokens, g core.ChannelGroup, 
 			for _, id := range g.ChannelIDs {
 				id := id
 				ch := w.channelByID(id)
-				row := nav.row(c, t, mui.SidebarRow{
-					Key: fmt.Sprintf("group:%s:channel:%s", g.ID, id), Label: ch.Title, Channel: true, Avatar: ch.AvatarURL,
-					Count:    fmt.Sprintf("%d", counts.perChannel[id]),
-					Selected: w.app.Selected == "channel:"+id,
-					OnClick: func() {
-						if w.renamingGroupID != "" {
-							w.commitRenameGroup(w.renamingGroupID, w.renamingGroupName)
-						}
-						w.app.SelectDestination("channel:" + id)
-					},
-					OnContextMenu: func(m *ui.Menu) {
-						if m.Item(unsubscribeMenuLabel(c.Locale())).Chosen() {
-							w.confirmUnsubscribeChannel(c, ch)
-						}
-					},
-				})
-				focused = focused || row.Focused()
-				_ = trackChannelHover(id, row.Hovered())
-				row.Drag(channelDrag{ID: id})
-				if row.Dragging() {
-					chDrag.alive = true
-					chDrag.channelID = id
-					row.Opacity(0.4)
+				rowKey := fmt.Sprintf("group:%s:channel:%s", g.ID, id)
+				if w.renderChannelRow(c, t, nav, ch, rowKey, counts.perChannel[id], chDrag) {
+					focused = true
 				}
 			}
 		})

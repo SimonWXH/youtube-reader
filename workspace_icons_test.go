@@ -729,6 +729,154 @@ func dockShows(img *image.RGBA, box image.Rectangle, c ui.Color) bool {
 	return false
 }
 
+// TestWorkspaceDockTooltipWarmup checks the 600 ms tooltip warmup window on
+// the navigation rail: a cold hover waits 600 ms before showing the tooltip,
+// moving to another slot within 600 ms shows its tooltip immediately, and
+// leaving the rail for over 600 ms resets the cold delay.
+func TestWorkspaceDockTooltipWarmup(t *testing.T) {
+	for _, locale := range []struct {
+		code  string
+		index int
+	}{{"en", 0}, {"zh-CN", 1}} {
+		t.Run(locale.code, func(t *testing.T) {
+			_, w := setupWorkspaceTestApp(t)
+			tt := ui.NewTester(w.shell, 1280, 808)
+			tt.SetLocale(locale.code)
+			tt.Move(1, 1)
+			tt.Advance(time.Second)
+			tt.Frame()
+
+			videosTitle := dockTitles[WorkspaceVideos][locale.index]
+			rssTitle := dockTitles[WorkspaceRSS][locale.index]
+			laterTitle := dockTitles[WorkspaceReadLater][locale.index]
+
+			videos, ok := tt.Find(videosTitle)
+			if !ok {
+				t.Fatalf("slot %q not found", videosTitle)
+			}
+			rss, ok := tt.Find(rssTitle)
+			if !ok {
+				t.Fatalf("slot %q not found", rssTitle)
+			}
+			later, ok := tt.Find(laterTitle)
+			if !ok {
+				t.Fatalf("slot %q not found", laterTitle)
+			}
+
+			// Cold hover: tooltip stays hidden before 600 ms.
+			tt.Move(videos.X+videos.W/2, videos.Y+videos.H/2)
+			tt.Advance(300 * time.Millisecond)
+			tt.Frame()
+			if tip, ok := tt.AccessByRole(ui.RoleTooltip, ""); ok {
+				t.Fatalf("tooltip %q appeared after only 300ms on cold hover", tip.Name)
+			}
+
+			// After 600 ms total, the tooltip opens.
+			tt.Advance(350 * time.Millisecond)
+			tt.Frame()
+			tip, ok := tt.AccessByRole(ui.RoleTooltip, "")
+			if !ok || tip.Name != videosTitle {
+				t.Fatalf("after 650ms tooltip = %+v (ok=%v), want %q", tip, ok, videosTitle)
+			}
+
+			// Moving to another slot within 600 ms opens its tooltip immediately.
+			tt.Move(rss.X+rss.W/2, rss.Y+rss.H/2)
+			tt.Advance(50 * time.Millisecond)
+			tt.Frame()
+			tip, ok = tt.AccessByRole(ui.RoleTooltip, "")
+			if !ok || tip.Name != rssTitle {
+				t.Fatalf("warm hover tooltip = %+v (ok=%v), want %q immediately", tip, ok, rssTitle)
+			}
+
+			// Leaving the rail longer than 600 ms cools the warmup window back down.
+			tt.Move(1, 1)
+			tt.Advance(700 * time.Millisecond)
+			tt.Frame()
+			tt.Move(later.X+later.W/2, later.Y+later.H/2)
+			tt.Advance(300 * time.Millisecond)
+			tt.Frame()
+			if tip, ok := tt.AccessByRole(ui.RoleTooltip, ""); ok {
+				t.Fatalf("after cooldown, tooltip %q appeared after only 300ms", tip.Name)
+			}
+			tt.Advance(350 * time.Millisecond)
+			tt.Frame()
+			tip, ok = tt.AccessByRole(ui.RoleTooltip, "")
+			if !ok || tip.Name != laterTitle {
+				t.Fatalf("after cooldown + 650ms, tooltip = %+v (ok=%v), want %q", tip, ok, laterTitle)
+			}
+		})
+	}
+}
+
+// TestRailReduceMotionAndFollowTheme checks that local ReduceMotion snaps the
+// active rail indicator on the very first render pass and RailFollowTheme
+// applies the selected palette to the rail's leading accent bar.
+func TestRailReduceMotionAndFollowTheme(t *testing.T) {
+	a, w := setupWorkspaceTestApp(t)
+	a.Settings.ReduceMotion = true
+	var captureNext bool
+	var firstPassY float32
+	view := func(c *ui.Context) {
+		w.shell(c)
+		if captureNext {
+			firstPassY = w.railAnim().indicatorY
+			captureNext = false
+		}
+	}
+	tt := ui.NewTester(view, 1280, 808)
+	tt.Frame()
+
+	slotStride := railButton + mui.Space(1.25)
+	captureNext = true
+	w.selectWorkspace(WorkspaceWeChatNotes)
+	tt.Frame()
+	wantY := float32(3) * slotStride
+	if math.Abs(float64(firstPassY-wantY)) > 0.5 {
+		t.Fatalf("with ReduceMotion, first-pass indicatorY after switch = %v, want %v immediately", firstPassY, wantY)
+	}
+
+	// Enable RailFollowTheme with Forest palette and verify the leading accent
+	// bar adopts the Forest accent color instead of the Nordic baseline.
+	a.Settings.RailFollowTheme = true
+	a.Settings.PaletteID = "forest"
+	a.Settings.SchemeStyle = "vibrant"
+	tt.Frame()
+	wantTokens := mui.NewTokensForPalette(ui.LightTheme(), false, "forest", "vibrant")
+	defaultTokens := mui.NewTokens(ui.LightTheme(), false)
+	if wantTokens.Accent == defaultTokens.Accent {
+		t.Fatalf("fixture sanity: forest vibrant accent matches default %v", defaultTokens.Accent)
+	}
+	img := tt.Image()
+	slot, ok := tt.Find(dockTitles[WorkspaceWeChatNotes][0])
+	if !ok {
+		t.Fatal("WeChat Notes slot not found")
+	}
+	foundForest := false
+	foundDefault := false
+	bounds := img.Bounds()
+	for y := int(slot.Y + 8); y < int(slot.Y+slot.H-8); y++ {
+		if y < bounds.Min.Y || y >= bounds.Max.Y {
+			continue
+		}
+		for x := 0; x < 6; x++ {
+			if x < bounds.Min.X || x >= bounds.Max.X {
+				continue
+			}
+			r, g, b, _ := img.At(x, y).RGBA()
+			got := ui.RGB(uint8(r>>8), uint8(g>>8), uint8(b>>8))
+			if got == wantTokens.Accent {
+				foundForest = true
+			}
+			if got == defaultTokens.Accent {
+				foundDefault = true
+			}
+		}
+	}
+	if !foundForest || foundDefault {
+		t.Fatalf("rail accent bar forest=%v default=%v, want forest=%v only", foundForest, foundDefault, wantTokens.Accent)
+	}
+}
+
 // TestWorkspaceDockScreenshot writes the dock in both appearances under
 // YTREADER_DOCK_SCREENSHOTS, so a design review reads the app's own pixels.
 func TestWorkspaceDockScreenshot(t *testing.T) {

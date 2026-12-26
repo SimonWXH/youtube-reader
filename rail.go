@@ -10,11 +10,18 @@ import (
 	mui "github.com/simon/youtube-reader/ui"
 )
 
+// railTooltipWarmup is how long the pointer must rest on a cold rail slot
+// before its tooltip opens, and how long the rail stays warmed after a tooltip
+// has shown so moving to another slot opens its tooltip right away.
+const railTooltipWarmup = 600 * time.Millisecond
+
 // railAnimState holds the per-window sliding indicator position and tooltip
-// warmup timestamp without altering the Window struct in main.go.
+// warmup timestamps without altering the Window struct in main.go.
 type railAnimState struct {
 	indicatorY    float32
 	indicatorInit bool
+	hoveredID     string
+	hoverStart    time.Time
 	lastHoverTime time.Time
 }
 
@@ -43,11 +50,61 @@ const (
 	railGlyph  float32 = 18
 )
 
+func (w *Window) effectiveReduceMotion(c *ui.Context) bool {
+	if c != nil && c.Preferences().ReduceMotion {
+		return true
+	}
+	return w.app != nil && w.app.settingsSnapshot().ReduceMotion
+}
+
+// trackRailTooltipWarmup waits railTooltipWarmup before showing a tooltip on
+// a cold rail slot, wakes the frame when the delay elapses, and keeps the rail
+// warmed for railTooltipWarmup so adjacent slots open their tooltips at once.
+func (w *Window) trackRailTooltipWarmup(c *ui.Context, anim *railAnimState, id string, hovered, focused bool) bool {
+	if focused {
+		return true
+	}
+	now := c.Now()
+	if !hovered {
+		if anim.hoveredID == id {
+			anim.hoveredID = ""
+			anim.hoverStart = time.Time{}
+		}
+		return false
+	}
+	if !anim.lastHoverTime.IsZero() && now.Sub(anim.lastHoverTime) < railTooltipWarmup {
+		anim.hoveredID = id
+		anim.hoverStart = now
+		anim.lastHoverTime = now
+		return true
+	}
+	if anim.hoveredID != id || anim.hoverStart.IsZero() {
+		anim.hoveredID = id
+		anim.hoverStart = now
+		c.After(railTooltipWarmup)
+		return false
+	}
+	elapsed := now.Sub(anim.hoverStart)
+	if elapsed >= railTooltipWarmup {
+		anim.lastHoverTime = now
+		return true
+	}
+	c.After(railTooltipWarmup - elapsed)
+	return false
+}
+
 // rail renders the full-height vertical navigation column. Every control is
 // icon-only and shows no count; the active workspace keeps its brand colour
 // while the rest stay muted, and hover or press draws the same 1 pt outline
 // the old dock used instead of a plate behind the ink.
 func (w *Window) rail(c *ui.Context, t mui.Tokens) {
+	if w.app != nil {
+		settings := w.app.settingsSnapshot()
+		if settings.RailFollowTheme {
+			dark := mui.ResolveThemeDark(settings.ThemeMode, t.Dark)
+			t = mui.NewTokensForPalette(c.Theme(), dark, settings.PaletteID, settings.SchemeStyle)
+		}
+	}
 	order := w.currentWorkspaceOrder()
 	active := w.activeWorkspaceName()
 	locale := c.Locale()
@@ -93,7 +150,7 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 			}
 		}
 		targetY := float32(activeIdx) * slotStride
-		if !anim.indicatorInit {
+		if !anim.indicatorInit || w.effectiveReduceMotion(c) {
 			anim.indicatorY = targetY
 			anim.indicatorInit = true
 		} else if diff := targetY - anim.indicatorY; diff > 0.5 || diff < -0.5 {
@@ -137,22 +194,29 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 					Label(meta.Title).Description(meta.Title).Transition(mui.Fade).
 					Cursor(ui.CursorPointer).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 					Role(ui.RoleTab).AccessSelected(selected)
-				if slot.Hovered() {
-					anim.lastHoverTime = time.Now()
+				if w.trackRailTooltipWarmup(c, anim, id, slot.Hovered(), slot.Focused()) {
+					// Warmup has already elapsed (or the rail is warm / focused),
+					// so TooltipBase opens immediately instead of delaying twice.
+					origTheme := c.Theme()
+					tipTheme := *th
+					tipTheme.TooltipDelay = -1
+					c.SetTheme(&tipTheme)
+					ui.TooltipBase(c, slot, func(tip ui.Element) {
+						tip.MaxWidth(th.Space(80)).
+							Padding(th.Space(1.25), th.Space(2)).
+							Radius(th.Space(1.25)).
+							Background(tipFill).
+							TextColor(tipText).
+							FontSize(tipFontSize-1).
+							Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)).
+							AttachTo(slot, ui.AnchorRight, ui.AnchorLeft).
+							Margin(0, 0, 0, th.Space(1.5)).
+							Children(func() { ui.Text(c, meta.Title) })
+					})
+					if origTheme != nil {
+						c.SetTheme(origTheme)
+					}
 				}
-				_ = time.Since(anim.lastHoverTime) < 600*time.Millisecond // tooltip warmup window
-				ui.TooltipBase(c, slot, func(tip ui.Element) {
-					tip.MaxWidth(th.Space(80)).
-						Padding(th.Space(1.25), th.Space(2)).
-						Radius(th.Space(1.25)).
-						Background(tipFill).
-						TextColor(tipText).
-						FontSize(tipFontSize-1).
-						Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)).
-						AttachTo(slot, ui.AnchorRight, ui.AnchorLeft).
-						Margin(0, 0, 0, th.Space(1.5)).
-						Children(func() { ui.Text(c, meta.Title) })
-				})
 
 				slot.Drag(workspaceDockDrag{ID: id, Index: i})
 				if slot.Dragging() {
