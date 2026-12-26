@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -265,4 +266,52 @@ func TestSidebarStatusFooterNilAppSafe(t *testing.T) {
 		w.sidebarStatusFooter(c, tokens)
 	}, 260, 120)
 	tt.Frame()
+}
+
+// Test intent (YOR-190): sidebar status card counts use English singular for
+// 1 ("1 channel" / "1 feed") and plural otherwise (0, 2), while Chinese keeps
+// "%d 个频道" / "%d 个订阅源".
+func TestSidebarStatusFooterCountPluralization(t *testing.T) {
+	cases := []struct {
+		name   string
+		ws     string
+		locale string
+		count  int
+		want   string
+	}{
+		{name: "videos en 0", ws: WorkspaceVideos, locale: "en", count: 0, want: "0 channels"},
+		{name: "videos en 1", ws: WorkspaceVideos, locale: "en", count: 1, want: "1 channel"},
+		{name: "videos en 2", ws: WorkspaceVideos, locale: "en", count: 2, want: "2 channels"},
+		{name: "videos zh 0", ws: WorkspaceVideos, locale: "zh-Hans", count: 0, want: "0 个频道"},
+		{name: "videos zh 1", ws: WorkspaceVideos, locale: "zh-Hans", count: 1, want: "1 个频道"},
+		{name: "videos zh 2", ws: WorkspaceVideos, locale: "zh-Hans", count: 2, want: "2 个频道"},
+		{name: "rss en 0", ws: WorkspaceRSS, locale: "en", count: 0, want: "0 feeds"},
+		{name: "rss en 1", ws: WorkspaceRSS, locale: "en", count: 1, want: "1 feed"},
+		{name: "rss en 2", ws: WorkspaceRSS, locale: "en", count: 2, want: "2 feeds"},
+		{name: "rss zh 0", ws: WorkspaceRSS, locale: "zh-Hans", count: 0, want: "0 个订阅源"},
+		{name: "rss zh 1", ws: WorkspaceRSS, locale: "zh-Hans", count: 1, want: "1 个订阅源"},
+		{name: "rss zh 2", ws: WorkspaceRSS, locale: "zh-Hans", count: 2, want: "2 个订阅源"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a, w := sidebarFooterApp(t, tc.count)
+			if tc.ws == WorkspaceRSS {
+				a.RSSFeeds = make([]core.RSSFeed, 0, tc.count)
+				for i := 0; i < tc.count; i++ {
+					a.RSSFeeds = append(a.RSSFeeds, core.RSSFeed{
+						ID:    fmt.Sprintf("feed-%02d", i),
+						Title: fmt.Sprintf("Feed %02d", i),
+					})
+				}
+			}
+			w.selectWorkspace(tc.ws)
+			tt := ui.NewTester(w.shell, 1280, 808)
+			tt.SetLocale(tc.locale)
+			tt.Frame()
+			if !slices.Contains(tt.Texts(), tc.want) {
+				t.Fatalf("ws=%s locale=%s count=%d: missing exact text %q in %v", tc.ws, tc.locale, tc.count, tc.want, tt.Texts())
+			}
+		})
+	}
 }

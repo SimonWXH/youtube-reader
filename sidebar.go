@@ -120,9 +120,10 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 	case WorkspaceRSS:
 		count := len(w.app.RSSArticles)
 		countText = fmt.Sprintf("%d", count)
-		subText = fmt.Sprintf("%d feeds", len(w.app.RSSFeeds))
+		n := len(w.app.RSSFeeds)
+		subText = fmt.Sprintf("%d feed%s", n, plural(n))
 		if zh {
-			subText = fmt.Sprintf("%d 个订阅源", len(w.app.RSSFeeds))
+			subText = fmt.Sprintf("%d 个订阅源", n)
 		}
 	case WorkspaceReadLater:
 		count := len(w.app.ReadLaterItems)
@@ -134,9 +135,10 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 	default:
 		counts := w.sidebarCounts()
 		countText = fmt.Sprintf("%d", counts.total)
-		subText = fmt.Sprintf("%d channels", len(w.app.Channels))
+		n := len(w.app.Channels)
+		subText = fmt.Sprintf("%d channel%s", n, plural(n))
 		if zh {
-			subText = fmt.Sprintf("%d 个频道", len(w.app.Channels))
+			subText = fmt.Sprintf("%d 个频道", n)
 		}
 	}
 
