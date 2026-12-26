@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1746,6 +1747,47 @@ func TestSettingsAboutPaneShowsVersionAndDiagnostics(t *testing.T) {
 		if !tt.HasText(want) {
 			t.Errorf("About pane (zh-Hans) missing %q; texts=%v", want, tt.Texts())
 		}
+	}
+}
+
+func TestSettingsAboutLibraryCountPluralization(t *testing.T) {
+	cases := []struct {
+		name      string
+		locale    string
+		count     int
+		wantCh    string
+		wantFeed  string
+		wantLater string
+	}{
+		{"en_0", "en", 0, "0 channels", "0 feeds", "0 Read Later items"},
+		{"en_1", "en", 1, "1 channel", "1 feed", "1 Read Later item"},
+		{"en_2", "en", 2, "2 channels", "2 feeds", "2 Read Later items"},
+		{"zh_0", "zh-Hans", 0, "0 个频道", "0 个订阅源", "0 篇稍后读"},
+		{"zh_1", "zh-Hans", 1, "1 个频道", "1 个订阅源", "1 篇稍后读"},
+		{"zh_2", "zh-Hans", 2, "2 个频道", "2 个订阅源", "2 篇稍后读"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a := settingsTestApp(t)
+			a.Channels = make([]core.Channel, tc.count)
+			a.RSSFeeds = make([]core.RSSFeed, tc.count)
+			a.ReadLaterItems = make([]core.ReadLaterItem, tc.count)
+			for i := 0; i < tc.count; i++ {
+				id := strconv.Itoa(i)
+				a.Channels[i] = core.Channel{ID: "ch-" + id, Title: "Channel " + id}
+				a.RSSFeeds[i] = core.RSSFeed{ID: "feed-" + id, Title: "Feed " + id}
+				a.ReadLaterItems[i] = core.ReadLaterItem{ID: "rl-" + id, Title: "Item " + id}
+			}
+			_, tt := settingsTester(t, a, settingsAbout)
+			tt.SetLocale(tc.locale)
+			tt.Frame()
+			texts := tt.Texts()
+			for _, want := range []string{tc.wantCh, tc.wantFeed, tc.wantLater} {
+				if !slices.Contains(texts, want) {
+					t.Errorf("exact text %q not found; texts=%v", want, texts)
+				}
+			}
+		})
 	}
 }
 
