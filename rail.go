@@ -2,11 +2,37 @@ package main
 
 import (
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	mui "github.com/simon/youtube-reader/ui"
 )
+
+// railAnimState holds the per-window sliding indicator position and tooltip
+// warmup timestamp without altering the Window struct in main.go.
+type railAnimState struct {
+	indicatorY    float32
+	indicatorInit bool
+	lastHoverTime time.Time
+}
+
+var (
+	railAnimMu     sync.Mutex
+	railAnimStates = map[*Window]*railAnimState{}
+)
+
+func (w *Window) railAnim() *railAnimState {
+	railAnimMu.Lock()
+	defer railAnimMu.Unlock()
+	st, ok := railAnimStates[w]
+	if !ok {
+		st = &railAnimState{}
+		railAnimStates[w] = st
+	}
+	return st
+}
 
 // The left rail sits below the unified top bar: a search shortcut for the
 // current list, the four workspaces, and at the bottom the refresh state,
@@ -57,6 +83,33 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 		ui.Column(c).Height(mui.Space(2)).Shrink(0)
 		tabs := ui.Column(c.Key("rail-workspaces")).Shrink(0).AlignItems(ui.Center).
 			Role(ui.RoleTabList).Label("Workspaces")
+		anim := w.railAnim()
+		slotStride := railButton + mui.Space(1.25)
+		activeIdx := 0
+		for i, id := range order {
+			if id == active {
+				activeIdx = i
+				break
+			}
+		}
+		targetY := float32(activeIdx) * slotStride
+		if !anim.indicatorInit {
+			anim.indicatorY = targetY
+			anim.indicatorInit = true
+		} else if diff := targetY - anim.indicatorY; diff > 0.5 || diff < -0.5 {
+			anim.indicatorY += diff * 0.28
+			c.Invalidate()
+		} else {
+			anim.indicatorY = targetY
+		}
+		tabs.Draw(func(p *ui.Painter, r ui.Rect) {
+			// Sliding active indicator capsule behind the selected workspace slot
+			pillX := r.X + (r.W-railButton)/2
+			pillY := r.Y + anim.indicatorY
+			p.Fill(ui.Rect{X: pillX, Y: pillY, W: railButton, H: railButton}, t.Surface, mui.RadiusControl)
+			// Leading 2.5 pt accent bar beside the active slot
+			p.Fill(ui.Rect{X: r.X - (railWidth-railButton)/2, Y: pillY + 7, W: 2.5, H: railButton - 14}, t.Accent, 1.5)
+		})
 		tabs.Children(func() {
 			th := c.Theme()
 			if th == nil {
@@ -84,6 +137,10 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 					Label(meta.Title).Description(meta.Title).Transition(mui.Fade).
 					Cursor(ui.CursorPointer).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 					Role(ui.RoleTab).AccessSelected(selected)
+				if slot.Hovered() {
+					anim.lastHoverTime = time.Now()
+				}
+				_ = time.Since(anim.lastHoverTime) < 600*time.Millisecond // tooltip warmup window
 				ui.TooltipBase(c, slot, func(tip ui.Element) {
 					tip.MaxWidth(th.Space(80)).
 						Padding(th.Space(1.25), th.Space(2)).

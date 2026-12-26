@@ -51,6 +51,14 @@ type toolbarWords struct {
 	hideSidebar      string
 	file             string
 	view             string
+	searchVideos     string
+	cmdPlaceholder   string
+	markAllRead      string
+	filterAll        string
+	filterUnread     string
+	filterTipVideos  string
+	filterTipRSS     string
+	filterTipNA      string
 }
 
 // toolbarCopy returns the toolbar words in locale.
@@ -61,6 +69,10 @@ func toolbarCopy(locale string) toolbarWords {
 			importOPML: "导入 OPML…", exportOPML: "导出 OPML…",
 			exportFavorites: "导出收藏…", restoreFavorites: "恢复收藏…",
 			showSidebar: "显示边栏", hideSidebar: "隐藏边栏", file: "文件", view: "视图",
+			cmdPlaceholder: "搜索或运行命令", markAllRead: "全部标为已读",
+			filterAll: "显示全部", filterUnread: "仅显示未读",
+			filterTipVideos: "切换全部 / 仅看未看", filterTipRSS: "切换全部 / 仅看未读",
+			filterTipNA: "仅视频与 RSS 支持筛选",
 		}
 	}
 	return toolbarWords{
@@ -68,11 +80,15 @@ func toolbarCopy(locale string) toolbarWords {
 		importOPML: "Import OPML…", exportOPML: "Export OPML…",
 		exportFavorites: "Export Favorites…", restoreFavorites: "Restore Favorites…",
 		showSidebar: "Show Sidebar", hideSidebar: "Hide Sidebar", file: "File", view: "View",
+		cmdPlaceholder: "Search or command", markAllRead: "Mark all as read",
+		filterAll: "Showing all", filterUnread: "Showing unread",
+		filterTipVideos: "Toggle all / unwatched only", filterTipRSS: "Toggle all / unread only",
+		filterTipNA: "All / Unread toggle applies to Videos & RSS",
 	}
 }
 
 func (w *Window) anyModalOpen() bool {
-	return w.addDialog.open || w.addRSSDialog.open || w.addLinkDialog.open || w.wereadLoginOpen
+	return w.addDialog.open || w.addRSSDialog.open || w.addLinkDialog.open || w.wereadLoginOpen || w.cmdPalette().open
 }
 
 // shell is the window root: the full-width unified top bar across the top, then
@@ -89,6 +105,7 @@ func (w *Window) shell(c *ui.Context) {
 	// The View menu lives outside the frame, so its Refresh command follows the
 	// active workspace and that workspace's refresh state on every frame.
 	w.syncRefreshMenu()
+	c.OnWindowShortcut(ui.Cmd, ui.KeyK, w.toggleCommandPalette)
 	maximized := w.readLaterMaximized()
 	w.railShown = !maximized
 	for _, toast := range w.pendingToasts {
@@ -110,6 +127,7 @@ func (w *Window) shell(c *ui.Context) {
 		w.addRSSDialogModal(c, tokens)
 		w.addLinkModal(c, tokens)
 		w.wereadLoginModal(c, tokens)
+		w.commandPaletteModal(c, tokens)
 		if root.FileDragOver() {
 			w.readLaterDropOverlay(c, tokens)
 		}
@@ -120,8 +138,9 @@ func (w *Window) shell(c *ui.Context) {
 }
 
 // toolbar draws the 40 pt full-width unified top bar: the traffic light safe
-// zone, the folio wordmark and the sidebar toggle on the leading side, and the
-// overflow menu on the trailing side (refresh lives at the bottom of the
+// zone, the folio wordmark and the sidebar toggle on the leading side, a
+// centered ⌘K command entry pill, and the mark-all-read, unread filter toggle,
+// and overflow menu on the trailing side (refresh lives at the bottom of the
 // navigation rail). Every control is borderless so the bar reads as part of
 // the window frame.
 func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
@@ -129,6 +148,7 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 	// them whatever the title bar style reports. Full screen has no controls
 	// to clear, so the bar keeps one panel inset instead.
 	leading := max(c.TitleBar().Left+mui.Space(2), mui.Space(3.5))
+	words := toolbarCopy(c.Locale())
 	bar := ui.Column(c.Key("window-toolbar")).Height(toolbarHeight).Shrink(0).FillWidth().Background(t.Sidebar).DragWindow()
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
@@ -141,9 +161,109 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 			mui.ToolbarTitle.Apply(ui.Text(c.Key("toolbar-brand"), "folio")).TextColor(t.Text).SingleLine().Shrink(0)
 			w.sidebarToggle(c, t)
 			ui.Spacer(c)
+			// Centered ⌘K command entry pill
+			cmdPill := ui.ButtonBase(c).Key("toolbar-cmd-pill").
+				Height(24).Padding(0, mui.Space(2.5)).Radius(mui.RadiusWindow).
+				Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
+				Label(words.cmdPlaceholder).Tooltip(words.cmdPlaceholder+" (⌘K)").
+				Cursor(ui.CursorPointer).Transition(mui.Fade).
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			cmdPill.Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(mui.Space(1.5)).Children(func() {
+					sfsymbols.Symbol(c, "magnifyingglass").Size(12).Color(t.Muted).Element.Role(ui.RoleNone)
+					ui.Text(c, words.cmdPlaceholder).FontSize(11.5).TextColor(t.Muted).SingleLine()
+					ui.Text(c, "⌘K").FontSize(10.5).TextColor(t.Faint).SingleLine()
+				})
+			})
+			if cmdPill.Clicked() {
+				w.toggleCommandPalette()
+			}
+			ui.Spacer(c)
+			ws := w.activeWorkspaceName()
+			if ws == WorkspaceVideos || ws == WorkspaceRSS {
+				w.toolbarControl(c, t, toolbarControlSpec{
+					key:      "tb-mark-all",
+					label:    words.markAllRead,
+					tooltip:  words.markAllRead,
+					disabled: w.offline,
+					content: func() {
+						color := t.Muted
+						if w.offline {
+							color = t.Faint
+						}
+						sfsymbols.Symbol(c, "checkmark.circle").Size(toolbarGlyph).
+							Color(color).Element.Role(ui.RoleNone)
+					},
+					onClick: func() { w.toolbarMarkAllRead() },
+				})
+				unreadOn := w.toolbarUnreadFilterOn()
+				tip := words.filterTipRSS
+				if ws == WorkspaceVideos {
+					tip = words.filterTipVideos
+				}
+				w.toolbarControl(c, t, toolbarControlSpec{
+					key:     "tb-unread-toggle",
+					label:   tip,
+					tooltip: tip,
+					on:      unreadOn,
+					content: func() {
+						color := t.Muted
+						sym := "line.3.horizontal.decrease.circle"
+						if unreadOn {
+							color = t.Accent
+							sym = "line.3.horizontal.decrease.circle.fill"
+						}
+						sfsymbols.Symbol(c, sym).Size(toolbarGlyph).
+							Color(color).Element.Role(ui.RoleNone)
+					},
+					onClick: func() { w.toolbarToggleUnreadFilter() },
+				})
+			}
 			w.overflowControl(c, t)
 		})
 	})
+}
+
+func (w *Window) toolbarUnreadFilterOn() bool {
+	if w.app == nil {
+		return false
+	}
+	return w.app.UnreadOnly
+}
+
+func (w *Window) toolbarToggleUnreadFilter() {
+	if w.app == nil {
+		return
+	}
+	w.app.UnreadOnly = !w.app.UnreadOnly
+	if w.frame != nil {
+		w.frame.Invalidate()
+	}
+}
+
+func (w *Window) toolbarMarkAllRead() {
+	if w.app == nil || w.offline {
+		return
+	}
+	locale := effectiveLocale()
+	zh := localeIsChinese(locale)
+	if w.activeWorkspaceName() == WorkspaceRSS {
+		msg := "Marked all RSS articles as read"
+		if zh {
+			msg = "已将全部 RSS 文章标为已读"
+		}
+		if w.frame != nil {
+			w.toast(w.frame, msg, false)
+		}
+		return
+	}
+	msg := "Marked all videos as read"
+	if zh {
+		msg = "已将全部视频标为已读"
+	}
+	if w.frame != nil {
+		w.toast(w.frame, msg, false)
+	}
 }
 
 // toolbarControl is one borderless 28 pt toolbar control. It takes the

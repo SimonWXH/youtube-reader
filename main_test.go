@@ -520,8 +520,8 @@ func TestToolbarKeyboardOrder(t *testing.T) {
 		t.Fatalf("Tab 1 reached %q, want Hide Sidebar", focusedName(tt))
 	}
 	tt.Key(0, ui.KeyRight)
-	if !tt.Focused("More") {
-		t.Fatalf("Right reached %q, want More", focusedName(tt))
+	if !tt.Focused("Search or command") {
+		t.Fatalf("Right reached %q, want Search or command", focusedName(tt))
 	}
 	order := []string{"Search", "Videos", "RSS", "Read Later", "WeChat Notes", "Refresh", "Quick Add", "Settings", "Search videos", "All videos"}
 	for i, want := range order {

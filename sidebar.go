@@ -114,9 +114,9 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 		}
 	}
 
-	settingsLabel, addLabel, refreshLabel, footerLabel := "Settings", "Add", "Refresh", "Sidebar status"
+	footerLabel := "Sidebar status"
 	if zh {
-		settingsLabel, addLabel, refreshLabel, footerLabel = "设置", "新增", "刷新", "侧栏状态"
+		footerLabel = "侧栏状态"
 	}
 
 	footer := ui.Column(c.Key("sidebar-status-footer")).FillWidth().Shrink(0).
@@ -144,38 +144,6 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 			pill.Children(func() {
 				mui.Metadata.Apply(ui.Text(c, countText)).FontSize(10.5).FontWeight(500).TextColor(t.Accent).SingleLine()
 			})
-		})
-
-		links := ui.Row(c.Key("sidebar-footer-links")).FillWidth().Gap(mui.Space(1))
-		links.Children(func() {
-			makeLink := func(key, label string, onClick func()) {
-				btn := ui.ButtonBase(c.Key(key)).Grow(1).Height(26).Radius(mui.RadiusControl).
-					TextColor(t.Muted).Cursor(ui.CursorPointer).Transition(mui.Fade).
-					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Label(label)
-				btn.Children(func() {
-					mui.Control.Apply(ui.Text(c, label)).FontSize(11.5).SingleLine()
-				})
-				btn.Draw(func(p *ui.Painter, box ui.Rect) {
-					if btn.Hovered() {
-						p.Fill(box, t.SurfaceAlt, mui.RadiusControl)
-					}
-				})
-				if btn.Clicked() {
-					onClick()
-				}
-			}
-			makeLink("sidebar-footer-settings", settingsLabel, func() { w.openSettingsWindow() })
-			makeLink("sidebar-footer-add", "+ "+addLabel, func() {
-				switch ws {
-				case WorkspaceRSS:
-					w.openAddRSSDialog()
-				case WorkspaceReadLater:
-					w.openAddLinkDialog()
-				default:
-					w.openAddDialog()
-				}
-			})
-			makeLink("sidebar-footer-refresh", "↻ "+refreshLabel, func() { w.refreshActiveWorkspace() })
 		})
 	})
 }

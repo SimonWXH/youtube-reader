@@ -30,8 +30,8 @@ import (
 // colour, radius, spacing step, focus ring, and transition comes from the T0
 // token layer in ui/theme.go and ui/typography.go.
 const (
-	settingsWindowWidth   float32 = 520
-	settingsWindowHeight  float32 = 540
+	settingsWindowWidth   float32 = 740
+	settingsWindowHeight  float32 = 560
 	settingsTitleBarH     float32 = 52
 	settingsPaneBarH      float32 = 40
 	settingsPaneInset     float32 = 16
@@ -77,18 +77,20 @@ var (
 	settingsIconPlus   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>`))
 )
 
-// settingsPane is one of the window's five panes.
+// settingsPane is one of the window's seven panes.
 type settingsPane int
 
 const (
 	settingsGeneral settingsPane = iota
-	settingsBackups
-	settingsNotifications
+	settingsAppearance
 	settingsAPI
 	settingsReading
+	settingsBackups
+	settingsNotifications
+	settingsAbout
 )
 
-var settingsPaneNames = [...]string{"General", "Backups", "Notifications", "API", "Reading"}
+var settingsPaneNames = [...]string{"General", "Appearance", "AI & API", "Reading", "Backups", "Notifications", "About"}
 
 // title is the pane's name, which the window title follows.
 func (p settingsPane) title() string {
@@ -103,14 +105,18 @@ func (p settingsPane) title() string {
 func (p settingsPane) titleIn(locale string) string {
 	if localeIsChinese(locale) {
 		switch p {
+		case settingsAppearance:
+			return "外观"
+		case settingsAPI:
+			return "AI 与接口"
+		case settingsReading:
+			return "阅读排版"
 		case settingsBackups:
-			return "备份"
+			return "备份与同步"
 		case settingsNotifications:
 			return "通知"
-		case settingsAPI:
-			return "API"
-		case settingsReading:
-			return "阅读"
+		case settingsAbout:
+			return "关于与诊断"
 		default:
 			return "通用"
 		}
@@ -1417,6 +1423,23 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 			}
 			w.settingsButton(c, t, "settings-reveal-key", "", revealGlyph, settingsButtonSecondary, true, revealLabel, func() {
 				w.settingsWindow.revealAPIKey = !w.settingsWindow.revealAPIKey
+				w.refreshSettingsWindow()
+			})
+			clearLabel := "Clear"
+			clearedMsg := "API key cleared."
+			if localeIsChinese(c.Locale()) {
+				clearLabel = "清除"
+				clearedMsg = "已清除 API 密钥。"
+			}
+			w.holdConfirmButton(c, t, "settings-clear-key", clearLabel, apiKey != "", func() {
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.APIKey == "" {
+						return false
+					}
+					s.APIKey = ""
+					return true
+				})
+				w.toast(c, clearedMsg, false)
 				w.refreshSettingsWindow()
 			})
 		})
