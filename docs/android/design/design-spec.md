@@ -38,7 +38,7 @@ motionScheme = MotionScheme.expressive()
 
 - 4 pt 阶梯：4/8/12/16/20/24/32 / 40 / 48 dp。内容左右边距 16 dp，视频网格列间距与行间距 12 dp。
 - 圆角按语义：角标 4 dp、输入与引用 8 dp、普通卡片 12–16 dp、弹层与对话框 20–28 dp、头像与胶囊 50%。
-- 悬浮胶囊四底栏（`FloatingBottomBar.kt`）：四项为 **Videos / RSS / Read Later / WeRead**，采用 folio SVG 几何图标（选中 Filled / 未选中 Outlined），选中态是连续滑动胶囊指示器（`fastSpatialSpec` 插值），底部带 surface 渐隐遮罩。`dockFollowTheme` 开启时胶囊跟随主题主色；双击与长按回调接入 `BottomBarConfig` 的手势开关（双击 Videos 打开频道管理、双击 RSS 打开订阅管理、长按 RSS 全部标为已读；`longPressVideosMarkRead` 与 `confirmSwipeDelete` 已存配置但尚未在设置界面暴露开关）。顺序与显隐在 `Settings → Customize bottom bar` 调整（`sh.calvin.reorderable` 长按拖动，至少保留一项），偏好仅存本机。触控热区 ≥ 48×48 dp、相邻 ≥ 8 dp。
+- 悬浮胶囊四底栏（`FloatingBottomBar.kt`）：四项为 **Videos / RSS / Read Later / WeRead**，采用 folio SVG 几何图标（选中 Filled / 未选中 Outlined），选中态是连续滑动胶囊指示器（`fastSpatialSpec` 插值），底部带 surface 渐隐遮罩。`dockFollowTheme` 开启时胶囊跟随主题主色；`AppRoot.kt` 已接入部分 `BottomBarConfig` 手势开关（开启对应开关时，双击 Videos 或 RSS 当前打开 `BottomBarCustomizeScreen`，长按 RSS 将当前缓存文章全部标为已读）；`longPressVideosMarkRead` 与 `confirmSwipeDelete` 已存配置但尚未在 `AppRoot.kt` 接线，全部手势开关目前也均未在设置界面暴露。顺序与显隐在 `Settings → Customize bottom bar` 调整（`sh.calvin.reorderable` 长按拖动，至少保留一项），偏好仅存本机。触控热区 ≥ 48×48 dp、相邻 ≥ 8 dp。
 - 设置入口不是底栏标签：每个主页面顶栏右上角的齿轮打开全屏 Settings（带返回箭头，隐藏底栏）；设置页为 M3E 分组卡片列表，不是二级滑入路由。
 - `fontScale13` 开关在 `AppRoot.kt` 将应用内 `fontScale` 乘以 1.3，开启后须按第 9 节复检关键页面。
 - `enableEdgeToEdge()` 在 `setContent` 之前调用；`innerPadding` 传给 `LazyColumn(contentPadding = …)` 并 `consumeWindowInsets`，不在父容器上叠 `Modifier.padding`；含输入框的页面用 `WindowInsetsRulers.Ime`。
@@ -65,20 +65,20 @@ motionScheme = MotionScheme.expressive()
 ### 5.3 稍后读
 
 - 顶栏含添加链接、刷新、来源/星标筛选胶囊、搜索；列表支持 Raindrop/RSS/手动来源与收藏筛选，正文离线可读。
-- 列表行显示两行正文摘要与紧凑来源 / 已缓存 / 高亮计数徽章；支持左滑星标与删除、右滑已读切换、删前确认开关、卡片塌缩动画与撤销 Snackbar。
+- 列表行显示两行正文摘要与紧凑来源 / 已缓存 / 高亮计数徽章；支持左滑删除、右滑已读切换、卡片操作区星标切换、列表内删前确认开关（`rl-confirm-delete-toggle`）、卡片塌缩动画与撤销 Snackbar。
 - 阅读器复用 `ArticleDetailScreen`，因此同样使用左 9 刻度进度+划线 / 右自适应 H2 大纲双轨与 `Aa` 面板；跨段落划词可保存高亮，高亮按块内 rune 区间同步，支持编辑、删除与笔记。
 
 ### 5.4 微信读书
 
 - 四标签 **今日 / 回顾 / 书架 / 统计**；「旧句重逢」卡片含 72×100 dp 封面与翻转 / 跳过 / 复制 / 收藏动作。
-- 书架为搜索 + 统计条 + 4 列纯封面网格（3:4 比例）；统计含周/月/年/全部滑动周期、柱状/散点切换、点击柱详情、年度热力图、仅基于真实缓存字段的偏好分析与导出长图。
+- 书架为搜索 + 统计条 + 4 列纯封面网格（3:4 比例）；统计含周/月/年/全部滑动周期、柱状/散点切换、点击柱详情、26 周活跃热力图、仅基于真实缓存字段的偏好分析与导出统计文本分享（`Intent.EXTRA_TEXT`）。
 - 网页版 Cookie 登录：`WereadPairingPanel.kt` 支持粘贴 Cookie 与一次性扫码配对（二维码含 `folio-pair://v1` 载荷、6 位码、120 秒 TTL）。Cookie 只存本机私有目录，不进同步文件、日志或备份。
 - 过期时提示重新登录但保留已缓存书架；详情失败跳过单本并保存其余书籍与笔记。
 
 ### 5.5 设置
 
 - 全屏页，M3E 分组卡片：主题与颜色（8 色板 × 4 风格、浅/深/跟随系统、纯黑、动态取色）、动效与反馈（Reduce Motion、触感、底栏跟随主题色、1.3× 字号）、阅读排版、通用（同步目录 SAF、刷新间隔、界面语言）、YouTube API Key、AI 与接口（OpenCode Go / DeepSeek / OpenAI / Gemini 切换、遮罩 Key、各自模型下拉与自定义 Base URL，从 OpenAI 兼容 `/models` 拉取，四态完整；SSE 流式输出与停止）、AI 翻译配置、自定义底栏与诊断日志（清空日志为 1.5 s 长按确认）。
-- `BottomBarConfig` 的手势开关（双击频道/订阅管理、长按全部已读、滑删确认）持久化在 Prefs，当前界面仅暴露顺序与显隐。
+- `BottomBarConfig` 的手势开关（双击、长按全部已读、滑删确认）持久化在 Prefs；其中双击目前在 `AppRoot.kt` 打开自定义底栏页，长按 RSS 全部标为已读已接线，`longPressVideosMarkRead` 与 `confirmSwipeDelete` 未接线，全部开关尚未在设置界面暴露（当前仅暴露顺序与显隐）。
 - 所选模型与密钥只存本机 SharedPreferences/DataStore，不进同步文件。
 
 ## 6. 五态与双语
