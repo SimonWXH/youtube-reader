@@ -6,10 +6,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// SFFont is the app's interface family: the system font, which is SF Pro on
-// macOS with the matching CJK face for Han text. Reading text uses the bundled
-// Geist chain from fonts.go instead, so chrome keeps the system's native feel.
-const SFFont = "system-ui"
+// SFFont is the app's interface family: bundled Geist for Latin with the
+// system UI face as fallback for CJK and other glyphs, matching
+// folio-macos-clean.html.
+const SFFont = GeistFont + ", system-ui"
 
 // MonoFont is the system monospace family, used only for file paths.
 const MonoFont = "monospace"

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"strings"
 	"testing"
 
 	muic "github.com/egoist/mygo/ui"
@@ -94,5 +95,110 @@ func TestDisabledFaceUsesAgreedTokens(t *testing.T) {
 	}
 	if face.Text != tokens.Faint {
 		t.Fatalf("disabled text = %+v, want Faint %+v", face.Text, tokens.Faint)
+	}
+}
+
+// TestPaletteMatrixContrast checks all 8 preset palettes × 4 scheme styles
+// across both light and dark appearances against WCAG 2.1 AA (4.5:1) for body
+// and accent text, and verifies unknown IDs fall back cleanly to defaults.
+func TestPaletteMatrixContrast(t *testing.T) {
+	if len(PresetPalettes) != 8 {
+		t.Fatalf("PresetPalettes count = %d, want 8", len(PresetPalettes))
+	}
+	if len(SchemeStyles) != 4 {
+		t.Fatalf("SchemeStyles count = %d, want 4", len(SchemeStyles))
+	}
+	const min = 4.5
+	for _, pal := range PresetPalettes {
+		for _, st := range SchemeStyles {
+			for _, dark := range []bool{false, true} {
+				name := pal.ID + "/" + st.ID
+				if dark {
+					name += "/dark"
+				} else {
+					name += "/light"
+				}
+				t.Run(name, func(t *testing.T) {
+					tok := NewTokensForPalette(nil, dark, pal.ID, st.ID)
+					for _, pair := range []struct {
+						label string
+						fg    muic.Color
+						bg    muic.Color
+					}{
+						{"Text on App", tok.Text, tok.App},
+						{"Text on Surface", tok.Text, tok.Surface},
+						{"Text on Sidebar", tok.Text, tok.Sidebar},
+						{"Text on PillActive", tok.Text, tok.PillActive},
+						{"AccentText on Accent", tok.AccentText, tok.Accent},
+						{"OnAccentSoft on AccentSoft", tok.OnAccentSoft, tok.AccentSoft},
+						{"Faint on Surface", tok.Faint, tok.Surface},
+						{"Warning on Surface", tok.Warning, tok.Surface},
+					} {
+						if got := contrastRatio(pair.fg, pair.bg); got < min {
+							t.Fatalf("%s contrast %.2f:1, want >= %.1f:1", pair.label, got, min)
+						}
+					}
+				})
+			}
+		}
+	}
+
+	if got := PaletteByID("missing"); got.ID != DefaultPaletteID {
+		t.Fatalf("PaletteByID(missing) = %q, want %q", got.ID, DefaultPaletteID)
+	}
+	if got := SchemeStyleByID("missing"); got.ID != DefaultSchemeStyle {
+		t.Fatalf("SchemeStyleByID(missing) = %q, want %q", got.ID, DefaultSchemeStyle)
+	}
+	if ResolveThemeDark("light", true) {
+		t.Fatal("ResolveThemeDark(light, true) = true, want false")
+	}
+	if !ResolveThemeDark("dark", false) {
+		t.Fatal("ResolveThemeDark(dark, false) = false, want true")
+	}
+	if !ResolveThemeDark("system", true) || ResolveThemeDark("system", false) {
+		t.Fatal("ResolveThemeDark(system) did not follow system preference")
+	}
+}
+
+// TestReadingThemesContrast checks all four reading themes and fallback lookup.
+func TestReadingThemesContrast(t *testing.T) {
+	if len(ReadingThemes) != 4 {
+		t.Fatalf("ReadingThemes count = %d, want 4", len(ReadingThemes))
+	}
+	for _, rt := range ReadingThemes {
+		t.Run(rt.ID, func(t *testing.T) {
+			if got := contrastRatio(rt.Fg, rt.Bg); got < 4.5 {
+				t.Fatalf("Fg on Bg contrast %.2f:1, want >= 4.5:1", got)
+			}
+			if got := contrastRatio(rt.AIAccent, rt.AIBg); got < 3.0 {
+				t.Fatalf("AIAccent on AIBg contrast %.2f:1, want >= 3.0:1", got)
+			}
+		})
+	}
+	if got := ReadingThemeByID("missing"); got.ID != DefaultReadingThemeID {
+		t.Fatalf("ReadingThemeByID(missing) = %q, want %q", got.ID, DefaultReadingThemeID)
+	}
+}
+
+// TestMotionCurvesAndUIFont verifies the exported easing curves and that
+// SFFont leads with bundled Geist.
+func TestMotionCurvesAndUIFont(t *testing.T) {
+	if !strings.HasPrefix(SFFont, GeistFont) {
+		t.Fatalf("SFFont = %q, want prefix %q", SFFont, GeistFont)
+	}
+	for _, curve := range []struct {
+		name string
+		fn   interface{}
+	}{
+		{"Ease", Ease},
+		{"EaseSpatialDecel", EaseSpatialDecel},
+		{"EaseJelly", EaseJelly},
+		{"EaseDrawer", EaseDrawer},
+		{"EaseExit", EaseExit},
+		{"EaseEffectsFast", EaseEffectsFast},
+	} {
+		if curve.fn == nil {
+			t.Fatalf("easing curve %s is nil", curve.name)
+		}
 	}
 }

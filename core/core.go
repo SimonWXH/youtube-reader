@@ -137,6 +137,14 @@ type Settings struct {
 	// and Sarasa UI SC when installed, then the system font. It is a local UI
 	// preference like RSSReadingFontSize and is never synced.
 	ReadingFont string `json:"readingFont,omitempty"`
+	// Local-only appearance and motion preferences. All six stay in
+	// settings.json on this device and are never written to the sync file.
+	PaletteID       string `json:"paletteID,omitempty"`
+	SchemeStyle     string `json:"schemeStyle,omitempty"`
+	ThemeMode       string `json:"themeMode,omitempty"`
+	RailFollowTheme bool   `json:"railFollowTheme,omitempty"`
+	ReadingTheme    string `json:"readingTheme,omitempty"`
+	ReduceMotion    bool   `json:"reduceMotion,omitempty"`
 	// NotificationPermissionDenied remembers that macOS refused a
 	// notification, so the Notifications pane can offer System Settings.
 	NotificationPermissionDenied bool `json:"notificationPermissionDenied,omitempty"`
