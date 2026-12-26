@@ -460,15 +460,15 @@ func TestSettingsPaneToolbarArrowsSwitch(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyRight)
 	tt.Frame()
-	if w.settingsWindow.pane != settingsBackups {
-		t.Fatalf("Right moved the pane to %v, want Backups", w.settingsWindow.pane)
+	if w.settingsWindow.pane != settingsAppearance {
+		t.Fatalf("Right moved the pane to %v, want Appearance", w.settingsWindow.pane)
 	}
-	if settings := loadSettingsFile(t, a.Dir); settings.LastSettingsPane != "Backups" {
+	if settings := loadSettingsFile(t, a.Dir); settings.LastSettingsPane != "Appearance" {
 		t.Fatalf("pane saved as %q", settings.LastSettingsPane)
 	}
 	focused, ok = focusedElement(tt)
-	if !ok || focused.Role != ui.RoleRadio || focused.Name != "Backups" || !focused.Checked {
-		t.Fatalf("after Right the focus is %+v, want the checked Backups segment", focused)
+	if !ok || focused.Role != ui.RoleRadio || focused.Name != "Appearance" || !focused.Checked {
+		t.Fatalf("after Right the focus is %+v, want the checked Appearance segment", focused)
 	}
 }
 
@@ -604,8 +604,8 @@ func TestSettingsUnknownPaneRestoresGeneral(t *testing.T) {
 // minimize and zoom stay dimmed, with the view drawing the title bar.
 func TestSettingsWindowOptions(t *testing.T) {
 	opts := settingsWindowOptions(settingsBackups, func(*ui.Context) {})
-	if opts.Width != 520 || opts.Height != 540 {
-		t.Fatalf("window = %dx%d, want 520x540", opts.Width, opts.Height)
+	if opts.Width != 740 || opts.Height != 560 {
+		t.Fatalf("window = %dx%d, want 740x560", opts.Width, opts.Height)
 	}
 	if !opts.DisableResize || !opts.DisableMinimize || !opts.DisableMaximize || !opts.DisableFullScreen {
 		t.Fatalf("window controls are not dimmed: %+v", opts)

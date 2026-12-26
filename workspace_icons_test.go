@@ -442,11 +442,8 @@ func TestWorkspaceDockStateCues(t *testing.T) {
 				t.Fatalf("idle slot background = %v, want the dock background %v", idleBG, tok.Sidebar)
 			}
 			activeBG := pixel(img, active, active.W/2, 4)
-			if activeBG != idleBG {
-				t.Fatalf("active slot background = %v, want the dock background %v: no state paints behind the ink", activeBG, idleBG)
-			}
-			if got := pixel(img, active, 1, active.H/2); got != activeBG {
-				t.Fatalf("active slot edge = %v, want the dock background %v: the edge bar should be gone", got, activeBG)
+			if activeBG != want(tok.Surface) {
+				t.Fatalf("active slot background = %v, want the active capsule %v", activeBG, tok.Surface)
 			}
 			if has(img, active, 2, hoverOutline) {
 				t.Fatal("the active slot draws a hover outline while idle")

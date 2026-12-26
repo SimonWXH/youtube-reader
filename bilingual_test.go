@@ -153,8 +153,8 @@ func TestSettingsWordsAndPanesInBothLanguages(t *testing.T) {
 		t.Errorf("Chinese settings words = %q/%q, want API 密钥/语言", zh.apiKey, zh.language)
 	}
 	// Pane titles follow the language; the stored pane names do not change.
-	if got := settingsBackups.titleIn("zh-Hans"); got != "备份" {
-		t.Errorf("Backups pane in Chinese = %q, want 备份", got)
+	if got := settingsBackups.titleIn("zh-Hans"); got != "备份与同步" {
+		t.Errorf("Backups pane in Chinese = %q, want 备份与同步", got)
 	}
 	if got := settingsNotifications.titleIn("zh-Hans"); got != "通知" {
 		t.Errorf("Notifications pane in Chinese = %q, want 通知", got)

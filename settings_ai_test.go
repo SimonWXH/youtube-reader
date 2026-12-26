@@ -211,7 +211,7 @@ func TestSettingsAPIPaneBilingualCopy(t *testing.T) {
 		!strings.Contains(words.aiModelsEmpty, "未返回") || words.aiModelsRetry != "重试" || !strings.Contains(words.aiModelsNeedKey, "可选模型") {
 		t.Fatalf("Chinese AI model copy is incomplete: %+v", words)
 	}
-	if got := settingsAPI.titleIn("zh-Hans"); got != "API" {
+	if got := settingsAPI.titleIn("zh-Hans"); got != "AI 与接口" {
 		t.Fatalf("API pane title in Chinese = %q", got)
 	}
 	// The pane draws in the test context's English locale; both provider names
