@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +31,7 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -82,10 +84,7 @@ fun VideoDetailScreen(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.navigationBarsPadding(),
-            )
+            SnackbarHost(hostState = snackbarHostState)
         },
         topBar = {
             TopAppBar(
@@ -96,6 +95,93 @@ fun VideoDetailScreen(
                     }
                 },
             )
+        },
+        bottomBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                tonalElevation = 2.dp,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding(),
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onCopyLink,
+                                modifier = Modifier.weight(1f).height(48.dp),
+                            ) {
+                                Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    stringResource(R.string.action_copy_link),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onToggleFavorite,
+                                modifier = Modifier.weight(1f).height(48.dp),
+                            ) {
+                                Icon(
+                                    if (view.favoriteAction == VideoFavoriteAction.REMOVE) Icons.Filled.Favorite
+                                    else Icons.Filled.FavoriteBorder,
+                                    null,
+                                    Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    stringResource(
+                                        if (view.favoriteAction == VideoFavoriteAction.REMOVE) R.string.action_unfavorite
+                                        else R.string.action_favorite,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilledTonalButton(
+                                onClick = onOpenInYouTube,
+                                modifier = Modifier.weight(1f).height(48.dp),
+                            ) {
+                                Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    stringResource(R.string.action_open_youtube),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Button(
+                                onClick = onMarkRead,
+                                enabled = view.canMarkRead,
+                                modifier = Modifier.weight(1f).height(48.dp),
+                            ) {
+                                Text(
+                                    if (view.canMarkRead) stringResource(R.string.action_mark_read)
+                                    else stringResource(R.string.action_read_done),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         },
     ) { innerPadding ->
         Column(
@@ -119,61 +205,6 @@ fun VideoDetailScreen(
                 Text(video.description, style = MaterialTheme.typography.bodyMedium)
             }
             Spacer(Modifier.height(24.dp))
-            FilledTonalButton(
-                onClick = onOpenInYouTube,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) {
-                Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.action_open_youtube))
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onCopyLink,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) {
-                    Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        stringResource(R.string.action_copy_link),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                OutlinedButton(
-                    onClick = onToggleFavorite,
-                    modifier = Modifier.weight(1f).height(48.dp),
-                ) {
-                    Icon(
-                        if (view.favoriteAction == VideoFavoriteAction.REMOVE) Icons.Filled.Favorite
-                        else Icons.Filled.FavoriteBorder,
-                        null,
-                        Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        stringResource(
-                            if (view.favoriteAction == VideoFavoriteAction.REMOVE) R.string.action_unfavorite
-                            else R.string.action_favorite,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = onMarkRead,
-                enabled = view.canMarkRead,
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) {
-                Text(
-                    if (view.canMarkRead) stringResource(R.string.action_mark_read)
-                    else stringResource(R.string.action_read_done),
-                )
-            }
-            Spacer(Modifier.height(32.dp))
         }
     }
 }

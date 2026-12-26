@@ -2,7 +2,11 @@ package com.simon.youtubereader.ui.readlater
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -28,7 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.MoreVert
@@ -38,6 +44,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.UploadFile
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -50,21 +57,31 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -87,7 +104,8 @@ import com.simon.youtubereader.ui.pressFeedback
 import com.simon.youtubereader.ui.relativeTime
 import com.simon.youtubereader.ui.rss.ArticleThumbnail
 import com.simon.youtubereader.ui.rss.FeedIcon
-import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -154,14 +172,44 @@ fun ReadLaterScreen(
     thumbnailsByItem: Map<String, String> = emptyMap(),
     translatedTitles: Map<String, String> = emptyMap(),
     onRequestTitleTranslations: (List<String>) -> Unit = {},
+    onRestoreItem: (ReadLaterItem) -> Unit = {},
+    onToggleRead: (ReadLaterItem) -> Unit = {},
+    confirmDeleteEnabled: Boolean = false,
+    onConfirmDeleteChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
     var filter by rememberSaveable { mutableStateOf(ReadLaterFilter.ALL) }
     var showAddSheet by remember { mutableStateOf(false) }
     var linkInput by remember { mutableStateOf("") }
     var linkError by remember { mutableStateOf("") }
+    var pendingDeleteConfirm by remember { mutableStateOf<ReadLaterItem?>(null) }
+    var localConfirmDelete by rememberSaveable { mutableStateOf(confirmDeleteEnabled) }
+    var collapsingIds by remember { mutableStateOf(setOf<String>()) }
+
+    LaunchedEffect(confirmDeleteEnabled) {
+        localConfirmDelete = confirmDeleteEnabled
+    }
+
+    fun performDelete(item: ReadLaterItem) {
+        collapsingIds = collapsingIds + item.id
+        scope.launch {
+            delay(220L)
+            onDeleteItem(item)
+            collapsingIds = collapsingIds - item.id
+            val result = snackbarHostState.showSnackbar(
+                message = "已删除 ${item.title.ifBlank { ReadLaterIdentity.hostOf(item.url) }}",
+                actionLabel = "撤销",
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                onRestoreItem(item)
+            }
+        }
+    }
 
     val starredCount = remember(items) { items.count { it.starred } }
     val raindropCount = remember(items) { items.count { it.source == ReadLaterSource.RAINDROP } }
@@ -315,6 +363,24 @@ fun ReadLaterScreen(
                     )
                 }
             }
+            item(key = "rl-confirm-delete-toggle") {
+                FilterChip(
+                    selected = localConfirmDelete,
+                    onClick = {
+                        val next = !localConfirmDelete
+                        localConfirmDelete = next
+                        onConfirmDeleteChange(next)
+                    },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            if (localConfirmDelete) "删前确认: 开" else "删前确认: 关",
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    },
+                    modifier = Modifier.height(48.dp),
+                )
+            }
         }
 
         OutlinedTextField(
@@ -397,41 +463,166 @@ fun ReadLaterScreen(
                         },
                     )
                 } else {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .nestedScroll(scrollBehavior.nestedScrollConnection),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(items = visibleItems, key = { it.id }) { item ->
-                            val itemHighlights = highlightsByItem[item.id].orEmpty()
-                            ReadLaterItemCard(
-                                item = item,
-                                thumbnailUrl = item.thumbnailUrl.ifBlank { thumbnailsByItem[item.id].orEmpty() },
-                                highlightCount = itemHighlights.size,
-                                noteCount = itemHighlights.count { it.note.isNotBlank() },
-                                cachedOffline = cachedItemIds.contains(item.id),
-                                translatedTitle = translatedTitles[item.title].orEmpty(),
-                                onClick = { onOpenItem(item.id) },
-                                onToggleStar = { onToggleStar(item, !item.starred) },
-                                onOpenInBrowser = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(item.url))
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .nestedScroll(scrollBehavior.nestedScrollConnection),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(items = visibleItems, key = { it.id }) { item ->
+                                val itemHighlights = highlightsByItem[item.id].orEmpty()
+                                val isCollapsing = collapsingIds.contains(item.id)
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = !isCollapsing,
+                                    exit = shrinkVertically() + fadeOut(),
+                                ) {
+                                    val dismissState = rememberSwipeToDismissBoxState(
+                                        confirmValueChange = { value ->
+                                            when (value) {
+                                                SwipeToDismissBoxValue.StartToEnd -> {
+                                                    onToggleRead(item)
+                                                    false
+                                                }
+                                                SwipeToDismissBoxValue.EndToStart -> {
+                                                    if (localConfirmDelete) {
+                                                        pendingDeleteConfirm = item
+                                                    } else {
+                                                        performDelete(item)
+                                                    }
+                                                    false
+                                                }
+                                                SwipeToDismissBoxValue.Settled -> true
+                                            }
+                                        },
+                                    )
+                                    SwipeToDismissBox(
+                                        state = dismissState,
+                                        backgroundContent = {
+                                            val direction = dismissState.dismissDirection
+                                            val bgColor = when (direction) {
+                                                SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primaryContainer
+                                                SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.errorContainer
+                                                SwipeToDismissBoxValue.Settled -> Color.Transparent
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .background(bgColor, RoundedCornerShape(16.dp))
+                                                    .padding(horizontal = 20.dp),
+                                                contentAlignment = if (direction == SwipeToDismissBoxValue.StartToEnd) {
+                                                    Alignment.CenterStart
+                                                } else {
+                                                    Alignment.CenterEnd
+                                                },
+                                            ) {
+                                                when (direction) {
+                                                    SwipeToDismissBoxValue.StartToEnd -> Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Filled.CheckCircleOutline,
+                                                            contentDescription = "已读",
+                                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        )
+                                                        Text(
+                                                            "已读",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        )
+                                                    }
+                                                    SwipeToDismissBoxValue.EndToStart -> Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Filled.Star,
+                                                            contentDescription = "星标",
+                                                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                        Icon(
+                                                            Icons.Filled.Delete,
+                                                            contentDescription = "删除",
+                                                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                                                        )
+                                                        Text(
+                                                            "删除",
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            color = MaterialTheme.colorScheme.onErrorContainer,
+                                                        )
+                                                    }
+                                                    SwipeToDismissBoxValue.Settled -> Unit
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        ReadLaterItemCard(
+                                            item = item,
+                                            thumbnailUrl = item.thumbnailUrl.ifBlank { thumbnailsByItem[item.id].orEmpty() },
+                                            highlightCount = itemHighlights.size,
+                                            noteCount = itemHighlights.count { it.note.isNotBlank() },
+                                            cachedOffline = cachedItemIds.contains(item.id),
+                                            translatedTitle = translatedTitles[item.title].orEmpty(),
+                                            onClick = { onOpenItem(item.id) },
+                                            onToggleStar = { onToggleStar(item, !item.starred) },
+                                            onOpenInBrowser = {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(Intent.ACTION_VIEW, Uri.parse(item.url))
+                                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                                    )
+                                                }
+                                            },
+                                            onDelete = {
+                                                if (localConfirmDelete) {
+                                                    pendingDeleteConfirm = item
+                                                } else {
+                                                    performDelete(item)
+                                                }
+                                            },
                                         )
                                     }
-                                },
-                                onDelete = { onDeleteItem(item) },
-                            )
+                                }
+                            }
+                            item { Spacer(Modifier.height(16.dp)) }
                         }
-                        item { Spacer(Modifier.height(16.dp)) }
+                        SnackbarHost(
+                            hostState = snackbarHostState,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 16.dp),
+                        )
                     }
                 }
             }
         }
+    }
+
+    pendingDeleteConfirm?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteConfirm = null },
+            title = { Text("确认删除") },
+            text = { Text("确定要删除「${target.title.ifBlank { ReadLaterIdentity.hostOf(target.url) }}」吗？") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteConfirm = null
+                        performDelete(target)
+                    },
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteConfirm = null }) {
+                    Text("取消")
+                }
+            },
+        )
     }
 
     if (showAddSheet) {
@@ -630,9 +821,24 @@ private fun ReadLaterItemCard(
                             text = sourceLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = sourceContent,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             maxLines = 1,
                         )
+                    }
+                    if (cachedOffline) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                        ) {
+                            Icon(
+                                Icons.Filled.CloudDone,
+                                contentDescription = stringResource(R.string.read_later_cached_offline),
+                                modifier = Modifier
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    .size(12.dp),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
                     }
                     if (highlightCount > 0) {
                         val dark = isSystemInDarkTheme()
@@ -764,16 +970,12 @@ private fun ReadLaterItemCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    val subtitle = if (cachedOffline) {
-                        "${item.url.removePrefix("https://").removePrefix("http://")} · ${stringResource(R.string.read_later_cached_offline)}"
-                    } else {
-                        item.url.removePrefix("https://").removePrefix("http://")
-                    }
+                    val excerptText = remember(item.excerpt) { item.twoLineExcerpt() }
                     Text(
-                        text = subtitle,
+                        text = excerptText.ifBlank { item.url.removePrefix("https://").removePrefix("http://") },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
