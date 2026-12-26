@@ -168,16 +168,64 @@ private fun WereadShelfOverview(
     onOpenQuickShelve: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val grouped = remember(books, uiState.shelfOverrides, uiState.visibleShelves) {
-        WereadLocalLogic.booksByShelf(books, uiState.shelfOverrides, uiState.visibleShelves)
+    val zh = rememberWereadChinese()
+    var search by rememberSaveable { mutableStateOf("") }
+    val filteredBooks = remember(books, search) {
+        val q = search.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) books
+        else books.filter {
+            it.title.lowercase(Locale.ROOT).contains(q) || it.author.lowercase(Locale.ROOT).contains(q)
+        }
+    }
+    val grouped = remember(filteredBooks, uiState.shelfOverrides, uiState.visibleShelves) {
+        WereadLocalLogic.booksByShelf(filteredBooks, uiState.shelfOverrides, uiState.visibleShelves)
     }
     val booksById = remember(books) { books.associateBy { it.bookId } }
+    val readingCount = remember(books) { books.count { !it.finished && it.readingProgress > 0 } }
+    val finishedCount = remember(books) { books.count { it.finished } }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "shelf-search") {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text(if (zh) "搜索书名或作者" else "Search books or authors") },
+                singleLine = true,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        item(key = "shelf-stats-bar") {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (zh) "共 ${books.size} 本" else "${books.size} books",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = if (zh) "在读 $readingCount · 读完 $finishedCount" else "Reading $readingCount · Finished $finishedCount",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
         item(key = "shelf-actions") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item(key = "act-shelves") {
@@ -290,19 +338,19 @@ private fun WereadShelfOverview(
                 if (statusBooks.isEmpty()) {
                     WereadEmptyHint(stringResource(R.string.weread_shelf_empty))
                 } else {
-                    statusBooks.chunked(3).forEach { row ->
+                    statusBooks.chunked(4).forEach { row ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             row.forEach { book ->
-                                WereadBookGridCard(
+                                WereadPureCoverTile(
                                     book = book,
                                     onClick = { onOpenDetail(book.bookId) },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
-                            repeat(3 - row.size) {
+                            repeat(4 - row.size) {
                                 Spacer(Modifier.weight(1f))
                             }
                         }
@@ -400,6 +448,44 @@ private fun WereadCustomListCard(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WereadPureCoverTile(
+    book: WereadBook,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier
+            .pressFeedback(interactionSource)
+            .aspectRatio(3f / 4f)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+    ) {
+        WereadCover(
+            title = wereadBookTitle(book),
+            coverUrl = book.coverUrl,
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (!book.finished && book.readingProgress > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Color.Black.copy(alpha = 0.25f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth((book.readingProgress / 100f).coerceIn(0f, 1f))
+                        .height(3.dp)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
             }
         }
     }

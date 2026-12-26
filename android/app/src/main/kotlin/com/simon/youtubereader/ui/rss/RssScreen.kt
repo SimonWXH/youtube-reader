@@ -20,14 +20,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Refresh
@@ -46,8 +51,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -60,8 +67,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,8 +140,29 @@ fun RssScreen(
     val allUnreadCount = smartIds.unread.size
     val starredCount = smartIds.starred.size
     var smartFilter by rememberSaveable { mutableStateOf(SmartFeeds.NONE) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var groupOrder by remember(groups) { mutableStateOf(groups.map { it.id }) }
+    val orderedGroups = remember(groups, groupOrder) {
+        val byId = groups.associateBy { it.id }
+        val sorted = groupOrder.mapNotNull { byId[it] }
+        val remaining = groups.filter { it.id !in groupOrder }
+        sorted + remaining
+    }
+    val pagerScope = rememberCoroutineScope()
+    val tabFilters = remember { listOf(SmartFeeds.TODAY, SmartFeeds.ALL_UNREAD, SmartFeeds.STARRED) }
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { tabFilters.size })
+    val activeTabFilter = if (smartFilter == SmartFeeds.NONE && !state.unreadOnly) {
+        SmartFeeds.NONE
+    } else {
+        tabFilters[pagerState.currentPage]
+    }
     val visibleArticles = SmartFeeds.filter(groupedArticles, smartFilter, smartIds)
     val bulkIds = smartIds.forFilter(smartFilter)
+
+    LaunchedEffect(pagerState.currentPage) {
+        smartFilter = tabFilters[pagerState.currentPage]
+        onUnreadOnlyChange(false)
+    }
 
     LaunchedEffect(visibleArticles, readIds) {
         val unreadCandidates = visibleArticles
@@ -160,6 +190,12 @@ fun RssScreen(
         TopAppBar(
             title = { Text(stringResource(R.string.title_rss)) },
             actions = {
+                IconButton(onClick = { searchExpanded = !searchExpanded }) {
+                    Icon(
+                        imageVector = if (searchExpanded) Icons.Filled.Clear else Icons.Filled.Search,
+                        contentDescription = stringResource(R.string.rss_search_hint),
+                    )
+                }
                 IconButton(
                     onClick = { onMarkArticlesRead(bulkIds) },
                     enabled = bulkIds.isNotEmpty(),
@@ -182,87 +218,67 @@ fun RssScreen(
             scrollBehavior = scrollBehavior,
         )
 
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "filter-all") {
-                FilterChip(
-                    selected = smartFilter == SmartFeeds.NONE && !state.unreadOnly && activeGroupFilter.isEmpty(),
-                    onClick = {
-                        smartFilter = SmartFeeds.NONE
-                        groupFilter = ""
-                        onUnreadOnlyChange(false)
-                    },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            "${stringResource(R.string.filter_all)} ${groupedArticles.size}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                        )
-                    },
-                    modifier = Modifier.height(48.dp),
-                )
-            }
-            item(key = "filter-today") {
-                FilterChip(
-                    selected = smartFilter == SmartFeeds.TODAY,
-                    onClick = {
-                        smartFilter = if (smartFilter == SmartFeeds.TODAY) SmartFeeds.NONE else SmartFeeds.TODAY
-                        onUnreadOnlyChange(false)
-                    },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            "${stringResource(R.string.smart_feed_today)} $todayCount",
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                        )
-                    },
-                    modifier = Modifier.height(48.dp),
-                )
-            }
-            item(key = "filter-unread") {
-                FilterChip(
-                    selected = smartFilter == SmartFeeds.ALL_UNREAD || (smartFilter == SmartFeeds.NONE && state.unreadOnly),
-                    onClick = {
-                        if (smartFilter == SmartFeeds.ALL_UNREAD || state.unreadOnly) {
-                            smartFilter = SmartFeeds.NONE
-                            onUnreadOnlyChange(false)
-                        } else {
-                            smartFilter = SmartFeeds.ALL_UNREAD
-                            onUnreadOnlyChange(false)
+        if (searchExpanded || state.query.isNotEmpty()) {
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = onQueryChange,
+                placeholder = { Text(stringResource(R.string.rss_search_hint)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = if (state.query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
                         }
-                    },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            "${stringResource(R.string.filter_unread)} $allUnreadCount",
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                        )
-                    },
-                    modifier = Modifier.height(48.dp),
-                )
-            }
-            item(key = "filter-starred") {
-                FilterChip(
-                    selected = smartFilter == SmartFeeds.STARRED,
+                    }
+                } else {
+                    null
+                },
+                shape = CircleShape,
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+
+        PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
+            listOf(
+                stringResource(R.string.smart_feed_today) to todayCount,
+                stringResource(R.string.filter_unread) to allUnreadCount,
+                stringResource(R.string.smart_feed_starred) to starredCount,
+            ).forEachIndexed { index, (label, count) ->
+                Tab(
+                    selected = pagerState.currentPage == index,
                     onClick = {
-                        smartFilter = if (smartFilter == SmartFeeds.STARRED) SmartFeeds.NONE else SmartFeeds.STARRED
-                        onUnreadOnlyChange(false)
+                        pagerScope.launch { pagerState.animateScrollToPage(index) }
                     },
-                    shape = CircleShape,
-                    label = {
+                    text = {
                         Text(
-                            "${stringResource(R.string.smart_feed_starred)} $starredCount",
+                            text = "$label $count",
                             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
                         )
                     },
-                    modifier = Modifier.height(48.dp),
                 )
             }
-            if (groups.isNotEmpty()) {
-                items(items = groups, key = { "group-${it.id}" }) { group ->
+        }
+
+        if (orderedGroups.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item(key = "group-all") {
+                    FilterChip(
+                        selected = activeGroupFilter.isEmpty(),
+                        onClick = { groupFilter = "" },
+                        shape = CircleShape,
+                        label = { Text(stringResource(R.string.filter_all)) },
+                        modifier = Modifier.height(40.dp),
+                    )
+                }
+                items(items = orderedGroups, key = { "group-${it.id}" }) { group ->
                     FilterChip(
                         selected = activeGroupFilter == group.id,
                         onClick = {
@@ -270,34 +286,17 @@ fun RssScreen(
                         },
                         shape = CircleShape,
                         label = { Text(group.name) },
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier.height(40.dp),
                     )
                 }
             }
         }
 
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = onQueryChange,
-            placeholder = { Text(stringResource(R.string.rss_search_hint)) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = if (state.query.isNotEmpty()) {
-                {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
-                    }
-                }
-            } else {
-                null
-            },
-            shape = CircleShape,
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-        )
-
-        when (state.status) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) { _ ->
+            when (state.status) {
             Status.Loading -> StatePane(
                 icon = { CircularProgressIndicator() },
                 title = stringResource(R.string.loading_articles),
@@ -439,6 +438,7 @@ fun RssScreen(
                 }
             }
         }
+        }
     }
 
     if (showFeeds) {
@@ -511,12 +511,45 @@ fun RssScreen(
                         }
                     }
                 }
-                items(items = groups, key = { "group:${it.id}" }) { group ->
+                items(items = orderedGroups, key = { "group:${it.id}" }) { group ->
+                    val index = orderedGroups.indexOfFirst { it.id == group.id }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Icon(
+                            Icons.Filled.DragHandle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(end = 8.dp).size(18.dp),
+                        )
                         Text(group.name, modifier = Modifier.weight(1f))
+                        IconButton(
+                            onClick = {
+                                if (index > 0) {
+                                    val mutable = orderedGroups.map { it.id }.toMutableList()
+                                    val id = mutable.removeAt(index)
+                                    mutable.add(index - 1, id)
+                                    groupOrder = mutable
+                                }
+                            },
+                            enabled = index > 0,
+                        ) {
+                            Icon(Icons.Filled.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(
+                            onClick = {
+                                if (index >= 0 && index < orderedGroups.lastIndex) {
+                                    val mutable = orderedGroups.map { it.id }.toMutableList()
+                                    val id = mutable.removeAt(index)
+                                    mutable.add(index + 1, id)
+                                    groupOrder = mutable
+                                }
+                            },
+                            enabled = index >= 0 && index < orderedGroups.lastIndex,
+                        ) {
+                            Icon(Icons.Filled.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
                         IconButton(onClick = { onDeleteGroup(group) }) {
                             Icon(Icons.Filled.Delete, stringResource(R.string.rss_delete_group))
                         }

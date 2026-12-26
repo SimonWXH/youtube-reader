@@ -181,56 +181,40 @@ fun ReadingAppearanceSheet(
                 }
             }
 
-            // Font family selector row opening the Choose font sheet.
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { showFontPicker = true },
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.reading_choose_font),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.weight(1f),
+            // Inline font family list (no nested sheet needed).
+            Text(
+                text = stringResource(R.string.reading_choose_font),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FontOptionRow(
+                    name = stringResource(R.string.reading_font_default_geist),
+                    subtitle = stringResource(R.string.reading_font_builtin),
+                    selected = selectedFontId.isEmpty(),
+                    onClick = { onSelectFont("") },
+                )
+                importedFonts.forEach { font ->
+                    FontOptionRow(
+                        name = font.name,
+                        subtitle = stringResource(R.string.reading_font_imported),
+                        selected = selectedFontId == font.id,
+                        onClick = { onSelectFont(font.id) },
                     )
+                }
+                if (importedFonts.isEmpty()) {
                     Text(
-                        text = selectedFontName,
-                        style = MaterialTheme.typography.labelLarge,
+                        text = stringResource(R.string.reading_font_import_hint),
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(
-                        Icons.Filled.ChevronRight,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
 
+            // Inline reading assistance controls.
             extraContent()
             Spacer(Modifier.height(16.dp))
         }
-    }
-
-    if (showFontPicker) {
-        ChooseFontSheet(
-            importedFonts = importedFonts,
-            selectedFontId = selectedFontId,
-            onSelectFont = { id ->
-                onSelectFont(id)
-                showFontPicker = false
-            },
-            onDismiss = { showFontPicker = false },
-        )
     }
 }
 

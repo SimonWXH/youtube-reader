@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -362,7 +363,7 @@ fun nextBookRecallOffset(highlights: List<WereadNote>, offset: Int): Int {
     return current + step
 }
 
-/** The "old quote again" card shared by Today and Review. */
+/** The "old quote again" card shared by Today and Review, with 72×100 cover and flip/skip/copy/favorite actions. */
 @Composable
 fun WereadRecallCard(
     highlights: List<WereadNote>,
@@ -373,24 +374,36 @@ fun WereadRecallCard(
     modifier: Modifier = Modifier,
 ) {
     val currentOffset = offset
+    val zh = rememberWereadChinese()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var flipped by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    var copied by androidx.compose.runtime.saveable.rememberSaveable(currentOffset) { androidx.compose.runtime.mutableStateOf(false) }
+    var starredKeys by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(setOf<String>()) }
+
     WereadCard(modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             WereadCardLabel(stringResource(R.string.weread_recall_title), modifier = Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 androidx.compose.material3.TextButton(
-                    onClick = onNextQuote,
-                    modifier = Modifier.height(48.dp),
+                    onClick = {
+                        flipped = false
+                        onNextQuote()
+                    },
+                    modifier = Modifier.height(36.dp),
                 ) {
-                    Text(stringResource(R.string.weread_recall_next_quote), style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.weread_recall_next_quote), style = MaterialTheme.typography.labelSmall)
                 }
                 androidx.compose.material3.TextButton(
-                    onClick = onNextBook,
-                    modifier = Modifier.height(48.dp),
+                    onClick = {
+                        flipped = false
+                        onNextBook()
+                    },
+                    modifier = Modifier.height(36.dp),
                 ) {
-                    Text(stringResource(R.string.weread_recall_next_book), style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.weread_recall_next_book), style = MaterialTheme.typography.labelSmall)
                 }
             }
         }
@@ -403,27 +416,113 @@ fun WereadRecallCard(
         } else {
             val idx = ((currentOffset % highlights.size) + highlights.size) % highlights.size
             val note = highlights[idx]
-            val quote = wereadNoteText(note)
-            Text(
-                text = "“${quote.ifEmpty { stringResource(R.string.weread_empty_highlight) }}”",
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
             val book = bookFor(note)
-            val meta = if (book != null) {
-                wereadBookLabel(wereadBookTitle(book), book.author)
-            } else {
-                ""
-            }
-            if (meta.isNotEmpty()) {
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            val quote = wereadNoteText(note)
+            val isStarred = starredKeys.contains(note.id)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                WereadCover(
+                    title = book?.let { wereadBookTitle(it) }.orEmpty().ifBlank { "—" },
+                    coverUrl = book?.coverUrl.orEmpty(),
+                    modifier = Modifier
+                        .width(72.dp)
+                        .height(100.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { flipped = !flipped },
                 )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { flipped = !flipped },
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (!flipped) {
+                        Text(
+                            text = "“${quote.ifEmpty { stringResource(R.string.weread_empty_highlight) }}”",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        Text(
+                            text = if (note.chapterName.isNotBlank()) note.chapterName else (if (zh) "章节划线" else "Highlight"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        if (note.abstract.isNotBlank()) {
+                            Text(
+                                text = note.abstract.trim(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    val meta = if (book != null) {
+                        wereadBookLabel(wereadBookTitle(book), book.author)
+                    } else {
+                        ""
+                    }
+                    if (meta.isNotEmpty()) {
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.TextButton(
+                    onClick = { flipped = !flipped },
+                    modifier = Modifier.height(36.dp),
+                ) {
+                    Text(if (zh) (if (flipped) "看原句" else "翻转") else (if (flipped) "Quote" else "Flip"), style = MaterialTheme.typography.labelSmall)
+                }
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(quote))
+                        copied = true
+                    },
+                    modifier = Modifier.height(36.dp),
+                ) {
+                    Text(if (zh) (if (copied) "已复制" else "复制") else (if (copied) "Copied" else "Copy"), style = MaterialTheme.typography.labelSmall)
+                }
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        starredKeys = if (isStarred) starredKeys - note.id else starredKeys + note.id
+                    },
+                    modifier = Modifier.height(36.dp),
+                ) {
+                    Text(
+                        if (zh) (if (isStarred) "已收藏" else "收藏") else (if (isStarred) "Saved" else "Save"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        flipped = false
+                        onNextQuote()
+                    },
+                    modifier = Modifier.height(36.dp),
+                ) {
+                    Text(if (zh) "跳过" else "Skip", style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
     }
