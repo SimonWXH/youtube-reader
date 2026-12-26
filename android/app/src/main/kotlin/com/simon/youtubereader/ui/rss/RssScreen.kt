@@ -118,6 +118,8 @@ fun RssScreen(
     onOpenSettings: () -> Unit = {},
     translatedTitles: Map<String, String> = emptyMap(),
     onRequestTitleTranslations: (List<String>) -> Unit = {},
+    openFeedsSheetRequest: Boolean = false,
+    onFeedsSheetRequestHandled: () -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
@@ -159,6 +161,13 @@ fun RssScreen(
     }
     val visibleArticles = SmartFeeds.filter(groupedArticles, smartFilter, smartIds)
     val bulkIds = smartIds.forFilter(smartFilter)
+
+    LaunchedEffect(openFeedsSheetRequest) {
+        if (openFeedsSheetRequest) {
+            showFeeds = true
+            onFeedsSheetRequestHandled()
+        }
+    }
 
     LaunchedEffect(pagerState.currentPage) {
         smartFilter = tabFilters[pagerState.currentPage]

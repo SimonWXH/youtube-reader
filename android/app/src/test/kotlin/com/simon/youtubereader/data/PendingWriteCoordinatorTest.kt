@@ -394,4 +394,24 @@ class PendingWriteCoordinatorTest {
         )
         assertTrue(overlaid.toJson().contains("\"unknownTopSection\""))
     }
+
+    @Test
+    fun markVideosMarksAllIdsInOneWriteCycle() {
+        val access = FakeAccess().apply {
+            documents = listOf(mainDocument())
+            texts[main] = oneFavorite
+        }
+        val store = FakeStore()
+        val subject = coordinator(access, store)
+
+        val result = subject.markVideos(listOf("vid-a", "vid-b", "vid-c"))
+
+        assertTrue(result.isSuccess)
+        assertEquals(1, access.writeCount)
+        assertTrue(store.pending.isEmpty())
+        assertEquals(
+            setOf("vid-a", "vid-b", "vid-c"),
+            SyncFile.parse(access.written!!).snapshot().readVideoIds,
+        )
+    }
 }

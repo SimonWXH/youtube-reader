@@ -38,7 +38,7 @@ motionScheme = MotionScheme.expressive()
 
 - 4 pt 阶梯：4/8/12/16/20/24/32 / 40 / 48 dp。内容左右边距 16 dp，视频网格列间距与行间距 12 dp。
 - 圆角按语义：角标 4 dp、输入与引用 8 dp、普通卡片 12–16 dp、弹层与对话框 20–28 dp、头像与胶囊 50%。
-- 悬浮胶囊四底栏（`FloatingBottomBar.kt`）：四项为 **Videos / RSS / Read Later / WeRead**，采用 folio SVG 几何图标（选中 Filled / 未选中 Outlined），选中态是连续滑动胶囊指示器（`fastSpatialSpec` 插值），底部带 surface 渐隐遮罩。`dockFollowTheme` 开启时胶囊跟随主题主色；`AppRoot.kt` 已接入部分 `BottomBarConfig` 手势开关（开启对应开关时，双击 Videos 或 RSS 当前打开 `BottomBarCustomizeScreen`，长按 RSS 将当前缓存文章全部标为已读）；`longPressVideosMarkRead` 与 `confirmSwipeDelete` 已存配置但尚未在 `AppRoot.kt` 接线，全部手势开关目前也均未在设置界面暴露。顺序与显隐在 `Settings → Customize bottom bar` 调整（`sh.calvin.reorderable` 长按拖动，至少保留一项），偏好仅存本机。触控热区 ≥ 48×48 dp、相邻 ≥ 8 dp。
+- 悬浮胶囊四底栏（`FloatingBottomBar.kt`）：四项为 **Videos / RSS / Read Later / WeRead**，采用 folio SVG 几何图标（选中 Filled / 未选中 Outlined），选中态是连续滑动胶囊指示器（`fastSpatialSpec` 插值），底部带 surface 渐隐遮罩。`dockFollowTheme` 开启时胶囊跟随主题主色；`AppRoot.kt` 已完整接入 `BottomBarConfig` 的 5 个手势开关（双击 Videos/RSS 开启时分别打开频道管理与订阅管理，关闭时打开底栏自定义；长按 Videos/RSS 开启时先弹确认框再单事务标记对应未读条目已读；`confirmSwipeDelete` 控制稍后读左滑删前确认并与列表内开关同步），顺序、显隐与全部 5 个手势开关均在 `Settings → Customize bottom bar` 调整并仅存本机（`sh.calvin.reorderable` 长按拖动，至少保留一项）。触控热区 ≥ 48×48 dp、相邻 ≥ 8 dp。
 - 设置入口不是底栏标签：每个主页面顶栏右上角的齿轮打开全屏 Settings（带返回箭头，隐藏底栏）；设置页为 M3E 分组卡片列表，不是二级滑入路由。
 - `fontScale13` 开关在 `AppRoot.kt` 将应用内 `fontScale` 乘以 1.3，开启后须按第 9 节复检关键页面。
 - `enableEdgeToEdge()` 在 `setContent` 之前调用；`innerPadding` 传给 `LazyColumn(contentPadding = …)` 并 `consumeWindowInsets`，不在父容器上叠 `Modifier.padding`；含输入框的页面用 `WindowInsetsRulers.Ime`。

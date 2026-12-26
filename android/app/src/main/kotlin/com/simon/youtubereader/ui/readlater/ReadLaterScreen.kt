@@ -83,6 +83,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -175,10 +176,11 @@ fun ReadLaterScreen(
     onRequestTitleTranslations: (List<String>) -> Unit = {},
     onRestoreItem: (ReadLaterItem) -> Unit = {},
     onToggleRead: (ReadLaterItem) -> Unit = {},
-    confirmDeleteEnabled: Boolean = false,
+    confirmDeleteEnabled: Boolean = true,
     onConfirmDeleteChange: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -202,8 +204,11 @@ fun ReadLaterScreen(
             onDeleteItem(item)
             collapsingIds = collapsingIds - item.id
             val result = snackbarHostState.showSnackbar(
-                message = "已删除 ${item.title.ifBlank { ReadLaterIdentity.hostOf(item.url) }}",
-                actionLabel = "撤销",
+                message = resources.getString(
+                    R.string.read_later_deleted_item,
+                    item.title.ifBlank { ReadLaterIdentity.hostOf(item.url) },
+                ),
+                actionLabel = resources.getString(R.string.action_undo),
                 duration = SnackbarDuration.Short,
             )
             if (result == SnackbarResult.ActionPerformed) {
@@ -375,7 +380,10 @@ fun ReadLaterScreen(
                     shape = CircleShape,
                     label = {
                         Text(
-                            if (localConfirmDelete) "删前确认: 开" else "删前确认: 关",
+                            stringResource(
+                                if (localConfirmDelete) R.string.read_later_confirm_delete_on
+                                else R.string.read_later_confirm_delete_off,
+                            ),
                             style = MaterialTheme.typography.labelLarge,
                         )
                     },
@@ -530,11 +538,11 @@ fun ReadLaterScreen(
                                                     ) {
                                                         Icon(
                                                             Icons.Filled.CheckCircleOutline,
-                                                            contentDescription = "已读",
+                                                            contentDescription = stringResource(R.string.read_later_swipe_read),
                                                             tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                                         )
                                                         Text(
-                                                            "已读",
+                                                            stringResource(R.string.read_later_swipe_read),
                                                             style = MaterialTheme.typography.labelLarge,
                                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                         )
@@ -545,17 +553,17 @@ fun ReadLaterScreen(
                                                     ) {
                                                         Icon(
                                                             Icons.Filled.Star,
-                                                            contentDescription = "星标",
+                                                            contentDescription = stringResource(R.string.action_star),
                                                             tint = MaterialTheme.colorScheme.onErrorContainer,
                                                             modifier = Modifier.size(18.dp),
                                                         )
                                                         Icon(
                                                             Icons.Filled.Delete,
-                                                            contentDescription = "删除",
+                                                            contentDescription = stringResource(R.string.read_later_delete),
                                                             tint = MaterialTheme.colorScheme.onErrorContainer,
                                                         )
                                                         Text(
-                                                            "删除",
+                                                            stringResource(R.string.read_later_delete),
                                                             style = MaterialTheme.typography.labelLarge,
                                                             color = MaterialTheme.colorScheme.onErrorContainer,
                                                         )
@@ -611,8 +619,15 @@ fun ReadLaterScreen(
     pendingDeleteConfirm?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDeleteConfirm = null },
-            title = { Text("确认删除") },
-            text = { Text("确定要删除「${target.title.ifBlank { ReadLaterIdentity.hostOf(target.url) }}」吗？") },
+            title = { Text(stringResource(R.string.read_later_confirm_delete_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.read_later_confirm_delete_body,
+                        target.title.ifBlank { ReadLaterIdentity.hostOf(target.url) },
+                    ),
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -620,12 +635,15 @@ fun ReadLaterScreen(
                         performDelete(target)
                     },
                 ) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                    Text(
+                        stringResource(R.string.read_later_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteConfirm = null }) {
-                    Text("取消")
+                    Text(stringResource(R.string.action_cancel))
                 }
             },
         )

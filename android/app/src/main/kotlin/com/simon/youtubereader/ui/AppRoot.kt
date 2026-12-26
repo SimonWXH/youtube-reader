@@ -21,10 +21,13 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.outlined.Article
@@ -45,6 +48,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
@@ -134,6 +138,11 @@ private data class ChannelBackfillUi(
     val error: String? = null,
 )
 
+private data class PendingBulkMarkRead(
+    val tab: MainTab,
+    val ids: List<String>,
+)
+
 enum class Status { Loading, Ready, EmptySetup, FilteredEmpty, Error, Offline }
 
 data class WorkspaceUiState(
@@ -165,6 +174,9 @@ fun AppRoot(
     var destination by rememberSaveable { mutableStateOf(Destination.Videos) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showCustomize by rememberSaveable { mutableStateOf(false) }
+    var openVideosChannelsSheet by rememberSaveable { mutableStateOf(false) }
+    var openRssFeedsSheet by rememberSaveable { mutableStateOf(false) }
+    var pendingBulkMarkRead by remember { mutableStateOf<PendingBulkMarkRead?>(null) }
     var detailVideoId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailArticleId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailReadLaterId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -544,8 +556,33 @@ fun AppRoot(
         }
     }
 
+    fun updateBottomBarConfig(updated: BottomBarConfig) {
+        bottomBarConfig = updated
+        bottomBarStore.save(updated)
+    }
+
     fun markVideoRead(id: String) {
         scope.launch { reportRead(repository.markVideoRead(id), confirm = true) }
+    }
+
+    fun markVideosRead(ids: List<String>) {
+        if (ids.isEmpty()) return
+        scope.launch { reportRead(repository.markVideosRead(ids), confirm = true) }
+    }
+
+    fun unreadVideoIdsForBulkRead(): List<String> {
+        val current = snapshot ?: return emptyList()
+        val source = if (destination == Destination.Videos) {
+            workspaceState(Destination.Videos).videos
+        } else {
+            (current.videos + streamVideos).distinctBy { it.id }
+        }
+        return source.map { it.id }.filterNot { current.readVideoIds.contains(it) }.distinct()
+    }
+
+    fun unreadArticleIdsForBulkRead(): List<String> {
+        val readIds = snapshot?.readArticleIds.orEmpty()
+        return cachedRss.articles.map { it.id }.filterNot { readIds.contains(it) }.distinct()
     }
 
     fun openInYouTube(video: VideoItem) {
@@ -795,16 +832,48 @@ fun AppRoot(
                     onSelect = { destination = it.toDestination() },
                     dockFollowTheme = appearance.dockFollowTheme,
                     onDoubleTap = { tab ->
-                        if (tab == MainTab.Videos && bottomBarConfig.doubleTapVideosChannels) {
-                            showCustomize = true
-                        } else if (tab == MainTab.Rss && bottomBarConfig.doubleTapRssFeeds) {
-                            showCustomize = true
+                        when (bottomBarConfig.doubleTapAction(tab)) {
+                            BottomBarDoubleTapAction.OpenVideosChannels -> {
+                                destination = Destination.Videos
+                                openVideosChannelsSheet = true
+                            }
+                            BottomBarDoubleTapAction.OpenRssFeeds -> {
+                                destination = Destination.Rss
+                                openRssFeedsSheet = true
+                            }
+                            BottomBarDoubleTapAction.OpenCustomize -> {
+                                showCustomize = true
+                            }
+                            BottomBarDoubleTapAction.None -> Unit
                         }
                     },
                     onLongPress = { tab ->
-                        if (tab == MainTab.Rss && bottomBarConfig.longPressRssMarkRead) {
-                            val ids = cachedRss.articles.map { it.id }
-                            if (ids.isNotEmpty()) markArticlesRead(ids)
+                        when (bottomBarConfig.longPressAction(tab)) {
+                            BottomBarLongPressAction.ConfirmMarkVideosRead -> {
+                                val ids = unreadVideoIdsForBulkRead()
+                                if (ids.isEmpty()) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            resources.getString(R.string.videos_all_already_read),
+                                        )
+                                    }
+                                } else {
+                                    pendingBulkMarkRead = PendingBulkMarkRead(MainTab.Videos, ids)
+                                }
+                            }
+                            BottomBarLongPressAction.ConfirmMarkRssRead -> {
+                                val ids = unreadArticleIdsForBulkRead()
+                                if (ids.isEmpty()) {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            resources.getString(R.string.rss_all_already_read),
+                                        )
+                                    }
+                                } else {
+                                    pendingBulkMarkRead = PendingBulkMarkRead(MainTab.Rss, ids)
+                                }
+                            }
+                            BottomBarLongPressAction.None -> Unit
                         }
                     },
                 )
@@ -815,10 +884,7 @@ fun AppRoot(
             when {
                 showCustomize -> BottomBarCustomizeScreen(
                     config = bottomBarConfig,
-                    onConfigChange = { updated ->
-                        bottomBarConfig = updated
-                        bottomBarStore.save(updated)
-                    },
+                    onConfigChange = ::updateBottomBarConfig,
                     onBack = { showCustomize = false },
                 )
                 showSettings -> SettingsScreen(
@@ -881,6 +947,8 @@ fun AppRoot(
                         channelHistory = { channelId -> channelHistoryUi(channelId) },
                         onLoadHistory = { channelId -> loadChannelHistory(channelId) },
                         refreshing = youTubeRefreshing,
+                        openChannelsSheetRequest = openVideosChannelsSheet,
+                        onChannelsSheetRequestHandled = { openVideosChannelsSheet = false },
                     )
                     Destination.Rss -> RssScreen(
                         state = state,
@@ -960,6 +1028,8 @@ fun AppRoot(
                             emptyMap()
                         },
                         onRequestTitleTranslations = { titles -> requestTitleTranslations(titles) },
+                        openFeedsSheetRequest = openRssFeedsSheet,
+                        onFeedsSheetRequestHandled = { openRssFeedsSheet = false },
                     )
                     Destination.ReadLater -> ReadLaterScreen(
                         state = state,
@@ -991,6 +1061,10 @@ fun AppRoot(
                             emptyMap()
                         },
                         onRequestTitleTranslations = { titles -> requestTitleTranslations(titles) },
+                        confirmDeleteEnabled = bottomBarConfig.confirmSwipeDelete,
+                        onConfirmDeleteChange = { enabled ->
+                            updateBottomBarConfig(bottomBarConfig.copy(confirmSwipeDelete = enabled))
+                        },
                     )
                     Destination.WeRead -> WereadScreen(
                         repository = wereadRepository,
@@ -1001,6 +1075,46 @@ fun AppRoot(
             }
         }
     }
+    }
+
+    pendingBulkMarkRead?.let { target ->
+        val isVideos = target.tab == MainTab.Videos
+        AlertDialog(
+            onDismissRequest = { pendingBulkMarkRead = null },
+            title = {
+                Text(
+                    stringResource(
+                        if (isVideos) R.string.mark_all_videos_read_confirm_title
+                        else R.string.mark_all_articles_read_confirm_title,
+                    ),
+                )
+            },
+            text = {
+                Text(
+                    pluralStringResource(
+                        if (isVideos) R.plurals.mark_all_videos_read_confirm_body
+                        else R.plurals.mark_all_articles_read_confirm_body,
+                        target.ids.size,
+                        target.ids.size,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingBulkMarkRead = null
+                        if (isVideos) markVideosRead(target.ids) else markArticlesRead(target.ids)
+                    },
+                ) {
+                    Text(stringResource(R.string.action_mark_all_read))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBulkMarkRead = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 
     if (detailOpen) {
