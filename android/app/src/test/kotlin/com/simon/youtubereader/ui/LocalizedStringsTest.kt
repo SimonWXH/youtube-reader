@@ -305,4 +305,34 @@ class LocalizedStringsTest {
             )
         }
     }
+
+    @Test
+    fun channelsAndGroupsSheetStringsAreTranslatedInBothLanguages() {
+        val english = values("src/main/res/values/strings.xml")
+        val chinese = values("src/main/res/values-zh-rCN/strings.xml")
+        val keys = listOf(
+            "sheet_add_group",
+            "sheet_add_channel",
+            "rss_new_group_hint",
+            "sheet_channel_input_hint",
+            "rss_add_feed",
+            "sheet_move_up",
+            "sheet_move_down",
+            "action_cancel",
+            "sheet_unsubscribe",
+            "sheet_unsubscribed",
+            "action_undo",
+        )
+        val placeholderRegex = Regex("""%\d+\$[ds]""")
+        keys.forEach { key ->
+            assertTrue("missing English value for $key", english[key]?.isNotBlank() == true)
+            assertTrue("missing Chinese value for $key", chinese[key]?.isNotBlank() == true)
+            val enPlaceholders = placeholderRegex.findAll(english[key].orEmpty()).map { it.value }.toSet()
+            val zhPlaceholders = placeholderRegex.findAll(chinese[key].orEmpty()).map { it.value }.toSet()
+            assertTrue(
+                "format placeholders differ for $key: en=$enPlaceholders zh=$zhPlaceholders",
+                enPlaceholders == zhPlaceholders,
+            )
+        }
+    }
 }
