@@ -29,6 +29,11 @@ data class ReadLaterItem(
     val title: String,
     val source: ReadLaterSource,
     val thumbnailUrl: String = "",
+    /**
+     * Optional two-line preview text. Note: Go `core.ReadLaterItem` does not yet have
+     * an `Excerpt` field, so macOS rewrites of `youtube-reader-sync.json` will drop it;
+     * until Go adds the field, treat synced `excerpt` values as Android-only hints.
+     */
     val excerpt: String = "",
     val sourceRef: String = "",
     val starred: Boolean = false,
@@ -39,12 +44,8 @@ data class ReadLaterItem(
     val deletedAt: Long = 0L,
 ) {
     /** Returns a whitespace-normalized excerpt preview suitable for two-line list rows. */
-    fun twoLineExcerpt(maxChars: Int = DEFAULT_EXCERPT_MAX_CHARS): String {
-        val collapsed = excerpt.replace(Regex("\\s+"), " ").trim()
-        if (collapsed.isEmpty() || maxChars <= 0) return ""
-        if (collapsed.length <= maxChars) return collapsed
-        return collapsed.take(maxChars).trimEnd() + "…"
-    }
+    fun twoLineExcerpt(maxChars: Int = DEFAULT_EXCERPT_MAX_CHARS): String =
+        formatExcerpt(excerpt, maxChars)
 
     fun applyStar(starred: Boolean, now: Long): ReadLaterItem {
         if (starred == this.starred) return this
@@ -98,6 +99,13 @@ data class ReadLaterItem(
     companion object {
         const val UNDO_WINDOW_MILLIS: Long = 8_000L
         const val DEFAULT_EXCERPT_MAX_CHARS: Int = 120
+
+        fun formatExcerpt(raw: String, maxChars: Int = DEFAULT_EXCERPT_MAX_CHARS): String {
+            val collapsed = raw.replace(Regex("\\s+"), " ").trim()
+            if (collapsed.isEmpty() || maxChars <= 0) return ""
+            if (collapsed.length <= maxChars) return collapsed
+            return collapsed.take(maxChars).trimEnd() + "…"
+        }
 
         fun fromJson(keyId: String, obj: JSONObject): ReadLaterItem? {
             val id = obj.optString("id", keyId).ifEmpty { keyId }
@@ -234,6 +242,11 @@ data class ReadLaterExtraction(
     val author: String = "",
     val datePublished: String = "",
     val leadImageUrl: String = "",
+    /**
+     * Optional two-line preview text. Note: Go `core.ReadLaterItem` does not yet have
+     * an `Excerpt` field, so macOS rewrites of `youtube-reader-sync.json` will drop it;
+     * until Go adds the field, treat synced `excerpt` values as Android-only hints.
+     */
     val excerpt: String = "",
     val wordCount: Int = 0,
     val fetchedAt: Long = 0L,

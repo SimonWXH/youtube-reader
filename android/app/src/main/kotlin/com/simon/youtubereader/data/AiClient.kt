@@ -273,6 +273,31 @@ object AiReadingDefaults {
     fun summaryContentHash(title: String, body: String): String =
         sha256Hex("${title.trim()}\u0000${body.trim()}")
 
+    fun summaryCacheHash(
+        title: String,
+        body: String,
+        length: AiSummaryLength = AiSummaryLength.STANDARD,
+        customPrompt: String = "",
+        targetLanguage: String = DEFAULT_TRANSLATION_LANGUAGE,
+    ): String {
+        val cleanPrompt = customPrompt.trim()
+        val cleanLang = targetLanguage.trim().ifEmpty { DEFAULT_TRANSLATION_LANGUAGE }
+        if (length == AiSummaryLength.STANDARD && cleanPrompt.isEmpty() && isSimplifiedChineseTarget(cleanLang)) {
+            return summaryContentHash(title, body)
+        }
+        return sha256Hex("${title.trim()}\u0000${body.trim()}\u0000${length.wireName}\u0000$cleanPrompt\u0000$cleanLang")
+    }
+
+    fun isSimplifiedChineseTarget(targetLanguage: String): Boolean {
+        val normalized = targetLanguage.trim().lowercase()
+        if (normalized.isEmpty()) return true
+        return normalized.contains("simplified chinese") ||
+            normalized.contains("简体") ||
+            normalized == "zh-cn" ||
+            normalized == "zh-hans" ||
+            normalized == "zh"
+    }
+
     fun translationKey(promptHash: String, text: String): String =
         sha256Hex("$promptHash\u0000${text.trim()}")
 
@@ -485,6 +510,18 @@ interface AiTransport {
         onEvent: (String) -> Unit,
     ): HttpResult = throw AiException("Streaming is not supported by this transport")
 
+    /**
+     * Same as [postJsonStream], additionally allowing callers to register a cancel hook
+     * that aborts a blocked read (e.g. via `HttpURLConnection.disconnect()`).
+     */
+    fun postJsonStream(
+        url: String,
+        headers: Map<String, String>,
+        jsonBody: String,
+        onEvent: (String) -> Unit,
+        onCancelRegister: ((() -> Unit) -> Unit)?,
+    ): HttpResult = postJsonStream(url, headers, jsonBody, onEvent)
+
     data class HttpResult(
         val code: Int,
         val body: String,
@@ -541,6 +578,14 @@ class HttpAiTransport(
         headers: Map<String, String>,
         jsonBody: String,
         onEvent: (String) -> Unit,
+    ): AiTransport.HttpResult = postJsonStream(url, headers, jsonBody, onEvent, onCancelRegister = null)
+
+    override fun postJsonStream(
+        url: String,
+        headers: Map<String, String>,
+        jsonBody: String,
+        onEvent: (String) -> Unit,
+        onCancelRegister: ((() -> Unit) -> Unit)?,
     ): AiTransport.HttpResult {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
@@ -554,6 +599,7 @@ class HttpAiTransport(
                 setRequestProperty(k, v)
             }
         }
+        onCancelRegister?.invoke { connection.disconnect() }
         return try {
             connection.outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
                 writer.write(jsonBody)
@@ -675,9 +721,7 @@ open class AiClient(
         }
 
         if (result.code !in 200..299) {
-            val apiMsg = parsed?.optJSONObject("error")?.optString("message")?.trim().orEmpty()
-            val detail = apiMsg.ifEmpty { result.body.trim().take(400) }.ifEmpty { "HTTP ${result.code}" }
-            throw AiException("${provider.displayName} returned HTTP ${result.code}: ${redactKey(detail, key)}")
+            throwForHttpError(provider, result.code, result.body, key, parsed)
         }
         if (parsed == null) {
             throw AiException("Invalid ${provider.displayName} response")
@@ -730,42 +774,54 @@ open class AiClient(
         val content = StringBuilder()
         var answeredModel = resolvedModel
         var finishReason = ""
-        val activeJob = coroutineContext[kotlinx.coroutines.Job]
+        val activeJob = coroutineContext[Job]
+        var cancelHandle: kotlinx.coroutines.DisposableHandle? = null
 
         val result = try {
-            transport.postJsonStream(endpoint, headers, payload.toString()) { event ->
-                if (activeJob != null && !activeJob.isActive) {
-                    throw kotlinx.coroutines.CancellationException("AI stream cancelled")
-                }
-                val parsed = parseSseChunk(event) ?: return@postJsonStream
-                if (parsed.model.isNotEmpty()) answeredModel = parsed.model
-                if (parsed.finishReason.isNotEmpty()) finishReason = parsed.finishReason
-                if (parsed.delta.isNotEmpty()) {
-                    content.append(parsed.delta)
-                    onDelta(parsed.delta)
-                }
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+            transport.postJsonStream(
+                url = endpoint,
+                headers = headers,
+                jsonBody = payload.toString(),
+                onEvent = { event ->
+                    if (activeJob != null && !activeJob.isActive) {
+                        throw CancellationException("AI stream cancelled")
+                    }
+                    val parsed = parseSseChunk(event) ?: return@postJsonStream
+                    if (parsed.model.isNotEmpty()) answeredModel = parsed.model
+                    if (parsed.finishReason.isNotEmpty()) finishReason = parsed.finishReason
+                    if (parsed.delta.isNotEmpty()) {
+                        content.append(parsed.delta)
+                        onDelta(parsed.delta)
+                    }
+                },
+                onCancelRegister = { abort ->
+                    cancelHandle = activeJob?.invokeOnCompletion { cause ->
+                        if (cause != null) abort()
+                    }
+                },
+            )
+        } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
+            if (activeJob != null && !activeJob.isActive) {
+                throw CancellationException("AI stream cancelled")
+            }
             throw AiException("${provider.displayName} request failed: ${redactKey(e.message.orEmpty(), key)}")
         } catch (e: Exception) {
+            if (activeJob != null && !activeJob.isActive) {
+                throw CancellationException("AI stream cancelled")
+            }
             throw AiException("${provider.displayName} request failed: ${redactKey(e.message.orEmpty(), key)}")
+        } finally {
+            cancelHandle?.dispose()
         }
 
         if (activeJob != null && !activeJob.isActive) {
-            throw kotlinx.coroutines.CancellationException("AI stream cancelled")
+            throw CancellationException("AI stream cancelled")
         }
 
         if (result.code !in 200..299) {
-            val parsed = try {
-                JSONObject(result.body)
-            } catch (_: Exception) {
-                null
-            }
-            val apiMsg = parsed?.optJSONObject("error")?.optString("message")?.trim().orEmpty()
-            val detail = apiMsg.ifEmpty { result.body.trim().take(400) }.ifEmpty { "HTTP ${result.code}" }
-            throw AiException("${provider.displayName} returned HTTP ${result.code}: ${redactKey(detail, key)}")
+            throwForHttpError(provider, result.code, result.body, key)
         }
 
         AiChatResponse(
@@ -847,7 +903,14 @@ open class AiClient(
         force: Boolean = false,
         onDelta: ((String) -> Unit)? = null,
     ): AiSummaryOutcome {
-        val hash = AiReadingDefaults.summaryContentHash(title, body)
+        val targetLang = settings.targetLanguage.trim().ifEmpty { AiReadingDefaults.DEFAULT_TRANSLATION_LANGUAGE }
+        val hash = AiReadingDefaults.summaryCacheHash(
+            title = title,
+            body = body,
+            length = settings.summaryLength,
+            customPrompt = settings.summaryPrompt,
+            targetLanguage = targetLang,
+        )
         if (!force && cache != null) {
             val existing = cache.getSummary(sourceKind, sourceId)
             if (existing != null && existing.contentHash == hash && existing.summary.isNotBlank()) {
@@ -888,7 +951,6 @@ open class AiClient(
         if (excerpted) {
             evidence = "The evidence comes from excerpts across the article. Do not imply that omitted sections were reviewed.\n$evidence"
         }
-        val targetLang = settings.targetLanguage.trim().ifEmpty { AiReadingDefaults.DEFAULT_TRANSLATION_LANGUAGE }
         var userMessage = "请用 $targetLang 总结下面的文章，保留关键数字、对比基准、单位与限定条件。\n\n标题：$trimmedTitle\n\n$evidence"
         if (excerpted) {
             userMessage += "\n\n注意：以上材料只是全文摘录，未覆盖全文；请勿暗示已阅读省略部分，并在摘要末尾标注「${AiReadingDefaults.SUMMARY_EXCERPT_NOTICE}」。"
@@ -952,8 +1014,9 @@ open class AiClient(
         val prompt = AiReadingDefaults.resolveTranslationPrompt(settings.translationPrompt, settings.targetLanguage)
         val promptHash = AiReadingDefaults.translationPromptHash(settings.translationPrompt, settings.targetLanguage)
         val out = texts.toMutableList()
+        val skipSimplified = AiReadingDefaults.isSimplifiedChineseTarget(settings.targetLanguage)
         val skipped = BooleanArray(texts.size) { i ->
-            texts[i].isNotBlank() && AiReadingDefaults.isSimplifiedChineseText(texts[i])
+            skipSimplified && texts[i].isNotBlank() && AiReadingDefaults.isSimplifiedChineseText(texts[i])
         }
 
         val missingIndices = ArrayList<Int>()
@@ -1076,6 +1139,23 @@ open class AiClient(
             val delta = first.optJSONObject("delta")?.optString("content").orEmpty()
             val finishReason = first.optString("finish_reason", "")
             return SseChunk(delta = delta, model = model, finishReason = finishReason)
+        }
+
+        internal fun throwForHttpError(
+            provider: AiProviderId,
+            code: Int,
+            body: String,
+            key: String,
+            parsedBody: JSONObject? = null,
+        ): Nothing {
+            val parsed = parsedBody ?: try {
+                JSONObject(body)
+            } catch (_: Exception) {
+                null
+            }
+            val apiMsg = parsed?.optJSONObject("error")?.optString("message")?.trim().orEmpty()
+            val detail = apiMsg.ifEmpty { body.trim().take(400) }.ifEmpty { "HTTP $code" }
+            throw AiException("${provider.displayName} returned HTTP $code: ${redactKey(detail, key)}")
         }
 
         internal fun redactKey(message: String, key: String): String {

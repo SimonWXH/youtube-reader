@@ -598,4 +598,110 @@ class AiClientTest {
         assertEquals(listOf("Short ", "summary"), streamed)
         assertEquals("Short summary", outcome.record.summary)
     }
+
+    @Test
+    fun chatStreamRedactsApiKeyOnHttpError() = runBlocking {
+        val secret = "sk-stream-secret-9999"
+        val transport = object : AiTransport {
+            override fun postJson(url: String, headers: Map<String, String>, jsonBody: String): AiTransport.HttpResult =
+                throw AssertionError("unexpected")
+
+            override fun postJsonStream(
+                url: String,
+                headers: Map<String, String>,
+                jsonBody: String,
+                onEvent: (String) -> Unit,
+            ): AiTransport.HttpResult = AiTransport.HttpResult(
+                401,
+                """{"error":{"message":"bad key $secret"}}""",
+            )
+        }
+        var msg = ""
+        try {
+            AiClient(transport = transport).chatStream(
+                settings = AiSettings(provider = AiProviderId.OPENAI, openAiApiKey = secret),
+                messages = listOf(AiMessage("user", "hi")),
+                onDelta = {},
+            )
+        } catch (e: AiException) {
+            msg = e.message.orEmpty()
+        }
+        assertTrue(msg.contains("HTTP 401"))
+        assertTrue(msg.contains("[REDACTED]"))
+        assertFalse(msg.contains(secret))
+    }
+
+    @Test
+    fun translateTextsDoesNotSkipSimplifiedChineseForNonChineseTarget() = runBlocking {
+        var calls = 0
+        val transport = object : AiTransport {
+            override fun postJson(url: String, headers: Map<String, String>, jsonBody: String): AiTransport.HttpResult {
+                calls++
+                val reply = JSONObject().put(
+                    "choices",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "message",
+                            JSONObject().put("role", "assistant").put("content", """["Hello world"]"""),
+                        ),
+                    ),
+                )
+                return AiTransport.HttpResult(200, reply.toString())
+            }
+        }
+        val settings = AiSettings(
+            provider = AiProviderId.OPENAI,
+            openAiApiKey = "sk-openai-test",
+            targetLanguage = "English",
+        )
+        val out = AiClient(transport = transport).translateTexts(
+            settings = settings,
+            cache = null,
+            texts = listOf("这是一个测试段落。"),
+        )
+        assertEquals(1, calls)
+        assertEquals(listOf("Hello world"), out)
+    }
+
+    @Test
+    fun summarizeArticleCacheKeyReflectsSummarySettings() = runBlocking {
+        var calls = 0
+        val transport = object : AiTransport {
+            override fun postJson(url: String, headers: Map<String, String>, jsonBody: String): AiTransport.HttpResult {
+                calls++
+                val reply = JSONObject().put(
+                    "choices",
+                    JSONArray().put(
+                        JSONObject().put(
+                            "message",
+                            JSONObject().put("role", "assistant").put("content", "summary #$calls"),
+                        ),
+                    ),
+                )
+                return AiTransport.HttpResult(200, reply.toString())
+            }
+        }
+        val cache = AiCacheStore(File(tempFolder.root, "ai_cache_settings.json"))
+        val client = AiClient(transport = transport)
+        val base = AiSettings(provider = AiProviderId.OPENAI, openAiApiKey = "sk-openai-test")
+
+        val first = client.summarizeArticle(base, cache, "rss", "art:settings", "Title", "Body text.")
+        assertEquals(1, calls)
+        assertFalse(first.fromCache)
+
+        val cached = client.summarizeArticle(base, cache, "rss", "art:settings", "Title", "Body text.")
+        assertEquals(1, calls)
+        assertTrue(cached.fromCache)
+
+        val changedLength = client.summarizeArticle(
+            base.copy(summaryLength = AiSummaryLength.SHORT),
+            cache,
+            "rss",
+            "art:settings",
+            "Title",
+            "Body text.",
+        )
+        assertEquals(2, calls)
+        assertFalse(changedLength.fromCache)
+    }
 }

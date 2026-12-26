@@ -88,12 +88,8 @@ class ReadLaterRepository internal constructor(
 
     companion object {
         /** Builds a concise two-line excerpt from extracted plain text. */
-        fun buildExcerpt(plainText: String, maxChars: Int = ReadLaterItem.DEFAULT_EXCERPT_MAX_CHARS): String {
-            val collapsed = plainText.replace(Regex("\\s+"), " ").trim()
-            if (collapsed.isEmpty() || maxChars <= 0) return ""
-            if (collapsed.length <= maxChars) return collapsed
-            return collapsed.take(maxChars).trimEnd() + "…"
-        }
+        fun buildExcerpt(plainText: String, maxChars: Int = ReadLaterItem.DEFAULT_EXCERPT_MAX_CHARS): String =
+            ReadLaterItem.formatExcerpt(plainText, maxChars)
 
         /** Adapts a Read Later item + optional extraction into [ArticleItem] for the shared reader UI. */
         fun toArticleItem(
