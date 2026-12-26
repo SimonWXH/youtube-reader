@@ -1425,6 +1425,23 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 				w.settingsWindow.revealAPIKey = !w.settingsWindow.revealAPIKey
 				w.refreshSettingsWindow()
 			})
+			clearLabel := "Clear"
+			clearedMsg := "API key cleared."
+			if localeIsChinese(c.Locale()) {
+				clearLabel = "清除"
+				clearedMsg = "已清除 API 密钥。"
+			}
+			w.holdConfirmButton(c, t, "settings-clear-key", clearLabel, apiKey != "", func() {
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.APIKey == "" {
+						return false
+					}
+					s.APIKey = ""
+					return true
+				})
+				w.toast(c, clearedMsg, false)
+				w.refreshSettingsWindow()
+			})
 		})
 		if invalidKey {
 			w.settingsHelper(c, t, words.invalidAPIKey, true)
