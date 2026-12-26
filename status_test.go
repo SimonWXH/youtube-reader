@@ -971,3 +971,76 @@ func panelHeight(t *testing.T, m status) float32 {
 	tt := ui.NewTester(statusPanelView(m, statusActions{}, -1), int(statusPopoverWidth), int(statusPopoverMaxHeight)+200)
 	return float32(panelBounds(t, tt).Dy())
 }
+
+func TestStatusPanelHonorsLocalAppearanceAndReduceMotion(t *testing.T) {
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.Local)
+	settings := core.Settings{
+		APIKey:       "key",
+		ThemeMode:    "dark",
+		PaletteID:    "ocean",
+		SchemeStyle:  "vibrant",
+		ReduceMotion: true,
+	}
+	m := deriveStatus(statusInput{
+		Now:        now,
+		Online:     true,
+		Refreshing: true,
+		Channels:   3,
+		Settings:   settings,
+	})
+	if m.ThemeMode != "dark" || m.PaletteID != "ocean" || m.SchemeStyle != "vibrant" || !m.ReduceMotion {
+		t.Fatalf("deriveStatus dropped appearance/motion settings: %+v", m)
+	}
+	wantTokens := mui.NewTokensForPalette(ui.LightTheme(), true, "ocean", "vibrant")
+
+	tt := ui.NewTesterWith(statusPanelView(m, statusActions{}, statusPopoverWidth/2),
+		int(statusPopoverWidth), 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: false}})
+	tt.SetDark(false)
+	tt.Frame()
+	tt.Advance(mui.MotionInteraction + 20*time.Millisecond)
+	tt.Frame()
+	img0 := tt.Image()
+	if got := img0.At(int(statusPopoverWidth/2), 20); !sameRGBA(got, wantTokens.Surface) {
+		t.Fatalf("status panel surface pixel = %v, want ocean dark surface %v", got, wantTokens.Surface)
+	}
+	// Outer corner above the panel stays transparent (Themed must not paint an opaque box).
+	_, _, _, a := img0.At(2, 2).RGBA()
+	if a != 0 {
+		t.Fatalf("status popover outer corner alpha = %d, want 0 (transparent)", a)
+	}
+	// With local ReduceMotion enabled, the refreshing glyph stays still across time.
+	tt.Advance(250 * time.Millisecond)
+	tt.Frame()
+	img1 := tt.Image()
+	for y := 18; y < 56; y++ {
+		for x := 8; x < 44; x++ {
+			if img0.At(x, y) != img1.At(x, y) {
+				t.Fatalf("refreshing glyph moved under local ReduceMotion at (%d,%d)", x, y)
+			}
+		}
+	}
+
+	// With local ReduceMotion disabled, the refreshing glyph rotates.
+	mAnim := m
+	mAnim.ReduceMotion = false
+	ttAnim := ui.NewTesterWith(statusPanelView(mAnim, statusActions{}, statusPopoverWidth/2),
+		int(statusPopoverWidth), 220, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: false}})
+	ttAnim.SetDark(false)
+	ttAnim.Frame()
+	a0 := ttAnim.Image()
+	ttAnim.Advance(250 * time.Millisecond)
+	ttAnim.Frame()
+	a1 := ttAnim.Image()
+	moved := false
+	for y := 18; y < 56 && !moved; y++ {
+		for x := 8; x < 44; x++ {
+			if a0.At(x, y) != a1.At(x, y) {
+				moved = true
+				break
+			}
+		}
+	}
+	if !moved {
+		t.Fatal("refreshing glyph did not rotate when ReduceMotion is false")
+	}
+}

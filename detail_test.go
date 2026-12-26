@@ -745,3 +745,85 @@ func TestDetailPanelFitsResizedWindow(t *testing.T) {
 		t.Fatalf("resized panel y=%v h=%v; want %v pt top/bottom margins", panel.Bounds.Y, panel.Bounds.H, detailEdgeMargin)
 	}
 }
+
+func TestDetailLocalAppearanceAndReduceMotion(t *testing.T) {
+	video := core.Video{ID: "v-local", Title: "Local Motion Video"}
+	a := detailTestApp(t, []core.Video{video}, "")
+	defer a.Close()
+	a.Settings.ThemeMode = "dark"
+	a.Settings.PaletteID = "ocean"
+	a.Settings.SchemeStyle = "vibrant"
+	a.Settings.ReduceMotion = true
+
+	w := &Window{app: a, selectedIndex: new(int)}
+	// System preferences leave dark and reduce motion OFF; local settings override both.
+	tt := ui.NewTesterWith(w.view, 1280, 840, ui.TesterOptions{
+		Preferences: ui.Preferences{ReduceMotion: false},
+	})
+	tt.Frame()
+
+	prevFavID, prevFavAt := detailFavBounceID, detailFavBounceAt
+	t.Cleanup(func() {
+		detailFavBounceID, detailFavBounceAt = prevFavID, prevFavAt
+	})
+
+	a.SelectedVideoID = video.ID
+	tt.Frame()
+
+	restX := float32(1280) - detailEdgeMargin - defaultDetailsWidth
+	if w.detail.progress != 1 || w.detail.animating {
+		t.Fatalf("local ReduceMotion progress=%v animating=%v; want immediate settled frame", w.detail.progress, w.detail.animating)
+	}
+	panel, ok := tt.AccessByRole(ui.RoleDialog, "Video details")
+	if !ok || panel.Bounds.X != restX {
+		t.Fatalf("local ReduceMotion panel=%+v ok=%v; want rest x %v", panel, ok, restX)
+	}
+
+	wantTokens := mui.NewTokensForPalette(ui.LightTheme(), true, "ocean", "vibrant")
+	tt.Advance(mui.MotionInteraction + 20*time.Millisecond)
+	tt.Frame()
+	img := tt.Image()
+	if got := img.At(int(panel.Bounds.X+panel.Bounds.W/2), int(panel.Bounds.Y+18)); !sameRGBA(got, wantTokens.Surface) {
+		t.Fatalf("detail header pixel = %v, want ocean dark surface %v", got, wantTokens.Surface)
+	}
+	if got := img.At(int(defaultSidebarWidth)+100, 400); !sameRGBA(got, wantTokens.App) {
+		t.Fatalf("content background pixel = %v, want ocean dark app %v", got, wantTokens.App)
+	}
+
+	// Favorite bounce scale is skipped under local ReduceMotion.
+	detailFavBounceID, detailFavBounceAt = "", time.Time{}
+	tt.Frame()
+	restImg := tt.Image()
+	detailFavBounceID, detailFavBounceAt = video.ID, time.Now()
+	tt.Frame()
+	bouncedReducedImg := tt.Image()
+	favBtn := accessNamed(tt, "Favorite")
+	if favBtn == nil {
+		t.Fatal("missing Favorite button")
+	}
+	for y := int(favBtn.Bounds.Y) - 4; y < int(favBtn.Bounds.Y+favBtn.Bounds.H)+4; y++ {
+		for x := int(favBtn.Bounds.X) - 6; x < int(favBtn.Bounds.X+favBtn.Bounds.W)+6; x++ {
+			if restImg.At(x, y) != bouncedReducedImg.At(x, y) {
+				t.Fatalf("Favorite button changed pixels under local ReduceMotion at (%d,%d)", x, y)
+			}
+		}
+	}
+
+	// Turning local ReduceMotion off allows the favorite bounce scale to draw.
+	a.Settings.ReduceMotion = false
+	detailFavBounceID, detailFavBounceAt = video.ID, time.Now()
+	tt.Frame()
+	bouncedImg := tt.Image()
+	changed := false
+	for y := int(favBtn.Bounds.Y) - 4; y < int(favBtn.Bounds.Y+favBtn.Bounds.H)+4 && !changed; y++ {
+		for x := int(favBtn.Bounds.X) - 6; x < int(favBtn.Bounds.X+favBtn.Bounds.W)+6; x++ {
+			if restImg.At(x, y) != bouncedImg.At(x, y) {
+				changed = true
+				break
+			}
+		}
+	}
+	if !changed {
+		t.Fatal("Favorite button did not scale when local ReduceMotion is false")
+	}
+}
