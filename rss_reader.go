@@ -828,6 +828,7 @@ func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActi
 // full-text fetch that doubles as the refresh.
 func (w *Window) rssHeaderActions(c *ui.Context, t mui.Tokens, art core.RSSArticle, blocks []core.ArticleBlock) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
+	w.readingAaToggle(c, t, "rss")
 	ui.Row(c).Key("rss-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
 		Padding(rssHeaderActionPadY, rssHeaderActionPadX).
 		Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Radius(mui.RadiusNotice).
@@ -1195,10 +1196,14 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 		TrackScroll(&st.scroll).
 		Padding(mui.Space(5), gutter, mui.Space(8)+mui.ScrollBottomInset, gutter).
 		Role(ui.RoleGroup).Label("Article body")
+	if w.app != nil && strings.TrimSpace(w.app.settingsSnapshot().ReadingTheme) != "" {
+		body.Background(w.currentReadingTheme().Bg)
+	}
 
 	bounds := make([]ui.Rect, len(blocks))
 	body.Children(func() {
 		ui.Column(c.Key("rss-reader-content:" + art.ID)).FillWidth().Gap(scale.BlockGap).Children(func() {
+			w.readingAaPopover(c, t, "rss")
 			if degraded {
 				// The line above the body follows the fetch: a quiet placeholder
 				// while the text is on its way, a compact failure state when it
@@ -1219,6 +1224,8 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 			if len(blocks) > 0 {
 				if showSummary {
 					w.aiSummaryCard(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
+				} else if w.aiConfigured() {
+					w.aiSummaryTriggerPill(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
 				}
 				w.aiTranslateErrorNotice(c, t, aiSourceRSS, art.ID)
 			}

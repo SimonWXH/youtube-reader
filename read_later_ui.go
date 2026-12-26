@@ -747,6 +747,7 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 		// Quiet pill matching the RSS reader header: star, translation toggle
 		// (while the assistant is configured), open in browser, refetch,
 		// highlights (when present), and delete.
+		w.readingAaToggle(c, t, "rl")
 		ui.Row(c).Key("read-later-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
 			Padding(rssHeaderActionPadY, rssHeaderActionPadX).
 			Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Radius(mui.RadiusNotice).
@@ -939,6 +940,7 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 					Role(ui.RoleGroup).Label("Article body")
 				scroll.Children(func() {
 					ui.Column(c.Key("read-later-content:" + item.ID)).FillWidth().Gap(scale.BlockGap).Children(func() {
+						w.readingAaPopover(c, t, "rl")
 						host := readLaterHost(item.URL)
 						if host != "" {
 							mui.Metadata.Apply(ui.Text(c, strings.ToUpper(host))).TextColor(t.Muted).SingleLine()
