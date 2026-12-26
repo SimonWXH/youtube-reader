@@ -326,3 +326,23 @@ func TestReadLaterRefreshReloadsListAndRetriesPendingBodies(t *testing.T) {
 		t.Fatal("Read Later refresh control did not return to idle")
 	}
 }
+
+func TestRSSRefreshFailedCountCopyPluralization(t *testing.T) {
+	cases := []struct {
+		locale string
+		failed int
+		want   string
+	}{
+		{"en", 0, "0 feeds failed to refresh"},
+		{"en", 1, "1 feed failed to refresh"},
+		{"en", 2, "2 feeds failed to refresh"},
+		{"zh-Hans", 0, "0 个订阅源刷新失败"},
+		{"zh-Hans", 1, "1 个订阅源刷新失败"},
+		{"zh-Hans", 2, "2 个订阅源刷新失败"},
+	}
+	for _, tc := range cases {
+		if got := rssRefreshFailedCountCopy(tc.locale, tc.failed); got != tc.want {
+			t.Errorf("rssRefreshFailedCountCopy(%q, %d) = %q, want %q", tc.locale, tc.failed, got, tc.want)
+		}
+	}
+}

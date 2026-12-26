@@ -167,22 +167,12 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 			// Leading 2.5 pt accent bar beside the active slot
 			p.Fill(ui.Rect{X: r.X - (railWidth-railButton)/2, Y: pillY + 7, W: 2.5, H: railButton - 14}, t.Accent, 1.5)
 		})
+		type pendingRailTip struct {
+			slot  ui.Element
+			title string
+		}
+		var pendingTips []pendingRailTip
 		tabs.Children(func() {
-			th := c.Theme()
-			if th == nil {
-				th = ui.LightTheme()
-			}
-			tipFill, tipText := th.Inverse, th.InverseText
-			if tipFill == ui.Transparent {
-				tipFill = th.Text
-			}
-			if tipText == ui.Transparent {
-				tipText = th.Background
-			}
-			tipFontSize := th.FontSize
-			if tipFontSize <= 0 {
-				tipFontSize = 13
-			}
 			for i, id := range order {
 				i := i
 				id := id
@@ -195,27 +185,7 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 					Cursor(ui.CursorPointer).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 					Role(ui.RoleTab).AccessSelected(selected)
 				if w.trackRailTooltipWarmup(c, anim, id, slot.Hovered(), slot.Focused()) {
-					// Warmup has already elapsed (or the rail is warm / focused),
-					// so TooltipBase opens immediately instead of delaying twice.
-					origTheme := c.Theme()
-					tipTheme := *th
-					tipTheme.TooltipDelay = -1
-					c.SetTheme(&tipTheme)
-					ui.TooltipBase(c, slot, func(tip ui.Element) {
-						tip.MaxWidth(th.Space(80)).
-							Padding(th.Space(1.25), th.Space(2)).
-							Radius(th.Space(1.25)).
-							Background(tipFill).
-							TextColor(tipText).
-							FontSize(tipFontSize-1).
-							Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)).
-							AttachTo(slot, ui.AnchorRight, ui.AnchorLeft).
-							Margin(0, 0, 0, th.Space(1.5)).
-							Children(func() { ui.Text(c, meta.Title) })
-					})
-					if origTheme != nil {
-						c.SetTheme(origTheme)
-					}
+					pendingTips = append(pendingTips, pendingRailTip{slot: slot, title: meta.Title})
 				}
 
 				slot.Drag(workspaceDockDrag{ID: id, Index: i})
@@ -267,6 +237,49 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 				ui.Column(c).Height(mui.Space(1.25)).Shrink(0)
 			}
 		})
+		if len(pendingTips) > 0 {
+			// Warmup has already elapsed (or the rail is warm / focused), so
+			// TooltipBase opens immediately instead of delaying twice. Scoped
+			// ui.Themed avoids c.SetTheme, which cannot override c.Theme inside
+			// shell's ui.Themed wrapper and mutates the window root theme.
+			th := c.Theme()
+			if th == nil {
+				th = ui.LightTheme()
+			}
+			tipFill, tipText := th.Inverse, th.InverseText
+			if tipFill == ui.Transparent {
+				tipFill = th.Text
+			}
+			if tipText == ui.Transparent {
+				tipText = th.Background
+			}
+			tipFontSize := th.FontSize
+			if tipFontSize <= 0 {
+				tipFontSize = 13
+			}
+			tipTheme := *th
+			tipTheme.TooltipDelay = -1
+			ui.Themed(c, &tipTheme).Key("rail-tip-scope").
+				Absolute().Size(0, 0).Background(ui.Transparent).IgnoreInput(true).
+				Children(func() {
+					for _, pt := range pendingTips {
+						slot := pt.slot
+						title := pt.title
+						ui.TooltipBase(c, slot, func(tip ui.Element) {
+							tip.MaxWidth(th.Space(80)).
+								Padding(th.Space(1.25), th.Space(2)).
+								Radius(th.Space(1.25)).
+								Background(tipFill).
+								TextColor(tipText).
+								FontSize(tipFontSize-1).
+								Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)).
+								AttachTo(slot, ui.AnchorRight, ui.AnchorLeft).
+								Margin(0, 0, 0, th.Space(1.5)).
+								Children(func() { ui.Text(c, title) })
+						})
+					}
+				})
+		}
 
 		ui.Spacer(c)
 

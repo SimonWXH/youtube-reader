@@ -808,6 +808,48 @@ func TestWorkspaceDockTooltipWarmup(t *testing.T) {
 	}
 }
 
+// TestWorkspaceDockTooltipInsideOverriddenTheme checks that hovering a rail
+// slot when shell wraps the window in ui.Themed for an overridden appearance
+// opens the tooltip right after the 600 ms warmup and leaves the outer context
+// theme untouched.
+func TestWorkspaceDockTooltipInsideOverriddenTheme(t *testing.T) {
+	a, w := setupWorkspaceTestApp(t)
+	a.Settings.ThemeMode = "dark"
+	a.Settings.PaletteID = "ocean"
+	a.Settings.SchemeStyle = "vibrant"
+
+	var baseTheme, afterTheme *ui.Theme
+	view := func(c *ui.Context) {
+		baseTheme = c.Theme()
+		w.shell(c)
+		afterTheme = c.Theme()
+	}
+	tt := ui.NewTester(view, 1280, 808)
+	tt.SetDark(false)
+	tt.SetLocale("en")
+	tt.Move(1, 1)
+	tt.Advance(time.Second)
+	tt.Frame()
+
+	videosTitle := dockTitles[WorkspaceVideos][0]
+	videos, ok := tt.Find(videosTitle)
+	if !ok {
+		t.Fatalf("slot %q not found", videosTitle)
+	}
+	tt.Move(videos.X+videos.W/2, videos.Y+videos.H/2)
+	tt.Advance(650 * time.Millisecond)
+	tt.Frame()
+
+	tip, ok := tt.AccessByRole(ui.RoleTooltip, "")
+	if !ok || tip.Name != videosTitle {
+		t.Fatalf("overridden theme tooltip after 650ms = %+v (ok=%v), want %q", tip, ok, videosTitle)
+	}
+	if afterTheme != baseTheme {
+		t.Fatalf("outer theme leaked after shell render during tooltip hover: got %p (dark=%v), want %p (dark=%v)",
+			afterTheme, afterTheme.Dark, baseTheme, baseTheme.Dark)
+	}
+}
+
 // TestRailReduceMotionAndFollowTheme checks that local ReduceMotion snaps the
 // active rail indicator on the very first render pass and RailFollowTheme
 // applies the selected palette to the rail's leading accent bar.
