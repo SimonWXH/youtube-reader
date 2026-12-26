@@ -42,12 +42,35 @@ data class AiColors(
 )
 
 @Immutable
+data class WorkspaceBrandColors(
+    val videos: Color,
+    val rss: Color,
+    val readLater: Color,
+    val weRead: Color,
+)
+
+@Immutable
 data class ExtendedColors(
     val quietArt: QuietArtColors,
     val ai: AiColors,
+    val workspace: WorkspaceBrandColors,
     val warning: Color,
     val feedPalette: List<Color>,
     val feedInk: Color,
+)
+
+val LightWorkspaceBrandColors = WorkspaceBrandColors(
+    videos = Color(0xFFFF0033),
+    rss = Color(0xFF2BB24C),
+    readLater = Color(0xFFF46B26),
+    weRead = Color(0xFF35A8FF),
+)
+
+val DarkWorkspaceBrandColors = WorkspaceBrandColors(
+    videos = Color(0xFFFF5B74),
+    rss = Color(0xFF3AC75D),
+    readLater = Color(0xFFFF8B52),
+    weRead = Color(0xFF6CC3FF),
 )
 
 val LightAiColors = AiColors(
@@ -105,6 +128,7 @@ val LocalExtendedColors = staticCompositionLocalOf {
     ExtendedColors(
         quietArt = LightQuietArtColors,
         ai = LightAiColors,
+        workspace = LightWorkspaceBrandColors,
         warning = Color(0xFF8A6224),
         feedPalette = FeedGeometricPalette,
         feedInk = FeedGeometricInk,
@@ -159,6 +183,7 @@ fun YouTubeReaderTheme(
     val extended = ExtendedColors(
         quietArt = if (darkTheme) DarkQuietArtColors else LightQuietArtColors,
         ai = if (darkTheme) DarkAiColors else LightAiColors,
+        workspace = if (darkTheme) DarkWorkspaceBrandColors else LightWorkspaceBrandColors,
         warning = if (darkTheme) Color(0xFFD4AB6A) else Color(0xFF8A6224),
         feedPalette = FeedGeometricPalette,
         feedInk = FeedGeometricInk,
