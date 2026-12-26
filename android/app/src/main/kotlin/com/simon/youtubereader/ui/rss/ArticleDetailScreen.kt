@@ -1126,8 +1126,8 @@ fun ArticleDetailScreen(
                     scope.launch { scrollState.animateScrollTo(targetY) }
                 },
                 onJumpToBlock = { block, hlId -> jumpToBlock(block, hlId) },
-                leftLabel = stringResource(R.string.tick_rail_outline),
-                rightLabel = stringResource(R.string.tick_rail_progress),
+                leftLabel = stringResource(R.string.tick_rail_progress),
+                rightLabel = stringResource(R.string.tick_rail_outline),
                 modifier = Modifier
                     .padding(top = innerPadding.calculateTopPadding())
                     .zIndex(1f),
