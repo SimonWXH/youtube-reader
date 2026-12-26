@@ -495,7 +495,7 @@ fun AppRoot(
             rssRefreshing = rssRefreshing,
             rssFeedErrors = cachedRss.feedErrors,
         )
-        if (status != Status.Ready || current == null) return base
+        if ((status != Status.Ready && status != Status.Offline) || current == null) return base
         val mergedVideos = (current.videos + streamVideos)
             .distinctBy { it.id }
             .sortedByDescending { it.publishedAt }
@@ -527,7 +527,7 @@ fun AppRoot(
             Destination.Rss -> cachedRss.articles.size to articles.size
             else -> 0 to 0
         }
-        return if (total > 0 && matching == 0) state.copy(status = Status.FilteredEmpty) else state
+        return if (status == Status.Ready && total > 0 && matching == 0) state.copy(status = Status.FilteredEmpty) else state
     }
 
     suspend fun reportRead(result: Result<Unit>, confirm: Boolean) {

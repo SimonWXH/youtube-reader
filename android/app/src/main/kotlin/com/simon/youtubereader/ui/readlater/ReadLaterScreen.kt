@@ -46,7 +46,6 @@ import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -96,7 +95,9 @@ import com.simon.youtubereader.data.ReadLaterHighlight
 import com.simon.youtubereader.data.ReadLaterIdentity
 import com.simon.youtubereader.data.ReadLaterItem
 import com.simon.youtubereader.data.ReadLaterSource
+import com.simon.youtubereader.ui.LoadingSkeleton
 import com.simon.youtubereader.ui.LocalExtendedColors
+import com.simon.youtubereader.ui.OfflineBanner
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
 import com.simon.youtubereader.ui.WorkspaceUiState
@@ -404,13 +405,9 @@ fun ReadLaterScreen(
                 .padding(horizontal = 16.dp, vertical = 6.dp),
         )
 
-        when (state.status) {
-            Status.Loading -> StatePane(
-                icon = { CircularProgressIndicator() },
-                title = stringResource(R.string.loading_articles),
-                body = "",
-            )
-            Status.Offline -> StatePane(
+        when {
+            state.status == Status.Loading -> LoadingSkeleton()
+            state.status == Status.Offline && items.isEmpty() -> StatePane(
                 icon = { Icon(Icons.Filled.BookmarkBorder, null, Modifier.size(32.dp)) },
                 title = stringResource(R.string.offline_title),
                 body = stringResource(
@@ -419,7 +416,7 @@ fun ReadLaterScreen(
                 primaryLabel = stringResource(R.string.action_choose_folder),
                 onPrimary = onChooseFolder,
             )
-            Status.Error -> StatePane(
+            state.status == Status.Error -> StatePane(
                 icon = { Icon(Icons.Filled.BookmarkBorder, null, Modifier.size(32.dp)) },
                 title = stringResource(R.string.error_sync_title),
                 body = stringResource(R.string.error_sync_body),
@@ -427,14 +424,22 @@ fun ReadLaterScreen(
                 primaryLabel = stringResource(R.string.action_retry),
                 onPrimary = onRefresh,
             )
-            Status.EmptySetup -> StatePane(
+            state.status == Status.EmptySetup -> StatePane(
                 icon = { Icon(Icons.Filled.BookmarkBorder, null, Modifier.size(32.dp)) },
                 title = stringResource(R.string.empty_setup_title),
                 body = stringResource(R.string.empty_setup_body_read_later),
                 primaryLabel = stringResource(R.string.action_choose_folder),
                 onPrimary = onChooseFolder,
             )
-            Status.Ready, Status.FilteredEmpty -> PullToRefreshBox(
+            else -> {
+                if (state.status == Status.Offline) {
+                    OfflineBanner(
+                        message = stringResource(R.string.offline_banner_message),
+                        retryLabel = stringResource(R.string.offline_banner_retry),
+                        onRetry = onRefresh,
+                    )
+                }
+                PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize(),
@@ -598,6 +603,7 @@ fun ReadLaterScreen(
                         )
                     }
                 }
+            }
             }
         }
     }
