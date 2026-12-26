@@ -242,11 +242,6 @@ data class ReadLaterExtraction(
     val author: String = "",
     val datePublished: String = "",
     val leadImageUrl: String = "",
-    /**
-     * Optional two-line preview text. Note: Go `core.ReadLaterItem` does not yet have
-     * an `Excerpt` field, so macOS rewrites of `youtube-reader-sync.json` will drop it;
-     * until Go adds the field, treat synced `excerpt` values as Android-only hints.
-     */
     val excerpt: String = "",
     val wordCount: Int = 0,
     val fetchedAt: Long = 0L,
