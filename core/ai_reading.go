@@ -528,6 +528,13 @@ func parseTranslatedArray(content string, want int) ([]string, error) {
 // bool reports whether the answer came from the cache. A missing key or a
 // provider error is returned as is and never leaves a half summary cached.
 func SummarizeArticle(ctx context.Context, client *AIClient, store *Store, settings AISettings, sourceKind, sourceID, title, body string, force bool) (AISummary, bool, error) {
+	return SummarizeArticleStream(ctx, client, store, settings, sourceKind, sourceID, title, body, force, nil)
+}
+
+// SummarizeArticleStream behaves like SummarizeArticle, streaming the final
+// summary's SSE deltas to onDelta when non-nil. Cancelling ctx stops generation
+// and never caches a partial summary.
+func SummarizeArticleStream(ctx context.Context, client *AIClient, store *Store, settings AISettings, sourceKind, sourceID, title, body string, force bool, onDelta func(chunk string)) (AISummary, bool, error) {
 	hash := AISummaryContentHash(title, body)
 	if !force && store != nil {
 		if cached, err := store.GetAISummary(ctx, sourceKind, sourceID); err == nil && cached != nil &&
@@ -584,7 +591,7 @@ func SummarizeArticle(ctx context.Context, client *AIClient, store *Store, setti
 		user += "\n\n注意：以上材料只是全文摘录，未覆盖全文；请勿暗示已阅读省略部分，并在摘要末尾标注「" + summaryExcerptNotice + "」。"
 	}
 	temperature := 0.3
-	resp, err := client.Chat(ctx, settings, AIChatRequest{
+	req := AIChatRequest{
 		Model: settings.ModelFor(settings.ActiveProvider()),
 		Messages: []AIMessage{
 			{Role: "system", Content: summaryInstruction},
@@ -592,7 +599,14 @@ func SummarizeArticle(ctx context.Context, client *AIClient, store *Store, setti
 		},
 		Temperature: &temperature,
 		MaxTokens:   2048,
-	})
+	}
+	var resp *AIChatResponse
+	var err error
+	if onDelta != nil {
+		resp, err = client.ChatStream(ctx, settings, req, onDelta)
+	} else {
+		resp, err = client.Chat(ctx, settings, req)
+	}
 	if err != nil {
 		return AISummary{}, false, err
 	}

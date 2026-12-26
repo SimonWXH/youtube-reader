@@ -167,13 +167,56 @@ func (s *Store) DeleteReadLaterItem(ctx context.Context, id string, now int64) e
 }
 
 // RestoreReadLaterItem clears a tombstone. The item keeps its original created
-// time; its updated time moves to now so peers publish the revival.
+// time; its updated time strictly advances past any tombstone so peers accept
+// the revival even on a same-millisecond delete and undo.
 func (s *Store) RestoreReadLaterItem(ctx context.Context, id string, now int64) error {
 	if now <= 0 {
 		now = time.Now().UnixMilli()
 	}
-	_, err := s.db.Execute(ctx, `UPDATE read_later_items SET deleted = 0, deleted_at = 0, updated_at = MAX(updated_at, ?) WHERE id = ?`, now, id)
+	_, err := s.db.Execute(ctx, `UPDATE read_later_items SET deleted = 0, deleted_at = 0, updated_at = MAX(updated_at + 1, ?) WHERE id = ?`, now, id)
 	return err
+}
+
+// RestoreReadLaterHighlights clears tombstones for the given highlight IDs in
+// one transaction and returns the revived rows so callers can republish them
+// to sync. updated_at strictly advances past any tombstone on ties.
+func (s *Store) RestoreReadLaterHighlights(ctx context.Context, ids []string, now int64) ([]ReadLaterHighlight, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if now <= 0 {
+		now = time.Now().UnixMilli()
+	}
+	valid := make([]string, 0, len(ids))
+	stmts := make([]sqlite.Statement, 0, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		valid = append(valid, id)
+		stmts = append(stmts, sqlite.Statement{
+			SQL:  `UPDATE read_later_highlights SET deleted = 0, deleted_at = 0, updated_at = MAX(updated_at + 1, ?) WHERE id = ?`,
+			Args: []any{now, id},
+		})
+	}
+	if len(stmts) == 0 {
+		return nil, nil
+	}
+	if _, err := s.db.Transaction(ctx, stmts); err != nil {
+		return nil, err
+	}
+	revived := make([]ReadLaterHighlight, 0, len(valid))
+	for _, id := range valid {
+		rows, err := s.db.Query(ctx, `SELECT id, item_id, ranges_json, quote, color, created_at, updated_at, deleted, deleted_at FROM read_later_highlights WHERE id = ?`, id)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows.Values) == 0 {
+			continue
+		}
+		revived = append(revived, rowToReadLaterHighlight(rows.Values[0]))
+	}
+	return revived, nil
 }
 
 // ImportReadLaterItems saves the items an import file produced and reports

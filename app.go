@@ -73,6 +73,9 @@ type App struct {
 	// loaded beside the items so a reader frame draws and syncs them without
 	// a query per frame.
 	ReadLaterHighlights map[string][]core.ReadLaterHighlight
+	// pendingReadLaterUndo holds the most recent soft-deleted item during the
+	// undo recovery window; nil when no undo is available.
+	pendingReadLaterUndo *pendingReadLaterDelete
 
 	// aiClient is the shared provider client for summaries and translations.
 	// It holds no keys: each request reads the active settings snapshot, so a
@@ -1285,6 +1288,40 @@ func (a *App) MarkRead(video core.Video) {
 	}
 	a.Sync.MarkRead(video.ID, time.Now().UnixMilli())
 	_ = a.SaveSync()
+}
+
+// MarkAllVideosRead marks every unread video in videos as read in a single
+// sync write and returns how many videos changed state.
+func (a *App) MarkAllVideosRead(videos []core.Video) int {
+	if len(videos) == 0 {
+		return 0
+	}
+	now := a.clockNow().UnixMilli()
+	changed := 0
+	for _, video := range videos {
+		if video.ID == "" || a.Sync.IsRead(video.ID) {
+			continue
+		}
+		a.Sync.MarkRead(video.ID, now)
+		changed++
+	}
+	if changed > 0 {
+		_ = a.SaveSync()
+	}
+	return changed
+}
+
+// MarkAllReadForWorkspace marks all unread items in the active workspace scope
+// (RSS or Videos) as read in a single batch write and returns the count changed.
+func (a *App) MarkAllReadForWorkspace() (int, error) {
+	switch a.settingsSnapshot().ActiveWorkspace {
+	case WorkspaceRSS:
+		return a.MarkRSSReadScope(a.RSSBulkReadScope())
+	case WorkspaceVideos:
+		return a.MarkAllVideosRead(a.VisibleVideos()), nil
+	default:
+		return 0, nil
+	}
 }
 
 func (a *App) ToggleFavorite(video core.Video) {
