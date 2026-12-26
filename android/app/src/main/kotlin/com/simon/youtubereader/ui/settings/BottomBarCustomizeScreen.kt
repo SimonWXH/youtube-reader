@@ -24,6 +24,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.RssFeed
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -52,13 +59,15 @@ import com.simon.youtubereader.ui.FloatingPillSurface
 import com.simon.youtubereader.ui.MainTab
 import com.simon.youtubereader.ui.icon
 import com.simon.youtubereader.ui.label
+import com.simon.youtubereader.ui.rememberAppHaptic
 import sh.calvin.reorderable.ReorderableRow
 
 /**
  * Bottom bar customizer: the capsule lists all four tabs in the saved order.
  * Tapping a tab toggles whether it is shown in the bar; the last visible tab
  * cannot be hidden. Long-pressing and dragging a tab reorders the row, with
- * haptics on pickup and drop. Changes apply immediately and persist locally.
+ * haptics on pickup and drop. Below the layout controls sit the local bottom
+ * bar and Read Later gesture switches. Changes apply immediately and persist locally.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,7 +78,18 @@ fun BottomBarCustomizeScreen(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    Column(modifier = modifier.fillMaxSize()) {
+    val appHaptic = rememberAppHaptic()
+
+    fun updateGesture(updated: BottomBarConfig) {
+        appHaptic(HapticFeedbackType.TextHandleMove)
+        onConfigChange(updated)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+    ) {
         TopAppBar(
             title = { Text(stringResource(R.string.bottom_bar_customize)) },
             navigationIcon = {
@@ -77,6 +97,9 @@ fun BottomBarCustomizeScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
                 }
             },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            ),
         )
         Column(
             modifier = Modifier
@@ -141,6 +164,68 @@ fun BottomBarCustomizeScreen(
                     text = stringResource(R.string.bottom_bar_keep_one),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
+            Spacer(Modifier.height(24.dp))
+            SettingsGroupSection(
+                title = stringResource(R.string.bottom_bar_gestures_section),
+                icon = Icons.Outlined.TouchApp,
+            ) {
+                SettingsCardSwitch(
+                    title = stringResource(R.string.bottom_bar_double_tap_videos_title),
+                    subtitle = stringResource(R.string.bottom_bar_double_tap_videos_subtitle),
+                    icon = Icons.Outlined.VideoLibrary,
+                    checked = config.doubleTapVideosChannels,
+                    shape = groupItemShape(0, 4),
+                    onCheckedChange = {
+                        updateGesture(config.copy(doubleTapVideosChannels = it))
+                    },
+                )
+                SettingsCardSwitch(
+                    title = stringResource(R.string.bottom_bar_double_tap_rss_title),
+                    subtitle = stringResource(R.string.bottom_bar_double_tap_rss_subtitle),
+                    icon = Icons.Outlined.RssFeed,
+                    checked = config.doubleTapRssFeeds,
+                    shape = groupItemShape(1, 4),
+                    onCheckedChange = {
+                        updateGesture(config.copy(doubleTapRssFeeds = it))
+                    },
+                )
+                SettingsCardSwitch(
+                    title = stringResource(R.string.bottom_bar_long_press_videos_title),
+                    subtitle = stringResource(R.string.bottom_bar_long_press_videos_subtitle),
+                    icon = Icons.Outlined.DoneAll,
+                    checked = config.longPressVideosMarkRead,
+                    shape = groupItemShape(2, 4),
+                    onCheckedChange = {
+                        updateGesture(config.copy(longPressVideosMarkRead = it))
+                    },
+                )
+                SettingsCardSwitch(
+                    title = stringResource(R.string.bottom_bar_long_press_rss_title),
+                    subtitle = stringResource(R.string.bottom_bar_long_press_rss_subtitle),
+                    icon = Icons.Outlined.DoneAll,
+                    checked = config.longPressRssMarkRead,
+                    shape = groupItemShape(3, 4),
+                    onCheckedChange = {
+                        updateGesture(config.copy(longPressRssMarkRead = it))
+                    },
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            SettingsGroupSection(
+                title = stringResource(R.string.bottom_bar_list_gestures_section),
+                icon = Icons.Outlined.BookmarkBorder,
+            ) {
+                SettingsCardSwitch(
+                    title = stringResource(R.string.bottom_bar_confirm_swipe_delete_title),
+                    subtitle = stringResource(R.string.bottom_bar_confirm_swipe_delete_subtitle),
+                    icon = Icons.Outlined.DeleteOutline,
+                    checked = config.confirmSwipeDelete,
+                    shape = groupItemShape(0, 1),
+                    onCheckedChange = {
+                        updateGesture(config.copy(confirmSwipeDelete = it))
+                    },
                 )
             }
             Spacer(Modifier.height(24.dp))

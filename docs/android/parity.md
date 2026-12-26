@@ -40,7 +40,7 @@
 - 任一设备已读即全局已读；同步合并单调吸收只读 `true`，永远不写“未读”。
 - Smart Feeds 定义一致：Today 为滚动 24 小时内的未读；All Unread 为全部未读；Starred 为全部星标。
 - 批量已读在一个事务内完成、只刷新一次计数，并记录本机已读避免回灌；作用范围是当前可见列，不是整个库。顶栏「全部标为已读」按当前工作区（视频 / RSS）落库并发布同步，视频与分组右键另有确认弹窗。
-- **Android 差异**：`RssScreen` 三标签 HorizontalPager 与 macOS Smart Feeds 同语义；底栏长按手势（开启 `longPressRssMarkRead` 时）可批量标记当前缓存文章已读；`AiCacheStore`、模型选择与摘要缓存只存本机。
+- **Android 差异**：`RssScreen` 三标签 HorizontalPager 与 macOS Smart Feeds 同语义；底栏长按手势（开启 `longPressVideosMarkRead` / `longPressRssMarkRead` 时）先弹确认框，再单事务批量标记对应未读视频或缓存文章已读；`AiCacheStore`、模型选择与摘要缓存只存本机。
 
 ## 6. 分组与排序
 
@@ -105,7 +105,7 @@
 | Read Later 条目与划线同步（含 Raindrop 导入、软删除撤销窗口） | 双端已落地 |
 | 微信读书元数据同步与一次性扫码/码配对 | 双端已落地（Cookie 本机） |
 | Android 视频顶栏原位搜索与频道抽屉、三标签 HorizontalPager | 已落地 |
-| Android RSS 三标签 HorizontalPager 与底栏手势开关配置 | 已落地（手势开关持久化，部分已在 `AppRoot.kt` 接线；设置 UI 仅暴露顺序与显隐） |
+| Android RSS 三标签 HorizontalPager 与底栏手势开关配置 | 已落地（全部 5 个手势开关已在 `BottomBarCustomizeScreen` 暴露并持久化，并在 `AppRoot.kt` 完整接线） |
 | 四 AI 服务商（OpenCode Go / DeepSeek / OpenAI / Gemini）、逐服务商模型选择与 SSE 流式/停止 | 双端已落地（密钥与模型本机） |
 | 双端对称双轨（左进度+划线 / 右大纲） | Android 已落地；macOS RSS 左进度+右 H2 刻度轨，稍后读左划线+右大纲（共用 24 pt 刻度几何） |
 | `Aa` 排版、4 套阅读主题、SAF 字体授权、简中跳过翻译 | 双端已落地 |

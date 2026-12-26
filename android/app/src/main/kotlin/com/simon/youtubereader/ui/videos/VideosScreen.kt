@@ -138,6 +138,8 @@ fun VideosScreen(
     onReorderGroups: (List<String>) -> Unit = {},
     onUnsubscribeChannel: (String) -> Unit = {},
     onRestoreChannel: (String) -> Unit = {},
+    openChannelsSheetRequest: Boolean = false,
+    onChannelsSheetRequestHandled: () -> Unit = {},
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val scope = rememberCoroutineScope()
@@ -159,6 +161,13 @@ fun VideosScreen(
         else -> TAB_ALL
     }
     val pagerState = rememberPagerState(initialPage = initialTab, pageCount = { 3 })
+
+    LaunchedEffect(openChannelsSheetRequest) {
+        if (openChannelsSheetRequest) {
+            sheetOpen = true
+            onChannelsSheetRequestHandled()
+        }
+    }
 
     LaunchedEffect(videoDestination, state.unreadOnly) {
         val target = when {

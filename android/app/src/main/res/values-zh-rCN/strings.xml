@@ -568,4 +568,35 @@
     <string name="settings_reduce_motion_subtitle">减弱界面动画与容器过渡效果</string>
     <string name="settings_haptics_title">触觉反馈</string>
     <string name="settings_haptics_subtitle">开关与关键操作时提供轻微震动反馈</string>
+    <string name="bottom_bar_customize_subtitle">标签顺序、显隐与手势</string>
+    <string name="bottom_bar_gestures_section">底栏手势</string>
+    <string name="bottom_bar_double_tap_videos_title">双击视频打开频道管理</string>
+    <string name="bottom_bar_double_tap_videos_subtitle">关闭时打开底栏自定义</string>
+    <string name="bottom_bar_double_tap_rss_title">双击 RSS 打开订阅管理</string>
+    <string name="bottom_bar_double_tap_rss_subtitle">关闭时打开底栏自定义</string>
+    <string name="bottom_bar_long_press_videos_title">长按视频全部标为已读</string>
+    <string name="bottom_bar_long_press_videos_subtitle">标记未看视频前弹出确认</string>
+    <string name="bottom_bar_long_press_rss_title">长按 RSS 全部标为已读</string>
+    <string name="bottom_bar_long_press_rss_subtitle">标记未读文章前弹出确认</string>
+    <string name="bottom_bar_list_gestures_section">稍后读手势</string>
+    <string name="bottom_bar_confirm_swipe_delete_title">左滑删除前确认</string>
+    <string name="bottom_bar_confirm_swipe_delete_subtitle">在稍后读中删除前弹出确认对话框</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_undo">撤销</string>
+    <string name="mark_all_videos_read_confirm_title">将全部视频标为已读？</string>
+    <plurals name="mark_all_videos_read_confirm_body">
+        <item quantity="other">将 %1$d 条未看视频标为已读？此操作会同步到所有设备且无法撤销。</item>
+    </plurals>
+    <string name="mark_all_articles_read_confirm_title">将全部文章标为已读？</string>
+    <plurals name="mark_all_articles_read_confirm_body">
+        <item quantity="other">将 %1$d 篇未读文章标为已读？此操作会同步到所有设备且无法撤销。</item>
+    </plurals>
+    <string name="videos_all_already_read">全部视频已读</string>
+    <string name="rss_all_already_read">全部文章已读</string>
+    <string name="read_later_confirm_delete_on">删前确认: 开</string>
+    <string name="read_later_confirm_delete_off">删前确认: 关</string>
+    <string name="read_later_confirm_delete_title">确认删除</string>
+    <string name="read_later_confirm_delete_body">确定要删除「%1$s」吗？</string>
+    <string name="read_later_deleted_item">已删除 %1$s</string>
+    <string name="read_later_swipe_read">已读</string>
 </resources>

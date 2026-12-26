@@ -85,4 +85,76 @@ class BottomBarConfigTest {
             restored.visibleTabs,
         )
     }
+
+    @Test
+    fun gestureDefaultsMatchProductSpec() {
+        val config = BottomBarConfig()
+
+        assertFalse(config.doubleTapVideosChannels)
+        assertFalse(config.doubleTapRssFeeds)
+        assertFalse(config.longPressVideosMarkRead)
+        assertFalse(config.longPressRssMarkRead)
+        assertTrue(config.confirmSwipeDelete)
+    }
+
+    @Test
+    fun decodeRestoresAllGestureSwitches() {
+        val restored = BottomBarConfig.decode(
+            orderValue = "videos,rss,read_later,weread",
+            hiddenValue = emptySet(),
+            doubleTapVideosChannels = true,
+            doubleTapRssFeeds = true,
+            longPressVideosMarkRead = true,
+            longPressRssMarkRead = true,
+            confirmSwipeDelete = false,
+        )
+
+        assertTrue(restored.doubleTapVideosChannels)
+        assertTrue(restored.doubleTapRssFeeds)
+        assertTrue(restored.longPressVideosMarkRead)
+        assertTrue(restored.longPressRssMarkRead)
+        assertFalse(restored.confirmSwipeDelete)
+    }
+
+    @Test
+    fun doubleTapRoutesVideosAndRssBetweenManagementAndCustomize() {
+        val disabled = BottomBarConfig(
+            doubleTapVideosChannels = false,
+            doubleTapRssFeeds = false,
+        )
+        assertEquals(BottomBarDoubleTapAction.OpenCustomize, disabled.doubleTapAction(MainTab.Videos))
+        assertEquals(BottomBarDoubleTapAction.OpenCustomize, disabled.doubleTapAction(MainTab.Rss))
+        assertEquals(BottomBarDoubleTapAction.None, disabled.doubleTapAction(MainTab.ReadLater))
+        assertEquals(BottomBarDoubleTapAction.None, disabled.doubleTapAction(MainTab.WeRead))
+
+        val enabled = BottomBarConfig(
+            doubleTapVideosChannels = true,
+            doubleTapRssFeeds = true,
+        )
+        assertEquals(BottomBarDoubleTapAction.OpenVideosChannels, enabled.doubleTapAction(MainTab.Videos))
+        assertEquals(BottomBarDoubleTapAction.OpenRssFeeds, enabled.doubleTapAction(MainTab.Rss))
+        assertEquals(BottomBarDoubleTapAction.None, enabled.doubleTapAction(MainTab.ReadLater))
+        assertEquals(BottomBarDoubleTapAction.None, enabled.doubleTapAction(MainTab.WeRead))
+    }
+
+    @Test
+    fun longPressRoutesOnlyWhenCorrespondingMarkReadSwitchIsOn() {
+        val disabled = BottomBarConfig(
+            longPressVideosMarkRead = false,
+            longPressRssMarkRead = false,
+        )
+        assertEquals(BottomBarLongPressAction.None, disabled.longPressAction(MainTab.Videos))
+        assertEquals(BottomBarLongPressAction.None, disabled.longPressAction(MainTab.Rss))
+        assertEquals(BottomBarLongPressAction.None, disabled.longPressAction(MainTab.ReadLater))
+        assertEquals(BottomBarLongPressAction.None, disabled.longPressAction(MainTab.WeRead))
+
+        val enabled = BottomBarConfig(
+            longPressVideosMarkRead = true,
+            longPressRssMarkRead = true,
+        )
+        assertEquals(BottomBarLongPressAction.ConfirmMarkVideosRead, enabled.longPressAction(MainTab.Videos))
+        assertEquals(BottomBarLongPressAction.ConfirmMarkRssRead, enabled.longPressAction(MainTab.Rss))
+        assertEquals(BottomBarLongPressAction.None, enabled.longPressAction(MainTab.ReadLater))
+        assertEquals(BottomBarLongPressAction.None, enabled.longPressAction(MainTab.WeRead))
+    }
 }

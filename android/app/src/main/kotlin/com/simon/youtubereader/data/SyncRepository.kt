@@ -77,6 +77,16 @@ internal class PendingWriteCoordinator(
         return write()
     }
 
+    /** Record a batch of video reads in the journal, then write once. */
+    fun markVideos(videoIds: List<String>): Result<Unit> {
+        if (videoIds.isEmpty()) return Result.success(Unit)
+        val at = now()
+        var journal = store.load()
+        for (id in videoIds) journal = journal.recordVideo(id, at)
+        store.save(journal)
+        return write()
+    }
+
     /** Record a batch of article reads in the journal, then write once. */
     fun markArticles(articleIds: List<String>): Result<Unit> {
         if (articleIds.isEmpty()) return Result.success(Unit)
@@ -316,6 +326,12 @@ class SyncRepository(private val context: Context) {
     suspend fun markVideoRead(videoId: String): Result<Unit> = withContext(Dispatchers.IO) {
         mutex.withLock { coordinator().mark(videoId = videoId, articleId = null) }
     }
+
+    /** Mark a batch of videos as read in one write cycle. */
+    suspend fun markVideosRead(videoIds: List<String>): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock { coordinator().markVideos(videoIds) }
+        }
 
     suspend fun markArticleRead(articleId: String): Result<Unit> = withContext(Dispatchers.IO) {
         mutex.withLock { coordinator().mark(videoId = null, articleId = articleId) }

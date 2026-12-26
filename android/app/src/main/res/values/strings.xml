@@ -571,4 +571,37 @@
     <string name="settings_reduce_motion_subtitle">Minimize animations and container transitions</string>
     <string name="settings_haptics_title">Haptic feedback</string>
     <string name="settings_haptics_subtitle">Subtle vibration on toggles and key actions</string>
+    <string name="bottom_bar_customize_subtitle">Order, visibility, and gestures</string>
+    <string name="bottom_bar_gestures_section">Bottom bar gestures</string>
+    <string name="bottom_bar_double_tap_videos_title">Double-tap Videos</string>
+    <string name="bottom_bar_double_tap_videos_subtitle">Open channels (off: customize bar)</string>
+    <string name="bottom_bar_double_tap_rss_title">Double-tap RSS</string>
+    <string name="bottom_bar_double_tap_rss_subtitle">Open feeds (off: customize bar)</string>
+    <string name="bottom_bar_long_press_videos_title">Long-press Videos</string>
+    <string name="bottom_bar_long_press_videos_subtitle">Confirm and mark unread videos read</string>
+    <string name="bottom_bar_long_press_rss_title">Long-press RSS</string>
+    <string name="bottom_bar_long_press_rss_subtitle">Confirm and mark unread articles read</string>
+    <string name="bottom_bar_list_gestures_section">Read Later gestures</string>
+    <string name="bottom_bar_confirm_swipe_delete_title">Confirm swipe to delete</string>
+    <string name="bottom_bar_confirm_swipe_delete_subtitle">Show a confirmation dialog before deleting in Read Later</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_undo">Undo</string>
+    <string name="mark_all_videos_read_confirm_title">Mark all videos as read?</string>
+    <plurals name="mark_all_videos_read_confirm_body">
+        <item quantity="one">Mark %1$d unread video as read? This syncs to all devices and cannot be undone.</item>
+        <item quantity="other">Mark %1$d unread videos as read? This syncs to all devices and cannot be undone.</item>
+    </plurals>
+    <string name="mark_all_articles_read_confirm_title">Mark all articles as read?</string>
+    <plurals name="mark_all_articles_read_confirm_body">
+        <item quantity="one">Mark %1$d unread article as read? This syncs to all devices and cannot be undone.</item>
+        <item quantity="other">Mark %1$d unread articles as read? This syncs to all devices and cannot be undone.</item>
+    </plurals>
+    <string name="videos_all_already_read">All videos are already read</string>
+    <string name="rss_all_already_read">All articles are already read</string>
+    <string name="read_later_confirm_delete_on">Confirm delete: On</string>
+    <string name="read_later_confirm_delete_off">Confirm delete: Off</string>
+    <string name="read_later_confirm_delete_title">Delete saved page?</string>
+    <string name="read_later_confirm_delete_body">Delete "%1$s" from Read Later?</string>
+    <string name="read_later_deleted_item">Deleted %1$s</string>
+    <string name="read_later_swipe_read">Read</string>
 </resources>

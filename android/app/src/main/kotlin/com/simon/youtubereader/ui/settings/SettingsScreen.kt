@@ -118,7 +118,7 @@ private val GroupOuterRadius = 20.dp
 private val GroupInnerRadius = 4.dp
 private val GroupItemSpacing = 2.dp
 
-private fun groupItemShape(index: Int, count: Int): Shape = when {
+internal fun groupItemShape(index: Int, count: Int): Shape = when {
     count <= 1 -> RoundedCornerShape(GroupOuterRadius)
     index == 0 -> RoundedCornerShape(
         topStart = GroupOuterRadius,
@@ -682,11 +682,17 @@ fun SettingsScreen(
                                 modifier = Modifier.size(22.dp),
                             )
                             Spacer(Modifier.width(14.dp))
-                            Text(
-                                stringResource(R.string.bottom_bar_customize),
-                                style = MaterialTheme.typography.bodyLarge,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.bottom_bar_customize),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Text(
+                                    stringResource(R.string.bottom_bar_customize_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
                         }
                     }
@@ -967,7 +973,7 @@ private fun schemeStyleLabelRes(style: ColorSchemeStyle): Int = when (style) {
 }
 
 @Composable
-private fun SettingsGroupSection(
+internal fun SettingsGroupSection(
     title: String,
     icon: ImageVector,
     content: @Composable ColumnScope.() -> Unit,
@@ -1017,7 +1023,7 @@ private fun SettingsCardBlock(
 }
 
 @Composable
-private fun SettingsCardSwitch(
+internal fun SettingsCardSwitch(
     title: String,
     subtitle: String,
     icon: ImageVector?,

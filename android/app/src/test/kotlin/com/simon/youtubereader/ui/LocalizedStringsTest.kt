@@ -259,4 +259,50 @@ class LocalizedStringsTest {
             assertTrue("missing Chinese value for $key", chinese[key]?.isNotBlank() == true)
         }
     }
+
+    @Test
+    fun bottomBarGestureAndBulkReadStringsAreTranslatedInBothLanguages() {
+        val english = values("src/main/res/values/strings.xml")
+        val chinese = values("src/main/res/values-zh-rCN/strings.xml")
+        val keys = listOf(
+            "bottom_bar_customize_subtitle",
+            "bottom_bar_gestures_section",
+            "bottom_bar_double_tap_videos_title",
+            "bottom_bar_double_tap_videos_subtitle",
+            "bottom_bar_double_tap_rss_title",
+            "bottom_bar_double_tap_rss_subtitle",
+            "bottom_bar_long_press_videos_title",
+            "bottom_bar_long_press_videos_subtitle",
+            "bottom_bar_long_press_rss_title",
+            "bottom_bar_long_press_rss_subtitle",
+            "bottom_bar_list_gestures_section",
+            "bottom_bar_confirm_swipe_delete_title",
+            "bottom_bar_confirm_swipe_delete_subtitle",
+            "action_cancel",
+            "action_undo",
+            "mark_all_videos_read_confirm_title",
+            "mark_all_videos_read_confirm_body",
+            "mark_all_articles_read_confirm_title",
+            "mark_all_articles_read_confirm_body",
+            "videos_all_already_read",
+            "rss_all_already_read",
+            "read_later_confirm_delete_on",
+            "read_later_confirm_delete_off",
+            "read_later_confirm_delete_title",
+            "read_later_confirm_delete_body",
+            "read_later_deleted_item",
+            "read_later_swipe_read",
+        )
+        val placeholderRegex = Regex("""%\d+\$[ds]""")
+        keys.forEach { key ->
+            assertTrue("missing English value for $key", english[key]?.isNotBlank() == true)
+            assertTrue("missing Chinese value for $key", chinese[key]?.isNotBlank() == true)
+            val enPlaceholders = placeholderRegex.findAll(english[key].orEmpty()).map { it.value }.toSet()
+            val zhPlaceholders = placeholderRegex.findAll(chinese[key].orEmpty()).map { it.value }.toSet()
+            assertTrue(
+                "format placeholders differ for $key: en=$enPlaceholders zh=$zhPlaceholders",
+                enPlaceholders == zhPlaceholders,
+            )
+        }
+    }
 }
