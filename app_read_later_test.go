@@ -187,3 +187,71 @@ func TestImportReadLaterFileAcceptsBookmarksHTMLAndRejectsOtherFiles(t *testing.
 		t.Fatalf("a rejected import changed the library to %d items", len(a.ReadLaterItems))
 	}
 }
+
+func TestReadLaterSoftDeleteUndo(t *testing.T) {
+	dir := t.TempDir()
+	store, err := core.OpenStore(context.Background(), filepath.Join(dir, "reader.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	now := time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC)
+	a := &App{
+		Dir:   dir,
+		Store: store,
+		now:   func() time.Time { return now },
+	}
+	item, err := a.AddReadLaterLink("https://example.com/undo-me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hl, err := a.SaveReadLaterHighlight(item.ID, []core.ReadLaterHighlightRange{{Block: 0, Start: 0, End: 5}}, "hello", "yellow")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := a.DeleteReadLaterItem(item.ID); err != nil {
+		t.Fatal(err)
+	}
+	if a.ReadLaterItemByID(item.ID) != nil {
+		t.Fatal("deleted item still visible in live list")
+	}
+	stored, err := store.GetReadLaterItem(context.Background(), item.ID)
+	if err != nil || stored == nil || !stored.Deleted {
+		t.Fatalf("tombstone missing after soft delete: %+v, err=%v", stored, err)
+	}
+	if got := a.PendingReadLaterUndoTitle(); got != item.Title {
+		t.Fatalf("PendingReadLaterUndoTitle = %q, want %q", got, item.Title)
+	}
+
+	// Restore within undo window.
+	now = now.Add(2 * time.Second)
+	ok, err := a.UndoDeleteReadLaterItem()
+	if err != nil || !ok {
+		t.Fatalf("UndoDeleteReadLaterItem = (%v, %v), want (true, nil)", ok, err)
+	}
+	if a.ReadLaterItemByID(item.ID) == nil {
+		t.Fatal("restored item missing from live list")
+	}
+	highlights := a.ReadLaterHighlightsFor(item.ID)
+	if len(highlights) != 1 || highlights[0].ID != hl.ID {
+		t.Fatalf("highlights after undo = %+v, want [%s]", highlights, hl.ID)
+	}
+	if got := a.PendingReadLaterUndoTitle(); got != "" {
+		t.Fatalf("undo title should clear after undo, got %q", got)
+	}
+
+	// Delete again and let the window expire.
+	if err := a.DeleteReadLaterItem(item.ID); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(ReadLaterUndoWindow + time.Second)
+	ok, err = a.UndoDeleteReadLaterItem()
+	if err != nil || ok {
+		t.Fatalf("expired UndoDeleteReadLaterItem = (%v, %v), want (false, nil)", ok, err)
+	}
+	if a.ReadLaterItemByID(item.ID) != nil {
+		t.Fatal("item should remain deleted after undo window expires")
+	}
+}

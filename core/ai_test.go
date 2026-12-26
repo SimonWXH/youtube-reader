@@ -410,3 +410,119 @@ func TestAITranslationRequestsCarrySelectedModel(t *testing.T) {
 		t.Fatalf("translation request model = %v, want deepseek-reasoner", fake.requests)
 	}
 }
+
+func TestAIClientStream(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Accept") != "text/event-stream" {
+			t.Errorf("Accept = %q, want text/event-stream", r.Header.Get("Accept"))
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		chunks := []string{
+			`data: {"model":"gpt-4o-mini","choices":[{"delta":{"content":"Hello"}}]}`,
+			`data: {"model":"gpt-4o-mini","choices":[{"delta":{"content":" world"}}]}`,
+			`data: {"model":"gpt-4o-mini","choices":[{"delta":{},"finish_reason":"stop"}]}`,
+			`data: [DONE]`,
+		}
+		for _, ch := range chunks {
+			_, _ = w.Write([]byte(ch + "\n\n"))
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}))
+	defer ts.Close()
+
+	client := NewAIClient(WithAIHTTPClient(ts.Client()), WithAIEndpoint(AIProviderOpenAI, ts.URL))
+	settings := AISettings{Provider: string(AIProviderOpenAI), OpenAIAPIKey: "sk-test-openai-secret"}
+	var gotChunks []string
+	resp, err := client.ChatStream(context.Background(), settings, AIChatRequest{
+		Messages: []AIMessage{{Role: "user", Content: "hi"}},
+	}, func(chunk string) {
+		gotChunks = append(gotChunks, chunk)
+	})
+	if err != nil {
+		t.Fatalf("ChatStream: %v", err)
+	}
+	if resp.Content != "Hello world" || resp.FinishReason != "stop" || resp.Provider != AIProviderOpenAI {
+		t.Fatalf("resp = %+v", resp)
+	}
+	if len(gotChunks) != 2 || gotChunks[0] != "Hello" || gotChunks[1] != " world" {
+		t.Fatalf("chunks = %q, want [Hello  world]", gotChunks)
+	}
+}
+
+func TestAIClientStreamCancelAndRedaction(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		_, _ = w.Write([]byte(`data: {"model":"gemini-2.5-flash","choices":[{"delta":{"content":"part1"}}]}` + "\n\n"))
+		if flusher != nil {
+			flusher.Flush()
+		}
+		<-r.Context().Done()
+	}))
+	defer ts.Close()
+
+	client := NewAIClient(WithAIHTTPClient(ts.Client()), WithAIEndpoint(AIProviderGemini, ts.URL))
+	settings := AISettings{Provider: string(AIProviderGemini), GeminiAPIKey: "gemini-secret-key"}
+	_, err := client.ChatStream(ctx, settings, AIChatRequest{
+		Messages: []AIMessage{{Role: "user", Content: "hi"}},
+	}, func(chunk string) {
+		if chunk == "part1" {
+			cancel()
+		}
+	})
+	if err == nil {
+		t.Fatal("expected cancellation error, got nil")
+	}
+	if strings.Contains(err.Error(), "gemini-secret-key") {
+		t.Fatalf("error leaked API key: %v", err)
+	}
+}
+
+func TestAIProviderPresetsAndCustomBaseURL(t *testing.T) {
+	var seenPath, seenAuth string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenPath = r.URL.Path
+		seenAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"model":"custom-model","choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}`))
+	}))
+	defer ts.Close()
+
+	client := NewAIClient(WithAIHTTPClient(ts.Client()))
+
+	// OpenAI preset via CustomBaseURL
+	oaSettings := AISettings{
+		Provider:      string(AIProviderOpenAI),
+		OpenAIAPIKey:  "sk-openai-1",
+		CustomBaseURL: ts.URL + "/",
+	}
+	resp, err := client.Chat(context.Background(), oaSettings, AIChatRequest{
+		Messages: []AIMessage{{Role: "user", Content: "ping"}},
+	})
+	if err != nil {
+		t.Fatalf("OpenAI custom base chat: %v", err)
+	}
+	if seenPath != openAIPath || seenAuth != "Bearer sk-openai-1" || resp.Content != "ok" {
+		t.Fatalf("OpenAI got path=%q auth=%q content=%q", seenPath, seenAuth, resp.Content)
+	}
+
+	// Gemini preset via CustomBaseURL
+	gmSettings := AISettings{
+		Provider:      string(AIProviderGemini),
+		GeminiAPIKey:  "gm-key-1",
+		CustomBaseURL: ts.URL,
+	}
+	resp, err = client.Chat(context.Background(), gmSettings, AIChatRequest{
+		Messages: []AIMessage{{Role: "user", Content: "ping"}},
+	})
+	if err != nil {
+		t.Fatalf("Gemini custom base chat: %v", err)
+	}
+	if seenPath != geminiPath || seenAuth != "Bearer gm-key-1" || resp.Content != "ok" {
+		t.Fatalf("Gemini got path=%q auth=%q content=%q", seenPath, seenAuth, resp.Content)
+	}
+}

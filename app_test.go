@@ -578,3 +578,38 @@ func TestImportOPMLPathsKeepsDocumentOrder(t *testing.T) {
 		t.Fatalf("groups after second import = %q, want %q", got, want)
 	}
 }
+
+func TestMarkAllVideosRead(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC)
+	a := &App{
+		Dir: dir,
+		Settings: core.Settings{
+			ActiveWorkspace: WorkspaceVideos,
+			SyncPath:        filepath.Join(dir, "sync.json"),
+		},
+		Sync: core.SyncState{},
+		now:  func() time.Time { return now },
+	}
+	v1 := core.Video{ID: "vid1", Title: "One"}
+	v2 := core.Video{ID: "vid2", Title: "Two"}
+	v3 := core.Video{ID: "vid3", Title: "Three"}
+	a.Sync.MarkRead("vid2", now.Add(-time.Hour).UnixMilli())
+
+	changed := a.MarkAllVideosRead([]core.Video{v1, v2, v3})
+	if changed != 2 {
+		t.Fatalf("changed = %d, want 2", changed)
+	}
+	if !a.Sync.IsRead("vid1") || !a.Sync.IsRead("vid2") || !a.Sync.IsRead("vid3") {
+		t.Fatalf("expected all three videos to be marked read")
+	}
+	if a.SaveSyncCalls != 1 {
+		t.Fatalf("SaveSyncCalls = %d, want 1", a.SaveSyncCalls)
+	}
+
+	// Second call is a no-op and does not trigger another save.
+	changed = a.MarkAllVideosRead([]core.Video{v1, v2, v3})
+	if changed != 0 || a.SaveSyncCalls != 1 {
+		t.Fatalf("second call: changed=%d, SaveSyncCalls=%d, want 0 and 1", changed, a.SaveSyncCalls)
+	}
+}

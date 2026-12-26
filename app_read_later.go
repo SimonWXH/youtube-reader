@@ -278,16 +278,46 @@ func (a *App) SetReadLaterStarred(id string, starred bool) error {
 	return nil
 }
 
+// ReadLaterUndoWindow is how long a soft-deleted saved page stays recoverable
+// via UndoDeleteReadLaterItem before its undo handle expires.
+const ReadLaterUndoWindow = 5 * time.Second
+
+type pendingReadLaterDelete struct {
+	ItemID       string
+	Title        string
+	DeletedAt    time.Time
+	ExpiresAt    time.Time
+	HighlightIDs []string
+}
+
+// PendingReadLaterUndoTitle returns the title of the item available for undo,
+// or empty when no item is inside the recovery window.
+func (a *App) PendingReadLaterUndoTitle() string {
+	u := a.pendingReadLaterUndo
+	if u == nil || a.clockNow().After(u.ExpiresAt) {
+		a.pendingReadLaterUndo = nil
+		return ""
+	}
+	return u.Title
+}
+
 // DeleteReadLaterItem marks one saved page deleted and clears the summaries
 // cached for it. The body extraction stays in the local store beside the
 // tombstone, the way the item row does, so a sync cannot resurrect a page
-// without its body.
+// without its body. A short undo recovery window keeps the deleted item and
+// its highlight IDs ready for UndoDeleteReadLaterItem without weakening the
+// tombstone sync model.
 func (a *App) DeleteReadLaterItem(id string) error {
 	if a.Store == nil {
 		return errors.New("store not initialized")
 	}
 	ctx := context.Background()
-	now := a.clockNow().UnixMilli()
+	nowTime := a.clockNow()
+	now := nowTime.UnixMilli()
+	var title string
+	if existing := a.ReadLaterItemByID(id); existing != nil {
+		title = existing.Title
+	}
 	if err := a.Store.DeleteReadLaterItem(ctx, id, now); err != nil {
 		return err
 	}
@@ -296,7 +326,9 @@ func (a *App) DeleteReadLaterItem(id string) error {
 	if err != nil {
 		return err
 	}
+	highlightIDs := make([]string, 0, len(tombstones))
 	for _, h := range tombstones {
+		highlightIDs = append(highlightIDs, h.ID)
 		a.publishReadLaterHighlight(h)
 	}
 	if err := a.ReloadReadLater(); err != nil {
@@ -305,7 +337,52 @@ func (a *App) DeleteReadLaterItem(id string) error {
 	if item, _ := a.Store.GetReadLaterItem(ctx, id); item != nil {
 		a.publishReadLaterItem(*item)
 	}
+	a.pendingReadLaterUndo = &pendingReadLaterDelete{
+		ItemID:       id,
+		Title:        title,
+		DeletedAt:    nowTime,
+		ExpiresAt:    nowTime.Add(ReadLaterUndoWindow),
+		HighlightIDs: highlightIDs,
+	}
 	return nil
+}
+
+// UndoDeleteReadLaterItem restores the most recently deleted saved page and
+// its highlights when called inside ReadLaterUndoWindow. After the window
+// expires, it clears the pending undo handle and returns (false, nil).
+func (a *App) UndoDeleteReadLaterItem() (bool, error) {
+	if a.Store == nil {
+		return false, errors.New("store not initialized")
+	}
+	u := a.pendingReadLaterUndo
+	if u == nil {
+		return false, nil
+	}
+	nowTime := a.clockNow()
+	if nowTime.After(u.ExpiresAt) {
+		a.pendingReadLaterUndo = nil
+		return false, nil
+	}
+	ctx := context.Background()
+	now := nowTime.UnixMilli()
+	if err := a.Store.RestoreReadLaterItem(ctx, u.ItemID, now); err != nil {
+		return false, err
+	}
+	revived, err := a.Store.RestoreReadLaterHighlights(ctx, u.HighlightIDs, now)
+	if err != nil {
+		return false, err
+	}
+	if err := a.ReloadReadLater(); err != nil {
+		return false, err
+	}
+	if item, _ := a.Store.GetReadLaterItem(ctx, u.ItemID); item != nil {
+		a.publishReadLaterItem(*item)
+	}
+	for _, h := range revived {
+		a.publishReadLaterHighlight(h)
+	}
+	a.pendingReadLaterUndo = nil
+	return true, nil
 }
 
 // ReadLaterReadingMinutes estimates how long a saved page takes to read from

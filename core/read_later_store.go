@@ -176,6 +176,32 @@ func (s *Store) RestoreReadLaterItem(ctx context.Context, id string, now int64) 
 	return err
 }
 
+// RestoreReadLaterHighlights clears tombstones for the given highlight IDs and
+// returns the revived rows so callers can republish them to sync.
+func (s *Store) RestoreReadLaterHighlights(ctx context.Context, ids []string, now int64) ([]ReadLaterHighlight, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if now <= 0 {
+		now = time.Now().UnixMilli()
+	}
+	revived := make([]ReadLaterHighlight, 0, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, err := s.db.Execute(ctx, `UPDATE read_later_highlights SET deleted = 0, deleted_at = 0, updated_at = MAX(updated_at, ?) WHERE id = ?`, now, id); err != nil {
+			return nil, err
+		}
+		rows, err := s.db.Query(ctx, `SELECT id, item_id, ranges_json, quote, color, created_at, updated_at, deleted, deleted_at FROM read_later_highlights WHERE id = ?`, id)
+		if err != nil || len(rows.Values) == 0 {
+			continue
+		}
+		revived = append(revived, rowToReadLaterHighlight(rows.Values[0]))
+	}
+	return revived, nil
+}
+
 // ImportReadLaterItems saves the items an import file produced and reports
 // how many were new and how many the library already held. An existing item
 // is left exactly as it was, tombstone and star included: importing the same
