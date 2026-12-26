@@ -24,6 +24,11 @@ enum class MainTab(val id: String) {
 data class BottomBarConfig(
     val order: List<MainTab> = MainTab.entries.toList(),
     val hidden: Set<MainTab> = emptySet(),
+    val doubleTapVideosChannels: Boolean = false,
+    val doubleTapRssFeeds: Boolean = false,
+    val longPressVideosMarkRead: Boolean = false,
+    val longPressRssMarkRead: Boolean = false,
+    val confirmSwipeDelete: Boolean = true,
 ) {
     val visibleTabs: List<MainTab>
         get() = order.filter { it !in hidden }
@@ -81,12 +86,23 @@ class BottomBarStore(context: Context) {
     fun load(): BottomBarConfig = BottomBarConfig.decode(
         orderValue = prefs.getString(KEY_ORDER, null),
         hiddenValue = prefs.getStringSet(KEY_HIDDEN, null),
+    ).copy(
+        doubleTapVideosChannels = prefs.getBoolean(KEY_DOUBLE_TAP_VIDEOS_CHANNELS, false),
+        doubleTapRssFeeds = prefs.getBoolean(KEY_DOUBLE_TAP_RSS_FEEDS, false),
+        longPressVideosMarkRead = prefs.getBoolean(KEY_LONG_PRESS_VIDEOS_MARK_READ, false),
+        longPressRssMarkRead = prefs.getBoolean(KEY_LONG_PRESS_RSS_MARK_READ, false),
+        confirmSwipeDelete = prefs.getBoolean(KEY_CONFIRM_SWIPE_DELETE, true),
     )
 
     fun save(config: BottomBarConfig) {
         prefs.edit {
             putString(KEY_ORDER, config.encodeOrder())
             putStringSet(KEY_HIDDEN, config.encodeHidden())
+            putBoolean(KEY_DOUBLE_TAP_VIDEOS_CHANNELS, config.doubleTapVideosChannels)
+            putBoolean(KEY_DOUBLE_TAP_RSS_FEEDS, config.doubleTapRssFeeds)
+            putBoolean(KEY_LONG_PRESS_VIDEOS_MARK_READ, config.longPressVideosMarkRead)
+            putBoolean(KEY_LONG_PRESS_RSS_MARK_READ, config.longPressRssMarkRead)
+            putBoolean(KEY_CONFIRM_SWIPE_DELETE, config.confirmSwipeDelete)
         }
     }
 
@@ -94,5 +110,10 @@ class BottomBarStore(context: Context) {
         const val PREFS_NAME = "bottom_bar"
         const val KEY_ORDER = "order"
         const val KEY_HIDDEN = "hidden"
+        const val KEY_DOUBLE_TAP_VIDEOS_CHANNELS = "double_tap_videos_channels"
+        const val KEY_DOUBLE_TAP_RSS_FEEDS = "double_tap_rss_feeds"
+        const val KEY_LONG_PRESS_VIDEOS_MARK_READ = "long_press_videos_mark_read"
+        const val KEY_LONG_PRESS_RSS_MARK_READ = "long_press_rss_mark_read"
+        const val KEY_CONFIRM_SWIPE_DELETE = "confirm_swipe_delete"
     }
 }

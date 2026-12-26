@@ -53,6 +53,8 @@ data class AppearanceSettings(
     val schemeStyle: ColorSchemeStyle = ColorSchemeStyle.TONAL_SPOT,
     val reduceMotion: Boolean = false,
     val hapticsEnabled: Boolean = true,
+    val dockFollowTheme: Boolean = false,
+    val fontScale13: Boolean = false,
 )
 
 fun resolveDarkTheme(mode: ThemeMode, systemDark: Boolean): Boolean = when (mode) {
@@ -76,6 +78,8 @@ class AppearanceSettingsStore(context: Context) {
         schemeStyle = ColorSchemeStyle.fromWireName(prefs.getString(KEY_SCHEME_STYLE, ColorSchemeStyle.TONAL_SPOT.wireName)),
         reduceMotion = prefs.getBoolean(KEY_REDUCE_MOTION, false),
         hapticsEnabled = prefs.getBoolean(KEY_HAPTICS_ENABLED, true),
+        dockFollowTheme = prefs.getBoolean(KEY_DOCK_FOLLOW_THEME, false),
+        fontScale13 = prefs.getBoolean(KEY_FONT_SCALE_13, false),
     )
 
     fun save(settings: AppearanceSettings) {
@@ -87,6 +91,8 @@ class AppearanceSettingsStore(context: Context) {
             .putString(KEY_SCHEME_STYLE, settings.schemeStyle.wireName)
             .putBoolean(KEY_REDUCE_MOTION, settings.reduceMotion)
             .putBoolean(KEY_HAPTICS_ENABLED, settings.hapticsEnabled)
+            .putBoolean(KEY_DOCK_FOLLOW_THEME, settings.dockFollowTheme)
+            .putBoolean(KEY_FONT_SCALE_13, settings.fontScale13)
             .apply()
     }
 
@@ -99,5 +105,7 @@ class AppearanceSettingsStore(context: Context) {
         const val KEY_SCHEME_STYLE = "appearance_scheme_style"
         const val KEY_REDUCE_MOTION = "appearance_reduce_motion"
         const val KEY_HAPTICS_ENABLED = "appearance_haptics_enabled"
+        const val KEY_DOCK_FOLLOW_THEME = "appearance_dock_follow_theme"
+        const val KEY_FONT_SCALE_13 = "appearance_font_scale_13"
     }
 }
