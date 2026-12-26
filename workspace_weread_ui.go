@@ -31,6 +31,7 @@ var (
 	wereadSyncStart      = func(job func()) { go job() }
 	wereadSyncDeliver    = mygo.RunOnMain
 	wereadRecallCopiedAt time.Time
+	wereadRecallFlipAt   time.Time
 )
 
 func (w *Window) wereadContentScroll() *ui.ScrollState {
@@ -920,6 +921,7 @@ func (w *Window) wereadRecallCard(c *ui.Context, t mui.Tokens, zh bool, inner fl
 					if action.key == "weread-recall-book" {
 						w.wereadRecallOffset += 3
 					}
+					wereadRecallFlipAt = time.Now()
 					w.invalidateMainWindow()
 				}
 			}
@@ -935,11 +937,17 @@ func (w *Window) wereadRecallCard(c *ui.Context, t mui.Tokens, zh bool, inner fl
 		if quote == "" {
 			quote = zhText(zh, "（无划线文字）", "(empty highlight)")
 		}
-		ui.Text(c, "“"+quote+"”").FontSize(12.5).TextColor(t.Text).MaxLines(2).Wrap()
-		sub := wereadNoteBookLabel(w, note)
-		if sub != "" {
-			ui.Text(c, sub).FontSize(11).TextColor(t.Muted).SingleLine()
+		quoteCol := ui.Column(c.Key(fmt.Sprintf("weread-recall-quote-%d", w.wereadRecallOffset))).FillWidth().Gap(mui.Space(1)).Transition(mui.Fade)
+		if !wereadRecallFlipAt.IsZero() && time.Since(wereadRecallFlipAt) < 200*time.Millisecond {
+			quoteCol.Opacity(0.35)
 		}
+		quoteCol.Children(func() {
+			ui.Text(c, "“"+quote+"”").FontSize(12.5).TextColor(t.Text).MaxLines(2).Wrap()
+			sub := wereadNoteBookLabel(w, note)
+			if sub != "" {
+				ui.Text(c, sub).FontSize(11).TextColor(t.Muted).SingleLine()
+			}
+		})
 	})
 }
 

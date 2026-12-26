@@ -3,11 +3,17 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
+)
+
+var (
+	sidebarChannelHoverID string
+	sidebarChannelHoverAt time.Time
 )
 
 // The plus menu's icons, made once from the app's own SVG line set.
@@ -187,6 +193,15 @@ func (w *Window) videosSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) 
 						w.commitRenameGroup(w.renamingGroupID, w.renamingGroupName)
 					}
 					w.app.SelectDestination("all")
+				},
+				OnContextMenu: func(m *ui.Menu) {
+					label := "Mark all watched"
+					if localeIsChinese(c.Locale()) {
+						label = "全部标记已看"
+					}
+					if m.Item(label).Chosen() {
+						w.confirmMarkAllVideosRead(c, allVideosLabel(c.Locale()), w.app.Videos)
+					}
 				},
 			})
 			nav.row(c, t, mui.SidebarRow{
@@ -414,6 +429,63 @@ var dialogMessage = func(opts mygo.MessageOptions) (mygo.MessageResult, error) {
 	return mygo.Dialog.Message(opts)
 }
 
+// confirmMarkAllVideosRead asks before marking every unread video in scope as read.
+func (w *Window) confirmMarkAllVideosRead(c *ui.Context, scope string, videos []core.Video) {
+	unread := 0
+	for _, v := range videos {
+		if !w.app.Sync.IsRead(v.ID) {
+			unread++
+		}
+	}
+	if unread == 0 {
+		return
+	}
+	zh := localeIsChinese(c.Locale())
+	title := fmt.Sprintf("Mark %d videos in %s as watched?", unread, scope)
+	detail := "This marks every unread video in this scope as read and syncs across devices."
+	cancelBtn, confirmBtn := "Cancel", "Mark all watched"
+	if zh {
+		title = fmt.Sprintf("将 %s 中的 %d 个视频全部标记已看？", scope, unread)
+		detail = "该范围内的未看视频将全部标为已读并同步到其他设备。"
+		cancelBtn, confirmBtn = "取消", "全部标记已看"
+	}
+	result, err := dialogMessage(mygo.MessageOptions{
+		Parent:             w.dialogParent(),
+		Type:               mygo.MessageWarning,
+		Title:              title,
+		Message:            title,
+		Detail:             detail,
+		Buttons:            []string{cancelBtn, confirmBtn},
+		DefaultButton:      0,
+		CancelButton:       0,
+		DestructiveButtons: []int{1},
+	})
+	if err != nil || result.Button != 1 {
+		return
+	}
+	w.app.MarkAllVideosRead(videos)
+	c.Invalidate()
+	w.invalidateMainWindow()
+}
+
+// trackChannelHover tracks how long a channel row has been hovered so the
+// quick unsubscribe action appears only after a 450ms hover delay.
+func trackChannelHover(channelID string, hovered bool) bool {
+	if hovered {
+		if sidebarChannelHoverID != channelID {
+			sidebarChannelHoverID = channelID
+			sidebarChannelHoverAt = time.Now()
+			return false
+		}
+		return time.Since(sidebarChannelHoverAt) >= 450*time.Millisecond
+	}
+	if sidebarChannelHoverID == channelID {
+		sidebarChannelHoverID = ""
+		sidebarChannelHoverAt = time.Time{}
+	}
+	return false
+}
+
 // confirmUnsubscribeChannel displays a confirmation dialog and unsubscribes the
 // channel if confirmed, preserving favorited videos.
 func (w *Window) confirmUnsubscribeChannel(c *ui.Context, ch core.Channel) {
@@ -576,6 +648,48 @@ func (w *Window) groupSection(c *ui.Context, t mui.Tokens, g core.ChannelGroup, 
 					if m.Item(renameText).Chosen() {
 						w.startRenameGroup(g.ID, g.Name)
 					}
+					zh := localeIsChinese(c.Locale())
+					markLabel := "Mark all watched"
+					if zh {
+						markLabel = "全部标记已看"
+					}
+					if m.Item(markLabel).Chosen() {
+						idSet := make(map[string]bool, len(g.ChannelIDs))
+						for _, cid := range g.ChannelIDs {
+							idSet[cid] = true
+						}
+						var groupVideos []core.Video
+						for _, v := range w.app.Videos {
+							if idSet[v.ChannelID] {
+								groupVideos = append(groupVideos, v)
+							}
+						}
+						w.confirmMarkAllVideosRead(c, g.Name, groupVideos)
+					}
+					if index > 0 {
+						upLabel := "Move group up"
+						if zh {
+							upLabel = "上移分组"
+						}
+						if m.Item(upLabel).Chosen() {
+							if w.moveGroup(g.ID, index-1) {
+								_ = w.app.SetGroupOrder(groupIDs(w.app.Groups))
+								c.Invalidate()
+							}
+						}
+					}
+					if index < len(w.app.Groups)-1 {
+						downLabel := "Move group down"
+						if zh {
+							downLabel = "下移分组"
+						}
+						if m.Item(downLabel).Chosen() {
+							if w.moveGroup(g.ID, index+2) {
+								_ = w.app.SetGroupOrder(groupIDs(w.app.Groups))
+								c.Invalidate()
+							}
+						}
+					}
 				},
 				Renaming:    renaming,
 				RenameValue: &w.renamingGroupName,
@@ -594,6 +708,18 @@ func (w *Window) groupSection(c *ui.Context, t mui.Tokens, g core.ChannelGroup, 
 			// the place the group would land. Drag is disabled during rename.
 			if !renaming {
 				row.Drag(groupDrag{ID: g.ID})
+				row.OnShortcut(ui.Alt, ui.KeyUp, func() {
+					if index > 0 && w.moveGroup(g.ID, index-1) {
+						_ = w.app.SetGroupOrder(groupIDs(w.app.Groups))
+						c.Invalidate()
+					}
+				})
+				row.OnShortcut(ui.Alt, ui.KeyDown, func() {
+					if index < len(w.app.Groups)-1 && w.moveGroup(g.ID, index+2) {
+						_ = w.app.SetGroupOrder(groupIDs(w.app.Groups))
+						c.Invalidate()
+					}
+				})
 				if row.Dragging() {
 					drag.alive = true
 					row.Opacity(0.4)
@@ -625,6 +751,7 @@ func (w *Window) groupSection(c *ui.Context, t mui.Tokens, g core.ChannelGroup, 
 					},
 				})
 				focused = focused || row.Focused()
+				_ = trackChannelHover(id, row.Hovered())
 				row.Drag(channelDrag{ID: id})
 				if row.Dragging() {
 					chDrag.alive = true

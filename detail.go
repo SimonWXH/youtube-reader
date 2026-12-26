@@ -724,6 +724,13 @@ func (w *Window) retryDetails(c *ui.Context) {
 	w.app.SelectedVideoID = id
 }
 
+var (
+	detailCopySuccessAt time.Time
+	detailCopySuccessID string
+	detailFavBounceAt   time.Time
+	detailFavBounceID   string
+)
+
 func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 	d := &w.detail
 	innerWidth := max(d.shown-2*mui.Space(4), 0)
@@ -788,27 +795,74 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 			c.OpenURL(youtubeWatchURL(v.ID))
 		}).FillWidth()
 		ui.Row(c).Gap(mui.Space(2)).Children(func() {
-			w.detailAction(c, t, "details-copy-link", words.copyLink, false, func() {
+			copied := detailCopySuccessID == v.ID && !detailCopySuccessAt.IsZero() && time.Since(detailCopySuccessAt) < 1600*time.Millisecond
+			copyLabel := words.copyLink
+			copySymbol := "doc.on.doc"
+			copyColor := t.Text
+			if copied {
+				copyLabel = words.linkCopied
+				copySymbol = "checkmark"
+				copyColor = t.Accent
+			}
+			copyBtn := ui.ButtonBase(c.Key("details-copy-link")).Height(mui.Space(7)).Padding(0, mui.Space(2.5)).
+				Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
+				Cursor(ui.CursorPointer).Grow(1).Basis(0).MinWidth(0).Center().
+				Label(copyLabel).Role(ui.RoleButton).Transition(mui.Fade).
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			copyBtn.Children(func() {
+				ui.Row(c).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+					sfsymbols.Symbol(c, copySymbol).Size(12).Color(copyColor).Element.Role(ui.RoleNone)
+					mui.Control.Apply(ui.Text(c, copyLabel)).TextColor(copyColor).SingleLine()
+				})
+			})
+			copyBtn.OnClick(func() {
 				c.WriteClipboardThen(youtubeWatchURL(v.ID), func(err error) {
 					if err != nil {
 						w.toast(c, words.couldNotCopy, true)
 						return
 					}
+					detailCopySuccessID = v.ID
+					detailCopySuccessAt = time.Now()
 					w.toast(c, words.linkCopied, false)
+					w.invalidateMainWindow()
 				})
-			}).Grow(1).Basis(0).MinWidth(0)
-			label, key := words.favorite, "details-favorite"
-			if w.app.Sync.IsFavorite(v.ID) {
+			})
+
+			isFav := w.app.Sync.IsFavorite(v.ID)
+			bouncing := detailFavBounceID == v.ID && !detailFavBounceAt.IsZero() && time.Since(detailFavBounceAt) < 220*time.Millisecond
+			label := words.favorite
+			favSymbol := "star"
+			favColor := t.Text
+			if isFav {
 				label = words.unfavorite
+				favSymbol = "star.fill"
+				favColor = ui.Hex("#F5C451")
 			}
-			w.detailAction(c, t, key, label, false, func() {
+			favBtn := ui.ButtonBase(c.Key("details-favorite")).Height(mui.Space(7)).Padding(0, mui.Space(2.5)).
+				Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
+				Cursor(ui.CursorPointer).Grow(1).Basis(0).MinWidth(0).Center().
+				Label(label).Role(ui.RoleButton).Transition(mui.Fade).
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			if bouncing {
+				favBtn.Scale(1.06, 1.06)
+			}
+			favBtn.Children(func() {
+				ui.Row(c).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+					sfsymbols.Symbol(c, favSymbol).Size(12).Color(favColor).Element.Role(ui.RoleNone)
+					mui.Control.Apply(ui.Text(c, label)).TextColor(t.Text).SingleLine()
+				})
+			})
+			favBtn.OnClick(func() {
 				w.app.ToggleFavorite(v)
+				detailFavBounceID = v.ID
+				detailFavBounceAt = time.Now()
 				if w.app.Sync.IsFavorite(v.ID) {
 					w.toast(c, words.addedFavorites, false)
 				} else {
 					w.toast(c, words.removedFavorites, false)
 				}
-			}).Grow(1).Basis(0).MinWidth(0)
+				w.invalidateMainWindow()
+			})
 		})
 	})
 }
