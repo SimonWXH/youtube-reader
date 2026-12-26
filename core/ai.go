@@ -400,17 +400,9 @@ func (c *AIClient) ListModels(ctx context.Context, settings AISettings, provider
 	httpReq.Header.Set("Accept", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+key)
 
-	baseClient := c.client
-	if baseClient == nil {
-		baseClient = http.DefaultClient
-	}
-	// Clone without Client.Timeout so long SSE responses are bounded by ctx
-	// rather than cut off mid-stream at 60s.
-	client := &http.Client{
-		Transport:     baseClient.Transport,
-		CheckRedirect: baseClient.CheckRedirect,
-		Jar:           baseClient.Jar,
-		Timeout:       0,
+	client := c.client
+	if client == nil {
+		client = &http.Client{Timeout: 60 * time.Second}
 	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
@@ -557,17 +549,9 @@ func (c *AIClient) Chat(ctx context.Context, settings AISettings, req AIChatRequ
 		}
 	}
 
-	baseClient := c.client
-	if baseClient == nil {
-		baseClient = http.DefaultClient
-	}
-	// Clone without Client.Timeout so long SSE responses are bounded by ctx
-	// rather than cut off mid-stream at 60s.
-	client := &http.Client{
-		Transport:     baseClient.Transport,
-		CheckRedirect: baseClient.CheckRedirect,
-		Jar:           baseClient.Jar,
-		Timeout:       0,
+	client := c.client
+	if client == nil {
+		client = &http.Client{Timeout: 60 * time.Second}
 	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
