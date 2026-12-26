@@ -1,32 +1,29 @@
 package com.simon.youtubereader.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Article
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.outlined.Article
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.PlayCircle
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -38,8 +35,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -57,38 +59,220 @@ fun MainTab.label(): String = stringResource(
     },
 )
 
-/** Filled icon when selected, outlined icon otherwise, matching the preview's tab states. */
+/** Folio geometric vector icons matching the clean prototype's navigation bar. */
 @Composable
 fun MainTab.icon(selected: Boolean): ImageVector = when (this) {
-    MainTab.Videos -> if (selected) Icons.Filled.PlayCircle else Icons.Outlined.PlayCircle
-    MainTab.Rss -> if (selected) {
-        Icons.AutoMirrored.Filled.Article
-    } else {
-        Icons.AutoMirrored.Outlined.Article
+    MainTab.Videos -> if (selected) FolioNavIcons.VideosFilled else FolioNavIcons.VideosOutline
+    MainTab.Rss -> if (selected) FolioNavIcons.RssFilled else FolioNavIcons.RssOutline
+    MainTab.ReadLater -> if (selected) FolioNavIcons.ReadLaterFilled else FolioNavIcons.ReadLaterOutline
+    MainTab.WeRead -> if (selected) FolioNavIcons.WeReadFilled else FolioNavIcons.WeReadOutline
+}
+
+private object FolioNavIcons {
+    val VideosOutline: ImageVector by lazy {
+        ImageVector.Builder("FolioVideosOutline", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(5f, 4.5f)
+                lineTo(19f, 4.5f)
+                arcTo(2.5f, 2.5f, 0f, false, true, 21.5f, 7f)
+                lineTo(21.5f, 17f)
+                arcTo(2.5f, 2.5f, 0f, false, true, 19f, 19.5f)
+                lineTo(5f, 19.5f)
+                arcTo(2.5f, 2.5f, 0f, false, true, 2.5f, 17f)
+                lineTo(2.5f, 7f)
+                arcTo(2.5f, 2.5f, 0f, false, true, 5f, 4.5f)
+                close()
+            }
+            path(
+                fill = SolidColor(Color.Black),
+                stroke = null,
+            ) {
+                moveTo(10f, 8.75f)
+                lineTo(15.75f, 12f)
+                lineTo(10f, 15.25f)
+                close()
+            }
+        }.build()
     }
-    MainTab.ReadLater -> if (selected) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder
-    MainTab.WeRead -> if (selected) {
-        Icons.AutoMirrored.Filled.MenuBook
-    } else {
-        Icons.AutoMirrored.Outlined.MenuBook
+
+    val VideosFilled: ImageVector by lazy {
+        ImageVector.Builder("FolioVideosFilled", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(5f, 4.5f)
+                lineTo(19f, 4.5f)
+                arcTo(2.5f, 2.5f, 0f, false, true, 21.5f, 7f)
+                lineTo(21.5f, 17f)
+                arcTo(2.5f, 2.5f, 0f, false, true, 19f, 19.5f)
+                lineTo(5f, 19.5f)
+                arcTo(2.5f, 2.5f, 0f, false, true, 2.5f, 17f)
+                lineTo(2.5f, 7f)
+                arcTo(2.5f, 2.5f, 0f, false, true, 5f, 4.5f)
+                close()
+                moveTo(10f, 8.75f)
+                lineTo(10f, 15.25f)
+                lineTo(15.75f, 12f)
+                close()
+            }
+        }.build()
+    }
+
+    val RssOutline: ImageVector by lazy {
+        ImageVector.Builder("FolioRssOutline", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(6.2f, 18.2f)
+                moveToRelative(-1.9f, 0f)
+                arcToRelative(1.9f, 1.9f, 0f, true, true, 3.8f, 0f)
+                arcToRelative(1.9f, 1.9f, 0f, true, true, -3.8f, 0f)
+            }
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(4.5f, 11.2f)
+                arcTo(8.3f, 8.3f, 0f, false, true, 12.8f, 19.5f)
+                moveTo(4.5f, 5.2f)
+                arcTo(14.3f, 14.3f, 0f, false, true, 18.8f, 19.5f)
+            }
+        }.build()
+    }
+
+    val RssFilled: ImageVector by lazy {
+        ImageVector.Builder("FolioRssFilled", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(6.2f, 18.2f)
+                moveToRelative(-2.2f, 0f)
+                arcToRelative(2.2f, 2.2f, 0f, true, true, 4.4f, 0f)
+                arcToRelative(2.2f, 2.2f, 0f, true, true, -4.4f, 0f)
+            }
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.4f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(4.5f, 11f)
+                arcTo(8.5f, 8.5f, 0f, false, true, 13f, 19.5f)
+                moveTo(4.5f, 5f)
+                arcTo(14.5f, 14.5f, 0f, false, true, 19f, 19.5f)
+            }
+        }.build()
+    }
+
+    val ReadLaterOutline: ImageVector by lazy {
+        ImageVector.Builder("FolioReadLaterOutline", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(7f, 4f)
+                lineTo(17f, 4f)
+                arcTo(1.5f, 1.5f, 0f, false, true, 18.5f, 5.5f)
+                lineTo(18.5f, 20f)
+                lineTo(12f, 15.8f)
+                lineTo(5.5f, 20f)
+                lineTo(5.5f, 5.5f)
+                arcTo(1.5f, 1.5f, 0f, false, true, 7f, 4f)
+                close()
+            }
+        }.build()
+    }
+
+    val ReadLaterFilled: ImageVector by lazy {
+        ImageVector.Builder("FolioReadLaterFilled", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(7f, 4f)
+                lineTo(17f, 4f)
+                arcTo(1.5f, 1.5f, 0f, false, true, 18.5f, 5.5f)
+                lineTo(18.5f, 20f)
+                lineTo(12f, 15.8f)
+                lineTo(5.5f, 20f)
+                lineTo(5.5f, 5.5f)
+                arcTo(1.5f, 1.5f, 0f, false, true, 7f, 4f)
+                close()
+            }
+        }.build()
+    }
+
+    val WeReadOutline: ImageVector by lazy {
+        ImageVector.Builder("FolioWeReadOutline", 24.dp, 24.dp, 24f, 24f).apply {
+            path(
+                fill = null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.8f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(12f, 6.2f)
+                curveTo(10.1f, 4.9f, 7.2f, 4.6f, 4f, 5.3f)
+                lineTo(4f, 18.3f)
+                curveTo(7.2f, 17.6f, 10.1f, 17.9f, 12f, 19.2f)
+                curveTo(13.9f, 17.9f, 16.8f, 17.6f, 20f, 18.3f)
+                lineTo(20f, 5.3f)
+                curveTo(16.8f, 4.6f, 13.9f, 4.9f, 12f, 6.2f)
+                close()
+                moveTo(12f, 6.2f)
+                lineTo(12f, 19.2f)
+            }
+        }.build()
+    }
+
+    val WeReadFilled: ImageVector by lazy {
+        ImageVector.Builder("FolioWeReadFilled", 24.dp, 24.dp, 24f, 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(11.3f, 6.0f)
+                curveTo(9.5f, 4.8f, 6.8f, 4.6f, 3.8f, 5.3f)
+                lineTo(3.8f, 18.3f)
+                curveTo(6.8f, 17.6f, 9.5f, 17.8f, 11.3f, 19.0f)
+                close()
+                moveTo(12.7f, 6.0f)
+                lineTo(12.7f, 19.0f)
+                curveTo(14.5f, 17.8f, 17.2f, 17.6f, 20.2f, 18.3f)
+                lineTo(20.2f, 5.3f)
+                curveTo(17.2f, 4.6f, 14.5f, 4.8f, 12.7f, 6.0f)
+                close()
+            }
+        }.build()
     }
 }
 
 /**
- * Floating four-tab capsule: a single pill lifted above the content area,
- * showing only the tabs left visible by [BottomBarConfig]. Selection style
- * animates with the theme's effects spec and taps get a slight press scale.
+ * Floating capsule bottom bar with continuous sliding selection pill,
+ * optional theme-accent styling, bottom fade scrim, and double-tap /
+ * long-press gesture callbacks.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FloatingBottomBar(
     tabs: List<MainTab>,
     selected: MainTab?,
     onSelect: (MainTab) -> Unit,
     modifier: Modifier = Modifier,
+    dockFollowTheme: Boolean = false,
+    onDoubleTap: ((MainTab) -> Unit)? = null,
+    onLongPress: ((MainTab) -> Unit)? = null,
 ) {
+    val scrimColor = MaterialTheme.colorScheme.surface
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.55f to scrimColor.copy(alpha = 0.85f),
+                    1f to scrimColor,
+                ),
+            )
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
@@ -96,63 +280,86 @@ fun FloatingBottomBar(
         FloatingPillSurface(
             modifier = Modifier.fillMaxWidth().height(64.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            val selectedIndex = tabs.indexOf(selected).coerceAtLeast(0)
+            val indicatorColor by animateColorAsState(
+                targetValue = if (dockFollowTheme) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                label = "dock-indicator-color",
+            )
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 6.dp),
             ) {
-                tabs.forEach { tab ->
-                    key(tab) {
-                        val isSelected = tab == selected
-                        val interactionSource = remember { MutableInteractionSource() }
-                        val containerColor by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer
-                            } else {
-                                Color.Transparent
-                            },
-                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                            label = "tab-container",
-                        )
-                        val contentColor by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                            label = "tab-content",
-                        )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(52.dp)
-                                .pressFeedback(interactionSource)
-                                .clip(CircleShape)
-                                .background(containerColor)
-                                .clickable(
-                                    interactionSource = interactionSource,
-                                    indication = ripple(),
-                                    role = Role.Tab,
-                                    onClick = { onSelect(tab) },
-                                ),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = tab.icon(isSelected),
-                                contentDescription = null,
-                                tint = contentColor,
-                                modifier = Modifier.size(22.dp),
+                val count = tabs.size.coerceAtLeast(1)
+                val tabWidth = maxWidth / count
+                val indicatorOffset by animateDpAsState(
+                    targetValue = tabWidth * selectedIndex,
+                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    label = "dock-indicator-offset",
+                )
+                if (selected != null && tabs.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .offset(x = indicatorOffset)
+                            .width(tabWidth)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(indicatorColor),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Start,
+                ) {
+                    tabs.forEach { tab ->
+                        key(tab) {
+                            val isSelected = tab == selected
+                            val interactionSource = remember { MutableInteractionSource() }
+                            val contentColor by animateColorAsState(
+                                targetValue = when {
+                                    isSelected && dockFollowTheme -> MaterialTheme.colorScheme.onPrimaryContainer
+                                    isSelected -> MaterialTheme.colorScheme.onSurface
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                label = "tab-content",
                             )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = tab.label(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = contentColor,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                maxLines = 1,
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .pressFeedback(interactionSource)
+                                    .clip(CircleShape)
+                                    .combinedClickable(
+                                        interactionSource = interactionSource,
+                                        indication = ripple(),
+                                        role = Role.Tab,
+                                        onClick = { onSelect(tab) },
+                                        onDoubleClick = onDoubleTap?.let { handler -> { handler(tab) } },
+                                        onLongClick = onLongPress?.let { handler -> { handler(tab) } },
+                                    ),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon(isSelected),
+                                    contentDescription = null,
+                                    tint = contentColor,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = tab.label(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = contentColor,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
                 }

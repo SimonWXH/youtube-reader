@@ -32,6 +32,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.DiagLog
+import com.simon.youtubereader.ui.HoldToConfirmButton
+import androidx.compose.foundation.layout.PaddingValues
 import java.util.Locale
 import kotlinx.coroutines.delay
 
@@ -150,15 +152,19 @@ fun DiagnosticsSection(
             ) {
                 Text(stringResource(R.string.diag_log_copy))
             }
-            TextButton(
+            HoldToConfirmButton(
                 enabled = logEntries.isNotEmpty(),
-                onClick = {
+                onConfirmed = {
                     DiagLog.Default.clear()
                     logEntries = emptyList()
                     statusMessage = clearedText
                 },
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                Text(stringResource(R.string.diag_log_clear))
+                Text(
+                    text = stringResource(R.string.diag_log_hold_clear),
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
         statusMessage?.let { msg ->

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.outlined.Article
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -42,8 +43,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.simon.youtubereader.R
@@ -768,6 +771,16 @@ fun AppRoot(
         if (showCustomize) showCustomize = false else closeSettings()
     }
 
+    val baseDensity = LocalDensity.current
+    val effectiveDensity = remember(baseDensity, appearance.fontScale13) {
+        if (appearance.fontScale13) {
+            Density(density = baseDensity.density, fontScale = baseDensity.fontScale * 1.3f)
+        } else {
+            baseDensity
+        }
+    }
+
+    CompositionLocalProvider(LocalDensity provides effectiveDensity) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets.systemBars
@@ -780,6 +793,20 @@ fun AppRoot(
                     tabs = bottomBarConfig.visibleTabs,
                     selected = destination.toTab(),
                     onSelect = { destination = it.toDestination() },
+                    dockFollowTheme = appearance.dockFollowTheme,
+                    onDoubleTap = { tab ->
+                        if (tab == MainTab.Videos && bottomBarConfig.doubleTapVideosChannels) {
+                            showCustomize = true
+                        } else if (tab == MainTab.Rss && bottomBarConfig.doubleTapRssFeeds) {
+                            showCustomize = true
+                        }
+                    },
+                    onLongPress = { tab ->
+                        if (tab == MainTab.Rss && bottomBarConfig.longPressRssMarkRead) {
+                            val ids = cachedRss.articles.map { it.id }
+                            if (ids.isNotEmpty()) markArticlesRead(ids)
+                        }
+                    },
                 )
             }
         },
@@ -973,6 +1000,7 @@ fun AppRoot(
                 }
             }
         }
+    }
     }
 
     if (detailOpen) {
