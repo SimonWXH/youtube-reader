@@ -828,6 +828,7 @@ func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActi
 // full-text fetch that doubles as the refresh.
 func (w *Window) rssHeaderActions(c *ui.Context, t mui.Tokens, art core.RSSArticle, blocks []core.ArticleBlock) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
+	w.readingAaToggle(c, t, "rss")
 	ui.Row(c).Key("rss-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
 		Padding(rssHeaderActionPadY, rssHeaderActionPadX).
 		Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Radius(mui.RadiusNotice).
@@ -1195,10 +1196,14 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 		TrackScroll(&st.scroll).
 		Padding(mui.Space(5), gutter, mui.Space(8)+mui.ScrollBottomInset, gutter).
 		Role(ui.RoleGroup).Label("Article body")
+	if w.app != nil && strings.TrimSpace(w.app.settingsSnapshot().ReadingTheme) != "" {
+		body.Background(w.currentReadingTheme().Bg)
+	}
 
 	bounds := make([]ui.Rect, len(blocks))
 	body.Children(func() {
 		ui.Column(c.Key("rss-reader-content:" + art.ID)).FillWidth().Gap(scale.BlockGap).Children(func() {
+			w.readingAaPopover(c, t, "rss")
 			if degraded {
 				// The line above the body follows the fetch: a quiet placeholder
 				// while the text is on its way, a compact failure state when it
@@ -1219,6 +1224,8 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 			if len(blocks) > 0 {
 				if showSummary {
 					w.aiSummaryCard(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
+				} else if w.aiConfigured() {
+					w.aiSummaryTriggerPill(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
 				}
 				w.aiTranslateErrorNotice(c, t, aiSourceRSS, art.ID)
 			}
@@ -1238,6 +1245,45 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 	})
 	st.viewport = body.LayoutBounds()
 	st.blocks = bounds
+	w.rssLeftProgressRail(c, t)
+}
+
+// rssLeftProgressRail draws a subtle vertical reading-progress track along the
+// left edge of the RSS article body, matching the Read Later left rail.
+func (w *Window) rssLeftProgressRail(c *ui.Context, t mui.Tokens) {
+	st := &w.rssReader
+	zh := localeIsChinese(c.Locale())
+	label := "Reading progress"
+	if zh {
+		label = "阅读进度"
+	}
+	rail := ui.Box(c.Key("rss-left-progress-rail")).
+		Absolute().Left(readLaterRailEdgeGap).Top(0).Bottom(0).Width(readLaterRailWidth).
+		Role(ui.RoleGroup).Label(label)
+	rail.Draw(func(p *ui.Painter, r ui.Rect) {
+		trackTop := r.Y + readLaterTrackInsetY
+		trackH := r.H - 2*readLaterTrackInsetY
+		if trackH <= 0 {
+			return
+		}
+		x := r.X + 4
+		p.Fill(ui.Rect{X: x, Y: trackTop, W: 2, H: trackH}, t.BorderSoft, 1)
+		maxScroll := float32(0)
+		if len(st.blocks) > 0 {
+			last := st.blocks[len(st.blocks)-1]
+			if total := (last.Y + last.H) - st.viewport.Y; total > st.viewport.H {
+				maxScroll = total - st.viewport.H
+			}
+		}
+		frac := float32(0)
+		if maxScroll > 0 {
+			frac = clamp(st.scroll.Y/maxScroll, 0, 1)
+		}
+		fillH := trackH * frac
+		if fillH > 2 {
+			p.Fill(ui.Rect{X: x, Y: trackTop, W: 2, H: fillH}, t.Accent, 1)
+		}
+	})
 }
 
 // rssReaderBlocks is the body the reader draws for an article: its parsed

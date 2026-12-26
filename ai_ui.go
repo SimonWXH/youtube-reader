@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
@@ -10,13 +11,225 @@ import (
 	mui "github.com/simon/youtube-reader/ui"
 )
 
-// AI labels are the one gradient accent in the reading surface: a purple to
-// pink pill that names the summary card, and a sparkle glyph beside it.
-var (
-	aiSummaryGradientFrom = ui.Hex("#7c5cff")
-	aiSummaryGradientTo   = ui.Hex("#f07fb5")
-	aiSummarySparkInk     = ui.Hex("#8a63ff")
-)
+func (w *Window) currentReadingTheme() mui.ReadingTheme {
+	id := mui.DefaultReadingThemeID
+	if w.app != nil {
+		if rt := strings.TrimSpace(w.app.settingsSnapshot().ReadingTheme); rt != "" {
+			id = rt
+		}
+	}
+	return mui.ReadingThemeByID(id)
+}
+
+func (w *Window) setReadingTheme(id string) {
+	if w.app == nil {
+		return
+	}
+	_, _ = w.app.updateSettings(func(s *core.Settings) bool {
+		if s.ReadingTheme == id {
+			return false
+		}
+		s.ReadingTheme = id
+		return true
+	})
+	w.invalidateMainWindow()
+}
+
+func (w *Window) setReadingFontSize(size float32) {
+	if w.app == nil {
+		return
+	}
+	clamped := clamp(size, 14, 20)
+	_, _ = w.app.updateSettings(func(s *core.Settings) bool {
+		if s.RSSReadingFontSize == clamped {
+			return false
+		}
+		s.RSSReadingFontSize = clamped
+		return true
+	})
+	w.invalidateMainWindow()
+}
+
+func (w *Window) setReadingFont(family string) {
+	if w.app == nil {
+		return
+	}
+	_, _ = w.app.updateSettings(func(s *core.Settings) bool {
+		if s.ReadingFont == family {
+			return false
+		}
+		s.ReadingFont = family
+		return true
+	})
+	w.invalidateMainWindow()
+}
+
+// readingAaToggle is the header Aa button that opens or closes the typography
+// popover shared by the RSS and Read Later readers.
+func (w *Window) readingAaToggle(c *ui.Context, t mui.Tokens, keyPrefix string) ui.Element {
+	on := w.ai.aaOpen
+	label, tip := "Aa", "Typography"
+	if localeIsChinese(c.Locale()) {
+		tip = "阅读排版"
+	}
+	return w.rssHeaderAction(c, t, rssHeaderActionSpec{
+		key: keyPrefix + "-aa-toggle", label: label, glyph: "textformat.size", on: on, tooltip: tip,
+		onClick: func() {
+			w.ai.aaOpen = !w.ai.aaOpen
+			w.invalidateMainWindow()
+		},
+	}).AccessSelected(on)
+}
+
+// readingAaPopover draws the inline typography panel (4 reading themes, font
+// size stepper, and font family presets) when w.ai.aaOpen is true.
+func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string) ui.Element {
+	if !w.ai.aaOpen {
+		return ui.Element{}
+	}
+	zh := localeIsChinese(c.Locale())
+	rt := w.currentReadingTheme()
+	curSize := float32(16)
+	curFont := ""
+	if w.app != nil {
+		snap := w.app.settingsSnapshot()
+		if snap.RSSReadingFontSize > 0 {
+			curSize = snap.RSSReadingFontSize
+		}
+		curFont = strings.TrimSpace(snap.ReadingFont)
+	}
+	themeLbl, sizeLbl, fontLbl := "Theme", "Size", "Font"
+	if zh {
+		themeLbl, sizeLbl, fontLbl = "阅读主题", "字号", "字体"
+	}
+
+	panel := ui.Column(c.Key(keyPrefix + "-aa-popover")).FillWidth().
+		Radius(mui.RadiusNotice).Background(rt.Bg).Border(mui.Hairline, rt.Border).
+		Padding(mui.Space(3), mui.Space(3.5)).Gap(mui.Space(2.5)).
+		Role(ui.RoleGroup).Label("Aa")
+	panel.Children(func() {
+		// 4 reading themes
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+			mui.Helper.Apply(ui.Text(c, themeLbl)).TextColor(rt.Muted).Width(60)
+			for _, opt := range mui.ReadingThemes {
+				opt := opt
+				active := opt.ID == rt.ID
+				name := opt.NameEn
+				if zh {
+					name = opt.NameZh
+				}
+				border := opt.Border
+				bw := mui.Hairline
+				if active {
+					border = opt.AIAccent
+					bw = 1.5
+				}
+				btn := ui.ButtonBase(c.Key(keyPrefix+"-aa-theme-"+opt.ID)).Height(26).Padding(0, mui.Space(2.5)).
+					Radius(mui.RadiusControl).Label(name).
+					Background(opt.Bg).Border(bw, border).TextColor(opt.Fg).
+					Cursor(ui.CursorPointer)
+				btn.Children(func() {
+					ui.Text(c, name).FontSize(12).FontWeight(600).TextColor(opt.Fg).SingleLine()
+				})
+				if btn.Clicked() {
+					w.setReadingTheme(opt.ID)
+				}
+			}
+		})
+
+		// Font size stepper
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+			mui.Helper.Apply(ui.Text(c, sizeLbl)).TextColor(rt.Muted).Width(60)
+			minus := ui.ButtonBase(c.Key(keyPrefix+"-aa-size-minus")).Height(24).Width(28).
+				Radius(mui.RadiusControl).Label("A-").
+				Background(rt.AIBg).Border(mui.Hairline, rt.Border).TextColor(rt.Fg).Cursor(ui.CursorPointer)
+			minus.Children(func() {
+				ui.Text(c, "A-").FontSize(11).FontWeight(600).TextColor(rt.Fg).SingleLine()
+			})
+			if minus.Clicked() {
+				w.setReadingFontSize(curSize - 1)
+			}
+			ui.Text(c, itoa(int(math.Round(float64(curSize))))+" pt").FontSize(12).FontWeight(600).TextColor(rt.Fg).Width(42)
+			plus := ui.ButtonBase(c.Key(keyPrefix+"-aa-size-plus")).Height(24).Width(28).
+				Radius(mui.RadiusControl).Label("A+").
+				Background(rt.AIBg).Border(mui.Hairline, rt.Border).TextColor(rt.Fg).Cursor(ui.CursorPointer)
+			plus.Children(func() {
+				ui.Text(c, "A+").FontSize(11).FontWeight(600).TextColor(rt.Fg).SingleLine()
+			})
+			if plus.Clicked() {
+				w.setReadingFontSize(curSize + 1)
+			}
+		})
+
+		// Font family presets
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+			mui.Helper.Apply(ui.Text(c, fontLbl)).TextColor(rt.Muted).Width(60)
+			type fontOpt struct {
+				val  string
+				zh   string
+				en   string
+			}
+			fonts := []fontOpt{
+				{"", "默认", "Default"},
+				{"Georgia", "衬线", "Serif"},
+				{"Menlo", "等宽", "Mono"},
+			}
+			for _, f := range fonts {
+				f := f
+				active := curFont == f.val
+				name := f.en
+				if zh {
+					name = f.zh
+				}
+				bg := rt.Bg
+				fg := rt.Fg
+				bd := rt.Border
+				if active {
+					bg = rt.AIChipOnBg
+					fg = rt.AIChipOnFg
+					bd = rt.AIChipOnBorder
+				}
+				btn := ui.ButtonBase(c.Key(keyPrefix+"-aa-font-"+f.en)).Height(24).Padding(0, mui.Space(2.5)).
+					Radius(mui.RadiusControl).Label(name).
+					Background(bg).Border(mui.Hairline, bd).TextColor(fg).Cursor(ui.CursorPointer)
+				btn.Children(func() {
+					ui.Text(c, name).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
+				})
+				if btn.Clicked() {
+					w.setReadingFont(f.val)
+				}
+			}
+		})
+	})
+	return panel
+}
+
+// aiSummaryTriggerPill renders the compact inline capsule under the article
+// title that lets the reader trigger a manual AI summary.
+func (w *Window) aiSummaryTriggerPill(c *ui.Context, t mui.Tokens, kind, id, title, body string) ui.Element {
+	if w.app == nil || !w.aiConfigured() || id == "" || strings.TrimSpace(body) == "" {
+		return ui.Element{}
+	}
+	rt := w.currentReadingTheme()
+	label := "AI Summary"
+	if localeIsChinese(c.Locale()) {
+		label = "AI 总结"
+	}
+	pill := ui.ButtonBase(c.Key("ai-summary-pill:"+kind+":"+id)).Height(24).Padding(0, mui.Space(2.5)).
+		Radius(12).Label(label).Tooltip(label).
+		Background(rt.AIChipOnBg).Border(mui.Hairline, rt.AIChipOnBorder).TextColor(rt.AIChipOnFg).
+		Cursor(ui.CursorPointer).Transition(mui.Fade)
+	pill.Children(func() {
+		ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Children(func() {
+			sfsymbols.Symbol(c, "sparkles").Size(11).Color(rt.AIAccent).Element.Role(ui.RoleNone)
+			ui.Text(c, label).FontSize(11.5).FontWeight(600).TextColor(rt.AIChipOnFg).SingleLine()
+		})
+	})
+	if pill.Clicked() {
+		w.requestManualAISummary(kind, id, title, body)
+	}
+	return pill
+}
 
 // The reading assistant's independent text sizes, set by number in Reading
 // settings. The summary card opens at 14 pt, two steps above the old 12 pt
@@ -110,42 +323,87 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 		return ui.Element{}
 	}
 	tag, regen, regenerating, failedLabel, retryLabel := aiCopy(c.Locale())
+	zh := localeIsChinese(c.Locale())
+	stopLabel, copyLabel, copiedLabel := "Stop", "Copy", "Copied"
+	if zh {
+		stopLabel, copyLabel, copiedLabel = "停止", "复制", "已复制"
+	}
+	rt := w.currentReadingTheme()
+	cardKey := aiSourceKey(kind, id)
+	justCopied := w.ai.aaCopiedKey == cardKey && time.Now().Before(w.ai.aaCopiedUntil)
 
 	card := ui.Column(c.Key("ai-summary-card:"+kind+":"+id)).FillWidth().
-		Radius(mui.RadiusNotice).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+		Radius(mui.RadiusNotice).Background(rt.AIBg).Border(mui.Hairline, rt.AIBorder).
 		Padding(mui.Space(3), mui.Space(3.5)).Gap(mui.Space(2)).
 		Transition(ui.ElementTransition{Height: true, Animation: &ui.Snappy}).
 		Role(ui.RoleGroup).Label(tag)
 
 	card.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
-			sfsymbols.Symbol(c, "sparkles").Size(15).Color(aiSummarySparkInk).Element.Role(ui.RoleNone)
+			sfsymbols.Symbol(c, "sparkles").Size(14).Color(rt.AIAccent).Element.Role(ui.RoleNone)
 			badge := ui.Row(c.Key("ai-summary-badge")).Height(20).Padding(0, mui.Space(2)).
-				Radius(10).Gradient(aiSummaryGradientFrom, aiSummaryGradientTo, 0).
+				Radius(10).Background(rt.AIBadgeBg).
 				AlignItems(ui.Center).Justify(ui.Center).Role(ui.RoleNone)
 			badge.Children(func() {
-				ui.Text(c, tag).FontSize(11).FontWeight(700).TextColor(ui.RGBA(255, 255, 255, 0.98)).SingleLine()
+				ui.Text(c, tag).FontSize(11).FontWeight(700).TextColor(rt.AIAccent).SingleLine()
 			})
 			ui.Spacer(c)
 			switch {
 			case e.loading:
-				mui.Helper.Apply(ui.Text(c, regenerating)).TextColor(t.Muted).SingleLine()
+				mui.Helper.Apply(ui.Text(c, regenerating)).TextColor(rt.Muted).SingleLine()
+				stopBtn := ui.ButtonBase(c.Key("ai-summary-stop")).Height(24).Padding(0, mui.Space(2)).
+					Radius(mui.RadiusControl).Label(stopLabel).Tooltip(stopLabel).
+					Background(rt.Bg).Border(mui.Hairline, rt.AIBorder).TextColor(rt.AIAccent).
+					Cursor(ui.CursorPointer).Transition(mui.Fade)
+				stopBtn.Children(func() {
+					ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Children(func() {
+						sfsymbols.Symbol(c, "stop.fill").Size(9).Color(rt.AIAccent).Element.Role(ui.RoleNone)
+						mui.Helper.Apply(ui.Text(c, stopLabel)).TextColor(rt.AIAccent).SingleLine()
+					})
+				})
+				if stopBtn.Clicked() {
+					w.stopAISummary(kind, id)
+				}
 			case e.text != "":
+				copyText := copyLabel
+				if justCopied {
+					copyText = copiedLabel
+				}
+				copyBtn := ui.ButtonBase(c.Key("ai-summary-copy")).Height(24).Padding(0, mui.Space(2)).
+					Radius(mui.RadiusControl).Label(copyText).Tooltip(copyLabel).
+					Background(rt.Bg).Border(mui.Hairline, rt.AIBorder).TextColor(rt.Fg).
+					Cursor(ui.CursorPointer).Transition(mui.Fade)
+				copyBtn.Children(func() {
+					ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Children(func() {
+						sfsymbols.Symbol(c, "doc.on.doc").Size(10).Color(rt.Muted).Element.Role(ui.RoleNone)
+						mui.Helper.Apply(ui.Text(c, copyText)).TextColor(rt.Muted).SingleLine()
+					})
+				})
+				if copyBtn.Clicked() {
+					summaryText := strings.TrimSpace(e.text)
+					c.WriteClipboardThen(summaryText, func(err error) {
+						if err == nil {
+							w.ai.aaCopiedKey = cardKey
+							w.ai.aaCopiedUntil = time.Now().Add(2 * time.Second)
+							w.invalidateMainWindow()
+						}
+					})
+				}
 				btn := ui.ButtonBase(c.Key("ai-summary-regenerate")).Height(24).Padding(0, mui.Space(2)).
 					Radius(mui.RadiusControl).Label(regen).Tooltip(regen).
-					Background(t.Surface).Border(mui.Hairline, t.Border).TextColor(t.Muted).
+					Background(rt.Bg).Border(mui.Hairline, rt.AIBorder).TextColor(rt.Muted).
 					Cursor(ui.CursorPointer).Transition(mui.Fade).
 					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 				btn.Draw(func(p *ui.Painter, r ui.Rect) {
 					if btn.Hovered() || btn.Pressed() {
-						p.Fill(r, t.AccentSoft, mui.RadiusControl)
+						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
 					}
 				})
 				btn.Children(func() {
 					ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Children(func() {
 						sfsymbols.Symbol(c, "arrow.clockwise").Size(11).
-							Color(t.Muted).Element.Role(ui.RoleNone)
-						mui.Helper.Apply(ui.Text(c, regen)).TextColor(t.Muted).SingleLine()
+							Color(rt.Muted).Element.Role(ui.RoleNone)
+						mui.Helper.Apply(ui.Text(c, regen)).TextColor(rt.Muted).SingleLine()
 					})
 				})
 				if btn.Clicked() {
@@ -155,11 +413,11 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 				if e.err != "" {
 					btn := ui.ButtonBase(c.Key("ai-summary-retry")).Height(24).Padding(0, mui.Space(2)).
 						Radius(mui.RadiusControl).Label(retryLabel).Tooltip(retryLabel).
-						Background(t.Surface).Border(mui.Hairline, t.Border).TextColor(t.Accent).
+						Background(rt.Bg).Border(mui.Hairline, rt.AIBorder).TextColor(rt.AIAccent).
 						Cursor(ui.CursorPointer).Transition(mui.Fade).
 						FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 					btn.Children(func() {
-						mui.Helper.Apply(ui.Text(c, retryLabel)).TextColor(t.Accent).SingleLine()
+						mui.Helper.Apply(ui.Text(c, retryLabel)).TextColor(rt.AIAccent).SingleLine()
 					})
 					if btn.Clicked() {
 						w.regenerateAISummary(kind, id, title, body)
@@ -168,25 +426,24 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 			}
 		})
 
+		ui.Box(c.Key("ai-summary-divider:"+kind+":"+id)).FillWidth().Height(1).Background(rt.AIDivider)
+
 		switch {
 		case e.text != "":
 			scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.Text(c, strings.TrimSpace(e.text))).
-				TextColor(t.Text).Wrap()
-			if e.loading {
-				mui.Helper.Apply(ui.Text(c, regenerating)).TextColor(t.Muted).SingleLine()
-			}
+				TextColor(rt.Fg).Wrap()
 		case e.loading:
 			for i, right := range []float32{48, 92, 24, 120} {
 				bar := ui.Box(c.Key("ai-summary-skeleton:"+kind+":"+id+":"+itoa(i))).Height(9).
-					FillWidth().Radius(5).Background(t.BorderSoft).Margin(0, right, 0, 0)
+					FillWidth().Radius(5).Background(rt.AIDivider).Margin(0, right, 0, 0)
 				bar.Draw(func(p *ui.Painter, r ui.Rect) {
-					p.Fill(r, t.BorderSoft, 5)
+					p.Fill(r, rt.AIDivider, 5)
 				})
 			}
 		case e.err != "":
 			mui.Helper.Apply(ui.Text(c, failedLabel+": "+e.err)).TextColor(t.Danger).Wrap()
 		default:
-			mui.Helper.Apply(ui.Text(c, failedLabel)).TextColor(t.Muted).SingleLine()
+			mui.Helper.Apply(ui.Text(c, failedLabel)).TextColor(rt.Muted).SingleLine()
 		}
 	})
 	return card

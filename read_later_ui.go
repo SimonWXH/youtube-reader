@@ -257,13 +257,22 @@ func (w *Window) filteredReadLaterItems() []core.ReadLaterItem {
 		return items[i].ID < items[j].ID
 	})
 	q := strings.ToLower(strings.TrimSpace(w.readLater.search))
-	if q == "" {
+	hostFilter := strings.ToLower(strings.TrimSpace(w.ai.rlSourceFilter))
+	if q == "" && hostFilter == "" {
 		return items
 	}
 	promptHash := w.aiCurrentPromptHash()
 	out := items[:0]
 	for _, item := range items {
-		hay := strings.ToLower(item.Title + " " + readLaterHost(item.URL) + " " + item.URL)
+		host := strings.ToLower(readLaterHost(item.URL))
+		if hostFilter != "" && host != hostFilter {
+			continue
+		}
+		if q == "" {
+			out = append(out, item)
+			continue
+		}
+		hay := strings.ToLower(item.Title + " " + host + " " + item.URL)
 		if tr := w.aiLookupTranslation(promptHash, item.Title); tr != "" {
 			hay += " " + strings.ToLower(tr)
 		}
@@ -323,6 +332,7 @@ func (w *Window) readLaterListColumn(c *ui.Context, t mui.Tokens) {
 				field.Focus()
 			}
 		})
+		w.readLaterSourceFilterStrip(c, t)
 
 		if len(items) == 0 {
 			msg := "No saved pages yet"
@@ -366,6 +376,7 @@ func (w *Window) readLaterListColumn(c *ui.Context, t mui.Tokens) {
 				}
 			})
 		})
+		w.readLaterUndoToast(c, t)
 	})
 }
 
@@ -374,7 +385,8 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 	selected := w.app != nil && w.app.SelectedReadLaterID == item.ID
 	row := ui.ButtonBase(c).Key("read-later-item:"+item.ID).
 		FillWidth().Padding(mui.Space(2), mui.Space(2.25)).Radius(mui.RadiusControl).
-		Cursor(ui.CursorPointer).Transition(mui.Fade).
+		Cursor(ui.CursorPointer).
+		Transition(ui.ElementTransition{Height: true, Animation: &ui.Snappy}).
 		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 		Role(ui.RoleListItem).Label(item.Title)
 
@@ -461,17 +473,30 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 				if translated != "" && translated != item.Title {
 					ui.Text(c, translated).FontSize(11).TextColor(t.Muted).MaxLines(1).Wrap()
 				}
+				if ex := w.readLater.loaded[item.ID]; ex != nil {
+					if excerpt := strings.TrimSpace(ex.Dek); excerpt != "" {
+						ui.Text(c, excerpt).FontSize(11.5).TextColor(t.Muted).MaxLines(2).Wrap()
+					}
+				}
 				ui.Row(c).FillWidth().Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
 					mui.FeedIconSeeded(c, t, iconURL, iconSeed, iconSeed, 14)
-					meta := host
-					if date != "" {
-						if meta != "" {
-							meta += " · "
-						}
-						meta += date
+					if host != "" {
+						ui.Row(c).Padding(1, 5).Radius(6).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, host).FontSize(10).FontWeight(500).TextColor(t.Muted).SingleLine()
+						})
 					}
-					if meta != "" {
-						mui.Metadata.Apply(ui.Text(c, meta)).TextColor(t.Muted).SingleLine().Grow(1)
+					if date != "" {
+						mui.Metadata.Apply(ui.Text(c, date)).TextColor(t.Muted).SingleLine().Grow(1)
+					} else {
+						ui.Spacer(c)
+					}
+					if w.app != nil {
+						if hlCount := len(w.app.ReadLaterHighlightsFor(item.ID)); hlCount > 0 {
+							ui.Row(c).Gap(2).Padding(1, 5).Radius(8).Background(readLaterHighlightFill(t)).AlignItems(ui.Center).Children(func() {
+								sfsymbols.Symbol(c, "highlighter").Size(9).Color(t.Text).Element.Role(ui.RoleNone)
+								ui.Text(c, itoa(hlCount)).FontSize(10).FontWeight(600).TextColor(t.Text).SingleLine()
+							})
+						}
 					}
 				})
 			})
@@ -678,6 +703,47 @@ func (w *Window) deleteReadLaterItem(c *ui.Context, id string) {
 	w.invalidateMainWindow()
 }
 
+// readLaterUndoToast renders an inline undo bar when a recently deleted item
+// can still be restored via App.UndoDeleteReadLaterItem.
+func (w *Window) readLaterUndoToast(c *ui.Context, t mui.Tokens) ui.Element {
+	if w.app == nil {
+		return ui.Element{}
+	}
+	title := w.app.PendingReadLaterUndoTitle()
+	if title == "" {
+		return ui.Element{}
+	}
+	zh := localeIsChinese(c.Locale())
+	msg := fmt.Sprintf("Deleted \"%s\"", title)
+	undoLbl := "Undo"
+	if zh {
+		msg = fmt.Sprintf("已删除「%s」", title)
+		undoLbl = "撤销"
+	}
+	bar := ui.Row(c.Key("read-later-undo-toast")).FillWidth().Shrink(0).
+		Padding(mui.Space(2), mui.Space(3)).Gap(mui.Space(2)).
+		Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+		AlignItems(ui.Center)
+	bar.Children(func() {
+		ui.Text(c, msg).FontSize(12).TextColor(t.Text).SingleLine().Grow(1)
+		btn := ui.ButtonBase(c.Key("read-later-undo-button")).Height(24).Padding(0, mui.Space(2.5)).
+			Radius(mui.RadiusControl).Label(undoLbl).
+			Background(t.AccentSoft).Border(mui.Hairline, t.Accent).TextColor(t.Accent).
+			Cursor(ui.CursorPointer)
+		btn.Children(func() {
+			ui.Text(c, undoLbl).FontSize(11.5).FontWeight(600).TextColor(t.Accent).SingleLine()
+		})
+		if btn.Clicked() {
+			if ok, err := w.app.UndoDeleteReadLaterItem(); err != nil {
+				w.toast(c, err.Error(), true)
+			} else if ok {
+				w.invalidateMainWindow()
+			}
+		}
+	})
+	return bar
+}
+
 func (w *Window) readLaterReaderColumn(c *ui.Context, t mui.Tokens, readerWidth float32) {
 	if w.app == nil {
 		return
@@ -747,6 +813,7 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 		// Quiet pill matching the RSS reader header: star, translation toggle
 		// (while the assistant is configured), open in browser, refetch,
 		// highlights (when present), and delete.
+		w.readingAaToggle(c, t, "rl")
 		ui.Row(c).Key("read-later-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
 			Padding(rssHeaderActionPadY, rssHeaderActionPadX).
 			Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Radius(mui.RadiusNotice).
@@ -939,6 +1006,7 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 					Role(ui.RoleGroup).Label("Article body")
 				scroll.Children(func() {
 					ui.Column(c.Key("read-later-content:" + item.ID)).FillWidth().Gap(scale.BlockGap).Children(func() {
+						w.readingAaPopover(c, t, "rl")
 						host := readLaterHost(item.URL)
 						if host != "" {
 							mui.Metadata.Apply(ui.Text(c, strings.ToUpper(host))).TextColor(t.Muted).SingleLine()
@@ -1003,12 +1071,12 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 			// The selection scope is read after its paragraphs are built so
 			// the frame that draws a fresh drag already offers to save it.
 			w.captureReadLaterSelection(item.ID, scope.SelectedTexts(), idToBlock)
-			w.readLaterOutlineRail(c, t, item, ex.Blocks)
+			w.readLaterHighlightRail(c, t, item, ex.Blocks, highlights)
 		})
 		// The right rail is built after the body so its geometry reads this
 		// frame's block bounds rather than the previous frame's.
-		w.readLaterHighlightRail(c, t, item, ex.Blocks, highlights)
-		ui.Box(c.Key("read-later-highlight-edge-gap")).Width(readLaterRailEdgeGap).Shrink(0)
+		w.readLaterOutlineRail(c, t, item, ex.Blocks)
+		ui.Box(c.Key("read-later-outline-edge-gap")).Width(readLaterRailEdgeGap).Shrink(0)
 		if st.pendingItem == item.ID && len(st.pendingRanges) > 0 {
 			w.readLaterSelectionPill(c, t, item, readerWidth)
 		}
@@ -1208,6 +1276,65 @@ func (w *Window) handleDroppedFiles(c *ui.Context, t mui.Tokens, files []string)
 	}
 	w.toast(c, msg, false)
 	w.invalidateMainWindow()
+}
+
+// readLaterSourceFilterStrip renders bilingual source filter chips (All / 全部
+// plus each unique host in Read Later) right under the search bar.
+func (w *Window) readLaterSourceFilterStrip(c *ui.Context, t mui.Tokens) {
+	if w.app == nil || len(w.app.ReadLaterItems) == 0 {
+		return
+	}
+	seen := map[string]bool{}
+	var hosts []string
+	for _, item := range w.app.ReadLaterItems {
+		h := readLaterHost(item.URL)
+		if h == "" || seen[h] {
+			continue
+		}
+		seen[h] = true
+		hosts = append(hosts, h)
+	}
+	if len(hosts) == 0 {
+		return
+	}
+	sort.Strings(hosts)
+	zh := localeIsChinese(c.Locale())
+	allLbl := "All"
+	if zh {
+		allLbl = "全部"
+	}
+	strip := ui.Row(c.Key("read-later-source-filter")).FillWidth().Shrink(0).
+		Padding(mui.Space(1.5), mui.Space(3.5)).Gap(mui.Space(1.5)).AlignItems(ui.Center)
+	strip.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
+	})
+	drawChip := func(key, label, value string) {
+		active := strings.EqualFold(w.ai.rlSourceFilter, value)
+		bg, fg, bd := t.SurfaceAlt, t.Muted, t.BorderSoft
+		if active {
+			bg, fg, bd = t.AccentSoft, t.Accent, t.Accent
+		}
+		chip := ui.ButtonBase(c.Key(key)).Height(22).Padding(0, mui.Space(2)).Radius(11).
+			Label(label).Background(bg).Border(mui.Hairline, bd).TextColor(fg).
+			Cursor(ui.CursorPointer)
+		chip.Children(func() {
+			ui.Text(c, label).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
+		})
+		if chip.Clicked() {
+			w.ai.rlSourceFilter = value
+			w.invalidateMainWindow()
+		}
+	}
+	strip.Children(func() {
+		drawChip("read-later-source-all", allLbl, "")
+		for _, h := range hosts {
+			if len(h) > 18 {
+				drawChip("read-later-source:"+h, h[:18], h)
+			} else {
+				drawChip("read-later-source:"+h, h, h)
+			}
+		}
+	})
 }
 
 // addLinkModal is the rail quick add's Add link panel in Read Later.

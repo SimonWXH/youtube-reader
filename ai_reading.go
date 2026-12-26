@@ -79,13 +79,18 @@ type aiBodyState struct {
 // It is only touched on the thread that builds frames: workers return their
 // outcome through aiDeliver.
 type aiManagerState struct {
-	summaries       map[string]*aiSummaryEntry // kind+"\x00"+source id
-	manualSummaries map[string]bool            // kind+"\x00"+id+"\x00"+content hash asked by hand
-	translations    map[string]string          // promptHash+"\x00"+source text
-	titleChecked    map[string]bool            // promptHash+"\x00"+title looked up or requested
+	summaries       map[string]*aiSummaryEntry     // kind+"\x00"+source id
+	manualSummaries map[string]bool                // kind+"\x00"+id+"\x00"+content hash asked by hand
+	streamCancels   map[string]context.CancelFunc  // kind+"\x00"+id active stream cancel funcs
+	translations    map[string]string              // promptHash+"\x00"+source text
+	titleChecked    map[string]bool                // promptHash+"\x00"+title looked up or requested
 	titleLoading    map[string]bool
 	titleFailed     map[string]bool
-	body            map[string]*aiBodyState // kind+"\x00"+id+"\x00"+promptHash
+	body            map[string]*aiBodyState        // kind+"\x00"+id+"\x00"+promptHash
+	aaOpen          bool                           // Aa typography popover open in reader
+	aaCopiedKey     string                         // summary key that was just copied
+	aaCopiedUntil   time.Time                      // deadline for "Copied" feedback
+	rlSourceFilter  string                         // active host filter in Read Later list
 }
 
 func aiSourceKey(kind, id string) string { return kind + "\x00" + id }
@@ -246,13 +251,22 @@ func (w *Window) ensureSummaryEntry(kind, id, hash string) *aiSummaryEntry {
 	return e
 }
 
-// startAISummary runs one summary request and applies its outcome on the
-// frame thread.
+// startAISummary runs one streaming summary request and applies incremental
+// chunks and its final outcome on the frame thread.
 func (w *Window) startAISummary(kind, id, title, body, hash string, force bool) {
-	e := w.ai.summaries[aiSourceKey(kind, id)]
+	key := aiSourceKey(kind, id)
+	e := w.ai.summaries[key]
 	if e == nil {
 		return
 	}
+	if w.ai.streamCancels == nil {
+		w.ai.streamCancels = map[string]context.CancelFunc{}
+	}
+	if prev, ok := w.ai.streamCancels[key]; ok && prev != nil {
+		prev()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), aiRequestTimeout)
+	w.ai.streamCancels[key] = cancel
 	e.loading = true
 	e.err = ""
 	if force {
@@ -262,25 +276,60 @@ func (w *Window) startAISummary(kind, id, title, body, hash string, force bool) 
 	client := w.aiClientForWork()
 	store := w.aiStore()
 	aiStart(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), aiRequestTimeout)
 		defer cancel()
-		rec, _, err := core.SummarizeArticle(ctx, client, store, cfg, kind, id, title, body, force)
+		rec, _, err := core.SummarizeArticleStream(ctx, client, store, cfg, kind, id, title, body, force, func(chunk string) {
+			if chunk == "" {
+				return
+			}
+			aiDeliver(func() { w.applyAISummaryChunk(kind, id, hash, chunk) })
+		})
 		aiDeliver(func() { w.applyAISummary(kind, id, hash, rec, err) })
 	})
+}
+
+// stopAISummary cancels an in-flight summary stream for kind/id.
+func (w *Window) stopAISummary(kind, id string) {
+	key := aiSourceKey(kind, id)
+	if w.ai.streamCancels != nil {
+		if cancel, ok := w.ai.streamCancels[key]; ok && cancel != nil {
+			cancel()
+			delete(w.ai.streamCancels, key)
+		}
+	}
+	if e := w.ai.summaries[key]; e != nil {
+		e.loading = false
+	}
+	w.invalidateMainWindow()
+}
+
+// applyAISummaryChunk appends one streamed delta chunk to the active summary.
+func (w *Window) applyAISummaryChunk(kind, id, hash, chunk string) {
+	e := w.ai.summaries[aiSourceKey(kind, id)]
+	if e == nil || e.hash != hash || !e.loading {
+		return
+	}
+	e.text += chunk
+	w.invalidateMainWindow()
 }
 
 // applyAISummary records the outcome on the frame thread. A failure keeps an
 // older summary visible when there was one and names itself for a retry; a
 // success only lands when the open content still matches what was asked.
 func (w *Window) applyAISummary(kind, id, hash string, rec core.AISummary, err error) {
-	e := w.ai.summaries[aiSourceKey(kind, id)]
+	key := aiSourceKey(kind, id)
+	if w.ai.streamCancels != nil {
+		delete(w.ai.streamCancels, key)
+	}
+	e := w.ai.summaries[key]
 	if e == nil || e.hash != hash {
 		return
 	}
 	e.loading = false
 	if err != nil {
-		e.err = err.Error()
-		e.errHash = hash
+		if err != context.Canceled {
+			e.err = err.Error()
+			e.errHash = hash
+		}
 	} else if rec.ContentHash == hash {
 		e.text = rec.Summary
 		e.provider = rec.Provider
