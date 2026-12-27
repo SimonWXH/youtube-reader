@@ -1,13 +1,10 @@
 package com.simon.youtubereader.ui.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,7 +23,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -65,7 +61,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -648,16 +643,17 @@ internal fun AiSettingsSubpage(
     }
 }
 
-/** Subpage 6: Appearance & Language (dropdown menus replacing FilterChip) */
-@OptIn(ExperimentalLayoutApi::class)
+/** Subpage 6: Appearance & Language (dropdown rows matching folio-android-clean.html) */
 @Composable
 internal fun AppearanceSettingsSubpage(
     appearance: AppearanceSettings,
-    dynamicSupported: Boolean,
     language: String,
     onUpdateAppearance: (AppearanceSettings) -> Unit,
     onLanguageChange: (String) -> Unit,
 ) {
+    val paletteSwatches = remember {
+        ColorPalettePreset.entries.associate { it.name to Color(it.seedColorArgb) }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -677,7 +673,7 @@ internal fun AppearanceSettingsSubpage(
                         ThemeMode.LIGHT.name to stringResource(R.string.theme_light),
                         ThemeMode.DARK.name to stringResource(R.string.theme_dark),
                     ),
-                    shape = groupItemShape(0, 6),
+                    shape = groupItemShape(0, 5),
                     onSelect = { name ->
                         onUpdateAppearance(appearance.copy(themeMode = ThemeMode.valueOf(name)))
                     },
@@ -687,117 +683,54 @@ internal fun AppearanceSettingsSubpage(
                     subtitle = stringResource(R.string.settings_amoled_subtitle),
                     icon = Icons.Outlined.Contrast,
                     checked = appearance.amoledPureBlack,
-                    shape = groupItemShape(1, 6),
+                    shape = groupItemShape(1, 5),
                     onCheckedChange = { onUpdateAppearance(appearance.copy(amoledPureBlack = it)) },
                 )
-                SettingsCardSwitch(
-                    title = stringResource(R.string.settings_dynamic_color_title),
-                    subtitle = if (dynamicSupported) {
-                        stringResource(R.string.settings_dynamic_color_subtitle)
-                    } else {
-                        stringResource(R.string.settings_dynamic_color_unavailable)
+                SettingsDropdownRow(
+                    title = stringResource(R.string.settings_palette_title),
+                    subtitle = stringResource(paletteLabelRes(appearance.palette)),
+                    leadingContent = {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(appearance.palette.seedColorArgb)),
+                        )
                     },
-                    icon = Icons.Outlined.AutoAwesome,
-                    checked = appearance.dynamicColor && dynamicSupported,
-                    enabled = dynamicSupported,
-                    shape = groupItemShape(2, 6),
-                    onCheckedChange = { onUpdateAppearance(appearance.copy(dynamicColor = it)) },
+                    selectedValue = appearance.palette.name,
+                    options = ColorPalettePreset.entries.map { preset ->
+                        preset.name to stringResource(paletteLabelRes(preset))
+                    },
+                    optionSwatches = paletteSwatches,
+                    shape = groupItemShape(2, 5),
+                    onSelect = { name ->
+                        onUpdateAppearance(
+                            appearance.copy(
+                                palette = ColorPalettePreset.valueOf(name),
+                                dynamicColor = false,
+                            ),
+                        )
+                    },
                 )
-                SettingsCardBlock(shape = groupItemShape(3, 6)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text(stringResource(R.string.settings_palette_title), style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(12.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            ColorPalettePreset.entries.forEach { preset ->
-                                val selected = appearance.palette == preset && !(appearance.dynamicColor && dynamicSupported)
-                                val swatchColor = Color(preset.seedColorArgb)
-                                val label = stringResource(paletteLabelRes(preset))
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .width(64.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .selectable(
-                                            selected = selected,
-                                            role = Role.RadioButton,
-                                            onClick = {
-                                                onUpdateAppearance(
-                                                    appearance.copy(
-                                                        palette = preset,
-                                                        dynamicColor = false,
-                                                    ),
-                                                )
-                                            },
-                                        )
-                                        .padding(vertical = 6.dp),
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(swatchColor)
-                                            .then(
-                                                if (selected) {
-                                                    Modifier.border(
-                                                        width = 2.5.dp,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        shape = CircleShape,
-                                                    )
-                                                } else {
-                                                    Modifier
-                                                },
-                                            ),
-                                    ) {
-                                        if (selected) {
-                                            Icon(
-                                                Icons.Filled.Check,
-                                                contentDescription = label,
-                                                tint = if (swatchColor.luminance() > 0.5f) Color.Black else Color.White,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.onSurface
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
                 SettingsDropdownRow(
                     title = stringResource(R.string.settings_scheme_style_title),
+                    icon = Icons.Outlined.AutoAwesome,
                     selectedValue = appearance.schemeStyle.name,
                     options = ColorSchemeStyle.entries.map { style ->
                         style.name to stringResource(schemeStyleLabelRes(style))
                     },
-                    shape = groupItemShape(4, 6),
+                    shape = groupItemShape(3, 5),
                     onSelect = { name ->
                         onUpdateAppearance(appearance.copy(schemeStyle = ColorSchemeStyle.valueOf(name)))
                     },
                 )
-                SettingsDropdownRow(
-                    title = stringResource(R.string.settings_language),
-                    icon = Icons.Outlined.Language,
-                    selectedValue = language,
-                    options = listOf(
-                        "en" to "English",
-                        "zh" to "简体中文",
-                    ),
-                    shape = groupItemShape(5, 6),
-                    onSelect = onLanguageChange,
+                SettingsCardSwitch(
+                    title = stringResource(R.string.settings_dock_follow_theme_title),
+                    subtitle = stringResource(R.string.settings_dock_follow_theme_subtitle),
+                    icon = Icons.Outlined.ViewAgenda,
+                    checked = appearance.dockFollowTheme,
+                    shape = groupItemShape(4, 5),
+                    onCheckedChange = { onUpdateAppearance(appearance.copy(dockFollowTheme = it)) },
                 )
             }
         }
@@ -824,20 +757,23 @@ internal fun AppearanceSettingsSubpage(
                     onCheckedChange = { onUpdateAppearance(appearance.copy(hapticsEnabled = it)) },
                 )
                 SettingsCardSwitch(
-                    title = stringResource(R.string.settings_dock_follow_theme_title),
-                    subtitle = stringResource(R.string.settings_dock_follow_theme_subtitle),
-                    icon = Icons.Outlined.Palette,
-                    checked = appearance.dockFollowTheme,
-                    shape = groupItemShape(2, 4),
-                    onCheckedChange = { onUpdateAppearance(appearance.copy(dockFollowTheme = it)) },
-                )
-                SettingsCardSwitch(
                     title = stringResource(R.string.settings_font_scale_13_title),
                     subtitle = stringResource(R.string.settings_font_scale_13_subtitle),
                     icon = Icons.Outlined.FontDownload,
                     checked = appearance.fontScale13,
-                    shape = groupItemShape(3, 4),
+                    shape = groupItemShape(2, 4),
                     onCheckedChange = { onUpdateAppearance(appearance.copy(fontScale13 = it)) },
+                )
+                SettingsDropdownRow(
+                    title = stringResource(R.string.settings_language),
+                    icon = Icons.Outlined.Language,
+                    selectedValue = language,
+                    options = listOf(
+                        "en" to "English",
+                        "zh" to "简体中文",
+                    ),
+                    shape = groupItemShape(3, 4),
+                    onSelect = onLanguageChange,
                 )
             }
         }
