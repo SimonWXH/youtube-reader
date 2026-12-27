@@ -370,24 +370,97 @@ func dockMeta(locale, id string) dockItemMeta {
 	return dockItemMeta{Title: id}
 }
 
-// readLaterSidebar renders the placeholder sidebar for Read Later.
-func (w *Window) readLaterSidebar(c *ui.Context, t mui.Tokens) {
-	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
+// readLaterFilterKey returns the normalized Read Later sidebar filter id.
+func (w *Window) readLaterFilterKey() string {
+	switch w.readLater.filter {
+	case "starred", string(core.ReadLaterSourceRaindrop), string(core.ReadLaterSourceRSS), string(core.ReadLaterSourceManual):
+		return w.readLater.filter
+	default:
+		return "all"
+	}
+}
+
+// readLaterSidebar renders the Read Later workspace sidebar: header plus the
+// five filter rows (All Saved, Starred, Raindrop, From RSS, Manual) with counts.
+func (w *Window) readLaterSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) {
+	nav := &sidebarNav{w: w, focus: w.sidebarFocus, actions: map[string]func(){}}
+	w.sidebarFocus = ""
+	zh := localeIsChinese(c.Locale())
 	title := "Read Later"
-	desc := "Saved items will appear here."
+	allLabel, starredLabel, raindropLabel, rssLabel, manualLabel := "All Saved", "Starred", "Raindrop", "From RSS", "Manual"
 	if zh {
 		title = "稍后读"
-		desc = "保存的项目将显示在此处。"
+		allLabel, starredLabel, rssLabel, manualLabel = "全部保存", "星标", "来自 RSS", "手动添加"
 	}
 
+	var total, starred, raindrop, fromRSS, manual int
+	if w.app != nil {
+		total = len(w.app.ReadLaterItems)
+		for _, item := range w.app.ReadLaterItems {
+			if item.Starred {
+				starred++
+			}
+			switch item.Source {
+			case core.ReadLaterSourceRaindrop:
+				raindrop++
+			case core.ReadLaterSourceRSS:
+				fromRSS++
+			case core.ReadLaterSourceManual:
+				manual++
+			}
+		}
+	}
+
+	activeFilter := w.readLaterFilterKey()
+	selectFilter := func(id string) func() {
+		return func() {
+			w.readLater.filter = id
+			if c != nil {
+				c.Invalidate()
+			}
+		}
+	}
+
+	pinned := ui.Column(c.Key("read-later-sidebar-pinned")).FillWidth().Shrink(0).
+		Padding(0, mui.Space(2))
+	pinned.Children(func() {
+		sectionHeader(c, t, title)
+	})
 	ui.Scroll(c.Key("read-later-sidebar-scroll")).Grow(1).MinHeight(0).Clip().
 		TrackScroll(w.workspaceSidebarScroll(WorkspaceReadLater)).
-		Padding(mui.Space(4), mui.Space(2)).Children(func() {
-		sectionHeader(c, t, title)
-		ui.Column(c).FillWidth().Padding(mui.Space(4), mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, desc).FontSize(12).TextColor(t.Muted).SingleLine()
+		Padding(mui.FocusRingGap+mui.FocusRing, mui.Space(2), mui.Space(2)+mui.ScrollBottomInset).Children(func() {
+		nav.row(c, t, mui.SidebarRow{
+			Key: "rl-all", Label: allLabel, Symbol: "bookmark", Count: fmt.Sprintf("%d", total),
+			Selected: activeFilter == "all",
+			OnClick:  selectFilter("all"),
+		})
+		nav.row(c, t, mui.SidebarRow{
+			Key: "rl-starred", Label: starredLabel, Symbol: "star", Count: fmt.Sprintf("%d", starred),
+			Selected: activeFilter == "starred",
+			OnClick:  selectFilter("starred"),
+		})
+		nav.row(c, t, mui.SidebarRow{
+			Key: "rl-raindrop", Label: raindropLabel, Symbol: "square.stack.3d.up", Count: fmt.Sprintf("%d", raindrop),
+			Selected: activeFilter == string(core.ReadLaterSourceRaindrop),
+			OnClick:  selectFilter(string(core.ReadLaterSourceRaindrop)),
+		})
+		nav.row(c, t, mui.SidebarRow{
+			Key: "rl-rss", Label: rssLabel, Symbol: "tray", Count: fmt.Sprintf("%d", fromRSS),
+			Selected: activeFilter == string(core.ReadLaterSourceRSS),
+			OnClick:  selectFilter(string(core.ReadLaterSourceRSS)),
+		})
+		nav.row(c, t, mui.SidebarRow{
+			Key: "rl-manual", Label: manualLabel, Symbol: "link", Count: fmt.Sprintf("%d", manual),
+			Selected: activeFilter == string(core.ReadLaterSourceManual),
+			OnClick:  selectFilter(string(core.ReadLaterSourceManual)),
 		})
 	})
+
+	if nav.focused != "" && nav.focused != w.sidebarKeyboard {
+		w.sidebarKeyboard = ""
+	}
+	sidebar.OnShortcut(0, ui.KeyDown, nav.move(1))
+	sidebar.OnShortcut(0, ui.KeyUp, nav.move(-1))
 }
 
 func (w *Window) rssMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
