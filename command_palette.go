@@ -181,7 +181,7 @@ func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 				if zh {
 					placeholder = "搜索或运行命令…"
 				}
-				input := ui.TextInput(c, &st.query).Key("cmd-palette-input").
+				input := ui.TextInput(c.Key("cmd-palette-input"), &st.query).
 					Grow(1).Placeholder(placeholder).FontSize(14).TextColor(t.Text)
 				if st.focusInput {
 					input.Focus()
