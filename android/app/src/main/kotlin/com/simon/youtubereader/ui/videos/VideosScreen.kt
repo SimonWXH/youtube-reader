@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -133,6 +134,7 @@ fun VideosScreen(
     onClearFilters: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenSettings: () -> Unit = {},
+    onMarkAllRead: () -> Unit = {},
     channelHistory: (String) -> ChannelHistoryUi = { ChannelHistoryUi() },
     onLoadHistory: (String) -> Unit = {},
     refreshing: Boolean = false,
@@ -284,6 +286,9 @@ fun VideosScreen(
                         IconButton(onClick = { searchOpen = true }) {
                             Icon(Icons.Filled.Search, stringResource(R.string.action_search))
                         }
+                        IconButton(onClick = onMarkAllRead) {
+                            Icon(Icons.Filled.DoneAll, stringResource(R.string.action_mark_all_read))
+                        }
                         IconButton(onClick = { sheetOpen = true }) {
                             Icon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.sheet_channels_groups))
                         }
@@ -311,7 +316,7 @@ fun VideosScreen(
             // Underline tabs with real-time interpolated indicator
             val tabLabels = listOf(
                 stringResource(R.string.filter_all),
-                stringResource(R.string.sheet_all_unwatched),
+                stringResource(R.string.filter_unwatched),
                 stringResource(R.string.filter_favorites),
             )
             Column(modifier = Modifier.fillMaxWidth()) {

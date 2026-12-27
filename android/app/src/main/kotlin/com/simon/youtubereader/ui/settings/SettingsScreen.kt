@@ -1,6 +1,5 @@
 package com.simon.youtubereader.ui.settings
 
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,7 +37,6 @@ import com.simon.youtubereader.data.SyncRepository
 import com.simon.youtubereader.data.YouTubeKeyRefresh
 import com.simon.youtubereader.data.YouTubeSettingsStore
 import com.simon.youtubereader.data.YouTubeWorkScheduler
-import com.simon.youtubereader.data.isDynamicColorSupported
 import com.simon.youtubereader.ui.FolioAcceleratedExitEasing
 import com.simon.youtubereader.ui.FolioPageExitDurationMs
 import com.simon.youtubereader.ui.FolioPageInDurationMs
@@ -74,7 +72,6 @@ fun SettingsScreen(
     val context = LocalContext.current
     val haptic = rememberAppHaptic()
     val reduceMotion = LocalReduceMotion.current
-    val dynamicSupported = isDynamicColorSupported(Build.VERSION.SDK_INT)
 
     var route by remember { mutableStateOf(SettingsRoute.Home) }
 
@@ -361,7 +358,6 @@ fun SettingsScreen(
 
                 SettingsRoute.Appearance -> AppearanceSettingsSubpage(
                     appearance = appearance,
-                    dynamicSupported = dynamicSupported,
                     language = language,
                     onUpdateAppearance = { updateAppearance(it) },
                     onLanguageChange = { key ->

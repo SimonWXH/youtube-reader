@@ -335,4 +335,29 @@ class LocalizedStringsTest {
             )
         }
     }
+
+    @Test
+    fun prototypeAlignedAppearanceNavAndVideosStringsMatch() {
+        val english = values("src/main/res/values/strings.xml")
+        val chinese = values("src/main/res/values-zh-rCN/strings.xml")
+
+        val expected = mapOf(
+            "settings_theme" to ("Theme Mode" to "主题模式"),
+            "settings_dock_follow_theme_title" to ("Accent bottom bar" to "底栏图标跟随主题色"),
+            "bottom_bar_customize" to ("Navigation Bar" to "导航栏定制"),
+            "settings_sub_dock_title" to ("Navigation Bar" to "导航栏定制"),
+            "bottom_bar_tabs_section" to ("Tab Order &amp; Visibility" to "标签排序与显隐"),
+            "filter_all" to ("All" to "全部"),
+            "filter_unwatched" to ("Unwatched" to "未看"),
+            "filter_favorites" to ("Favorites" to "收藏"),
+        )
+        expected.forEach { (key, pair) ->
+            org.junit.Assert.assertEquals("English mismatch for $key", pair.first, english[key])
+            org.junit.Assert.assertEquals("Chinese mismatch for $key", pair.second, chinese[key])
+        }
+        assertTrue(english["bottom_bar_customize_hint"]?.isNotBlank() == true)
+        assertTrue(chinese["bottom_bar_customize_hint"]?.isNotBlank() == true)
+        assertTrue(chinese["settings_dock_follow_theme_subtitle"]?.contains("配色方案和风格") == true)
+        assertTrue(chinese["empty_filtered_videos_body"]?.contains("未看") == true)
+    }
 }
