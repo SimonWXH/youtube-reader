@@ -1135,6 +1135,7 @@ fun AppRoot(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .lockDuringTransition(backProgress > 0f)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
