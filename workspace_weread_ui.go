@@ -568,6 +568,26 @@ func wereadHeatmapLevel(seconds int64) int {
 	}
 }
 
+// wereadHmPopScale computes the prototype hmPop pulse scale factor for a
+// heatmap cell staggered by week index. Cells pop subtly from 0.86 to 1.04
+// at peak and settle cleanly to 1.0.
+func wereadHmPopScale(elapsed time.Duration, week int) float32 {
+	const stagger = 8 * time.Millisecond
+	const dur = 260 * time.Millisecond
+	local := elapsed - time.Duration(week)*stagger
+	if local <= 0 {
+		return 0.86
+	}
+	if local >= dur {
+		return 1.0
+	}
+	p := float32(local) / float32(dur)
+	if p < 0.65 {
+		return mui.Lerp(0.86, 1.04, mui.EaseProgress(mui.EaseEffectsFast, p/0.65))
+	}
+	return mui.Lerp(1.04, 1.0, mui.EaseProgress(mui.EaseLinear, (p-0.65)/0.35))
+}
+
 // wereadAnnualHeatmap renders a Pulse-style 53-week x 7-day reading status
 // heatmap near the top of the WeRead workspace using local WereadReadDays data.
 func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner float32) {

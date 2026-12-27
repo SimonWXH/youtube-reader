@@ -184,7 +184,7 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 	hovered := card.Hovered()
 	if hovered && !selected {
 		face = t.SurfaceAlt
-		card.Background(face)
+		card.Background(face).Shadow(0, 6, 16, -6, t.Shadow)
 	}
 	card.Children(func() {
 		ui.Box(c).Height(m.Height - gridCardTextBlock).FillWidth().Clip().Children(func() {
@@ -214,10 +214,7 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 			w.videoCardFooter(c, t, v)
 		})
 	})
-	stroke := t.BorderSoft
-	if selected {
-		stroke = t.Accent
-	}
+	stroke := videoCardStroke(t, selected, hovered)
 	// The keyboard focus ring is the grid's, so it shows only once the grid
 	// was reached from the keyboard. It sits outside the selection stroke and
 	// its halo, and marks the first card while nothing is chosen, where the
@@ -289,6 +286,18 @@ func channelLinkTooltip(title, locale string) string {
 		return "View channel"
 	}
 	return "View " + title
+}
+
+// videoCardStroke returns the card's border ink: accent when selected,
+// stronger hairline when hovered, and soft hairline at rest.
+func videoCardStroke(t mui.Tokens, selected, hovered bool) ui.Color {
+	if selected {
+		return t.Accent
+	}
+	if hovered {
+		return t.Border
+	}
+	return t.BorderSoft
 }
 
 // cardTitleColor is the card title's colour: the accent marks the chosen card
