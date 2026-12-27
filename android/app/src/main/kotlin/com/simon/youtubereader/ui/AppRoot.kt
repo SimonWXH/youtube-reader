@@ -138,10 +138,23 @@ private data class ChannelBackfillUi(
     val error: String? = null,
 )
 
-private data class PendingBulkMarkRead(
+/** A bulk mark-read request waiting for the shared confirmation dialog. */
+internal data class PendingBulkMarkRead(
     val tab: MainTab,
     val ids: List<String>,
 )
+
+/**
+ * What a bulk mark-read entry point (the Videos top bar or a bottom-bar long press)
+ * opens for the current unread ids, or null when every item is read and the caller
+ * only shows the already-read notice.
+ */
+internal fun pendingBulkMarkReadFor(tab: MainTab, unreadIds: List<String>): PendingBulkMarkRead? =
+    unreadIds.distinct().takeIf { it.isNotEmpty() }?.let { PendingBulkMarkRead(tab, it) }
+
+/** The unread subset of a candidate id list: read ids dropped, repeated ids kept once. */
+internal fun unreadIdsForBulkMarkRead(ids: List<String>, readIds: Set<String>): List<String> =
+    ids.filterNot { it in readIds }.distinct()
 
 enum class Status { Loading, Ready, EmptySetup, FilteredEmpty, Error, Offline }
 
@@ -577,12 +590,26 @@ fun AppRoot(
         } else {
             (current.videos + streamVideos).distinctBy { it.id }
         }
-        return source.map { it.id }.filterNot { current.readVideoIds.contains(it) }.distinct()
+        return unreadIdsForBulkMarkRead(source.map { it.id }, current.readVideoIds)
     }
 
-    fun unreadArticleIdsForBulkRead(): List<String> {
-        val readIds = snapshot?.readArticleIds.orEmpty()
-        return cachedRss.articles.map { it.id }.filterNot { readIds.contains(it) }.distinct()
+    fun unreadArticleIdsForBulkRead(): List<String> = unreadIdsForBulkMarkRead(
+        cachedRss.articles.map { it.id },
+        snapshot?.readArticleIds.orEmpty(),
+    )
+
+    fun requestBulkMarkRead(tab: MainTab, unreadIds: List<String>) {
+        val pending = pendingBulkMarkReadFor(tab, unreadIds)
+        if (pending != null) {
+            pendingBulkMarkRead = pending
+            return
+        }
+        val message = if (tab == MainTab.Videos) {
+            R.string.videos_all_already_read
+        } else {
+            R.string.rss_all_already_read
+        }
+        scope.launch { snackbarHostState.showSnackbar(resources.getString(message)) }
     }
 
     fun openInYouTube(video: VideoItem) {
@@ -849,30 +876,10 @@ fun AppRoot(
                     },
                     onLongPress = { tab ->
                         when (bottomBarConfig.longPressAction(tab)) {
-                            BottomBarLongPressAction.ConfirmMarkVideosRead -> {
-                                val ids = unreadVideoIdsForBulkRead()
-                                if (ids.isEmpty()) {
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar(
-                                            resources.getString(R.string.videos_all_already_read),
-                                        )
-                                    }
-                                } else {
-                                    pendingBulkMarkRead = PendingBulkMarkRead(MainTab.Videos, ids)
-                                }
-                            }
-                            BottomBarLongPressAction.ConfirmMarkRssRead -> {
-                                val ids = unreadArticleIdsForBulkRead()
-                                if (ids.isEmpty()) {
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar(
-                                            resources.getString(R.string.rss_all_already_read),
-                                        )
-                                    }
-                                } else {
-                                    pendingBulkMarkRead = PendingBulkMarkRead(MainTab.Rss, ids)
-                                }
-                            }
+                            BottomBarLongPressAction.ConfirmMarkVideosRead ->
+                                requestBulkMarkRead(MainTab.Videos, unreadVideoIdsForBulkRead())
+                            BottomBarLongPressAction.ConfirmMarkRssRead ->
+                                requestBulkMarkRead(MainTab.Rss, unreadArticleIdsForBulkRead())
                             BottomBarLongPressAction.None -> Unit
                         }
                     },
@@ -944,6 +951,9 @@ fun AppRoot(
                         onUnreadOnlyChange = { videoUnreadOnly = it },
                         onClearFilters = { videoQuery = ""; videoUnreadOnly = false },
                         onOpenSettings = { showSettings = true },
+                        onMarkAllRead = {
+                            requestBulkMarkRead(MainTab.Videos, unreadVideoIdsForBulkRead())
+                        },
                         channelHistory = { channelId -> channelHistoryUi(channelId) },
                         onLoadHistory = { channelId -> loadChannelHistory(channelId) },
                         refreshing = youTubeRefreshing,
