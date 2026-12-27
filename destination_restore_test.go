@@ -182,7 +182,7 @@ func TestSidebarSelectionIsRemembered(t *testing.T) {
 	steps := []struct{ row, want string }{
 		{row: "Technology", want: "group:g-tech"},
 		{row: "Favorites", want: "favorites"},
-		{row: "All videos", want: "all"},
+		{row: "All Videos", want: "all"},
 	}
 	for _, step := range steps {
 		if err := tt.Click(step.row); err != nil {

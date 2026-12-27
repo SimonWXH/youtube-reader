@@ -142,14 +142,13 @@ func mediaTile(c *ui.Context, tokens Tokens, url, title string, size, radius flo
 	if title != "" {
 		initial = string([]rune(title)[0])
 	}
-	palette := []ui.Color{tokens.Accent, tokens.Success, tokens.Warning, tokens.Danger, tokens.Muted}
 	index := 0
 	for _, r := range title {
 		index += int(r)
 	}
-	bg := palette[index%len(palette)].Alpha(0.18)
-	ui.Row(c).Size(size, size).Radius(radius).Background(bg).Border(Hairline, tokens.BorderSoft).Center().Children(func() {
-		Metadata.Apply(ui.Text(c, initial)).TextColor(tokens.Text)
+	bg := geometricPalette[index%len(geometricPalette)]
+	ui.Row(c).Size(size, size).Radius(radius).Background(bg).Center().Children(func() {
+		Metadata.Apply(ui.Text(c, initial)).FontWeight(600).TextColor(ui.Hex("#FFFFFF"))
 	})
 }
 

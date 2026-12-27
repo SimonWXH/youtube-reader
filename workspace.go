@@ -361,9 +361,9 @@ func dockMeta(locale, id string) dockItemMeta {
 		}
 		return dockItemMeta{Icon: mui.WorkspaceIconReadLater, Title: title}
 	case WorkspaceWeChatNotes:
-		title := "WeChat Notes"
+		title := "WeRead"
 		if zh {
-			title = "微信读书笔记"
+			title = "微信读书"
 		}
 		return dockItemMeta{Icon: mui.WorkspaceIconWeChatNotes, Title: title}
 	}

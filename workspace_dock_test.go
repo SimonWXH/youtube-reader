@@ -55,7 +55,7 @@ func TestWorkspaceDockRendersFourEntrances(t *testing.T) {
 	tt.Frame()
 
 	// Check English dock items:
-	for _, name := range []string{"Videos", "RSS", "Read Later", "WeChat Notes"} {
+	for _, name := range []string{"Videos", "RSS", "Read Later", "WeRead"} {
 		if _, ok := tt.Find(name); !ok {
 			t.Fatalf("expected dock item %q to be present", name)
 		}
@@ -76,8 +76,8 @@ func TestWorkspaceDockRendersFourEntrances(t *testing.T) {
 	if metaReadLater.Title != "Read Later" {
 		t.Fatalf("read later meta = %+v, want Read Later", metaReadLater)
 	}
-	if metaWeChatNotes.Title != "WeChat Notes" {
-		t.Fatalf("wechat notes meta = %+v, want WeChat Notes", metaWeChatNotes)
+	if metaWeChatNotes.Title != "WeRead" {
+		t.Fatalf("wechat notes meta = %+v, want WeRead", metaWeChatNotes)
 	}
 
 	// In Chinese:
@@ -98,8 +98,8 @@ func TestWorkspaceDockRendersFourEntrances(t *testing.T) {
 	if metaZhReadLater.Title != "稍后读" {
 		t.Fatalf("zh read later title = %q, want 稍后读", metaZhReadLater.Title)
 	}
-	if metaZhWeChatNotes.Title != "微信读书笔记" {
-		t.Fatalf("zh wechat notes title = %q, want 微信读书笔记", metaZhWeChatNotes.Title)
+	if metaZhWeChatNotes.Title != "微信读书" {
+		t.Fatalf("zh wechat notes title = %q, want 微信读书", metaZhWeChatNotes.Title)
 	}
 }
 
@@ -195,12 +195,8 @@ func TestWorkspaceSwitchingAndIsolation(t *testing.T) {
 	if !tt.HasText("Go 1.24 Deep Dive") {
 		t.Fatal("Videos titles should be back in view")
 	}
-	videoSearch, ok := tt.Find("Search videos")
-	if !ok {
-		t.Fatalf("Videos workspace lost its sidebar search field: %q", tt.Texts())
-	}
-	if videoSearch.X < railWidth || videoSearch.X+videoSearch.W > railWidth+defaultSidebarWidth {
-		t.Fatalf("Videos search field %v is outside the sidebar [%v, %v]", videoSearch, railWidth, railWidth+defaultSidebarWidth)
+	if tt.HasText("Search videos") {
+		t.Fatalf("Videos workspace unexpectedly rendered removed sidebar search field: %q", tt.Texts())
 	}
 	if _, ok := tt.Find("Library"); !ok {
 		t.Fatalf("Videos workspace lost its sidebar heading: %q", tt.Texts())
@@ -420,21 +416,21 @@ func TestWorkspacePlaceholdersBilingualEmptyStates(t *testing.T) {
 		t.Fatal("Read Later zh empty state missing drop hint")
 	}
 
-	// WeChat Notes in Chinese:
+	// WeRead in Chinese:
 	w.selectWorkspace(WorkspaceWeChatNotes)
 	tt.Frame()
-	if !tt.HasText("微信读书笔记") {
-		t.Fatal("WeChat Notes zh empty state missing title")
+	if !tt.HasText("微信读书") {
+		t.Fatal("WeRead zh empty state missing title")
 	}
 	if !tt.HasText("同步") {
-		t.Fatal("WeChat Notes zh missing sync button")
+		t.Fatal("WeRead zh missing sync button")
 	}
 
-	// WeChat Notes in English:
+	// WeRead in English:
 	tt.SetLocale("en")
 	tt.Frame()
-	if !tt.HasText("WeChat Notes") {
-		t.Fatal("WeChat Notes en empty state missing title")
+	if !tt.HasText("WeRead") {
+		t.Fatal("WeRead en empty state missing title")
 	}
 	if !tt.HasText("No books yet") {
 		t.Fatal("WeChat Notes en empty state missing title")

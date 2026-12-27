@@ -579,9 +579,9 @@ func (w *Window) titleIn(locale string) string {
 		return "Read Later"
 	case WorkspaceWeChatNotes:
 		if zh {
-			return "微信读书笔记"
+			return "微信读书"
 		}
-		return "WeChat Notes"
+		return "WeRead"
 	}
 	switch {
 	case w.app.Selected == "all":

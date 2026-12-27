@@ -192,18 +192,11 @@ func (w *Window) videosSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) 
 			Padding(0, mui.Space(2))
 		pinned.Children(func() {
 			sectionHeader(c, t, libraryHeader(c.Locale()))
-			ui.Column(c.Key("videos-sidebar-search")).FillWidth().Shrink(0).
-				Padding(mui.Space(0.5), 0, mui.Space(1.5)).Children(func() {
-				label := searchVideosLabel(c.Locale())
-				field := ui.SearchField(c.Key("search"), &w.app.Search).
-					FillWidth().Height(toolbarControl).FontSize(mui.Control.Size).
-					Placeholder(label).Label(label)
-				if w.focusSearch {
-					w.focusSearch = false
-					field.Focus()
-				}
-			})
 		})
+		if w.focusSearch {
+			w.focusSearch = false
+			w.openCommandPalette()
+		}
 		ui.Scroll(c.Key("videos-sidebar-scroll")).Grow(1).MinHeight(0).Clip().
 			TrackScroll(w.workspaceSidebarScroll(WorkspaceVideos)).
 			Padding(mui.FocusRingGap+mui.FocusRing, mui.Space(2), mui.Space(2)+mui.ScrollBottomInset).Children(func() {
@@ -236,6 +229,9 @@ func (w *Window) videosSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) 
 					w.app.SelectDestination("favorites")
 				},
 			})
+			if len(w.app.Groups) > 0 {
+				sectionHeaderWithCount(c, t, groupsHeader(c.Locale()), fmt.Sprintf("%d", len(w.app.Groups)))
+			}
 			for i, g := range w.app.Groups {
 				w.groupSection(c, t, g, i, nav, counts, &drag, &chDrag)
 			}
@@ -341,11 +337,12 @@ func ungroupedHeader(locale string) string {
 	return "Ungrouped"
 }
 
-// libraryHeader, allVideosLabel, and favoritesLabel name the videos
-// sidebar's fixed rows in the reader's language.
+// libraryHeader, allVideosLabel, favoritesLabel, and groupsHeader name the
+// videos sidebar's fixed rows and section header in the reader's language,
+// matching folio-macos-clean.html.
 func libraryHeader(locale string) string {
 	if localeIsChinese(locale) {
-		return "资料库"
+		return "视频订阅"
 	}
 	return "Library"
 }
@@ -354,14 +351,21 @@ func allVideosLabel(locale string) string {
 	if localeIsChinese(locale) {
 		return "全部视频"
 	}
-	return "All videos"
+	return "All Videos"
 }
 
 func favoritesLabel(locale string) string {
 	if localeIsChinese(locale) {
-		return "收藏"
+		return "收藏视频"
 	}
 	return "Favorites"
+}
+
+func groupsHeader(locale string) string {
+	if localeIsChinese(locale) {
+		return "频道分组"
+	}
+	return "Groups"
 }
 
 func libraryActionsLabel(locale string) string {
@@ -976,13 +980,26 @@ func (w *Window) moveGroup(id string, to int) bool {
 	return true
 }
 
-// sectionHeader titles a section of the sidebar in micro-uppercase styling.
+// sectionHeader titles a section of the sidebar in sentence case.
 // Its Muted label clears the 4.5:1 floor on the sidebar surface in both
 // appearances.
 func sectionHeader(c *ui.Context, t mui.Tokens, title string) {
-	header := mui.SectionHeader.Apply(ui.Text(c, strings.ToUpper(title))).
+	header := mui.SectionHeader.Apply(ui.Text(c, title)).
 		FontSize(10.5).TextColor(t.Muted).SingleLine()
 	header.Role(ui.RoleHeading).Level(2).Label(title).Padding(mui.Space(3), mui.Space(2.5), mui.Space(1))
+}
+
+// sectionHeaderWithCount titles a sidebar section with a trailing tabular
+// count, matching the prototype's .sb-section-label row.
+func sectionHeaderWithCount(c *ui.Context, t mui.Tokens, title, count string) {
+	ui.Row(c).FillWidth().Padding(mui.Space(3), mui.Space(2.5), mui.Space(1)).
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		mui.SectionHeader.Apply(ui.Text(c, title)).
+			FontSize(10.5).TextColor(t.Muted).SingleLine().
+			Role(ui.RoleHeading).Level(2).Label(title)
+		mui.Metadata.Apply(ui.Text(c, count)).
+			FontSize(10.5).TextColor(t.Muted).SingleLine()
+	})
 }
 
 // sidebarCounts is the trailing count of every sidebar row: videos per
