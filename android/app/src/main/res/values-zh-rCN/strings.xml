@@ -104,6 +104,13 @@
     <string name="sheet_all_unwatched">全部未看</string>
     <string name="sheet_groups">分组</string>
     <string name="sheet_channels">频道</string>
+    <string name="sheet_add_group">分组</string>
+    <string name="sheet_add_channel">频道</string>
+    <string name="sheet_channel_input_hint">频道 ID 或链接</string>
+    <string name="sheet_move_up">上移</string>
+    <string name="sheet_move_down">下移</string>
+    <string name="sheet_unsubscribe">退订</string>
+    <string name="sheet_unsubscribed">已退订 %1$s</string>
 
     <!-- RSS list and reader -->
     <string name="article_detail_title">文章</string>

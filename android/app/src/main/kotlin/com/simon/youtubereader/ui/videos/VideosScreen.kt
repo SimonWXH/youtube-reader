@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -85,6 +87,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -143,6 +146,7 @@ fun VideosScreen(
 ) {
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val scope = rememberCoroutineScope()
+    val resources = LocalResources.current
     val snackbarHostState = remember { SnackbarHostState() }
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
@@ -540,8 +544,8 @@ fun VideosScreen(
                 onUnsubscribeChannel(channel.id)
                 scope.launch {
                     val result = snackbarHostState.showSnackbar(
-                        message = "已退订 ${channel.title}",
-                        actionLabel = "撤销",
+                        message = resources.getString(R.string.sheet_unsubscribed, channel.title),
+                        actionLabel = resources.getString(R.string.action_undo),
                         duration = SnackbarDuration.Short,
                     )
                     if (result == SnackbarResult.ActionPerformed) {
@@ -553,7 +557,7 @@ fun VideosScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ChannelsAndGroupsSheet(
     videoDestination: String,
@@ -579,16 +583,19 @@ private fun ChannelsAndGroupsSheet(
                 .padding(horizontal = 16.dp),
         ) {
             item {
-                Row(
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         stringResource(R.string.sheet_channels_groups),
                         style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = {
@@ -597,7 +604,11 @@ private fun ChannelsAndGroupsSheet(
                         }) {
                             Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("分组")
+                            Text(
+                                stringResource(R.string.sheet_add_group),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                         TextButton(onClick = {
                             addMode = if (addMode == "channel") null else "channel"
@@ -605,7 +616,11 @@ private fun ChannelsAndGroupsSheet(
                         }) {
                             Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("频道")
+                            Text(
+                                stringResource(R.string.sheet_add_channel),
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                 }
@@ -624,7 +639,12 @@ private fun ChannelsAndGroupsSheet(
                             value = inputText,
                             onValueChange = { inputText = it },
                             placeholder = {
-                                Text(if (addMode == "group") "新分组名称" else "频道 ID 或链接")
+                                Text(
+                                    stringResource(
+                                        if (addMode == "group") R.string.rss_new_group_hint
+                                        else R.string.sheet_channel_input_hint,
+                                    ),
+                                )
                             },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
@@ -640,7 +660,7 @@ private fun ChannelsAndGroupsSheet(
                             },
                             enabled = inputText.isNotBlank(),
                         ) {
-                            Text("添加")
+                            Text(stringResource(R.string.rss_add_feed))
                         }
                     }
                 }
@@ -688,7 +708,11 @@ private fun ChannelsAndGroupsSheet(
                                         },
                                         modifier = Modifier.size(32.dp),
                                     ) {
-                                        Icon(Icons.Filled.ArrowUpward, "上移", Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Filled.ArrowUpward,
+                                            contentDescription = stringResource(R.string.sheet_move_up),
+                                            modifier = Modifier.size(16.dp),
+                                        )
                                     }
                                 }
                                 if (index < localGroups.lastIndex) {
@@ -700,7 +724,11 @@ private fun ChannelsAndGroupsSheet(
                                         },
                                         modifier = Modifier.size(32.dp),
                                     ) {
-                                        Icon(Icons.Filled.ArrowDownward, "下移", Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Filled.ArrowDownward,
+                                            contentDescription = stringResource(R.string.sheet_move_down),
+                                            modifier = Modifier.size(16.dp),
+                                        )
                                     }
                                 }
                                 if (selected) {
@@ -733,7 +761,7 @@ private fun ChannelsAndGroupsSheet(
                             if (confirming) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     TextButton(onClick = { confirmUnsubscribeId = null }) {
-                                        Text("取消")
+                                        Text(stringResource(R.string.action_cancel))
                                     }
                                     TextButton(
                                         onClick = {
@@ -741,7 +769,10 @@ private fun ChannelsAndGroupsSheet(
                                             onUnsubscribeChannel(channel)
                                         },
                                     ) {
-                                        Text("退订", color = MaterialTheme.colorScheme.error)
+                                        Text(
+                                            stringResource(R.string.sheet_unsubscribe),
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
                                     }
                                 }
                             } else {
@@ -755,7 +786,7 @@ private fun ChannelsAndGroupsSheet(
                                     ) {
                                         Icon(
                                             Icons.Filled.DeleteOutline,
-                                            contentDescription = "退订",
+                                            contentDescription = stringResource(R.string.sheet_unsubscribe),
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp),
                                         )

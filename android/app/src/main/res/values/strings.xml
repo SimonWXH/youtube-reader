@@ -104,6 +104,13 @@
     <string name="sheet_all_unwatched">All Unwatched</string>
     <string name="sheet_groups">Groups</string>
     <string name="sheet_channels">Channels</string>
+    <string name="sheet_add_group">Group</string>
+    <string name="sheet_add_channel">Channel</string>
+    <string name="sheet_channel_input_hint">Channel ID or URL</string>
+    <string name="sheet_move_up">Move up</string>
+    <string name="sheet_move_down">Move down</string>
+    <string name="sheet_unsubscribe">Unsubscribe</string>
+    <string name="sheet_unsubscribed">Unsubscribed %1$s</string>
 
     <!-- RSS list and reader -->
     <string name="article_detail_title">Article</string>
