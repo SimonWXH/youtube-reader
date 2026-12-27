@@ -246,10 +246,10 @@ func (w *Window) view(c *ui.Context) {
 	sidebar := w.sidebarWidth
 	d.shown = shown
 
-	// Read Later is a two-column reading workspace of its own (list and
-	// reader) beside the rail, with no library sidebar; the other workspaces
-	// keep the sidebar column the toggle folds away.
-	showSidebar := !w.sidebarHidden && w.activeWorkspaceName() != WorkspaceReadLater && w.activeWorkspaceName() != WorkspaceWeChatNotes
+	// WeRead carries its own navigation column; Videos, RSS and Read Later
+	// share the collapsible library sidebar beside the rail (Read Later also
+	// folds it away while the reader is maximized).
+	showSidebar := !w.sidebarHidden && !w.readLaterMaximized() && w.activeWorkspaceName() != WorkspaceWeChatNotes
 	renderBody := func() {
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			// Zone A hook: a folded sidebar has no column, split or grip.
