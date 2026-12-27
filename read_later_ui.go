@@ -41,6 +41,7 @@ var (
 
 // readLaterUIState is the saved-pages view's working memory.
 type readLaterUIState struct {
+	filter     string // "all", "starred", "raindrop", "rss", or "manual"
 	search     string
 	scroll     ui.ScrollState
 	bodyScroll ui.ScrollState
@@ -258,12 +259,23 @@ func (w *Window) filteredReadLaterItems() []core.ReadLaterItem {
 	})
 	q := strings.ToLower(strings.TrimSpace(w.readLater.search))
 	hostFilter := strings.ToLower(strings.TrimSpace(w.ai.rlSourceFilter))
-	if q == "" && hostFilter == "" {
+	sideFilter := w.readLaterFilterKey()
+	if q == "" && hostFilter == "" && sideFilter == "all" {
 		return items
 	}
 	promptHash := w.aiCurrentPromptHash()
 	out := items[:0]
 	for _, item := range items {
+		switch sideFilter {
+		case "starred":
+			if !item.Starred {
+				continue
+			}
+		case string(core.ReadLaterSourceRaindrop), string(core.ReadLaterSourceRSS), string(core.ReadLaterSourceManual):
+			if string(item.Source) != sideFilter {
+				continue
+			}
+		}
 		host := strings.ToLower(readLaterHost(item.URL))
 		if hostFilter != "" && host != hostFilter {
 			continue
@@ -302,17 +314,35 @@ func (w *Window) readLaterListColumn(c *ui.Context, t mui.Tokens) {
 			p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 		})
 		header.Children(func() {
-			title := "Read Later"
+			title := "Saved Links"
+			addLabel := "Save URL"
 			if zh {
-				title = "稍后读"
+				title = "稍后读列表"
+				addLabel = "保存链接"
 			}
 			mui.SectionHeader.Apply(ui.Text(c, title)).TextColor(t.Text).SingleLine()
 			ui.Spacer(c)
-			count := fmt.Sprintf("%d article%s", all, plural(all))
-			if zh {
-				count = fmt.Sprintf("%d 篇", all)
+			addBtn := ui.ButtonBase(c.Key("read-later-add-inline")).Height(24).Padding(0, mui.Space(2)).
+				Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
+				Cursor(ui.CursorPointer).Label(addLabel).Tooltip(addLabel).
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			addBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+				switch {
+				case addBtn.Pressed():
+					p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
+				case addBtn.Hovered():
+					p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
+				}
+			})
+			addBtn.Children(func() {
+				ui.Row(c).AlignItems(ui.Center).Gap(mui.Space(1)).Children(func() {
+					sfsymbols.Symbol(c, "plus").Size(11).Color(t.Text).Element.Role(ui.RoleNone)
+					ui.Text(c, addLabel).FontSize(11.5).FontWeight(500).TextColor(t.Text).SingleLine()
+				})
+			})
+			if addBtn.Clicked() {
+				w.openAddLinkDialog()
 			}
-			mui.Metadata.Apply(ui.Text(c, count)).TextColor(t.Muted).SingleLine()
 		})
 
 		strip := ui.Row(c.Key("read-later-search-strip")).Height(44).Shrink(0).FillWidth().

@@ -95,7 +95,7 @@ func (w *Window) sidebar(c *ui.Context, t mui.Tokens) {
 		case WorkspaceRSS:
 			w.rssSidebar(c, t, sidebar)
 		case WorkspaceReadLater:
-			w.readLaterSidebar(c, t)
+			w.readLaterSidebar(c, t, sidebar)
 		default:
 			w.videosSidebar(c, t, sidebar)
 		}
@@ -173,6 +173,36 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 				mui.Metadata.Apply(ui.Text(c, countText)).FontSize(10.5).FontWeight(500).TextColor(t.Accent).SingleLine()
 			})
 		})
+		if ws == WorkspaceReadLater {
+			maxLabel := "Maximize reader"
+			extLabel := "Firefox extension"
+			if zh {
+				maxLabel = "沉浸最大化阅读"
+				extLabel = "火狐扩展已就绪"
+			}
+			ext := ui.Column(c.Key("sidebar-status-ext")).FillWidth().
+				Padding(mui.Space(1.5), mui.Space(2.5), mui.Space(1)).Gap(mui.Space(1))
+			ext.Draw(func(p *ui.Painter, box ui.Rect) {
+				p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
+			})
+			ext.Children(func() {
+				ui.Row(c.Key("sidebar-ext-maximize")).FillWidth().AlignItems(ui.Center).Children(func() {
+					mui.Metadata.Apply(ui.Text(c, maxLabel)).FontSize(10.5).TextColor(t.Muted).SingleLine().Grow(1)
+					kbd := ui.Row(c).Padding(1, mui.Space(1.5)).Radius(4).Background(t.SurfaceAlt).
+						Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center).Shrink(0)
+					kbd.Children(func() {
+						mui.Metadata.Apply(ui.Text(c, "Enter")).FontSize(10).FontWeight(500).TextColor(t.Muted).SingleLine()
+					})
+				})
+				ui.Row(c.Key("sidebar-ext-firefox")).FillWidth().AlignItems(ui.Center).Children(func() {
+					ui.Row(c).Gap(mui.Space(1.25)).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+						ui.Box(c).Width(5).Height(5).Radius(2.5).Background(t.Success).Shrink(0)
+						mui.Metadata.Apply(ui.Text(c, extLabel)).FontSize(10.5).TextColor(t.Muted).SingleLine()
+					})
+					mui.Metadata.Apply(ui.Text(c, ":17832")).FontSize(10).TextColor(t.Muted).SingleLine().Shrink(0)
+				})
+			})
+		}
 	})
 }
 
