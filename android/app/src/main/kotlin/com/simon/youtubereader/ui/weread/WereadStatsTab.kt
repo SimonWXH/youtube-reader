@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -175,18 +176,7 @@ fun WereadStatsTab(
                     WereadLocalLogic.truthfulMetrics(result, snapshot.books)
                 }
                 WereadCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        WereadCardLabel(stringResource(R.string.weread_metrics_sheet_title))
-                        WereadBadge(
-                            text = stringResource(R.string.weread_metrics_real_badge),
-                            container = MaterialTheme.colorScheme.secondaryContainer,
-                            content = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
+                    WereadCardLabel(stringResource(R.string.weread_metrics_sheet_title))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -374,13 +364,15 @@ fun WereadStatsTab(
                 val todayMillis = WereadTime.millisForDay(today)
                 val dayMillis = 86_400_000L
                 val weeks = 26
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    for (w in (weeks - 1) downTo 0) {
-                        item(key = "hm-w-$w") {
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                val gap = 3.dp
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val cellSize = ((maxWidth - gap * (weeks - 1)) / weeks).coerceAtLeast(6.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        for (w in (weeks - 1) downTo 0) {
+                            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
                                 for (d in 0 until 7) {
                                     val daysAgo = w * 7 + (6 - d)
                                     val dayKey = WereadTime.todayDay(todayMillis - daysAgo * dayMillis)
@@ -393,7 +385,7 @@ fun WereadStatsTab(
                                     }
                                     Box(
                                         modifier = Modifier
-                                            .size(10.dp)
+                                            .size(cellSize)
                                             .clip(RoundedCornerShape(2.dp))
                                             .background(cellColor),
                                     )

@@ -378,8 +378,6 @@
     <string name="weread_today_streak">%1$d-day reading streak</string>
     <string name="weread_today_opened">Opened today</string>
     <string name="weread_today_no_book">No book opened today yet.</string>
-    <string name="weread_book_progress">%1$d%% read</string>
-    <string name="weread_book_author_progress">%1$s · %2$d%% read</string>
     <string name="weread_recall_title">Old quote again</string>
     <string name="weread_recall_next_quote">Another quote</string>
     <string name="weread_recall_next_book">Another book</string>
@@ -507,7 +505,6 @@
     <string name="weread_quick_shelve_remove">Clear override</string>
     <string name="weread_metrics_sheet_title">Reading metrics</string>
     <string name="weread_metrics_truth_note">Only real fields from WeRead are shown. Word count, WPM, and page count are omitted because the web API does not provide them.</string>
-    <string name="weread_metrics_real_badge">Real data</string>
     <string name="weread_last_session_title">Last session</string>
     <string name="weread_metric_weekly">Total time</string>
     <string name="weread_metric_avg">Daily avg</string>

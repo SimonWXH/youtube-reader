@@ -188,8 +188,6 @@ class LocalizedStringsTest {
             "weread_today_streak",
             "weread_today_opened",
             "weread_today_no_book",
-            "weread_book_progress",
-            "weread_book_author_progress",
             "weread_recall_title",
             "weread_recall_next_quote",
             "weread_recall_next_book",

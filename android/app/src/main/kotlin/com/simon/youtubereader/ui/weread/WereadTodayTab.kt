@@ -117,18 +117,7 @@ fun WereadTodayTab(
                 val progressText = book?.let { "${it.readingProgress}%" } ?: "—"
                 val highlightTotal = summary.todayHighlights + summary.todayThoughts
                 WereadCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        WereadCardLabel(stringResource(R.string.weread_last_session_title))
-                        WereadBadge(
-                            text = stringResource(R.string.weread_metrics_real_badge),
-                            container = MaterialTheme.colorScheme.secondaryContainer,
-                            content = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
+                    WereadCardLabel(stringResource(R.string.weread_last_session_title))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -175,7 +164,20 @@ fun WereadTodayTab(
                     Modifier
                 },
             ) {
-                WereadCardLabel(stringResource(R.string.weread_today_opened))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    WereadCardLabel(stringResource(R.string.weread_today_opened))
+                    if (book != null) {
+                        Text(
+                            text = "${book.readingProgress}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 if (book == null) {
                     WereadEmptyHint(stringResource(R.string.weread_today_no_book))
                 } else {
@@ -186,26 +188,26 @@ fun WereadTodayTab(
                             modifier = Modifier.width(44.dp).height(60.dp),
                         )
                         Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
                             Text(
                                 text = wereadBookLabel(wereadBookTitle(book)),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (book.author.isNotBlank()) {
-                                    stringResource(R.string.weread_book_author_progress, book.author, book.readingProgress)
-                                } else {
-                                    stringResource(R.string.weread_book_progress, book.readingProgress)
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(Modifier.height(6.dp))
+                            if (book.author.isNotBlank()) {
+                                Text(
+                                    text = book.author,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             WereadProgressBar(progress = book.readingProgress)
                         }
                     }
