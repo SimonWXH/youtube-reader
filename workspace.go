@@ -83,6 +83,32 @@ type WorkspaceState struct {
 	// is scrolled, and its section rail. Switching pages keeps it, so coming
 	// back to an article returns to the section being read.
 	Reader rssReaderState
+	// AnimKey and AnimStart drive frame-based entrance animations (such as
+	// video grid macCardIn and WeRead heatmap hmPop) per workspace.
+	AnimKey   string
+	AnimStart time.Time
+}
+
+// workspaceAnimElapsed returns the elapsed duration for the active entrance
+// animation keyed by key in the given workspace, restarting the clock when
+// key changes or has not started yet.
+func (w *Window) workspaceAnimElapsed(workspace, key string, now time.Time) time.Duration {
+	w.ensureWorkspaceInit()
+	st := w.workspaceStates[workspace]
+	if st == nil {
+		st = &WorkspaceState{Selected: "all"}
+		w.workspaceStates[workspace] = st
+	}
+	if st.AnimKey != key || st.AnimStart.IsZero() {
+		st.AnimKey = key
+		st.AnimStart = now
+		return 0
+	}
+	d := now.Sub(st.AnimStart)
+	if d < 0 {
+		return 0
+	}
+	return d
 }
 
 // workspaceSidebarScroll returns the sidebar scroll state of a workspace,

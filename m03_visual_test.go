@@ -64,3 +64,26 @@ func TestWereadHmPopScale(t *testing.T) {
 		t.Fatalf("mid scale = %v, want in (0.76, 1.0)", mid)
 	}
 }
+
+func TestWorkspaceAnimElapsedProgression(t *testing.T) {
+	w := &Window{}
+	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+
+	if got := w.workspaceAnimElapsed(WorkspaceVideos, "k1", t0); got != 0 {
+		t.Fatalf("initial elapsed = %v, want 0", got)
+	}
+	if got := w.workspaceAnimElapsed(WorkspaceVideos, "k1", t0.Add(120*time.Millisecond)); got != 120*time.Millisecond {
+		t.Fatalf("progressed elapsed = %v, want 120ms", got)
+	}
+	// Changing key restarts the animation clock.
+	if got := w.workspaceAnimElapsed(WorkspaceVideos, "k2", t0.Add(200*time.Millisecond)); got != 0 {
+		t.Fatalf("restarted elapsed = %v, want 0", got)
+	}
+	// Total durations match prototype bounds.
+	if got := videoCardAnimTotal(10); got != 460*time.Millisecond {
+		t.Fatalf("videoCardAnimTotal(10) = %v, want 460ms", got)
+	}
+	if got := wereadHmPopTotal(13); got != 316*time.Millisecond {
+		t.Fatalf("wereadHmPopTotal(13) = %v, want 316ms", got)
+	}
+}

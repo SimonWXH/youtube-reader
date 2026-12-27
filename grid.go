@@ -115,10 +115,15 @@ func (w *Window) gridArea(c *ui.Context, t mui.Tokens) {
 		// the bar itself sits flush to the grid box in that reserved space.
 		metrics := gridCardMetrics(w.gridContentWidth(padding)-gridScrollbarReserve, gap, w.app.settingsSnapshot().MaxGridColumns)
 		focusIndex := max(target, 0)
+		animKey := fmt.Sprintf("%s|%s|%s|%t|%d", w.app.Selected, w.app.ChannelFilter, w.app.Search, w.app.UnreadOnly, len(videos))
+		elapsed := w.workspaceAnimElapsed(WorkspaceVideos, animKey, time.Now())
+		if elapsed < videoCardAnimTotal(len(videos)) {
+			c.AnimationFrame()
+		}
 		// The ring belongs to the chosen card, or to the first card while the
 		// grid has the keyboard focus and nothing is chosen yet.
 		grid := ui.GridView(c, &w.grid, len(videos), metrics.gridMinWidth(gap), metrics.Height, func(i int) {
-			w.videoCard(c, t, i, focusIndex, videos[i], metrics)
+			w.videoCard(c, t, i, focusIndex, videos[i], metrics, elapsed)
 		}).Grow(1).Width(metrics.gridWidth(gap)+2*gridDecorInset+gridScrollbarReserve).
 			Padding(gridDecorInset, gridScrollbarReserve, gridDecorInset, gridDecorInset).
 			ScrollbarInsets(0, 0, gridBottomInset, 0).FocusRing(false)
@@ -175,10 +180,11 @@ func (w *Window) gridContentWidth(padding float32) float32 {
 	return available - 2*padding
 }
 
-func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v core.Video, m gridMetrics) {
+func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v core.Video, m gridMetrics, elapsed time.Duration) {
 	selected := w.app.SelectedVideoID == v.ID
 	read := w.app.Sync.IsRead(v.ID)
 	favorited := w.app.Sync.IsFavorite(v.ID)
+	offsetY := videoCardEntranceOffsetY(elapsed, index)
 	face := t.Surface
 	card := ui.Column(c).Height(m.Height).Margin(-gridCellInset).Radius(mui.RadiusCard).Background(face).Clip().Transition(mui.Fade)
 	hovered := card.Hovered()
@@ -229,6 +235,12 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 		}
 	})
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if offsetY > 0 {
+			// Fade a subtle surface veil out as the macCardIn entrance settles,
+			// preserving exact layout and hit-test bounds (TestToolbarChrome).
+			alpha := (offsetY / 8) * 0.28
+			p.Fill(r, t.App.Alpha(alpha), mui.RadiusCard)
+		}
 		p.Stroke(r, stroke, mui.RadiusCard, mui.Hairline)
 		if selected {
 			p.Stroke(outsetRect(r, mui.FocusRing), t.Accent.Alpha(0.24), mui.RadiusCard+mui.FocusRing, mui.FocusRing)
@@ -294,6 +306,15 @@ const (
 	videoCardFavAlpha      = 0.70
 	videoCardFavHex        = "#F6C453"
 )
+
+// videoCardAnimTotal returns the duration after which every visible card's
+// macCardIn entrance animation has settled.
+func videoCardAnimTotal(count int) time.Duration {
+	if count <= 0 {
+		return 0
+	}
+	return time.Duration(min((count-1)*22, 180))*time.Millisecond + 280*time.Millisecond
+}
 
 // videoCardEntranceOffsetY computes the macCardIn translateY offset (8 pt -> 0)
 // over 280 ms with per-card stagger capped at 180 ms.
