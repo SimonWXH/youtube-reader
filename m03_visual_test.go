@@ -24,18 +24,43 @@ func TestVideoCardStroke(t *testing.T) {
 	}
 }
 
+func TestVideoCardEntranceOffsetY(t *testing.T) {
+	if got := videoCardEntranceOffsetY(0, 0); got != 8 {
+		t.Fatalf("t=0 idx=0 offset = %v, want 8", got)
+	}
+	if got := videoCardEntranceOffsetY(50*time.Millisecond, 10); got != 8 {
+		t.Fatalf("staggered idx=10 offset = %v, want 8", got)
+	}
+	if got := videoCardEntranceOffsetY(500*time.Millisecond, 0); got != 0 {
+		t.Fatalf("settled offset = %v, want 0", got)
+	}
+	mid := videoCardEntranceOffsetY(100*time.Millisecond, 0)
+	if mid <= 0 || mid >= 8 {
+		t.Fatalf("mid offset = %v, want in (0, 8)", mid)
+	}
+}
+
+func TestVideoCardTitleWeight(t *testing.T) {
+	if got := videoCardTitleWeight(false); got != 600 {
+		t.Fatalf("unread weight = %d, want 600", got)
+	}
+	if got := videoCardTitleWeight(true); got != 400 {
+		t.Fatalf("read weight = %d, want 400", got)
+	}
+}
+
 func TestWereadHmPopScale(t *testing.T) {
-	if got := wereadHmPopScale(0, 0); got != 0.86 {
-		t.Fatalf("t=0 week=0 scale = %v, want 0.86", got)
+	if got := wereadHmPopScale(0, 0); got != 0.76 {
+		t.Fatalf("t=0 week=0 scale = %v, want 0.76", got)
 	}
-	if got := wereadHmPopScale(5*time.Millisecond, 2); got != 0.86 {
-		t.Fatalf("staggered start scale = %v, want 0.86", got)
+	if got := wereadHmPopScale(5*time.Millisecond, 2); got != 0.76 {
+		t.Fatalf("staggered start scale = %v, want 0.76", got)
 	}
-	if got := wereadHmPopScale(500*time.Millisecond, 0); got != 1.0 {
+	if got := wereadHmPopScale(300*time.Millisecond, 0); got != 1.0 {
 		t.Fatalf("settled scale = %v, want 1.0", got)
 	}
-	peak := wereadHmPopScale(169*time.Millisecond, 0)
-	if peak <= 1.0 || peak > 1.05 {
-		t.Fatalf("peak scale = %v, want in (1.0, 1.05]", peak)
+	mid := wereadHmPopScale(110*time.Millisecond, 0)
+	if mid <= 0.76 || mid >= 1.0 {
+		t.Fatalf("mid scale = %v, want in (0.76, 1.0)", mid)
 	}
 }

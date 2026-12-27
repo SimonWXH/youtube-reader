@@ -569,23 +569,20 @@ func wereadHeatmapLevel(seconds int64) int {
 }
 
 // wereadHmPopScale computes the prototype hmPop pulse scale factor for a
-// heatmap cell staggered by week index. Cells pop subtly from 0.86 to 1.04
-// at peak and settle cleanly to 1.0.
+// heatmap cell staggered by week index (folio-macos-clean.html @keyframes hmPop:
+// from opacity 0 / scale 0.76 to opacity 1 / scale 1.0 over 220 ms).
 func wereadHmPopScale(elapsed time.Duration, week int) float32 {
 	const stagger = 8 * time.Millisecond
-	const dur = 260 * time.Millisecond
+	const dur = 220 * time.Millisecond
 	local := elapsed - time.Duration(week)*stagger
 	if local <= 0 {
-		return 0.86
+		return 0.76
 	}
 	if local >= dur {
 		return 1.0
 	}
 	p := float32(local) / float32(dur)
-	if p < 0.65 {
-		return mui.Lerp(0.86, 1.04, mui.EaseProgress(mui.EaseEffectsFast, p/0.65))
-	}
-	return mui.Lerp(1.04, 1.0, mui.EaseProgress(mui.EaseLinear, (p-0.65)/0.35))
+	return mui.Lerp(0.76, 1.0, mui.EaseProgress(mui.EaseEffectsFast, p))
 }
 
 // wereadAnnualHeatmap renders a Pulse-style 53-week x 7-day reading status

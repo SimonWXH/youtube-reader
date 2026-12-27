@@ -195,21 +195,21 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 					starLabel = "已收藏"
 				}
 				ui.Row(c).Key("video-card-star:"+v.ID).Absolute().Top(6).Right(6).
-					Size(22, 22).Radius(11).Background(ui.Hex("#000000").Alpha(0.58)).
+					Size(22, 22).Radius(11).Background(ui.RGBA(16, 17, 20, videoCardFavAlpha)).
 					Center().Role(ui.RoleImage).Label(starLabel).Children(func() {
-					sfsymbols.Symbol(c, "star.fill").Size(11).Color(ui.Hex("#F5C451")).Element.Role(ui.RoleNone)
+					sfsymbols.Symbol(c, "star.fill").Size(12).Color(ui.Hex(videoCardFavHex)).Element.Role(ui.RoleNone)
 				})
 			}
 			if dur := formatVideoDuration(v.Duration); dur != "" {
 				ui.Row(c).Key("video-card-duration:"+v.ID).Absolute().Bottom(6).Right(6).
-					Height(18).Padding(0, 6).Radius(4).Background(ui.Hex("#000000").Alpha(0.68)).
+					Height(18).Padding(0, 6).Radius(4).Background(ui.RGBA(16, 17, 20, videoCardDurationAlpha)).
 					AlignItems(ui.Center).Children(func() {
-					ui.Text(c, dur).FontSize(10.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
+					ui.Text(c, dur).FontSize(10.5).FontWeight(500).TextColor(ui.Hex("#FFFFFF")).SingleLine()
 				})
 			}
 		})
 		ui.Column(c).Grow(1).Padding(mui.Space(2)).Gap(mui.Space(1)).Children(func() {
-			mui.CardTitle.Apply(ui.Text(c, v.Title)).TextColor(cardTitleColorForVideo(t, selected, read)).
+			mui.CardTitle.Apply(ui.Text(c, v.Title)).FontWeight(videoCardTitleWeight(read)).TextColor(cardTitleColorForVideo(t, selected, read)).
 				Height(mui.CardTitle.LineHeight * 2).MaxLines(2).Wrap().Label(v.Title)
 			w.videoCardFooter(c, t, v)
 		})
@@ -286,6 +286,38 @@ func channelLinkTooltip(title, locale string) string {
 		return "View channel"
 	}
 	return "View " + title
+}
+
+const (
+	// Prototype video card overlay badges (folio-macos-clean.html .vid-dur / .vid-fav-badge).
+	videoCardDurationAlpha = 0.78
+	videoCardFavAlpha      = 0.70
+	videoCardFavHex        = "#F6C453"
+)
+
+// videoCardEntranceOffsetY computes the macCardIn translateY offset (8 pt -> 0)
+// over 280 ms with per-card stagger capped at 180 ms.
+func videoCardEntranceOffsetY(elapsed time.Duration, index int) float32 {
+	const dur = 280 * time.Millisecond
+	delay := time.Duration(min(index*22, 180)) * time.Millisecond
+	local := elapsed - delay
+	if local <= 0 {
+		return 8
+	}
+	if local >= dur {
+		return 0
+	}
+	p := float32(local) / float32(dur)
+	return mui.Lerp(8, 0, mui.EaseProgress(mui.EaseEffectsFast, p))
+}
+
+// videoCardTitleWeight returns 400 for read videos and 600 for unread videos,
+// matching .vid-card.is-read .vid-title in folio-macos-clean.html.
+func videoCardTitleWeight(read bool) int {
+	if read {
+		return 400
+	}
+	return 600
 }
 
 // videoCardStroke returns the card's border ink: accent when selected,
