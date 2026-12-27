@@ -407,6 +407,8 @@
     <string name="weread_shelf_meta_progress">%1$d%% · %2$d 划线</string>
     <string name="weread_shelf_meta_finished">已读完 · %1$d 划线</string>
     <string name="weread_shelf_empty">书架还是空的，先登录并同步吧。</string>
+    <string name="weread_shelf_section_empty">「%1$s」里还没有书。</string>
+    <string name="weread_shelf_search_empty">「%1$s」里没有匹配的书。</string>
     <string name="weread_detail_back">返回书架</string>
     <string name="weread_detail_breadcrumb">书架 / %1$s</string>
     <string name="weread_detail_meta">阅读 %1$s · 进度 %2$d%%</string>

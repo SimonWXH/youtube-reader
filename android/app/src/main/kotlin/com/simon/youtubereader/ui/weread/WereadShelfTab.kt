@@ -336,7 +336,12 @@ private fun WereadShelfOverview(
                     }
                 }
                 if (statusBooks.isEmpty()) {
-                    WereadEmptyHint(stringResource(R.string.weread_shelf_empty))
+                    val emptyRes = if (search.isNotBlank()) {
+                        R.string.weread_shelf_search_empty
+                    } else {
+                        R.string.weread_shelf_section_empty
+                    }
+                    WereadEmptyHint(stringResource(emptyRes, wereadShelfStatusLabel(status)))
                 } else {
                     statusBooks.chunked(4).forEach { row ->
                         Row(
