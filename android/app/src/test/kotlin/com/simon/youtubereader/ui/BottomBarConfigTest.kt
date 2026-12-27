@@ -157,4 +157,10 @@ class BottomBarConfigTest {
         assertEquals(BottomBarLongPressAction.None, enabled.longPressAction(MainTab.ReadLater))
         assertEquals(BottomBarLongPressAction.None, enabled.longPressAction(MainTab.WeRead))
     }
+
+    @Test
+    fun dockBounceDurationMatchesMotionKeyframeContract() {
+        assertEquals(FolioKeyframe.DOCK_ICON_BOUNCE.baseDurationMs, DockBounceDurationMs)
+        assertEquals(340, DockBounceDurationMs)
+    }
 }

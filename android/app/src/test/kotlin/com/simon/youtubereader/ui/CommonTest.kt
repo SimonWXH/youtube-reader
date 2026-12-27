@@ -119,4 +119,16 @@ class CommonTest {
         assertNull(readBoundedBytes(ByteArrayInputStream(data), maxBytes = 0))
     }
 
+    @Test
+    fun offlineBannerPaletteSeparatesLightAndDarkModesWithHairlineBorder() {
+        val light = offlineBannerPalette(isDark = false)
+        val dark = offlineBannerPalette(isDark = true)
+
+        assertTrue(light.container != dark.container)
+        assertTrue(light.content != light.container)
+        assertTrue(dark.content != dark.container)
+        assertTrue(light.border != light.container)
+        assertTrue(dark.border != dark.container)
+    }
+
 }

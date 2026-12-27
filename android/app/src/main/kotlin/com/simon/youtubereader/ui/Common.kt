@@ -119,6 +119,26 @@ fun StatePane(
     }
 }
 
+internal data class OfflineBannerColors(
+    val container: androidx.compose.ui.graphics.Color,
+    val content: androidx.compose.ui.graphics.Color,
+    val border: androidx.compose.ui.graphics.Color,
+)
+
+internal fun offlineBannerPalette(isDark: Boolean): OfflineBannerColors = if (isDark) {
+    OfflineBannerColors(
+        container = androidx.compose.ui.graphics.Color(0xFF3B2B14),
+        content = androidx.compose.ui.graphics.Color(0xFFF3D29B),
+        border = androidx.compose.ui.graphics.Color(0xFF5A4220),
+    )
+} else {
+    OfflineBannerColors(
+        container = androidx.compose.ui.graphics.Color(0xFFFFF3DC),
+        content = androidx.compose.ui.graphics.Color(0xFF5C3E0E),
+        border = androidx.compose.ui.graphics.Color(0xFFEAD4A8),
+    )
+}
+
 /**
  * Inline amber retry banner shown when offline or sync access is unavailable
  * while keeping previously cached content visible underneath.
@@ -130,24 +150,15 @@ fun OfflineBanner(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isDark = LocalAppDarkTheme.current
-    val containerColor = if (isDark) {
-        androidx.compose.ui.graphics.Color(0xFF3B2B14)
-    } else {
-        androidx.compose.ui.graphics.Color(0xFFFFF3DC)
-    }
-    val contentColor = if (isDark) {
-        androidx.compose.ui.graphics.Color(0xFFF3D29B)
-    } else {
-        androidx.compose.ui.graphics.Color(0xFF5C3E0E)
-    }
+    val palette = offlineBannerPalette(LocalAppDarkTheme.current)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         shape = RoundedCornerShape(14.dp),
-        color = containerColor,
-        contentColor = contentColor,
+        color = palette.container,
+        contentColor = palette.content,
+        border = androidx.compose.foundation.BorderStroke(0.5.dp, palette.border),
     ) {
         Row(
             modifier = Modifier
@@ -171,7 +182,7 @@ fun OfflineBanner(
                 Text(
                     text = retryLabel,
                     style = MaterialTheme.typography.labelLarge,
-                    color = contentColor,
+                    color = palette.content,
                 )
             }
         }
