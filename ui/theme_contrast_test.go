@@ -202,3 +202,40 @@ func TestMotionCurvesAndUIFont(t *testing.T) {
 		}
 	}
 }
+
+// TestBaselineTokensMatchPrototype pins the exact light/dark baseline tokens
+// and motion durations derived from folio-macos-clean.html (L30–160).
+func TestBaselineTokensMatchPrototype(t *testing.T) {
+	light := NewTokens(nil, false)
+	dark := NewTokens(nil, true)
+
+	for _, tc := range []struct {
+		name string
+		got  muic.Color
+		want muic.Color
+	}{
+		{"light SurfaceHover", light.SurfaceHover, muic.Hex("#eaeae6")},
+		{"light BorderSoft", light.BorderSoft, muic.Hex("#e6e6e1")},
+		{"light AccentSoft", light.AccentSoft, muic.Hex("#e3edf1")},
+		{"light OnAccentSoft", light.OnAccentSoft, muic.Hex("#1f3b45")},
+		{"light ModalScrim", light.ModalScrim, muic.RGBA(20, 22, 26, 0.28)},
+		{"light ModalShadow", light.ModalShadow, muic.RGBA(20, 22, 26, 0.34)},
+		{"dark ModalScrim", dark.ModalScrim, muic.RGBA(0, 0, 0, 0.48)},
+		{"dark ModalShadow", dark.ModalShadow, muic.RGBA(0, 0, 0, 0.78)},
+		{"light WorkspaceVideo", light.WorkspaceVideo, muic.Hex("#ff0033")},
+		{"light WorkspaceRSS", light.WorkspaceRSS, muic.Hex("#2bb24c")},
+		{"light WorkspaceReadLater", light.WorkspaceReadLater, muic.Hex("#f46b26")},
+		{"light WorkspaceWeChat", light.WorkspaceWeChat, muic.Hex("#35a8ff")},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s = %+v, want %+v", tc.name, tc.got, tc.want)
+		}
+	}
+
+	if ElevationModalOffsetY != 28 || ElevationModalBlur != 64 || ElevationModalSpread != -16 {
+		t.Errorf("L2 elevation = (%.0f, %.0f, %.0f), want (28, 64, -16)", ElevationModalOffsetY, ElevationModalBlur, ElevationModalSpread)
+	}
+	if MotionPopoverOut.Milliseconds() != 130 || MotionDetailIn.Milliseconds() != 420 || MotionDetailOut.Milliseconds() != 220 || MotionModalIn.Milliseconds() != 240 || MotionModalOut.Milliseconds() != 160 || MotionChart.Milliseconds() != 380 {
+		t.Errorf("motion durations mismatch prototype values")
+	}
+}

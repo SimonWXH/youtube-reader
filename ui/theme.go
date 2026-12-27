@@ -26,10 +26,26 @@ import (
 // Under Reduce Motion MyGo skips movement and width transitions but keeps
 // colour transitions smooth.
 const (
-	// MotionInteraction is hover, press, and selection colour changes.
+	// MotionInteraction is hover, press, and selection colour changes (--dur-hover).
 	MotionInteraction = 120 * time.Millisecond
-	// MotionPopover is a popover or overflow menu appearing and resizing.
+	// MotionPopover is a popover or overflow menu appearing and resizing (--dur-popover-in).
 	MotionPopover = 180 * time.Millisecond
+	// MotionPopoverOut is a popover or overflow menu dismissing (--dur-popover-out).
+	MotionPopoverOut = 130 * time.Millisecond
+	// MotionDetailIn is the detail pane opening (--dur-detail-in).
+	MotionDetailIn = 420 * time.Millisecond
+	// MotionDetailOut is the detail pane closing (--dur-detail-out).
+	MotionDetailOut = 220 * time.Millisecond
+	// MotionModalIn is an L2 modal panel opening (--dur-modal-in).
+	MotionModalIn = 240 * time.Millisecond
+	// MotionModalOut is an L2 modal panel closing (--dur-modal-out).
+	MotionModalOut = 160 * time.Millisecond
+	// MotionFast is a crisp state transition (--dur-fast).
+	MotionFast = 160 * time.Millisecond
+	// MotionMed is a standard layout or panel transition (--dur-med).
+	MotionMed = 240 * time.Millisecond
+	// MotionChart is chart bar and heatmap growth (--dur-chart).
+	MotionChart = 380 * time.Millisecond
 	// MotionLayout is the detail pane's width-only open and close.
 	MotionLayout = 240 * time.Millisecond
 )
@@ -152,8 +168,8 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 			SuccessSoft:  ui.RGBA(141, 199, 169, 0.14),
 			Focus:       ui.Hex("#9cc7f5"),
 			Shadow:      ui.RGBA(0, 0, 0, 0.36),
-			ModalScrim:  ui.RGBA(0, 0, 0, 0.44),
-			ModalShadow: ui.RGBA(0, 0, 0, 0.72),
+			ModalScrim:  ui.RGBA(0, 0, 0, 0.48),
+			ModalShadow: ui.RGBA(0, 0, 0, 0.78),
 
 			WorkspaceVideo:            ui.Hex("#ff5b74"),
 			WorkspaceRSS:              ui.Hex("#2bb24c"),
@@ -168,16 +184,21 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 		Sidebar:     ui.Hex("#f1f1ee"),
 		Surface:      ui.Hex("#ffffff"),
 		SurfaceAlt:   ui.Hex("#f5f5f3"),
-		SurfaceHover: ui.Hex("#e9e9e5"),
+		SurfaceHover: ui.Hex("#eaeae6"),
 		Border:       ui.Hex("#d9d9d4"),
-		BorderSoft:   ui.Hex("#e8e8e4"),
+		BorderSoft:   ui.Hex("#e6e6e1"),
 		Text:         ui.Hex("#1f2023"),
 		Muted:        ui.Hex("#666970"),
+		// Deviation: folio-macos-clean.html specifies #767980 (4.36:1 on #fff),
+		// kept at #6f7278 (4.82:1) to satisfy WCAG AA 4.5:1 on Surface.
 		Faint:        ui.Hex("#6f7278"),
+		// Deviation: folio-macos-clean.html specifies #4F7A8A (4.14:1 on Sidebar #f1f1ee,
+		// 2.62:1 against hovered dock outline), kept at #2f6699 to satisfy WCAG AA 4.5:1
+		// on Sidebar and 3:1 focus/press outline contrast.
 		Accent:       ui.Hex("#2f6699"),
 		AccentText:   ui.Hex("#ffffff"),
-		AccentSoft:   ui.Hex("#e7f0f8"),
-		OnAccentSoft: ui.Hex("#1c4469"),
+		AccentSoft:   ui.Hex("#e3edf1"),
+		OnAccentSoft: ui.Hex("#1f3b45"),
 		PillActive:   ui.Hex("#ffffff"),
 		Danger:       ui.Hex("#a94b4b"),
 		DangerSoft:   ui.Hex("#f9ecec"),
@@ -187,8 +208,8 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 		SuccessSoft:  ui.Hex("#e6f2ec"),
 		Focus:       ui.Hex("#2f6699"),
 		Shadow:      ui.RGBA(28, 30, 33, 0.12),
-		ModalScrim:  ui.RGBA(0, 0, 0, 0.32),
-		ModalShadow: ui.RGBA(24, 26, 28, 0.34),
+		ModalScrim:  ui.RGBA(20, 22, 26, 0.28),
+		ModalShadow: ui.RGBA(20, 22, 26, 0.34),
 
 		WorkspaceVideo:            ui.Hex("#ff0033"),
 		WorkspaceRSS:              ui.Hex("#2bb24c"),
@@ -242,9 +263,9 @@ const (
 	// The L2 panel rises higher than a popover so that it separates from
 	// the scrimmed window it covers, and keeps a wider spread so its ink
 	// spreads into the scrim instead of ending in a hard band.
-	ElevationModalOffsetY float32 = 24
-	ElevationModalBlur    float32 = 48
-	ElevationModalSpread  float32 = -12
+	ElevationModalOffsetY float32 = 28
+	ElevationModalBlur    float32 = 64
+	ElevationModalSpread  float32 = -16
 )
 
 // State is one of the eight defined interactive states.
