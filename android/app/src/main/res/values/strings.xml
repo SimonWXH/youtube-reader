@@ -152,7 +152,7 @@
     <string name="settings_sync_directory">Sync directory</string>
     <string name="settings_change">Change</string>
     <string name="settings_language">Language</string>
-    <string name="settings_theme">Theme</string>
+    <string name="settings_theme">Theme Mode</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
@@ -176,8 +176,9 @@
     <string name="settings_font_import_skipped">No fonts imported (%1$d skipped)</string>
     <string name="settings_device_id">Device ID</string>
     <string name="settings_bottom_bar">Bottom bar</string>
-    <string name="bottom_bar_customize">Customize bottom bar</string>
-    <string name="bottom_bar_customize_hint">Tap a tab to show or hide it. Long-press and drag to reorder.</string>
+    <string name="bottom_bar_tabs_section">Tab Order &amp; Visibility</string>
+    <string name="bottom_bar_customize">Navigation Bar</string>
+    <string name="bottom_bar_customize_hint">Drag the handle or long-press a row to reorder. Keep at least one tab visible.</string>
     <string name="bottom_bar_keep_one">At least one tab must stay visible.</string>
     <string name="bottom_bar_shown">Shown</string>
     <string name="bottom_bar_hidden">Hidden</string>
@@ -613,7 +614,7 @@
     <string name="read_later_swipe_read">Read</string>
     <string name="settings_sub_sync_title">Sync &amp; Storage</string>
     <string name="settings_sub_sync_desc">Sync folder and device ID</string>
-    <string name="settings_sub_dock_title">Navigation Bar &amp; Gestures</string>
+    <string name="settings_sub_dock_title">Navigation Bar</string>
     <string name="settings_sub_dock_desc">Order, visibility, and gestures</string>
     <string name="settings_sub_reading_title">Reading &amp; Fonts</string>
     <string name="settings_sub_reading_desc">Typeface and imported font folder</string>

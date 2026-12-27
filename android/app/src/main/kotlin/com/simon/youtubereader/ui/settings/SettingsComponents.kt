@@ -329,8 +329,10 @@ internal fun SettingsDropdownRow(
     title: String,
     subtitle: String? = null,
     icon: ImageVector? = null,
+    leadingContent: (@Composable () -> Unit)? = null,
     selectedValue: String,
     options: List<Pair<String, String>>,
+    optionSwatches: Map<String, Color> = emptyMap(),
     shape: Shape,
     onSelect: (String) -> Unit,
 ) {
@@ -362,7 +364,10 @@ internal fun SettingsDropdownRow(
                     .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (icon != null) {
+                if (leadingContent != null) {
+                    leadingContent()
+                    Spacer(Modifier.width(14.dp))
+                } else if (icon != null) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
@@ -427,6 +432,7 @@ internal fun SettingsDropdownRow(
                 ) {
                     options.forEach { (key, label) ->
                         val isSelected = key == selectedValue
+                        val swatchColor = optionSwatches[key]
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -435,7 +441,7 @@ internal fun SettingsDropdownRow(
                                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 )
                             },
-                            trailingIcon = if (isSelected) {
+                            leadingIcon = if (swatchColor != null && isSelected) {
                                 {
                                     Icon(
                                         imageVector = Icons.Filled.Check,
@@ -446,6 +452,29 @@ internal fun SettingsDropdownRow(
                                 }
                             } else {
                                 null
+                            },
+                            trailingIcon = when {
+                                swatchColor != null -> {
+                                    {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(swatchColor),
+                                        )
+                                    }
+                                }
+                                isSelected -> {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Filled.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                else -> null
                             },
                             onClick = {
                                 expanded = false
