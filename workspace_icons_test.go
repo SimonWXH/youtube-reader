@@ -442,8 +442,8 @@ func TestWorkspaceDockStateCues(t *testing.T) {
 				t.Fatalf("idle slot background = %v, want the dock background %v", idleBG, tok.Sidebar)
 			}
 			activeBG := pixel(img, active, active.W/2, 4)
-			if activeBG != want(tok.Surface) {
-				t.Fatalf("active slot background = %v, want the active capsule %v", activeBG, tok.Surface)
+			if activeBG != want(tok.Sidebar) {
+				t.Fatalf("active slot background = %v, want the dock background %v (no plate behind active icon)", activeBG, tok.Sidebar)
 			}
 			if has(img, active, 2, hoverOutline) {
 				t.Fatal("the active slot draws a hover outline while idle")
@@ -850,39 +850,19 @@ func TestWorkspaceDockTooltipInsideOverriddenTheme(t *testing.T) {
 	}
 }
 
-// TestRailReduceMotionAndFollowTheme checks that local ReduceMotion snaps the
-// active rail indicator on the very first render pass and RailFollowTheme
-// applies the selected palette to the rail's leading accent bar.
-func TestRailReduceMotionAndFollowTheme(t *testing.T) {
+// TestRailActiveIconHasNoPlateOrBar checks that the rail renders pure brand
+// icons without the old sliding t.Surface pill or leading 2.5 pt accent bar,
+// and that RailFollowTheme still applies the selected palette to the rail.
+func TestRailActiveIconHasNoPlateOrBar(t *testing.T) {
 	a, w := setupWorkspaceTestApp(t)
 	a.Settings.ReduceMotion = true
-	var captureNext bool
-	var firstPassY float32
-	view := func(c *ui.Context) {
-		w.shell(c)
-		if captureNext {
-			firstPassY = w.railAnim().indicatorY
-			captureNext = false
-		}
-	}
-	tt := ui.NewTester(view, 1280, 808)
-	tt.Frame()
-
-	slotStride := railButton + mui.Space(1.25)
-	captureNext = true
-	w.selectWorkspace(WorkspaceWeChatNotes)
-	tt.Frame()
-	wantY := float32(3) * slotStride
-	if math.Abs(float64(firstPassY-wantY)) > 0.5 {
-		t.Fatalf("with ReduceMotion, first-pass indicatorY after switch = %v, want %v immediately", firstPassY, wantY)
-	}
-
-	// Enable RailFollowTheme with Forest palette and verify the leading accent
-	// bar adopts the Forest accent color instead of the Nordic baseline.
 	a.Settings.RailFollowTheme = true
 	a.Settings.PaletteID = "forest"
 	a.Settings.SchemeStyle = "vibrant"
+	tt := ui.NewTester(w.shell, 1280, 808)
+	w.selectWorkspace(WorkspaceWeChatNotes)
 	tt.Frame()
+
 	wantTokens := mui.NewTokensForPalette(ui.LightTheme(), false, "forest", "vibrant")
 	defaultTokens := mui.NewTokens(ui.LightTheme(), false)
 	if wantTokens.Accent == defaultTokens.Accent {
@@ -893,8 +873,6 @@ func TestRailReduceMotionAndFollowTheme(t *testing.T) {
 	if !ok {
 		t.Fatal("WeChat Notes slot not found")
 	}
-	foundForest := false
-	foundDefault := false
 	bounds := img.Bounds()
 	for y := int(slot.Y + 8); y < int(slot.Y+slot.H-8); y++ {
 		if y < bounds.Min.Y || y >= bounds.Max.Y {
@@ -906,16 +884,10 @@ func TestRailReduceMotionAndFollowTheme(t *testing.T) {
 			}
 			r, g, b, _ := img.At(x, y).RGBA()
 			got := ui.RGB(uint8(r>>8), uint8(g>>8), uint8(b>>8))
-			if got == wantTokens.Accent {
-				foundForest = true
-			}
-			if got == defaultTokens.Accent {
-				foundDefault = true
+			if got == wantTokens.Accent || got == defaultTokens.Accent {
+				t.Fatalf("unexpected leading accent bar pixel %v at (%d,%d)", got, x, y)
 			}
 		}
-	}
-	if !foundForest || foundDefault {
-		t.Fatalf("rail accent bar forest=%v default=%v, want forest=%v only", foundForest, foundDefault, wantTokens.Accent)
 	}
 }
 
