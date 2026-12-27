@@ -410,6 +410,8 @@
     <string name="weread_shelf_meta_progress">%1$d%% · %2$d highlights</string>
     <string name="weread_shelf_meta_finished">Finished · %1$d highlights</string>
     <string name="weread_shelf_empty">Your shelf is empty. Log in and sync first.</string>
+    <string name="weread_shelf_section_empty">No books in %1$s yet.</string>
+    <string name="weread_shelf_search_empty">No matching books in %1$s.</string>
     <string name="weread_detail_back">Back to shelf</string>
     <string name="weread_detail_breadcrumb">Shelf / %1$s</string>
     <string name="weread_detail_meta">Read %1$s · %2$d%% progress</string>

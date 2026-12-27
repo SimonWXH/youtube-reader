@@ -217,6 +217,8 @@ class LocalizedStringsTest {
             "weread_shelf_meta_progress",
             "weread_shelf_meta_finished",
             "weread_shelf_empty",
+            "weread_shelf_section_empty",
+            "weread_shelf_search_empty",
             "weread_detail_back",
             "weread_detail_breadcrumb",
             "weread_detail_meta",
