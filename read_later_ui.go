@@ -19,7 +19,7 @@ const (
 	readLaterListMinWidth     float32 = 240
 	readLaterListMaxWidth     float32 = 360
 	readLaterReaderMinWidth   float32 = 320
-	readLaterHeaderHeight     float32 = 44
+	readLaterHeaderHeight     float32 = 42
 	readLaterHeaderHideDelta  float32 = 16
 	readLaterHeaderHideMinY   float32 = 40
 	readLaterHeaderShowDelta  float32 = 10
@@ -475,13 +475,13 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 				}
 				if ex := w.readLater.loaded[item.ID]; ex != nil {
 					if excerpt := strings.TrimSpace(ex.Dek); excerpt != "" {
-						ui.Text(c, excerpt).FontSize(11.5).TextColor(t.Muted).MaxLines(2).Wrap()
+						ui.Text(c, excerpt).FontSize(12).TextColor(t.Muted).MaxLines(2).Wrap()
 					}
 				}
 				ui.Row(c).FillWidth().Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
 					mui.FeedIconSeeded(c, t, iconURL, iconSeed, iconSeed, 14)
 					if host != "" {
-						ui.Row(c).Padding(1, 5).Radius(6).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center).Children(func() {
+						ui.Row(c).Padding(1, 5).Radius(4).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center).Children(func() {
 							ui.Text(c, host).FontSize(10).FontWeight(500).TextColor(t.Muted).SingleLine()
 						})
 					}

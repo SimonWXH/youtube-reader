@@ -104,101 +104,112 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 	}
 
 	panel := ui.Column(c.Key(keyPrefix + "-aa-popover")).FillWidth().
-		Radius(mui.RadiusNotice).Background(rt.Bg).Border(mui.Hairline, rt.Border).
-		Padding(mui.Space(3), mui.Space(3.5)).Gap(mui.Space(2.5)).
+		Radius(12).Background(t.Surface).Border(mui.Hairline, t.Border).
+		Shadow(0, 10, 26, -6, t.Shadow).
+		Padding(14, 14).Gap(11).
 		Role(ui.RoleGroup).Label("Aa")
 	panel.Children(func() {
-		// 4 reading themes
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
-			mui.Helper.Apply(ui.Text(c, themeLbl)).TextColor(rt.Muted).Width(60)
-			for _, opt := range mui.ReadingThemes {
-				opt := opt
-				active := opt.ID == rt.ID
-				name := opt.NameEn
-				if zh {
-					name = opt.NameZh
+		// 4 reading themes (4-column equal row matching .aa-theme-row)
+		ui.Column(c).FillWidth().Gap(7).Children(func() {
+			ui.Text(c, themeLbl).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				for _, opt := range mui.ReadingThemes {
+					opt := opt
+					active := opt.ID == rt.ID
+					name := opt.NameEn
+					if zh {
+						name = opt.NameZh
+					}
+					border := opt.Border
+					bw := float32(1.5)
+					if active {
+						border = t.Accent
+					}
+					btn := ui.ButtonBase(c.Key(keyPrefix+"-aa-theme-"+opt.ID)).Grow(1).Height(36).
+						Radius(8).Label(name).
+						Background(opt.Bg).Border(bw, border).TextColor(opt.Fg).
+						Cursor(ui.CursorPointer)
+					btn.Children(func() {
+						ui.Text(c, name).FontSize(11.5).FontWeight(500).TextColor(opt.Fg).SingleLine()
+					})
+					if btn.Clicked() {
+						w.setReadingTheme(opt.ID)
+					}
 				}
-				border := opt.Border
-				bw := mui.Hairline
-				if active {
-					border = opt.AIAccent
-					bw = 1.5
-				}
-				btn := ui.ButtonBase(c.Key(keyPrefix+"-aa-theme-"+opt.ID)).Height(26).Padding(0, mui.Space(2.5)).
-					Radius(mui.RadiusControl).Label(name).
-					Background(opt.Bg).Border(bw, border).TextColor(opt.Fg).
-					Cursor(ui.CursorPointer)
-				btn.Children(func() {
-					ui.Text(c, name).FontSize(12).FontWeight(600).TextColor(opt.Fg).SingleLine()
-				})
-				if btn.Clicked() {
-					w.setReadingTheme(opt.ID)
-				}
-			}
+			})
 		})
 
-		// Font size stepper
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
-			mui.Helper.Apply(ui.Text(c, sizeLbl)).TextColor(rt.Muted).Width(60)
-			minus := ui.ButtonBase(c.Key(keyPrefix+"-aa-size-minus")).Height(24).Width(28).
-				Radius(mui.RadiusControl).Label("A-").
-				Background(rt.AIBg).Border(mui.Hairline, rt.Border).TextColor(rt.Fg).Cursor(ui.CursorPointer)
-			minus.Children(func() {
-				ui.Text(c, "A-").FontSize(11).FontWeight(600).TextColor(rt.Fg).SingleLine()
+		ui.Box(c).FillWidth().Height(mui.Hairline).Background(t.Border)
+
+		// Font size stepper inside segmented track matching .aa-seg
+		ui.Column(c).FillWidth().Gap(7).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+				ui.Text(c, sizeLbl).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
+				ui.Spacer(c)
+				ui.Text(c, itoa(int(math.Round(float64(curSize))))+" pt").FontSize(11).FontWeight(500).TextColor(t.Muted).SingleLine()
 			})
-			if minus.Clicked() {
-				w.setReadingFontSize(curSize - 1)
-			}
-			ui.Text(c, itoa(int(math.Round(float64(curSize))))+" pt").FontSize(12).FontWeight(600).TextColor(rt.Fg).Width(42)
-			plus := ui.ButtonBase(c.Key(keyPrefix+"-aa-size-plus")).Height(24).Width(28).
-				Radius(mui.RadiusControl).Label("A+").
-				Background(rt.AIBg).Border(mui.Hairline, rt.Border).TextColor(rt.Fg).Cursor(ui.CursorPointer)
-			plus.Children(func() {
-				ui.Text(c, "A+").FontSize(11).FontWeight(600).TextColor(rt.Fg).SingleLine()
+			ui.Row(c).FillWidth().Gap(3).Padding(3, 3).Radius(9).Background(t.SurfaceAlt).AlignItems(ui.Center).Children(func() {
+				minus := ui.ButtonBase(c.Key(keyPrefix+"-aa-size-minus")).Grow(1).Height(26).
+					Radius(6).Label("A-").
+					Background(t.Surface).TextColor(t.Text).Cursor(ui.CursorPointer)
+				minus.Children(func() {
+					ui.Text(c, "A-").FontSize(11.5).FontWeight(500).TextColor(t.Text).SingleLine()
+				})
+				if minus.Clicked() {
+					w.setReadingFontSize(curSize - 1)
+				}
+				plus := ui.ButtonBase(c.Key(keyPrefix+"-aa-size-plus")).Grow(1).Height(26).
+					Radius(6).Label("A+").
+					Background(t.Surface).TextColor(t.Text).Cursor(ui.CursorPointer)
+				plus.Children(func() {
+					ui.Text(c, "A+").FontSize(11.5).FontWeight(500).TextColor(t.Text).SingleLine()
+				})
+				if plus.Clicked() {
+					w.setReadingFontSize(curSize + 1)
+				}
 			})
-			if plus.Clicked() {
-				w.setReadingFontSize(curSize + 1)
-			}
 		})
 
-		// Font family presets
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
-			mui.Helper.Apply(ui.Text(c, fontLbl)).TextColor(rt.Muted).Width(60)
-			type fontOpt struct {
-				val  string
-				zh   string
-				en   string
-			}
-			fonts := []fontOpt{
-				{"", "默认", "Default"},
-				{"Georgia", "衬线", "Serif"},
-				{"Menlo", "等宽", "Mono"},
-			}
-			for _, f := range fonts {
-				f := f
-				active := curFont == f.val
-				name := f.en
-				if zh {
-					name = f.zh
+		ui.Box(c).FillWidth().Height(mui.Hairline).Background(t.Border)
+
+		// Font family presets inside segmented track matching .aa-seg
+		ui.Column(c).FillWidth().Gap(7).Children(func() {
+			ui.Text(c, fontLbl).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
+			ui.Row(c).FillWidth().Gap(3).Padding(3, 3).Radius(9).Background(t.SurfaceAlt).AlignItems(ui.Center).Children(func() {
+				type fontOpt struct {
+					val string
+					zh  string
+					en  string
 				}
-				bg := rt.Bg
-				fg := rt.Fg
-				bd := rt.Border
-				if active {
-					bg = rt.AIChipOnBg
-					fg = rt.AIChipOnFg
-					bd = rt.AIChipOnBorder
+				fonts := []fontOpt{
+					{"", "默认", "Default"},
+					{"Georgia", "衬线", "Serif"},
+					{"Menlo", "等宽", "Mono"},
 				}
-				btn := ui.ButtonBase(c.Key(keyPrefix+"-aa-font-"+f.en)).Height(24).Padding(0, mui.Space(2.5)).
-					Radius(mui.RadiusControl).Label(name).
-					Background(bg).Border(mui.Hairline, bd).TextColor(fg).Cursor(ui.CursorPointer)
-				btn.Children(func() {
-					ui.Text(c, name).FontSize(12).FontWeight(500).TextColor(fg).SingleLine()
-				})
-				if btn.Clicked() {
-					w.setReadingFont(f.val)
+				for _, f := range fonts {
+					f := f
+					active := curFont == f.val
+					name := f.en
+					if zh {
+						name = f.zh
+					}
+					bg := ui.Transparent
+					fg := t.Muted
+					if active {
+						bg = t.Surface
+						fg = t.Text
+					}
+					btn := ui.ButtonBase(c.Key(keyPrefix+"-aa-font-"+f.en)).Grow(1).Height(26).
+						Radius(6).Label(name).
+						Background(bg).TextColor(fg).Cursor(ui.CursorPointer)
+					btn.Children(func() {
+						ui.Text(c, name).FontSize(11.5).FontWeight(500).TextColor(fg).SingleLine()
+					})
+					if btn.Clicked() {
+						w.setReadingFont(f.val)
+					}
 				}
-			}
+			})
 		})
 	})
 	return panel
@@ -333,20 +344,24 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 	justCopied := w.ai.aaCopiedKey == cardKey && time.Now().Before(w.ai.aaCopiedUntil)
 
 	card := ui.Column(c.Key("ai-summary-card:"+kind+":"+id)).FillWidth().
-		Radius(mui.RadiusNotice).Background(rt.AIBg).Border(mui.Hairline, rt.AIBorder).
-		Padding(mui.Space(3), mui.Space(3.5)).Gap(mui.Space(2)).
+		Radius(10).Background(rt.AIBg).Border(mui.Hairline, rt.AIBorder).
+		Padding(13, 15).Gap(10).
 		Transition(ui.ElementTransition{Height: true, Animation: &ui.Snappy}).
 		Role(ui.RoleGroup).Label(tag)
 
 	card.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
-			sfsymbols.Symbol(c, "sparkles").Size(14).Color(rt.AIAccent).Element.Role(ui.RoleNone)
-			badge := ui.Row(c.Key("ai-summary-badge")).Height(20).Padding(0, mui.Space(2)).
-				Radius(10).Background(rt.AIBadgeBg).
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(7).Children(func() {
+			badge := ui.Row(c.Key("ai-summary-badge")).Width(22).Height(22).
+				Radius(6).Background(rt.AIBadgeBg).
 				AlignItems(ui.Center).Justify(ui.Center).Role(ui.RoleNone)
 			badge.Children(func() {
-				ui.Text(c, tag).FontSize(11).FontWeight(700).TextColor(rt.AIAccent).SingleLine()
+				sfsymbols.Symbol(c, "sparkles").Size(13).Color(rt.AIAccent).Element.Role(ui.RoleNone)
 			})
+			ui.Text(c, tag).FontSize(12.5).FontWeight(600).TextColor(rt.AIAccent).SingleLine()
+			if e.loading {
+				dot := ui.Box(c.Key("ai-summary-status-dot")).Width(6).Height(6).Radius(3).Background(rt.AIAccent)
+				_ = dot
+			}
 			ui.Spacer(c)
 			switch {
 			case e.loading:
@@ -430,8 +445,21 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 
 		switch {
 		case e.text != "":
-			scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.Text(c, strings.TrimSpace(e.text))).
-				TextColor(rt.Fg).Wrap()
+			bodyRow := ui.Row(c).FillWidth().AlignItems(ui.End).Gap(2)
+			bodyRow.Children(func() {
+				scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.Text(c, strings.TrimSpace(e.text))).
+					TextColor(rt.Fg).Wrap().Grow(1)
+				if e.loading {
+					// Blinking streaming caret matching .rd-ai-caret (0.72s cycle)
+					on := (time.Now().UnixMilli()/360)%2 == 0
+					caretAlpha := float32(1.0)
+					if !on {
+						caretAlpha = 0.12
+					}
+					ui.Box(c.Key("ai-summary-caret")).Width(2).Height(13).Radius(1).
+						Background(rt.AIAccent).Opacity(caretAlpha)
+				}
+			})
 		case e.loading:
 			for i, right := range []float32{48, 92, 24, 120} {
 				bar := ui.Box(c.Key("ai-summary-skeleton:"+kind+":"+id+":"+itoa(i))).Height(9).
