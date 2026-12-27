@@ -90,16 +90,9 @@ fun BottomBarCustomizeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainerLowest),
     ) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.bottom_bar_customize)) },
-            navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-            ),
+        SettingsTopBar(
+            title = stringResource(R.string.bottom_bar_customize),
+            onBack = onBack,
         )
         Column(
             modifier = Modifier

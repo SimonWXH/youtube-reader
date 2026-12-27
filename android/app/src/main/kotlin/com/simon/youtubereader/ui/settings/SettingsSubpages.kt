@@ -1,0 +1,1127 @@
+package com.simon.youtubereader.ui.settings
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Contrast
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FontDownload
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.ViewAgenda
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.simon.youtubereader.R
+import com.simon.youtubereader.data.AiClient
+import com.simon.youtubereader.data.AiProviderId
+import com.simon.youtubereader.data.AiReadingDefaults
+import com.simon.youtubereader.data.AiSettings
+import com.simon.youtubereader.data.AppearanceSettings
+import com.simon.youtubereader.data.ColorPalettePreset
+import com.simon.youtubereader.data.ColorSchemeStyle
+import com.simon.youtubereader.data.ImportedFont
+import com.simon.youtubereader.data.ThemeMode
+import kotlinx.coroutines.delay
+
+internal data class FontImportSummary(
+    val imported: Int,
+    val skipped: Int,
+    val rememberFailed: Boolean = false,
+    val rescanFailed: Boolean = false,
+)
+
+internal sealed interface AiModelLoad {
+    data object Loading : AiModelLoad
+    data class Ready(val models: List<String>) : AiModelLoad
+    data class Failed(val message: String) : AiModelLoad
+}
+
+@Composable
+internal fun aiModelLoad(
+    key: String,
+    retry: Int,
+    provider: AiProviderId,
+    client: AiClient,
+): AiModelLoad? {
+    var load by remember(provider) { mutableStateOf<AiModelLoad?>(null) }
+    LaunchedEffect(key, retry) {
+        if (key.isEmpty()) {
+            load = null
+            return@LaunchedEffect
+        }
+        load = AiModelLoad.Loading
+        delay(450L)
+        load = try {
+            val models = client.listModels(
+                AiSettings(
+                    provider = provider,
+                    openCodeGoApiKey = if (provider == AiProviderId.OPENCODE_GO) key else "",
+                    deepSeekApiKey = if (provider == AiProviderId.DEEPSEEK) key else "",
+                ),
+                provider,
+            )
+            AiModelLoad.Ready(models)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AiModelLoad.Failed(e.message?.takeIf { m -> m.isNotBlank() } ?: e.toString())
+        }
+    }
+    return load
+}
+
+/** Settings Home: 4 grouped sections leading to 7 independent full-screen subpages. */
+@Composable
+internal fun SettingsHomeContent(
+    versionLabel: String,
+    hasSyncPermission: Boolean,
+    apiKeySet: Boolean,
+    language: String,
+    themeMode: ThemeMode,
+    onNavigate: (SettingsRoute) -> Unit,
+    onOpenDock: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        // 1. Content & Sync
+        item {
+            SettingsGroupSection(
+                title = stringResource(R.string.settings_cat_content_sync),
+                icon = Icons.Outlined.Folder,
+            ) {
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_sub_sync_title),
+                    subtitle = stringResource(R.string.settings_sub_sync_desc),
+                    icon = Icons.Outlined.Folder,
+                    shape = groupItemShape(0, 3),
+                    trailingText = stringResource(
+                        if (hasSyncPermission) R.string.sync_folder_selected else R.string.sync_folder_not_selected,
+                    ),
+                    onClick = { onNavigate(SettingsRoute.Sync) },
+                )
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_sub_dock_title),
+                    subtitle = stringResource(R.string.settings_sub_dock_desc),
+                    icon = Icons.Outlined.ViewAgenda,
+                    shape = groupItemShape(1, 3),
+                    onClick = onOpenDock,
+                )
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_sub_reading_title),
+                    subtitle = stringResource(R.string.settings_sub_reading_desc),
+                    icon = Icons.Outlined.FontDownload,
+                    shape = groupItemShape(2, 3),
+                    onClick = { onNavigate(SettingsRoute.Reading) },
+                )
+            }
+        }
+
+        // 2. AI & API
+        item {
+            SettingsGroupSection(
+                title = stringResource(R.string.settings_cat_ai_api),
+                icon = Icons.Outlined.AutoAwesome,
+            ) {
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_sub_api_title),
+                    subtitle = stringResource(R.string.settings_sub_api_desc),
+                    icon = Icons.Outlined.PlayCircle,
+                    shape = groupItemShape(0, 2),
+                    trailingText = stringResource(
+                        if (apiKeySet) R.string.settings_api_key_set else R.string.settings_api_key_missing,
+                    ),
+                    onClick = { onNavigate(SettingsRoute.Api) },
+                )
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_sub_ai_title),
+                    subtitle = stringResource(R.string.settings_sub_ai_desc),
+                    icon = Icons.Outlined.AutoAwesome,
+                    shape = groupItemShape(1, 2),
+                    onClick = { onNavigate(SettingsRoute.Ai) },
+                )
+            }
+        }
+
+        // 3. Appearance & Language
+        item {
+            SettingsGroupSection(
+                title = stringResource(R.string.settings_cat_appearance_language),
+                icon = Icons.Outlined.Palette,
+            ) {
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_sub_appearance_title),
+                    subtitle = stringResource(R.string.settings_sub_appearance_desc),
+                    icon = Icons.Outlined.Palette,
+                    shape = groupItemShape(0, 1),
+                    trailingText = "${stringResource(themeLabelRes(themeMode))} · ${if (language == "zh") "中文" else "EN"}",
+                    onClick = { onNavigate(SettingsRoute.Appearance) },
+                )
+            }
+        }
+
+        // 4. About
+        item {
+            SettingsGroupSection(
+                title = stringResource(R.string.settings_cat_about),
+                icon = Icons.Outlined.Info,
+            ) {
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_sub_about_title),
+                    subtitle = stringResource(R.string.settings_sub_about_desc),
+                    icon = Icons.Outlined.Info,
+                    shape = groupItemShape(0, 1),
+                    trailingText = versionLabel,
+                    onClick = { onNavigate(SettingsRoute.About) },
+                )
+            }
+        }
+
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** Subpage 1: Sync & Storage */
+@Composable
+internal fun SyncSettingsSubpage(
+    hasPermission: Boolean,
+    deviceId: String,
+    onPickFolder: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item {
+            SettingsGroupSection(title = stringResource(R.string.settings_sub_sync_title)) {
+                SettingsCardBlock(shape = groupItemShape(0, 2)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = SettingsRowMinHeight)
+                            .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Folder,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_sync_directory), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                if (hasPermission) stringResource(R.string.sync_folder_selected)
+                                else stringResource(R.string.sync_folder_not_selected),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        FilledTonalButton(onClick = onPickFolder) {
+                            Text(stringResource(R.string.settings_change))
+                        }
+                    }
+                }
+                SettingsCardBlock(shape = groupItemShape(1, 2)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = SettingsRowMinHeight)
+                            .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Smartphone,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_device_id), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                deviceId,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Subpage 3: Reading & Fonts */
+@Composable
+internal fun ReadingSettingsSubpage(
+    importedFonts: List<ImportedFont>,
+    selectedFontId: String,
+    rememberedFolderLabel: String,
+    fontImportStatus: FontImportSummary?,
+    onSelectFont: (String) -> Unit,
+    onImportFolder: () -> Unit,
+    onRescanFolder: () -> Unit,
+    onForgetFolder: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item {
+            SettingsGroupSection(
+                title = stringResource(R.string.settings_reading),
+                icon = Icons.Outlined.FontDownload,
+            ) {
+                SettingsCardBlock(shape = groupItemShape(0, 1)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text(
+                            stringResource(R.string.settings_reading_font),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        val selectedName = importedFonts.firstOrNull { it.id == selectedFontId }?.name
+                            ?: stringResource(R.string.settings_reading_font_default)
+                        Text(
+                            stringResource(R.string.settings_reading_font_current, selectedName),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        FontChoiceRow(
+                            label = stringResource(R.string.settings_reading_font_default),
+                            supporting = stringResource(R.string.settings_reading_font_builtin),
+                            selected = selectedFontId.isEmpty(),
+                            onClick = { onSelectFont("") },
+                        )
+                        importedFonts.forEach { font ->
+                            FontChoiceRow(
+                                label = font.name,
+                                supporting = font.id,
+                                selected = selectedFontId == font.id,
+                                onClick = { onSelectFont(font.id) },
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        FilledTonalButton(
+                            onClick = onImportFolder,
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) {
+                            Text(stringResource(R.string.settings_font_import))
+                        }
+                        if (rememberedFolderLabel.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                stringResource(R.string.settings_font_remembered, rememberedFolderLabel),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedButton(
+                                    onClick = onRescanFolder,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(stringResource(R.string.settings_font_rescan))
+                                }
+                                TextButton(
+                                    onClick = onForgetFolder,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(stringResource(R.string.settings_font_forget))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            stringResource(R.string.settings_font_helper),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        fontImportStatus?.let { status ->
+                            Spacer(Modifier.height(6.dp))
+                            val failed = status.rememberFailed || status.rescanFailed
+                            val message = when {
+                                status.rememberFailed -> stringResource(R.string.settings_font_remember_failed)
+                                status.rescanFailed -> stringResource(R.string.settings_font_rescan_failed)
+                                status.imported == 0 && status.skipped == 0 -> stringResource(R.string.settings_font_import_none)
+                                status.imported == 0 -> stringResource(R.string.settings_font_import_skipped, status.skipped)
+                                else -> pluralStringResource(
+                                    R.plurals.settings_font_imported,
+                                    status.imported,
+                                    status.imported,
+                                    status.skipped,
+                                )
+                            }
+                            Text(
+                                message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Subpage 4: YouTube API */
+@Composable
+internal fun ApiSettingsSubpage(
+    apiKey: String,
+    refreshMinutes: Int,
+    youTubeRefreshing: Boolean,
+    onApiKeyChange: (String) -> Unit,
+    onApiKeyDone: () -> Unit,
+    onRefreshMinutesChange: (Int) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item {
+            SettingsGroupSection(
+                title = stringResource(R.string.settings_youtube),
+                icon = Icons.Outlined.PlayCircle,
+            ) {
+                SettingsCardBlock(shape = groupItemShape(0, 2)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text(stringResource(R.string.settings_api_key), style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = apiKey,
+                            onValueChange = onApiKeyChange,
+                            label = { Text(stringResource(R.string.settings_api_key_hint)) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { onApiKeyDone() }),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            when {
+                                youTubeRefreshing -> stringResource(R.string.settings_api_key_refreshing)
+                                apiKey.isBlank() -> stringResource(R.string.settings_api_key_missing)
+                                else -> stringResource(R.string.settings_api_key_set)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                SettingsDropdownRow(
+                    title = stringResource(R.string.settings_refresh_interval),
+                    selectedValue = refreshMinutes.toString(),
+                    options = listOf(
+                        "60" to stringResource(R.string.refresh_interval_60),
+                        "180" to stringResource(R.string.refresh_interval_180),
+                        "360" to stringResource(R.string.refresh_interval_360),
+                        "720" to stringResource(R.string.refresh_interval_720),
+                    ),
+                    shape = groupItemShape(1, 2),
+                    onSelect = { onRefreshMinutesChange(it.toInt()) },
+                )
+            }
+        }
+    }
+}
+
+/** Subpage 5: AI & Translation */
+@Composable
+internal fun AiSettingsSubpage(
+    aiSettings: AiSettings,
+    showOpenCodeKey: Boolean,
+    showDeepSeekKey: Boolean,
+    promptDraft: String,
+    openCodeModelLoad: AiModelLoad?,
+    deepSeekModelLoad: AiModelLoad?,
+    onToggleOpenCodeKey: () -> Unit,
+    onToggleDeepSeekKey: () -> Unit,
+    onPromptDraftChange: (String) -> Unit,
+    onResetPrompt: () -> Unit,
+    onUpdateAi: (AiSettings) -> Unit,
+    onRetryOpenCodeModels: () -> Unit,
+    onRetryDeepSeekModels: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item {
+            SettingsGroupSection(
+                title = stringResource(R.string.settings_ai_section),
+                icon = Icons.Outlined.AutoAwesome,
+            ) {
+                SettingsDropdownRow(
+                    title = stringResource(R.string.settings_ai_provider),
+                    selectedValue = aiSettings.provider.wireName,
+                    options = listOf(
+                        AiProviderId.OPENCODE_GO.wireName to stringResource(R.string.settings_ai_opencode_go),
+                        AiProviderId.DEEPSEEK.wireName to stringResource(R.string.settings_ai_deepseek),
+                    ),
+                    shape = groupItemShape(0, 5),
+                    onSelect = { wire ->
+                        onUpdateAi(aiSettings.copy(provider = AiProviderId.fromWireName(wire)))
+                    },
+                )
+                SettingsCardBlock(shape = groupItemShape(1, 5)) {
+                    AiKeyRow(
+                        title = stringResource(R.string.settings_ai_opencode_key),
+                        value = aiSettings.openCodeGoApiKey,
+                        active = aiSettings.provider == AiProviderId.OPENCODE_GO,
+                        revealed = showOpenCodeKey,
+                        onToggleReveal = onToggleOpenCodeKey,
+                        onValueChange = { onUpdateAi(aiSettings.copy(openCodeGoApiKey = it)) },
+                    )
+                }
+                SettingsCardBlock(shape = groupItemShape(2, 5)) {
+                    AiModelRow(
+                        title = stringResource(R.string.settings_ai_model),
+                        keySet = aiSettings.openCodeGoApiKey.isNotBlank(),
+                        load = openCodeModelLoad,
+                        selectedModel = aiSettings.openCodeGoModel,
+                        defaultModel = AiProviderId.OPENCODE_GO.defaultModel,
+                        onSelect = { onUpdateAi(aiSettings.copy(openCodeGoModel = it)) },
+                        onRetry = onRetryOpenCodeModels,
+                    )
+                }
+                SettingsCardBlock(shape = groupItemShape(3, 5)) {
+                    AiKeyRow(
+                        title = stringResource(R.string.settings_ai_deepseek_key),
+                        value = aiSettings.deepSeekApiKey,
+                        active = aiSettings.provider == AiProviderId.DEEPSEEK,
+                        revealed = showDeepSeekKey,
+                        onToggleReveal = onToggleDeepSeekKey,
+                        onValueChange = { onUpdateAi(aiSettings.copy(deepSeekApiKey = it)) },
+                    )
+                }
+                SettingsCardBlock(shape = groupItemShape(4, 5)) {
+                    AiModelRow(
+                        title = stringResource(R.string.settings_ai_model),
+                        keySet = aiSettings.deepSeekApiKey.isNotBlank(),
+                        load = deepSeekModelLoad,
+                        selectedModel = aiSettings.deepSeekModel,
+                        defaultModel = AiProviderId.DEEPSEEK.defaultModel,
+                        onSelect = { onUpdateAi(aiSettings.copy(deepSeekModel = it)) },
+                        onRetry = onRetryDeepSeekModels,
+                    )
+                }
+            }
+        }
+
+        item {
+            SettingsGroupSection(
+                title = stringResource(R.string.settings_ai_translation_section),
+                icon = Icons.Outlined.Translate,
+            ) {
+                SettingsCardBlock(shape = groupItemShape(0, 3)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(stringResource(R.string.settings_ai_prompt), style = MaterialTheme.typography.titleSmall)
+                            if (aiSettings.translationPrompt.trim().isNotEmpty()) {
+                                TextButton(
+                                    onClick = onResetPrompt,
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                ) {
+                                    Text(stringResource(R.string.settings_ai_prompt_reset))
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = promptDraft,
+                            onValueChange = onPromptDraftChange,
+                            minLines = 3,
+                            maxLines = 6,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_ai_prompt_helper),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                SettingsCardSwitch(
+                    title = stringResource(R.string.settings_ai_auto_titles),
+                    subtitle = stringResource(R.string.settings_ai_auto_titles_helper),
+                    icon = null,
+                    checked = aiSettings.autoTranslateTitles,
+                    shape = groupItemShape(1, 3),
+                    onCheckedChange = { onUpdateAi(aiSettings.copy(autoTranslateTitles = it)) },
+                )
+                SettingsCardSwitch(
+                    title = stringResource(R.string.settings_ai_auto_body),
+                    subtitle = stringResource(R.string.settings_ai_auto_body_helper),
+                    icon = null,
+                    checked = aiSettings.autoTranslateBody,
+                    shape = groupItemShape(2, 3),
+                    onCheckedChange = { onUpdateAi(aiSettings.copy(autoTranslateBody = it)) },
+                )
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** Subpage 6: Appearance & Language (dropdown menus replacing FilterChip) */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun AppearanceSettingsSubpage(
+    appearance: AppearanceSettings,
+    dynamicSupported: Boolean,
+    language: String,
+    onUpdateAppearance: (AppearanceSettings) -> Unit,
+    onLanguageChange: (String) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item {
+            SettingsGroupSection(
+                title = stringResource(R.string.settings_theme_color_section),
+                icon = Icons.Outlined.Palette,
+            ) {
+                SettingsDropdownRow(
+                    title = stringResource(R.string.settings_theme),
+                    icon = Icons.Outlined.Palette,
+                    selectedValue = appearance.themeMode.name,
+                    options = listOf(
+                        ThemeMode.SYSTEM.name to stringResource(R.string.theme_system),
+                        ThemeMode.LIGHT.name to stringResource(R.string.theme_light),
+                        ThemeMode.DARK.name to stringResource(R.string.theme_dark),
+                    ),
+                    shape = groupItemShape(0, 6),
+                    onSelect = { name ->
+                        onUpdateAppearance(appearance.copy(themeMode = ThemeMode.valueOf(name)))
+                    },
+                )
+                SettingsCardSwitch(
+                    title = stringResource(R.string.settings_amoled_title),
+                    subtitle = stringResource(R.string.settings_amoled_subtitle),
+                    icon = Icons.Outlined.Contrast,
+                    checked = appearance.amoledPureBlack,
+                    shape = groupItemShape(1, 6),
+                    onCheckedChange = { onUpdateAppearance(appearance.copy(amoledPureBlack = it)) },
+                )
+                SettingsCardSwitch(
+                    title = stringResource(R.string.settings_dynamic_color_title),
+                    subtitle = if (dynamicSupported) {
+                        stringResource(R.string.settings_dynamic_color_subtitle)
+                    } else {
+                        stringResource(R.string.settings_dynamic_color_unavailable)
+                    },
+                    icon = Icons.Outlined.AutoAwesome,
+                    checked = appearance.dynamicColor && dynamicSupported,
+                    enabled = dynamicSupported,
+                    shape = groupItemShape(2, 6),
+                    onCheckedChange = { onUpdateAppearance(appearance.copy(dynamicColor = it)) },
+                )
+                SettingsCardBlock(shape = groupItemShape(3, 6)) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                        Text(stringResource(R.string.settings_palette_title), style = MaterialTheme.typography.titleSmall)
+                        Spacer(Modifier.height(12.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            ColorPalettePreset.entries.forEach { preset ->
+                                val selected = appearance.palette == preset && !(appearance.dynamicColor && dynamicSupported)
+                                val swatchColor = Color(preset.seedColorArgb)
+                                val label = stringResource(paletteLabelRes(preset))
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier
+                                        .width(64.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .selectable(
+                                            selected = selected,
+                                            role = Role.RadioButton,
+                                            onClick = {
+                                                onUpdateAppearance(
+                                                    appearance.copy(
+                                                        palette = preset,
+                                                        dynamicColor = false,
+                                                    ),
+                                                )
+                                            },
+                                        )
+                                        .padding(vertical = 6.dp),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(CircleShape)
+                                            .background(swatchColor)
+                                            .then(
+                                                if (selected) {
+                                                    Modifier.border(
+                                                        width = 2.5.dp,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        shape = CircleShape,
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                Icons.Filled.Check,
+                                                contentDescription = label,
+                                                tint = if (swatchColor.luminance() > 0.5f) Color.Black else Color.White,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onSurface
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                SettingsDropdownRow(
+                    title = stringResource(R.string.settings_scheme_style_title),
+                    selectedValue = appearance.schemeStyle.name,
+                    options = ColorSchemeStyle.entries.map { style ->
+                        style.name to stringResource(schemeStyleLabelRes(style))
+                    },
+                    shape = groupItemShape(4, 6),
+                    onSelect = { name ->
+                        onUpdateAppearance(appearance.copy(schemeStyle = ColorSchemeStyle.valueOf(name)))
+                    },
+                )
+                SettingsDropdownRow(
+                    title = stringResource(R.string.settings_language),
+                    icon = Icons.Outlined.Language,
+                    selectedValue = language,
+                    options = listOf(
+                        "en" to "English",
+                        "zh" to "简体中文",
+                    ),
+                    shape = groupItemShape(5, 6),
+                    onSelect = onLanguageChange,
+                )
+            }
+        }
+
+        item {
+            SettingsGroupSection(
+                title = stringResource(R.string.settings_motion_feedback_section),
+                icon = Icons.Outlined.Tune,
+            ) {
+                SettingsCardSwitch(
+                    title = stringResource(R.string.settings_reduce_motion_title),
+                    subtitle = stringResource(R.string.settings_reduce_motion_subtitle),
+                    icon = Icons.Outlined.Tune,
+                    checked = appearance.reduceMotion,
+                    shape = groupItemShape(0, 4),
+                    onCheckedChange = { onUpdateAppearance(appearance.copy(reduceMotion = it)) },
+                )
+                SettingsCardSwitch(
+                    title = stringResource(R.string.settings_haptics_title),
+                    subtitle = stringResource(R.string.settings_haptics_subtitle),
+                    icon = Icons.Outlined.TouchApp,
+                    checked = appearance.hapticsEnabled,
+                    shape = groupItemShape(1, 4),
+                    onCheckedChange = { onUpdateAppearance(appearance.copy(hapticsEnabled = it)) },
+                )
+                SettingsCardSwitch(
+                    title = stringResource(R.string.settings_dock_follow_theme_title),
+                    subtitle = stringResource(R.string.settings_dock_follow_theme_subtitle),
+                    icon = Icons.Outlined.Palette,
+                    checked = appearance.dockFollowTheme,
+                    shape = groupItemShape(2, 4),
+                    onCheckedChange = { onUpdateAppearance(appearance.copy(dockFollowTheme = it)) },
+                )
+                SettingsCardSwitch(
+                    title = stringResource(R.string.settings_font_scale_13_title),
+                    subtitle = stringResource(R.string.settings_font_scale_13_subtitle),
+                    icon = Icons.Outlined.FontDownload,
+                    checked = appearance.fontScale13,
+                    shape = groupItemShape(3, 4),
+                    onCheckedChange = { onUpdateAppearance(appearance.copy(fontScale13 = it)) },
+                )
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** Subpage 7: About & Diagnostics */
+@Composable
+internal fun AboutSettingsSubpage(
+    versionLabel: String,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        item {
+            SettingsCardBlock(shape = RoundedCornerShape(SettingsGroupOuterRadius)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        modifier = Modifier.size(60.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "F",
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    Text(
+                        text = "folio",
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_about_tagline),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Text(
+                            text = versionLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            SettingsCardBlock(shape = RoundedCornerShape(SettingsGroupOuterRadius)) {
+                DiagnosticsSection()
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+private fun themeLabelRes(mode: ThemeMode): Int = when (mode) {
+    ThemeMode.SYSTEM -> R.string.theme_system
+    ThemeMode.LIGHT -> R.string.theme_light
+    ThemeMode.DARK -> R.string.theme_dark
+}
+
+private fun paletteLabelRes(preset: ColorPalettePreset): Int = when (preset) {
+    ColorPalettePreset.MIDNIGHT -> R.string.palette_midnight
+    ColorPalettePreset.NORDIC -> R.string.palette_nordic
+    ColorPalettePreset.FOREST -> R.string.palette_forest
+    ColorPalettePreset.SUNSET -> R.string.palette_sunset
+    ColorPalettePreset.ROSE -> R.string.palette_rose
+    ColorPalettePreset.LAVENDER -> R.string.palette_lavender
+    ColorPalettePreset.SLATE -> R.string.palette_slate
+    ColorPalettePreset.OCEAN -> R.string.palette_ocean
+}
+
+private fun schemeStyleLabelRes(style: ColorSchemeStyle): Int = when (style) {
+    ColorSchemeStyle.TONAL_SPOT -> R.string.scheme_style_tonal_spot
+    ColorSchemeStyle.VIBRANT -> R.string.scheme_style_vibrant
+    ColorSchemeStyle.EXPRESSIVE -> R.string.scheme_style_expressive
+    ColorSchemeStyle.NEUTRAL -> R.string.scheme_style_neutral
+}
+
+@Composable
+private fun FontChoiceRow(
+    label: String,
+    supporting: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+            if (!supporting.isNullOrBlank()) {
+                Text(
+                    supporting,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiKeyRow(
+    title: String,
+    value: String,
+    active: Boolean,
+    revealed: Boolean,
+    onToggleReveal: () -> Unit,
+    onValueChange: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            if (active) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_ai_key_active),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(stringResource(R.string.settings_ai_key_hint)) },
+            visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = onToggleReveal) {
+                    Icon(
+                        imageVector = if (revealed) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = stringResource(
+                            if (revealed) R.string.settings_ai_key_hide else R.string.settings_ai_key_reveal,
+                        ),
+                    )
+                }
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = if (value.isBlank()) {
+                stringResource(R.string.settings_ai_key_missing)
+            } else {
+                stringResource(R.string.settings_ai_key_helper)
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun AiModelRow(
+    title: String,
+    keySet: Boolean,
+    load: AiModelLoad?,
+    selectedModel: String,
+    defaultModel: String,
+    onSelect: (String) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val defaultLabel = stringResource(R.string.settings_ai_model_default, defaultModel)
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        when {
+            !keySet -> Text(
+                stringResource(R.string.settings_ai_model_need_key),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            load == null || load is AiModelLoad.Loading -> Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                )
+                Text(
+                    stringResource(R.string.settings_ai_model_loading),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            load is AiModelLoad.Failed -> {
+                Text(
+                    stringResource(R.string.settings_ai_model_failed, load.message),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.settings_ai_model_retry))
+                }
+            }
+            load is AiModelLoad.Ready && load.models.isEmpty() -> {
+                Text(
+                    stringResource(R.string.settings_ai_model_empty),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.settings_ai_model_retry))
+                }
+            }
+            load is AiModelLoad.Ready -> {
+                var expanded by remember { mutableStateOf(false) }
+                val selected = selectedModel.trim()
+                val display = selected.ifEmpty { defaultLabel }
+                val options = buildList {
+                    add("" to defaultLabel)
+                    load.models.forEach { add(it to it) }
+                    if (selected.isNotEmpty() && selected !in load.models) {
+                        add(selected to selected)
+                    }
+                }
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = display,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        trailingIcon = {
+                            Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.settings_ai_model))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clickable(role = Role.DropdownList) { expanded = true },
+                    )
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        options.forEach { (value, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    expanded = false
+                                    onSelect(value)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

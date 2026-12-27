@@ -606,4 +606,19 @@
     <string name="read_later_confirm_delete_body">确定要删除「%1$s」吗？</string>
     <string name="read_later_deleted_item">已删除 %1$s</string>
     <string name="read_later_swipe_read">已读</string>
+    <string name="settings_sub_sync_title">同步与存储</string>
+    <string name="settings_sub_sync_desc">同步目录与设备 ID</string>
+    <string name="settings_sub_dock_title">导航栏与手势</string>
+    <string name="settings_sub_dock_desc">标签顺序、显隐与手势</string>
+    <string name="settings_sub_reading_title">阅读与字体</string>
+    <string name="settings_sub_reading_desc">阅读字体与已导入字体目录</string>
+    <string name="settings_sub_api_title">YouTube 接口</string>
+    <string name="settings_sub_api_desc">API Key 与后台刷新间隔</string>
+    <string name="settings_sub_ai_title">AI 与翻译</string>
+    <string name="settings_sub_ai_desc">服务商、模型与翻译提示词</string>
+    <string name="settings_sub_appearance_title">外观与语言</string>
+    <string name="settings_sub_appearance_desc">主题、色板、动效与界面语言</string>
+    <string name="settings_sub_about_title">关于与诊断</string>
+    <string name="settings_sub_about_desc">版本信息、内存与运行日志</string>
+    <string name="settings_about_tagline">本地优先的双平台订阅阅读器</string>
 </resources>

@@ -611,4 +611,19 @@
     <string name="read_later_confirm_delete_body">Delete "%1$s" from Read Later?</string>
     <string name="read_later_deleted_item">Deleted %1$s</string>
     <string name="read_later_swipe_read">Read</string>
+    <string name="settings_sub_sync_title">Sync &amp; Storage</string>
+    <string name="settings_sub_sync_desc">Sync folder and device ID</string>
+    <string name="settings_sub_dock_title">Navigation Bar &amp; Gestures</string>
+    <string name="settings_sub_dock_desc">Order, visibility, and gestures</string>
+    <string name="settings_sub_reading_title">Reading &amp; Fonts</string>
+    <string name="settings_sub_reading_desc">Typeface and imported font folder</string>
+    <string name="settings_sub_api_title">YouTube API</string>
+    <string name="settings_sub_api_desc">API key and background refresh</string>
+    <string name="settings_sub_ai_title">AI &amp; Translation</string>
+    <string name="settings_sub_ai_desc">Provider, models, and prompt</string>
+    <string name="settings_sub_appearance_title">Appearance &amp; Language</string>
+    <string name="settings_sub_appearance_desc">Theme, palette, motion, and language</string>
+    <string name="settings_sub_about_title">About &amp; Diagnostics</string>
+    <string name="settings_sub_about_desc">Version, memory, and runtime logs</string>
+    <string name="settings_about_tagline">Local-first subscription reader</string>
 </resources>
