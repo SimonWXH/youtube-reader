@@ -187,7 +187,11 @@ func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 					input.Focus()
 					st.focusInput = false
 				}
-				ui.Text(c, "ESC").FontSize(10.5).TextColor(t.Faint).SingleLine()
+				ui.Row(c.Key("cmd-esc-kbd")).Padding(2, 5).Radius(4).
+					Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
+					AlignItems(ui.Center).Children(func() {
+					ui.Text(c, "ESC").FontSize(10).TextColor(t.Muted).SingleLine()
+				})
 			})
 
 			// Command list
@@ -213,7 +217,7 @@ func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 						it := it
 						active := i == st.activeIndex
 						row := ui.ButtonBase(c).Key("cmd-item-"+it.id).FillWidth().
-							Padding(mui.Space(2), mui.Space(2.5)).Radius(mui.RadiusControl).
+							Padding(mui.Space(2), mui.Space(2.5)).Radius(7).
 							Cursor(ui.CursorPointer)
 						if active {
 							row.Background(t.AccentSoft)

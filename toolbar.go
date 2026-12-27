@@ -228,7 +228,7 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 			ui.Spacer(c)
 			// Centered ⌘K command entry pill
 			cmdPill := ui.ButtonBase(c).Key("toolbar-cmd-pill").
-				Height(24).Padding(0, mui.Space(2.5)).Radius(mui.RadiusWindow).
+				Height(24).Padding(0, 9).Radius(mui.RadiusControl).
 				Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
 				Label(words.cmdPlaceholder).Tooltip(words.cmdPlaceholder+" (⌘K)").
 				Cursor(ui.CursorPointer).Transition(mui.Fade).
@@ -237,7 +237,11 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 				ui.Row(c).AlignItems(ui.Center).Gap(mui.Space(1.5)).Children(func() {
 					sfsymbols.Symbol(c, "magnifyingglass").Size(12).Color(t.Muted).Element.Role(ui.RoleNone)
 					ui.Text(c, words.cmdPlaceholder).FontSize(11.5).TextColor(t.Muted).SingleLine()
-					ui.Text(c, "⌘K").FontSize(10.5).TextColor(t.Faint).SingleLine()
+					ui.Row(c.Key("toolbar-cmd-kbd")).Padding(0, 4).Radius(3).
+						Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
+						AlignItems(ui.Center).Children(func() {
+						ui.Text(c, "⌘K").FontSize(10).TextColor(t.Muted).SingleLine()
+					})
 				})
 			})
 			if cmdPill.Clicked() {
