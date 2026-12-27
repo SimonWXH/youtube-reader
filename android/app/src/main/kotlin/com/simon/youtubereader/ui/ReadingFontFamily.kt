@@ -6,6 +6,13 @@ import androidx.compose.ui.text.font.FontWeight
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.ImportedFont
 
+/** Font scale multipliers matching `--font-scale` in `folio-android-clean.html`. */
+const val FolioFontScaleNormal = 1f
+const val FolioFontScaleLarge = 1.3f
+
+fun resolveFolioFontScale(fontScale13: Boolean): Float =
+    if (fontScale13) FolioFontScaleLarge else FolioFontScaleNormal
+
 /** Bundled Geist weights, used when no imported reading font is chosen. */
 val GeistFontFamily: FontFamily = FontFamily(
     Font(R.font.geist_regular, FontWeight.Normal),

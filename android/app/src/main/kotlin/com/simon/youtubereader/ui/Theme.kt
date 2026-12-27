@@ -12,6 +12,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import com.simon.youtubereader.data.AppearanceSettings
 
 /**
@@ -146,6 +148,12 @@ val LocalAppDarkTheme = staticCompositionLocalOf { false }
 /** True when the user enabled the in-app Reduce Motion toggle. */
 val LocalReduceMotion = staticCompositionLocalOf { false }
 
+/** Motion speed multiplier matching `--motion-scale` (`1f` normal, `0.35f` slow preview). */
+val LocalMotionScale = staticCompositionLocalOf { 1f }
+
+/** Font scale multiplier matching `--font-scale` (`1f` normal, `1.3f` large). */
+val LocalFontScale = staticCompositionLocalOf { 1f }
+
 /** True when global haptic feedback is enabled. */
 val LocalHapticsEnabled = staticCompositionLocalOf { true }
 
@@ -154,18 +162,21 @@ val LocalHapticsEnabled = staticCompositionLocalOf { true }
  *
  * Every screen sits inside [MaterialExpressiveTheme]. Color schemes come from
  * Material You dynamic color when enabled and supported (Android 12+), or from
- * the lightweight HSL tonal palette generator for the 8 preset palettes and
- * 4 scheme styles, with optional AMOLED pure black surfaces in dark mode.
+ * the OKLch tonal palette generator for the 8 preset palettes and 4 scheme
+ * styles, with optional AMOLED pure black surfaces in dark mode.
  */
 @Composable
 fun YouTubeReaderTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     appearance: AppearanceSettings = AppearanceSettings(),
+    motionScale: Float = FolioMotionScaleNormal,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val baseDensity = LocalDensity.current
+    val fontScaleMultiplier = resolveFolioFontScale(appearance.fontScale13)
     val useDynamic = appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val baseScheme = if (appearance.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val baseScheme = if (useDynamic) {
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else {
         buildFolioColorScheme(
@@ -188,11 +199,18 @@ fun YouTubeReaderTheme(
         feedPalette = FeedGeometricPalette,
         feedInk = FeedGeometricInk,
     )
+    val scaledDensity = Density(
+        density = baseDensity.density,
+        fontScale = baseDensity.fontScale * fontScaleMultiplier,
+    )
     CompositionLocalProvider(
         LocalExtendedColors provides extended,
         LocalAppDarkTheme provides darkTheme,
         LocalReduceMotion provides appearance.reduceMotion,
+        LocalMotionScale provides motionScale,
+        LocalFontScale provides fontScaleMultiplier,
         LocalHapticsEnabled provides appearance.hapticsEnabled,
+        LocalDensity provides scaledDensity,
     ) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,

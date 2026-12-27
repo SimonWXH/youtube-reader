@@ -61,11 +61,44 @@ import kotlinx.coroutines.launch
  * the in-app Reduce Motion preference.
  */
 
+/** Motion speed multiplier constants matching `--motion-scale` in folio-android-clean.html. */
+const val FolioMotionScaleNormal = 1f
+const val FolioMotionScaleSlow = 0.35f
+
+/** Resolves a motion duration in ms with Reduce Motion and speed multiplier applied. */
+fun folioScaledDurationMs(
+    baseMs: Int,
+    motionScale: Float = FolioMotionScaleNormal,
+    reduceMotion: Boolean = false,
+): Int {
+    if (reduceMotion) return FolioReduceMotionFadeDurationMs
+    if (motionScale <= 0f) return 0
+    return (baseMs * motionScale).toInt().coerceAtLeast(1)
+}
+
+/** M3E cubic-bezier easing curves matching `--spring-*` and `--ease-*` in folio-android-clean.html. */
+val FolioSpringSpatialEasing = CubicBezierEasing(0.22f, 1.24f, 0.36f, 1f)
+val FolioSpringSoftEasing = CubicBezierEasing(0.2f, 1.08f, 0.32f, 1f)
+val FolioEaseOutEasing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
+val FolioSpatialDecelEasing = CubicBezierEasing(0f, 0f, 0.2f, 1f)
+val FolioDrawerEasing = CubicBezierEasing(0.32f, 0.72f, 0f, 1f)
+val FolioEffectsFastEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
 /** M3 accelerated exit curve matching `--ease-exit` in folio-android-clean.html. */
 val FolioAcceleratedExitEasing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
 
+/** Base motion durations matching `--dur-*` in folio-android-clean.html (ms). */
+const val FolioPressDurationMs = 130
+const val FolioMicroDurationMs = 160
+const val FolioFastDurationMs = 200
+const val FolioMedDurationMs = 280
+const val FolioSheetInDurationMs = 360
+
 /** Asymmetric exit duration for modal sheets (`--dur-sheet-out`). */
 const val FolioSheetExitDurationMs = 160
+
+/** Asymmetric enter duration for pushed pages (`--dur-page-in`). */
+const val FolioPageInDurationMs = 320
 
 /** Asymmetric exit duration for pushed pages (`--dur-page-out`). */
 const val FolioPageExitDurationMs = 190
@@ -81,6 +114,35 @@ const val FolioErrorShakeDurationMs = 320
 
 /** Duration for list-item delete collapse transition. */
 const val FolioCollapseDurationMs = 160
+
+/** All 25 `@keyframes` primitives defined in `folio-android-clean.html`. */
+enum class FolioKeyframe(val cssName: String, val baseDurationMs: Int) {
+    M3_LINEAR_INDETERMINATE("m3LinearIndeterminate", 1150),
+    SPIN("spin", 800),
+    ICON_POP("iconPop", 240),
+    BAR_GROW_X("barGrowX", 420),
+    QUOTE_SWAP("quoteSwap", 260),
+    COVER_TURN("coverTurn", 280),
+    BAR_GROW_Y("barGrowY", 360),
+    DETAIL_FADE("detailFade", 220),
+    DOCK_ICON_BOUNCE("dockIconBounce", 340),
+    DD_SCALE_IN("ddScaleIn", 200),
+    DD_FADE_IN("ddFadeIn", 160),
+    STREAM_SPATIAL("streamSpatial", 260),
+    STREAM_ALPHA("streamAlpha", 180),
+    AI_DOT_PULSE("aiDotPulse", 1200),
+    TOK_FADE_IN("tokFadeIn", 160),
+    CARET_BLINK("caretBlink", 900),
+    AI_THINK_DOT("aiThinkDot", 1200),
+    STREAM_LINE_Y("streamLineY", 220),
+    CHECK_STROKE_DRAW("checkStrokeDraw", 280),
+    ERR_SHAKE("errShake", FolioErrorShakeDurationMs),
+    NUM_ROLL_UP("numRollUp", 200),
+    NUM_ROLL_DOWN("numRollDown", 200),
+    RING_CONFIRM("ringConfirm", 360),
+    CARD_SHIFT("cardShift", 280),
+    CARD_ALPHA("cardAlpha", 200),
+}
 
 /** Asymmetric exit tween for modal sheets. */
 fun <T> folioSheetExitSpec() = tween<T>(
