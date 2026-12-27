@@ -79,17 +79,26 @@ func TestWindowTitleInBothLanguages(t *testing.T) {
 }
 
 func TestSidebarHeadsInBothLanguages(t *testing.T) {
-	if got := libraryHeader("zh-Hans"); got != "资料库" {
-		t.Errorf("Library in Chinese = %q, want 资料库", got)
+	if got := libraryHeader("zh-Hans"); got != "视频订阅" {
+		t.Errorf("Library in Chinese = %q, want 视频订阅", got)
 	}
 	if got := allVideosLabel("zh-Hans"); got != "全部视频" {
 		t.Errorf("All videos row in Chinese = %q, want 全部视频", got)
 	}
-	if got := favoritesLabel("zh-Hans"); got != "收藏" {
-		t.Errorf("Favorites row in Chinese = %q, want 收藏", got)
+	if got := favoritesLabel("zh-Hans"); got != "收藏视频" {
+		t.Errorf("Favorites row in Chinese = %q, want 收藏视频", got)
 	}
 	if got := libraryHeader("en"); got != "Library" {
 		t.Errorf("Library in English = %q, want Library", got)
+	}
+	if got := allVideosLabel("en"); got != "All Videos" {
+		t.Errorf("All Videos row in English = %q, want All Videos", got)
+	}
+	if got := groupsHeader("zh-Hans"); got != "频道分组" {
+		t.Errorf("Groups header in Chinese = %q, want 频道分组", got)
+	}
+	if got := groupsHeader("en"); got != "Groups" {
+		t.Errorf("Groups header in English = %q, want Groups", got)
 	}
 }
 
@@ -304,11 +313,11 @@ func TestStatusPopoverScreenshotsChinese(t *testing.T) {
 }
 
 func TestSharedStateCopyInChinese(t *testing.T) {
-	if got := mui.CopyForEmptyIn("zh-Hans", mui.EmptyNoVideos).Title; got != "暂无视频" {
-		t.Errorf("empty title in Chinese = %q, want 暂无视频", got)
+	if got := mui.CopyForEmptyIn("zh-Hans", mui.EmptyNoVideos).Title; got != "这里还没有内容" {
+		t.Errorf("empty title in Chinese = %q, want 这里还没有内容", got)
 	}
-	if got := mui.CopyForEmptyIn("en", mui.EmptyNoVideos).Title; got != "No videos yet" {
-		t.Errorf("empty title in English = %q, want No videos yet", got)
+	if got := mui.CopyForEmptyIn("en", mui.EmptyNoVideos).Title; got != "Nothing here yet" {
+		t.Errorf("empty title in English = %q, want Nothing here yet", got)
 	}
 	if got := mui.LoadingCancelLabelIn("zh-Hans"); got != "取消" {
 		t.Errorf("loading cancel in Chinese = %q, want 取消", got)

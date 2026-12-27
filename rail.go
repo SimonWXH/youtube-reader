@@ -126,8 +126,8 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 			disabled: active == WorkspaceWeChatNotes,
 			glyph:    "magnifyingglass",
 			onClick: func() {
-				// On Videos the search field lives in the sidebar, so the
-				// shortcut brings a folded sidebar back before focusing it.
+				// On Videos the sidebar consumes focusSearch by opening the
+				// command palette, so a folded sidebar comes back first.
 				if active == WorkspaceVideos {
 					w.setSidebarHidden(false)
 				}

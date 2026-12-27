@@ -246,7 +246,7 @@ func TestSidebarRendersDestinationCounts(t *testing.T) {
 	}
 	tt := sidebarTester(t, a)
 
-	assertSidebarCount(t, tt, "All videos", fmt.Sprintf("%d", len(videos)), 1)
+	assertSidebarCount(t, tt, "All Videos", fmt.Sprintf("%d", len(videos)), 1)
 	assertSidebarCount(t, tt, "Favorites", fmt.Sprintf("%d", favoriteVideos), 1)
 	assertSidebarCount(t, tt, "Alpha group", fmt.Sprintf("%d", perChannel["ch-a"]+perChannel["ch-b"]), 1)
 	assertSidebarCount(t, tt, "Beta group", fmt.Sprintf("%d", perChannel["ch-c"]+perChannel["ch-d"]), 1)
@@ -318,14 +318,14 @@ func TestSidebarArrowKeysWalkSelection(t *testing.T) {
 	tt := sidebarTester(t, a)
 	tt.UseScreenReader()
 
-	focusByTab(t, tt, "All videos")
+	focusByTab(t, tt, "All Videos")
 	if a.Selected != "all" {
 		t.Fatalf("Tab alone changed the selection to %q", a.Selected)
 	}
 
 	tt.Key(0, ui.KeyDown)
 	if a.Selected != "favorites" {
-		t.Fatalf("Down from All videos selected %q, want favorites", a.Selected)
+		t.Fatalf("Down from All Videos selected %q, want favorites", a.Selected)
 	}
 	if !tt.Focused("Favorites") {
 		t.Fatal("Down moved the selection but not the focus")
@@ -474,13 +474,13 @@ func TestSidebarReturnOpensFocusedRow(t *testing.T) {
 	a.Selected = "channel:ch-a"
 	tt := sidebarTester(t, a)
 
-	focusByTab(t, tt, "All videos")
+	focusByTab(t, tt, "All Videos")
 	if a.Selected != "channel:ch-a" {
 		t.Fatalf("Tab alone changed the selection to %q", a.Selected)
 	}
 	tt.Key(0, ui.KeyEnter)
 	if a.Selected != "all" {
-		t.Fatalf("Return on the All videos row selected %q, want all", a.Selected)
+		t.Fatalf("Return on the All Videos row selected %q, want all", a.Selected)
 	}
 
 	// Return selects the focused group row, while Return on the fold chevron
@@ -520,7 +520,7 @@ func TestSidebarFocusRingOnEveryRow(t *testing.T) {
 		tt.Frame()
 		tokens := mui.NewTokens(nil, dark)
 
-		for _, name := range []string{"All videos", "Alpha channel", "Alpha"} {
+		for _, name := range []string{"All Videos", "Alpha channel", "Alpha"} {
 			focusByTab(t, tt, name)
 			first, last, ok := ringLines(t, tt, tokens, int(defaultSidebarWidth))
 			if !ok {
@@ -1031,7 +1031,7 @@ func TestSidebarChannelRowUsesItsOwnMetrics(t *testing.T) {
 		t.Fatalf("sidebar metrics: channel row %v, avatar %v, nav row %v", mui.SidebarChannelRowHeight, mui.SidebarChannelAvatar, mui.SidebarRowHeight)
 	}
 	channel := rowBox(t, tt, "Lone channel")
-	nav := rowBox(t, tt, "All videos")
+	nav := rowBox(t, tt, "All Videos")
 	if diff := abs(channel.H - mui.SidebarChannelRowHeight); diff > 0.5 {
 		t.Fatalf("channel row is %v pt tall, want %v", channel.H, mui.SidebarChannelRowHeight)
 	}
@@ -1174,9 +1174,8 @@ func TestSidebarHasNoDockDivider(t *testing.T) {
 }
 
 // TestSidebarSearchPinnedBetweenLibraryAndAllVideos pins the Videos sidebar's
-// header order and scroll behavior: the Library heading and the full-width
-// search field stay fixed at the top while only the destinations and channels
-// scroll beneath them.
+// prototype layout: Library heading stays fixed at the top with no sidebar
+// search box, and All Videos scrolls directly below it.
 func TestSidebarSearchPinnedBetweenLibraryAndAllVideos(t *testing.T) {
 	a := sidebarTestApp(t, false)
 	a.Groups = nil
@@ -1198,22 +1197,12 @@ func TestSidebarSearchPinnedBetweenLibraryAndAllVideos(t *testing.T) {
 	if !ok {
 		t.Fatalf("no Library heading: %q", tt.Texts())
 	}
-	search, ok := tt.Find("Search videos")
-	if !ok {
-		t.Fatalf("no Search videos field: %q", tt.Texts())
+	if tt.HasText("Search videos") {
+		t.Fatalf("removed Search videos field is still rendered in sidebar: %q", tt.Texts())
 	}
-	all := rowBox(t, tt, "All videos")
-	if want := defaultSidebarWidth - 2*mui.Space(2); abs(search.W-want) > 0.5 {
-		t.Fatalf("search field is %v wide, want the sidebar's inner %v", search.W, want)
-	}
-	if search.X < 0 || search.X+search.W > defaultSidebarWidth {
-		t.Fatalf("search field %v leaves the sidebar [0, %v]", search, defaultSidebarWidth)
-	}
-	if search.H != toolbarControl {
-		t.Fatalf("search field is %v tall, want %v", search.H, toolbarControl)
-	}
-	if search.Y < library.Y+library.H || search.Y+search.H > all.Y {
-		t.Fatalf("search %v is not between Library %v and All videos %v", search, library, all)
+	all := rowBox(t, tt, "All Videos")
+	if all.Y < library.Y+library.H {
+		t.Fatalf("All Videos %v is not below Library %v", all, library)
 	}
 
 	tt.Scroll(120, 500, 0, 300)
@@ -1225,15 +1214,11 @@ func TestSidebarSearchPinnedBetweenLibraryAndAllVideos(t *testing.T) {
 	if !ok || libraryAfter != library {
 		t.Fatalf("Library heading moved with the list: %v -> %v", library, libraryAfter)
 	}
-	searchAfter, ok := tt.Find("Search videos")
-	if !ok || searchAfter != search {
-		t.Fatalf("search field moved with the list: %v -> %v", search, searchAfter)
-	}
 }
 
-// TestSidebarSearchConsumesFocusAndFiltersVideos checks the sidebar search
-// field takes the focus a frame requests, edits the app's search text, and
-// filters the video grid live; it also carries the Chinese label.
+// TestSidebarSearchConsumesFocusAndFiltersVideos checks that focusSearch on
+// Videos is consumed by opening the command palette, and that the Chinese
+// sidebar displays the prototype headings.
 func TestSidebarSearchConsumesFocusAndFiltersVideos(t *testing.T) {
 	a := sidebarTestApp(t, false)
 	a.Videos = append(a.Videos, core.Video{ID: "video-2", ChannelID: "ch-a", ChannelTitle: "Card channel", Title: "Second episode"})
@@ -1241,34 +1226,20 @@ func TestSidebarSearchConsumesFocusAndFiltersVideos(t *testing.T) {
 	tt := ui.NewTester(w.view, 1280, 808)
 	tt.Frame()
 
-	if !tt.Focused("Search videos") {
-		t.Fatalf("requested focus went to %q, want the sidebar search field", focusedName(tt))
-	}
-	if search, ok := tt.Find("Search videos"); !ok || search.X+search.W > defaultSidebarWidth {
-		t.Fatalf("focused search field %v is not inside the sidebar", search)
+	if !w.cmdPalette().open {
+		t.Fatal("focusSearch on Videos did not open the command palette")
 	}
 	if w.focusSearch {
-		t.Fatal("focusSearch was not consumed by the sidebar search field")
-	}
-	tt.Type("zzz")
-	tt.Frame()
-	if a.Search != "zzz" {
-		t.Fatalf("typing in the sidebar search set app.Search = %q, want zzz", a.Search)
-	}
-	if tt.HasText("Episode") || tt.HasText("Second episode") {
-		t.Fatalf("searching did not filter the grid: %q", tt.Texts())
-	}
-	if !tt.HasText("No videos match your filters") {
-		t.Fatalf("filtered grid has no empty state: %q", tt.Texts())
+		t.Fatal("focusSearch was not consumed by the Videos sidebar")
 	}
 
 	zh := ui.NewTester(w.view, 1280, 808)
 	zh.SetLocale("zh-Hans")
 	zh.Frame()
-	if !zh.HasText("资料库") || !zh.HasText("搜索视频") {
-		t.Fatalf("Chinese sidebar lacks its heading or search label: %q", zh.Texts())
+	if !zh.HasText("视频订阅") || !zh.HasText("收藏视频") || !zh.HasText("频道分组") {
+		t.Fatalf("Chinese sidebar lacks prototype headings: %q", zh.Texts())
 	}
-	if zhSearch, ok := zh.Find("搜索视频"); !ok || zhSearch.X+zhSearch.W > defaultSidebarWidth {
-		t.Fatalf("Chinese search field %v is not inside the sidebar", zhSearch)
+	if zh.HasText("搜索视频") {
+		t.Fatalf("Chinese sidebar still renders removed search field: %q", zh.Texts())
 	}
 }

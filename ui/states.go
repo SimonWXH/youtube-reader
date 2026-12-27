@@ -12,11 +12,12 @@ import (
 // and every surface draws the copy this file defines.
 //
 // The rules the components keep:
-//   - An empty pane is a 32 pt SF Symbol, a 15 pt Semibold title, one 13 pt
-//     secondary sentence, and one 28 pt primary action. The quiet channel
-//     pane (a channel with no recent uploads) replaces the symbol with one
-//     light or dark illustration card holding the same title, sentence and
-//     backfill action; every other state stays symbol-only.
+//   - An empty pane is a 22 pt SF Symbol in a 44 pt rounded badge, a 15 pt
+//     Semibold title, one 13 pt secondary sentence, and one 28 pt primary
+//     action. The quiet channel pane (a channel with no recent uploads)
+//     replaces the badge with one light or dark illustration card holding the
+//     same title, sentence and backfill action; every other empty variant uses
+//     the clean prototype's unified copy card.
 //   - A sidebar with no channels says "No channels yet" and offers "Add
 //     channel..."; it is never blank. The detail pane is absent until a video
 //     is selected, so it never shows a blank or fallback column.
@@ -172,45 +173,27 @@ type EmptyStateCopy struct {
 	Action   string
 }
 
-// The empty states' copy. Each states the situation, says what to do next, and
-// never blames the reader.
+// The empty states' copy, aligned with the clean prototype's unified
+// "Nothing here yet" / "这里还没有内容" card.
 var (
-	emptyCopySetup = EmptyStateCopy{
-		Symbol:   "key.fill",
-		Title:    "Set up folio",
-		Sentence: "Add a YouTube Data API key in Settings to start following channels.",
-		Action:   "Open Settings…",
-	}
-	emptyCopyImportChannels = EmptyStateCopy{
-		Symbol:   "tray.and.arrow.down",
-		Title:    "Import your channels",
-		Sentence: "Choose an OPML file from your Mac to import channel groups.",
-		Action:   "Import OPML",
-	}
-	emptyCopyNoVideos = EmptyStateCopy{
+	emptyCopyUnifiedEN = EmptyStateCopy{
 		Symbol:   "play.rectangle",
-		Title:    "No videos yet",
-		Sentence: "Refresh to check your subscriptions for new videos.",
-		Action:   "Refresh now",
+		Title:    "Nothing here yet",
+		Sentence: "Add a subscription, save a link, or import an OPML file to start reading.",
+		Action:   "Add content…",
 	}
-	emptyCopyFavorites = EmptyStateCopy{
-		Symbol:   "star",
-		Title:    "No favorites yet",
-		Sentence: "Choose Favorite on a video to keep it here.",
-		Action:   "Browse videos",
-	}
-	emptyCopyFiltered = EmptyStateCopy{
-		Symbol:   "magnifyingglass",
-		Title:    "No videos match your filters",
-		Sentence: "Clear the search and filters to see every video here.",
-		Action:   "Clear filters",
+	emptyCopyUnifiedZH = EmptyStateCopy{
+		Symbol:   "play.rectangle",
+		Title:    "这里还没有内容",
+		Sentence: "添加一个订阅源、保存链接或导入 OPML 文件即可开始安静阅读。",
+		Action:   "添加内容…",
 	}
 )
 
 // CopyForEmpty returns one empty state's words. The empty channel pane is the one
 // state whose words depend on the reader's language and on how far the channel's
-// history was read, so it reads ChannelEmptyCopy; the words here are that
-// function's English answer for a channel whose history nobody has loaded yet.
+// history was read, so it reads ChannelEmptyCopy; every other empty variant
+// uses the prototype's unified empty card copy.
 func CopyForEmpty(v EmptyVariant) EmptyStateCopy {
 	return CopyForEmptyIn("en", v)
 }
@@ -218,36 +201,16 @@ func CopyForEmpty(v EmptyVariant) EmptyStateCopy {
 // CopyForEmptyIn is CopyForEmpty in the reader's language. The empty channel
 // state's words already follow the language through ChannelEmptyCopy.
 func CopyForEmptyIn(locale string, v EmptyVariant) EmptyStateCopy {
-	if !strings.HasPrefix(strings.ToLower(locale), "zh") {
-		switch v {
-		case EmptySetup:
-			return emptyCopySetup
-		case EmptyImportChannels:
-			return emptyCopyImportChannels
-		case EmptyChannel:
+	if v == EmptyChannel {
+		if !strings.HasPrefix(strings.ToLower(locale), "zh") {
 			return ChannelEmptyCopy("en", false)
-		case EmptyFavorites:
-			return emptyCopyFavorites
-		case EmptyFiltered:
-			return emptyCopyFiltered
-		default:
-			return emptyCopyNoVideos
 		}
-	}
-	switch v {
-	case EmptySetup:
-		return EmptyStateCopy{Symbol: "key.fill", Title: "设置 folio", Sentence: "在设置中添加 YouTube Data API 密钥，即可开始关注频道。", Action: "打开设置…"}
-	case EmptyImportChannels:
-		return EmptyStateCopy{Symbol: "tray.and.arrow.down", Title: "导入你的频道", Sentence: "选择 Mac 上的 OPML 文件，导入频道分组。", Action: "导入 OPML"}
-	case EmptyChannel:
 		return ChannelEmptyCopy(locale, false)
-	case EmptyFavorites:
-		return EmptyStateCopy{Symbol: "star", Title: "暂无收藏", Sentence: "在视频上点「收藏」，它就会留在这里。", Action: "浏览视频"}
-	case EmptyFiltered:
-		return EmptyStateCopy{Symbol: "magnifyingglass", Title: "没有符合筛选的视频", Sentence: "清除搜索与筛选，即可在这里看到全部视频。", Action: "清除筛选"}
-	default:
-		return EmptyStateCopy{Symbol: "play.rectangle", Title: "暂无视频", Sentence: "刷新以查看订阅的新视频。", Action: "立即刷新"}
 	}
+	if strings.HasPrefix(strings.ToLower(locale), "zh") {
+		return emptyCopyUnifiedZH
+	}
+	return emptyCopyUnifiedEN
 }
 
 // LoadingCancelLabelIn is LoadingCancelLabel in the reader's language.
@@ -405,7 +368,7 @@ const (
 )
 
 // EmptyPane draws an empty state in the pane it belongs to: one symbol, one
-// title, one sentence, one action, centered in a 320 pt measure. An Art state
+// title, one sentence, one action, centered in a 360 pt measure. An Art state
 // draws its illustration card instead.
 func EmptyPane(c *ui.Context, tokens Tokens, spec EmptySpec) ui.Element {
 	if spec.Art != EmptyArtNone {
@@ -633,11 +596,20 @@ func statePane(c *ui.Context, tokens Tokens, spec statePaneSpec) ui.Element {
 		pane = pane.Role(spec.Role)
 	}
 	pane.Children(func() {
-		ui.Column(c).Width(Space(80)).AlignItems(ui.Center).Gap(Space(3)).Children(func() {
+		ui.Column(c).Width(Space(90)).AlignItems(ui.Center).Gap(Space(3)).Children(func() {
 			if spec.Symbol != "" {
-				// The symbol is decoration: the title carries the state, so it
-				// stays out of the accessible tree.
-				sfsymbols.Symbol(c, spec.Symbol).Size(Space(8)).Color(spec.SymbolColor).Element.Role(ui.RoleNone)
+				// The symbol sits in a 44×44 rounded badge matching .state-icon
+				// in the clean prototype; it stays out of the accessible tree.
+				iconBg := tokens.SurfaceAlt
+				iconBorder := tokens.BorderSoft
+				if spec.SymbolColor == tokens.Danger {
+					iconBg = tokens.DangerSoft
+					iconBorder = tokens.Danger.Alpha(0.25)
+				}
+				ui.Row(c).Size(44, 44).Radius(12).Background(iconBg).
+					Border(Hairline, iconBorder).Center().Role(ui.RoleNone).Children(func() {
+					sfsymbols.Symbol(c, spec.Symbol).Size(22).Color(spec.SymbolColor).Element.Role(ui.RoleNone)
+				})
 			}
 			if spec.Title != "" {
 				EmptyTitle.Apply(ui.Text(c, spec.Title)).TextColor(tokens.Text).

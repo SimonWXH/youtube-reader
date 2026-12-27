@@ -202,20 +202,12 @@ func TestToolbarChrome(t *testing.T) {
 		if !ok {
 			t.Fatalf("%dx%d: sidebar Library heading missing: %q", size[0], size[1], tt.Texts())
 		}
-		search, ok := tt.Find("Search videos")
-		if !ok {
-			t.Fatalf("%dx%d: sidebar search field missing: %q", size[0], size[1], tt.Texts())
+		if tt.HasText("Search videos") {
+			t.Fatalf("%dx%d: removed sidebar search field is still on screen: %q", size[0], size[1], tt.Texts())
 		}
-		allVideos := chromeControl(t, tt, "All videos").Bounds
-		sidebarRight := float32(railWidth + defaultSidebarWidth)
-		if search.H != toolbarControl {
-			t.Fatalf("%dx%d: sidebar search field is %v pt tall, want %v", size[0], size[1], search.H, toolbarControl)
-		}
-		if search.X < railWidth || search.X+search.W > sidebarRight {
-			t.Fatalf("%dx%d: sidebar search %v leaves the sidebar [%v, %v]", size[0], size[1], search, railWidth, sidebarRight)
-		}
-		if search.Y < library.Y+library.H || search.Y+search.H > allVideos.Y {
-			t.Fatalf("%dx%d: search %v is not between Library %v and All videos %v", size[0], size[1], search, library, allVideos)
+		allVideos := chromeControl(t, tt, "All Videos").Bounds
+		if allVideos.Y < library.Y+library.H {
+			t.Fatalf("%dx%d: All Videos %v is not below Library %v", size[0], size[1], allVideos, library)
 		}
 	}
 }
@@ -238,14 +230,11 @@ func TestRailSearchExpandsSidebarAndFocusesSearch(t *testing.T) {
 	if w.sidebarHidden {
 		t.Fatal("rail search did not expand the folded sidebar")
 	}
-	if !tt.HasText("Search videos") {
-		t.Fatalf("expanded sidebar has no search field: %q", tt.Texts())
-	}
-	if !tt.Focused("Search videos") {
-		t.Fatalf("rail search left focus on %q, want the sidebar search field", focusedName(tt))
+	if !w.cmdPalette().open {
+		t.Fatal("rail search on Videos did not open the command palette")
 	}
 	if w.focusSearch {
-		t.Fatal("focusSearch was not consumed by the sidebar search field")
+		t.Fatal("focusSearch was not consumed by the Videos sidebar")
 	}
 }
 
@@ -523,7 +512,7 @@ func TestToolbarKeyboardOrder(t *testing.T) {
 	if !tt.Focused("Search or command") {
 		t.Fatalf("Right reached %q, want Search or command", focusedName(tt))
 	}
-	order := []string{"Search", "Videos", "RSS", "Read Later", "WeChat Notes", "Refresh", "Quick Add", "Settings", "Search videos", "All videos"}
+	order := []string{"Search", "Videos", "RSS", "Read Later", "WeRead", "Refresh", "Quick Add", "Settings", "All Videos"}
 	for i, want := range order {
 		tt.Key(0, ui.KeyTab)
 		if !tt.Focused(want) {

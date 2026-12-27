@@ -95,14 +95,14 @@ func TestEmptyCenterStatesInTheWindow(t *testing.T) {
 		w := &Window{app: a, selectedIndex: new(int)}
 		tt := statesTester(t, w)
 
-		if !tt.HasText("Set up folio") {
+		if !tt.HasText("Nothing here yet") {
 			t.Fatalf("setup state texts = %q", tt.Texts())
 		}
 		if !tt.HasText(mui.EmptySidebarTitle) {
 			t.Fatalf("the sidebar is blank: %q", tt.Texts())
 		}
-		if _, ok := tt.AccessByRole(ui.RoleButton, "Open Settings…"); !ok {
-			t.Fatalf("setup has no settings action: %q", tt.Texts())
+		if _, ok := tt.AccessByRole(ui.RoleButton, "Add content…"); !ok {
+			t.Fatalf("setup has no action: %q", tt.Texts())
 		}
 		previousCreate := newSettingsWindow
 		t.Cleanup(func() { newSettingsWindow = previousCreate })
@@ -111,11 +111,11 @@ func TestEmptyCenterStatesInTheWindow(t *testing.T) {
 			created++
 			return &mygo.Window{}
 		}
-		if err := tt.Click("Open Settings…"); err != nil {
-			t.Fatalf("click Open Settings…: %v", err)
+		if err := tt.Click("Add content…"); err != nil {
+			t.Fatalf("click Add content…: %v", err)
 		}
 		if created != 1 {
-			t.Fatalf("Open Settings… created %d settings windows, want 1", created)
+			t.Fatalf("Add content… created %d settings windows, want 1", created)
 		}
 	})
 
@@ -127,10 +127,10 @@ func TestEmptyCenterStatesInTheWindow(t *testing.T) {
 		w := &Window{app: a, selectedIndex: new(int)}
 		tt := statesTester(t, w)
 
-		if !tt.HasText("Import your channels") {
+		if !tt.HasText("Nothing here yet") {
 			t.Fatalf("import state texts = %q", tt.Texts())
 		}
-		if _, ok := tt.AccessByRole(ui.RoleButton, "Import OPML"); !ok {
+		if _, ok := tt.AccessByRole(ui.RoleButton, "Add content…"); !ok {
 			t.Fatalf("import has no action: %q", tt.Texts())
 		}
 		if !tt.HasText(mui.EmptySidebarAction) {
@@ -144,14 +144,14 @@ func TestEmptyCenterStatesInTheWindow(t *testing.T) {
 		w := &Window{app: a, selectedIndex: new(int)}
 		tt := statesTester(t, w)
 
-		if !tt.HasText("No favorites yet") {
+		if !tt.HasText("Nothing here yet") {
 			t.Fatalf("favorites state texts = %q", tt.Texts())
 		}
-		if err := tt.Click("Browse videos"); err != nil {
-			t.Fatalf("click Browse videos: %v", err)
+		if err := tt.Click("Add content…"); err != nil {
+			t.Fatalf("click Add content…: %v", err)
 		}
 		if a.Selected != "all" {
-			t.Fatalf("Browse videos selected %q, want all", a.Selected)
+			t.Fatalf("Add content… selected %q, want all", a.Selected)
 		}
 	})
 
@@ -163,14 +163,14 @@ func TestEmptyCenterStatesInTheWindow(t *testing.T) {
 		w := &Window{app: a, selectedIndex: new(int)}
 		tt := statesTester(t, w)
 
-		if !tt.HasText("No videos match your filters") {
+		if !tt.HasText("Nothing here yet") {
 			t.Fatalf("filtered state texts = %q", tt.Texts())
 		}
-		if err := tt.Click("Clear filters"); err != nil {
-			t.Fatalf("click Clear filters: %v", err)
+		if err := tt.Click("Add content…"); err != nil {
+			t.Fatalf("click Add content…: %v", err)
 		}
 		if a.Search != "" || a.ChannelFilter != "" || a.UnreadOnly {
-			t.Fatalf("Clear filters left search=%q channel=%q unwatched=%v", a.Search, a.ChannelFilter, a.UnreadOnly)
+			t.Fatalf("Add content… left search=%q channel=%q unwatched=%v", a.Search, a.ChannelFilter, a.UnreadOnly)
 		}
 	})
 }
@@ -345,7 +345,7 @@ func TestCachedContentBeatsOfflineAndErrors(t *testing.T) {
 		a.Search = "nothing matches this"
 		w := &Window{app: a, selectedIndex: new(int), offline: true}
 		tt := statesTester(t, w)
-		if !tt.HasText("No videos match your filters") {
+		if !tt.HasText("Nothing here yet") {
 			t.Fatalf("filtered offline texts = %q", tt.Texts())
 		}
 		if tt.HasText(mui.OfflineTitle) {
@@ -362,7 +362,7 @@ func TestCachedContentBeatsOfflineAndErrors(t *testing.T) {
 		}}
 		w := &Window{app: a, selectedIndex: new(int)}
 		tt := statesTester(t, w)
-		if !tt.HasText("No videos match your filters") {
+		if !tt.HasText("Nothing here yet") {
 			t.Fatalf("filtered error texts = %q", tt.Texts())
 		}
 		if tt.HasText("Could not refresh subscriptions") {

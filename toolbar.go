@@ -552,14 +552,6 @@ func fitFilterStrip(inner, channel, checkbox, checkboxIcon, count float32, gaps 
 	return channelWidth, search, gap, collapsed
 }
 
-// searchVideosLabel names the video search field in the reader's language.
-func searchVideosLabel(locale string) string {
-	if localeIsChinese(locale) {
-		return "搜索视频"
-	}
-	return "Search videos"
-}
-
 func (w *Window) title() string { return w.titleIn("en") }
 
 // titleIn is title() in the reader's language: the fixed destinations read
@@ -579,9 +571,9 @@ func (w *Window) titleIn(locale string) string {
 		return "Read Later"
 	case WorkspaceWeChatNotes:
 		if zh {
-			return "微信读书笔记"
+			return "微信读书"
 		}
-		return "WeChat Notes"
+		return "WeRead"
 	}
 	switch {
 	case w.app.Selected == "all":
