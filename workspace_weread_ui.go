@@ -568,6 +568,32 @@ func wereadHeatmapLevel(seconds int64) int {
 	}
 }
 
+// wereadHmPopTotal returns the total duration after which all week columns of
+// a heatmap have finished their hmPop pulse entrance animation.
+func wereadHmPopTotal(weeks int) time.Duration {
+	if weeks <= 0 {
+		return 0
+	}
+	return time.Duration(weeks-1)*8*time.Millisecond + 220*time.Millisecond
+}
+
+// wereadHmPopScale computes the prototype hmPop pulse scale factor for a
+// heatmap cell staggered by week index (folio-macos-clean.html @keyframes hmPop:
+// from opacity 0 / scale 0.76 to opacity 1 / scale 1.0 over 220 ms).
+func wereadHmPopScale(elapsed time.Duration, week int) float32 {
+	const stagger = 8 * time.Millisecond
+	const dur = 220 * time.Millisecond
+	local := elapsed - time.Duration(week)*stagger
+	if local <= 0 {
+		return 0.76
+	}
+	if local >= dur {
+		return 1.0
+	}
+	p := float32(local) / float32(dur)
+	return mui.Lerp(0.76, 1.0, mui.EaseProgress(mui.EaseEffectsFast, p))
+}
+
 // wereadAnnualHeatmap renders a Pulse-style 53-week x 7-day reading status
 // heatmap near the top of the WeRead workspace using local WereadReadDays data.
 func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner float32) {
@@ -650,21 +676,29 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 				})
 			})
 
+			animKey := "hm:annual:" + w.app.WereadTab + ":" + w.app.WereadStatsRange
+			elapsed := w.workspaceAnimElapsed(WorkspaceWeChatNotes, animKey, time.Now())
+			if elapsed < wereadHmPopTotal(weeks) {
+				c.AnimationFrame()
+			}
 			grid := ui.Box(c.Key("weread-heatmap-grid")).Width(gridW).Height(gridH)
 			grid.Draw(func(p *ui.Painter, box ui.Rect) {
 				for wk := 0; wk < weeks; wk++ {
+					scale := wereadHmPopScale(elapsed, wk)
+					s := cell * scale
+					pad := (cell - s) * 0.5
 					for dw := 0; dw < daysPerWeek; dw++ {
 						lv := levels[wk*daysPerWeek+dw]
 						if lv < 0 {
 							continue
 						}
 						r := ui.Rect{
-							X: box.X + float32(wk)*(cell+gap),
-							Y: box.Y + float32(dw)*(cell+gap),
-							W: cell,
-							H: cell,
+							X: box.X + float32(wk)*(cell+gap) + pad,
+							Y: box.Y + float32(dw)*(cell+gap) + pad,
+							W: s,
+							H: s,
 						}
-						p.Fill(r, ramp[lv], 2)
+						p.Fill(r, ramp[lv], 2*scale)
 					}
 				}
 			})
@@ -846,21 +880,25 @@ func (w *Window) wereadSidebarPulseHeatmap(c *ui.Context, t mui.Tokens, zh bool)
 			ui.Text(c, title).FontSize(10).FontWeight(600).TextColor(t.Muted).SingleLine().Grow(1)
 			ui.Text(c, countLabel).FontSize(10).TextColor(t.Faint).SingleLine()
 		})
+		elapsed := w.workspaceAnimElapsed(WorkspaceWeChatNotes, "hm:annual:"+w.app.WereadTab+":"+w.app.WereadStatsRange, time.Now())
 		grid := ui.Box(c.Key("weread-sidebar-pulse-grid")).Width(gridW).Height(gridH)
 		grid.Draw(func(p *ui.Painter, box ui.Rect) {
 			for wk := 0; wk < weeks; wk++ {
+				scale := wereadHmPopScale(elapsed, wk)
+				s := cell * scale
+				pad := (cell - s) * 0.5
 				for dw := 0; dw < daysPerWeek; dw++ {
 					lv := levels[wk*daysPerWeek+dw]
 					if lv < 0 {
 						continue
 					}
 					r := ui.Rect{
-						X: box.X + float32(wk)*(cell+gap),
-						Y: box.Y + float32(dw)*(cell+gap),
-						W: cell,
-						H: cell,
+						X: box.X + float32(wk)*(cell+gap) + pad,
+						Y: box.Y + float32(dw)*(cell+gap) + pad,
+						W: s,
+						H: s,
 					}
-					p.Fill(r, ramp[lv], 1.5)
+					p.Fill(r, ramp[lv], 1.5*scale)
 				}
 			}
 		})

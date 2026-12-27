@@ -115,10 +115,15 @@ func (w *Window) gridArea(c *ui.Context, t mui.Tokens) {
 		// the bar itself sits flush to the grid box in that reserved space.
 		metrics := gridCardMetrics(w.gridContentWidth(padding)-gridScrollbarReserve, gap, w.app.settingsSnapshot().MaxGridColumns)
 		focusIndex := max(target, 0)
+		animKey := fmt.Sprintf("%s|%s|%s|%t|%d", w.app.Selected, w.app.ChannelFilter, w.app.Search, w.app.UnreadOnly, len(videos))
+		elapsed := w.workspaceAnimElapsed(WorkspaceVideos, animKey, time.Now())
+		if elapsed < videoCardAnimTotal(len(videos)) {
+			c.AnimationFrame()
+		}
 		// The ring belongs to the chosen card, or to the first card while the
 		// grid has the keyboard focus and nothing is chosen yet.
 		grid := ui.GridView(c, &w.grid, len(videos), metrics.gridMinWidth(gap), metrics.Height, func(i int) {
-			w.videoCard(c, t, i, focusIndex, videos[i], metrics)
+			w.videoCard(c, t, i, focusIndex, videos[i], metrics, elapsed)
 		}).Grow(1).Width(metrics.gridWidth(gap)+2*gridDecorInset+gridScrollbarReserve).
 			Padding(gridDecorInset, gridScrollbarReserve, gridDecorInset, gridDecorInset).
 			ScrollbarInsets(0, 0, gridBottomInset, 0).FocusRing(false)
@@ -175,16 +180,17 @@ func (w *Window) gridContentWidth(padding float32) float32 {
 	return available - 2*padding
 }
 
-func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v core.Video, m gridMetrics) {
+func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v core.Video, m gridMetrics, elapsed time.Duration) {
 	selected := w.app.SelectedVideoID == v.ID
 	read := w.app.Sync.IsRead(v.ID)
 	favorited := w.app.Sync.IsFavorite(v.ID)
+	offsetY := videoCardEntranceOffsetY(elapsed, index)
 	face := t.Surface
 	card := ui.Column(c).Height(m.Height).Margin(-gridCellInset).Radius(mui.RadiusCard).Background(face).Clip().Transition(mui.Fade)
 	hovered := card.Hovered()
 	if hovered && !selected {
 		face = t.SurfaceAlt
-		card.Background(face)
+		card.Background(face).Shadow(0, 6, 16, -6, t.Shadow)
 	}
 	card.Children(func() {
 		ui.Box(c).Height(m.Height - gridCardTextBlock).FillWidth().Clip().Children(func() {
@@ -195,29 +201,26 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 					starLabel = "已收藏"
 				}
 				ui.Row(c).Key("video-card-star:"+v.ID).Absolute().Top(6).Right(6).
-					Size(22, 22).Radius(11).Background(ui.Hex("#000000").Alpha(0.58)).
+					Size(22, 22).Radius(11).Background(ui.RGBA(16, 17, 20, videoCardFavAlpha)).
 					Center().Role(ui.RoleImage).Label(starLabel).Children(func() {
-					sfsymbols.Symbol(c, "star.fill").Size(11).Color(ui.Hex("#F5C451")).Element.Role(ui.RoleNone)
+					sfsymbols.Symbol(c, "star.fill").Size(12).Color(ui.Hex(videoCardFavHex)).Element.Role(ui.RoleNone)
 				})
 			}
 			if dur := formatVideoDuration(v.Duration); dur != "" {
 				ui.Row(c).Key("video-card-duration:"+v.ID).Absolute().Bottom(6).Right(6).
-					Height(18).Padding(0, 6).Radius(4).Background(ui.Hex("#000000").Alpha(0.68)).
+					Height(18).Padding(0, 6).Radius(4).Background(ui.RGBA(16, 17, 20, videoCardDurationAlpha)).
 					AlignItems(ui.Center).Children(func() {
-					ui.Text(c, dur).FontSize(10.5).FontWeight(600).TextColor(ui.Hex("#FFFFFF")).SingleLine()
+					ui.Text(c, dur).FontSize(10.5).FontWeight(500).TextColor(ui.Hex("#FFFFFF")).SingleLine()
 				})
 			}
 		})
 		ui.Column(c).Grow(1).Padding(mui.Space(2)).Gap(mui.Space(1)).Children(func() {
-			mui.CardTitle.Apply(ui.Text(c, v.Title)).TextColor(cardTitleColorForVideo(t, selected, read)).
+			mui.CardTitle.Apply(ui.Text(c, v.Title)).FontWeight(videoCardTitleWeight(read)).TextColor(cardTitleColorForVideo(t, selected, read)).
 				Height(mui.CardTitle.LineHeight * 2).MaxLines(2).Wrap().Label(v.Title)
 			w.videoCardFooter(c, t, v)
 		})
 	})
-	stroke := t.BorderSoft
-	if selected {
-		stroke = t.Accent
-	}
+	stroke := videoCardStroke(t, selected, hovered)
 	// The keyboard focus ring is the grid's, so it shows only once the grid
 	// was reached from the keyboard. It sits outside the selection stroke and
 	// its halo, and marks the first card while nothing is chosen, where the
@@ -232,6 +235,12 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 		}
 	})
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if offsetY > 0 {
+			// Fade a subtle surface veil out as the macCardIn entrance settles,
+			// preserving exact layout and hit-test bounds (TestToolbarChrome).
+			alpha := (offsetY / 8) * 0.28
+			p.Fill(r, t.App.Alpha(alpha), mui.RadiusCard)
+		}
 		p.Stroke(r, stroke, mui.RadiusCard, mui.Hairline)
 		if selected {
 			p.Stroke(outsetRect(r, mui.FocusRing), t.Accent.Alpha(0.24), mui.RadiusCard+mui.FocusRing, mui.FocusRing)
@@ -289,6 +298,59 @@ func channelLinkTooltip(title, locale string) string {
 		return "View channel"
 	}
 	return "View " + title
+}
+
+const (
+	// Prototype video card overlay badges (folio-macos-clean.html .vid-dur / .vid-fav-badge).
+	videoCardDurationAlpha = 0.78
+	videoCardFavAlpha      = 0.70
+	videoCardFavHex        = "#F6C453"
+)
+
+// videoCardAnimTotal returns the duration after which every visible card's
+// macCardIn entrance animation has settled.
+func videoCardAnimTotal(count int) time.Duration {
+	if count <= 0 {
+		return 0
+	}
+	return time.Duration(min((count-1)*22, 180))*time.Millisecond + 280*time.Millisecond
+}
+
+// videoCardEntranceOffsetY computes the macCardIn translateY offset (8 pt -> 0)
+// over 280 ms with per-card stagger capped at 180 ms.
+func videoCardEntranceOffsetY(elapsed time.Duration, index int) float32 {
+	const dur = 280 * time.Millisecond
+	delay := time.Duration(min(index*22, 180)) * time.Millisecond
+	local := elapsed - delay
+	if local <= 0 {
+		return 8
+	}
+	if local >= dur {
+		return 0
+	}
+	p := float32(local) / float32(dur)
+	return mui.Lerp(8, 0, mui.EaseProgress(mui.EaseEffectsFast, p))
+}
+
+// videoCardTitleWeight returns 400 for read videos and 600 for unread videos,
+// matching .vid-card.is-read .vid-title in folio-macos-clean.html.
+func videoCardTitleWeight(read bool) int {
+	if read {
+		return 400
+	}
+	return 600
+}
+
+// videoCardStroke returns the card's border ink: accent when selected,
+// stronger hairline when hovered, and soft hairline at rest.
+func videoCardStroke(t mui.Tokens, selected, hovered bool) ui.Color {
+	if selected {
+		return t.Accent
+	}
+	if hovered {
+		return t.Border
+	}
+	return t.BorderSoft
 }
 
 // cardTitleColor is the card title's colour: the accent marks the chosen card
