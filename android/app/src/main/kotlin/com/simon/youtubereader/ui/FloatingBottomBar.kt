@@ -54,13 +54,36 @@ import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
 
 /** Capsule proportions and motion timing aligned with folio-android-clean.html. */
-internal val DockCapsuleHeight = 64.dp
+internal val DockCapsuleHeight = 66.dp
 internal val DockOuterHorizontalPadding = 16.dp
 internal val DockOuterVerticalPadding = 10.dp
-internal val DockInnerPadding = 5.dp
+internal val DockInnerPadding = 6.dp
+internal val DockTabGap = 2.dp
 internal val DockIconSize = 22.dp
-internal val DockIconLabelGap = 2.dp
+internal val DockIconLabelGap = 3.dp
 internal val DockBounceDurationMs = FolioKeyframe.DOCK_ICON_BOUNCE.baseDurationMs
+internal const val DockBounceScaleStart = 0.84f
+internal const val DockBounceScalePeak = 1.16f
+internal const val DockBounceScaleRest = 1.04f
+internal const val DockBounceOffsetYStartDp = 2f
+internal const val DockBounceOffsetYPeakDp = -1.5f
+internal const val DockBounceOffsetYRestDp = -0.5f
+
+internal fun dockActiveIconColor(
+    tab: MainTab,
+    dockFollowTheme: Boolean,
+    primary: Color,
+    brand: WorkspaceBrandColors,
+): Color = if (dockFollowTheme) {
+    primary
+} else {
+    when (tab) {
+        MainTab.Videos -> brand.videos
+        MainTab.Rss -> brand.rss
+        MainTab.ReadLater -> brand.readLater
+        MainTab.WeRead -> brand.weRead
+    }
+}
 
 /** Display label for each primary destination, shared by the bottom bar and its customizer. */
 @Composable
@@ -298,22 +321,15 @@ fun FloatingBottomBar(
             modifier = Modifier.fillMaxWidth().height(DockCapsuleHeight),
         ) {
             val selectedIndex = tabs.indexOf(selected).coerceAtLeast(0)
-            val indicatorColor by animateColorAsState(
-                targetValue = if (dockFollowTheme) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
-                },
-                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                label = "dock-indicator-color",
-            )
+            val extendedColors = LocalExtendedColors.current
+            val indicatorColor = MaterialTheme.colorScheme.primaryContainer
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize().padding(DockInnerPadding),
             ) {
                 val count = tabs.size.coerceAtLeast(1)
-                val tabWidth = maxWidth / count
+                val tabWidth = (maxWidth - DockTabGap * (count - 1)) / count
                 val indicatorOffset by animateDpAsState(
-                    targetValue = tabWidth * selectedIndex,
+                    targetValue = (tabWidth + DockTabGap) * selectedIndex,
                     animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
                     label = "dock-indicator-offset",
                 )
@@ -330,29 +346,43 @@ fun FloatingBottomBar(
                 Row(
                     modifier = Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Start,
+                    horizontalArrangement = Arrangement.spacedBy(DockTabGap),
                 ) {
                     tabs.forEach { tab ->
                         key(tab) {
                             val isSelected = tab == selected
                             val isDragging = tab == draggingTab
                             val interactionSource = remember { MutableInteractionSource() }
-                            val bounceScale = remember { Animatable(1f) }
+                            val bounceScale = remember { Animatable(if (isSelected) DockBounceScaleRest else 1f) }
+                            val bounceOffsetY = remember { Animatable(if (isSelected) DockBounceOffsetYRestDp else 0f) }
                             LaunchedEffect(isSelected, reduceMotion) {
                                 if (isSelected && !reduceMotion) {
-                                    bounceScale.snapTo(1f)
+                                    bounceScale.snapTo(DockBounceScaleStart)
                                     bounceScale.animateTo(
-                                        targetValue = 1f,
+                                        targetValue = DockBounceScaleRest,
                                         animationSpec = keyframes {
                                             durationMillis = DockBounceDurationMs
-                                            0.88f at 68
-                                            1.12f at 170
-                                            0.97f at 262
-                                            1f at DockBounceDurationMs
+                                            DockBounceScalePeak at (DockBounceDurationMs * 52 / 100)
+                                            DockBounceScaleRest at DockBounceDurationMs
                                         },
                                     )
                                 } else {
-                                    bounceScale.snapTo(1f)
+                                    bounceScale.snapTo(if (isSelected) DockBounceScaleRest else 1f)
+                                }
+                            }
+                            LaunchedEffect(isSelected, reduceMotion) {
+                                if (isSelected && !reduceMotion) {
+                                    bounceOffsetY.snapTo(DockBounceOffsetYStartDp)
+                                    bounceOffsetY.animateTo(
+                                        targetValue = DockBounceOffsetYRestDp,
+                                        animationSpec = keyframes {
+                                            durationMillis = DockBounceDurationMs
+                                            DockBounceOffsetYPeakDp at (DockBounceDurationMs * 52 / 100)
+                                            DockBounceOffsetYRestDp at DockBounceDurationMs
+                                        },
+                                    )
+                                } else {
+                                    bounceOffsetY.snapTo(if (isSelected) DockBounceOffsetYRestDp else 0f)
                                 }
                             }
                             val dragScale by animateFloatAsState(
@@ -365,14 +395,28 @@ fun FloatingBottomBar(
                                 animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
                                 label = "dock-drag-alpha",
                             )
-                            val contentColor by animateColorAsState(
-                                targetValue = when {
-                                    isSelected && dockFollowTheme -> MaterialTheme.colorScheme.onPrimaryContainer
-                                    isSelected -> MaterialTheme.colorScheme.onSurface
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            val labelColor by animateColorAsState(
+                                targetValue = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                                 animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-                                label = "tab-content",
+                                label = "tab-label",
+                            )
+                            val iconColor by animateColorAsState(
+                                targetValue = if (isSelected) {
+                                    dockActiveIconColor(
+                                        tab = tab,
+                                        dockFollowTheme = dockFollowTheme,
+                                        primary = MaterialTheme.colorScheme.primary,
+                                        brand = extendedColors.workspace,
+                                    )
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                label = "tab-icon",
                             )
                             Column(
                                 modifier = Modifier
@@ -399,19 +443,20 @@ fun FloatingBottomBar(
                                 Icon(
                                     imageVector = tab.icon(isSelected),
                                     contentDescription = null,
-                                    tint = contentColor,
+                                    tint = iconColor,
                                     modifier = Modifier
                                         .size(DockIconSize)
                                         .graphicsLayer {
                                             scaleX = bounceScale.value
                                             scaleY = bounceScale.value
+                                            translationY = bounceOffsetY.value * density
                                         },
                                 )
                                 Spacer(Modifier.height(DockIconLabelGap))
                                 Text(
                                     text = tab.label(),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = contentColor,
+                                    color = labelColor,
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                     maxLines = 1,
                                 )
