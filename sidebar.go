@@ -96,6 +96,8 @@ func (w *Window) sidebar(c *ui.Context, t mui.Tokens) {
 			w.rssSidebar(c, t, sidebar)
 		case WorkspaceReadLater:
 			w.readLaterSidebar(c, t, sidebar)
+		case WorkspaceWeChatNotes:
+			w.wereadSidebar(c, t, sidebar)
 		default:
 			w.videosSidebar(c, t, sidebar)
 		}
@@ -109,6 +111,11 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 	}
 	zh := localeIsChinese(c.Locale())
 	ws := w.activeWorkspaceName()
+
+	if ws == WorkspaceWeChatNotes {
+		w.wereadSidebarFooter(c, t, zh)
+		return
+	}
 
 	readyText := "Local library ready"
 	if zh {

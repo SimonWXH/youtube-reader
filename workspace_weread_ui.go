@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	wereadNavWidth  float32 = 124
 	wereadMainPadX  float32 = 16
 	wereadMainPadY  float32 = 14
 	wereadCardGap   float32 = 10
@@ -59,44 +58,41 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 		return
 	}
 	zh := localeIsChinese(c.Locale())
-	mainWidth := max(rowWidth-wereadNavWidth, 0)
-	ui.Row(c.Key("weread-shell")).Fill().AlignItems(ui.Stretch).Children(func() {
-		w.wereadNav(c, t, zh)
-		main := ui.Column(c.Key("weread-main")).Grow(1).MinWidth(0).Background(t.App)
-		main.Children(func() {
-			scroll := ui.Scroll(c.Key("weread-main-scroll")).Grow(1).MinHeight(0).Clip().
-				TrackScroll(w.wereadContentScroll()).
-				Padding(wereadMainPadY, wereadMainPadX)
-			scroll.Children(func() {
-				inner := max(mainWidth-wereadMainPadX*2, 240)
-				if w.app.WereadSyncError != "" {
-					w.wereadNotice(c, t, zh, w.app.WereadSyncError, true)
-				} else if w.app.WereadSyncNotice != "" {
-					w.wereadNotice(c, t, zh, w.app.WereadSyncNotice, false)
+	mainWidth := max(rowWidth, 0)
+	main := ui.Column(c.Key("weread-main")).Fill().MinWidth(0).Background(t.App)
+	main.Children(func() {
+		scroll := ui.Scroll(c.Key("weread-main-scroll")).Grow(1).MinHeight(0).Clip().
+			TrackScroll(w.wereadContentScroll()).
+			Padding(wereadMainPadY, wereadMainPadX)
+		scroll.Children(func() {
+			inner := max(mainWidth-wereadMainPadX*2, 240)
+			if w.app.WereadSyncError != "" {
+				w.wereadNotice(c, t, zh, w.app.WereadSyncError, true)
+			} else if w.app.WereadSyncNotice != "" {
+				w.wereadNotice(c, t, zh, w.app.WereadSyncNotice, false)
+			}
+			if len(w.app.WereadBooks) == 0 && w.app.WereadTab != "stats" && w.app.WereadTab != "review" {
+				w.wereadEmptyState(c, t, zh)
+				return
+			}
+			tab := wereadTabKey(w.app.WereadTab)
+			if tab == "today" {
+				w.wereadAnnualHeatmap(c, t, zh, inner)
+			}
+			switch tab {
+			case "today":
+				w.wereadTodayView(c, t, zh, inner)
+			case "review":
+				w.wereadReviewView(c, t, zh, inner)
+			case "shelf":
+				if w.app.WereadDetailOpen {
+					w.wereadDetailView(c, t, zh, inner)
+				} else {
+					w.wereadShelfView(c, t, zh, inner)
 				}
-				if len(w.app.WereadBooks) == 0 && w.app.WereadTab != "stats" && w.app.WereadTab != "review" {
-					w.wereadEmptyState(c, t, zh)
-					return
-				}
-				tab := wereadTabKey(w.app.WereadTab)
-				if tab == "today" {
-					w.wereadAnnualHeatmap(c, t, zh, inner)
-				}
-				switch tab {
-				case "today":
-					w.wereadTodayView(c, t, zh, inner)
-				case "review":
-					w.wereadReviewView(c, t, zh, inner)
-				case "shelf":
-					if w.app.WereadDetailOpen {
-						w.wereadDetailView(c, t, zh, inner)
-					} else {
-						w.wereadShelfView(c, t, zh, inner)
-					}
-				case "stats":
-					w.wereadStatsView(c, t, zh, inner)
-				}
-			})
+			case "stats":
+				w.wereadStatsView(c, t, zh, inner)
+			}
 		})
 	})
 	if !w.inShell {
@@ -104,165 +100,214 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 	}
 }
 
-func (w *Window) wereadNav(c *ui.Context, t mui.Tokens, zh bool) {
-	nav := ui.Column(c.Key("weread-nav")).Width(wereadNavWidth).Shrink(0).Background(t.Sidebar).
-		Padding(mui.Space(3), mui.Space(2)).Gap(mui.Space(1.5))
-	nav.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(ui.Rect{X: r.X + r.W - mui.Hairline, Y: r.Y, W: mui.Hairline, H: r.H}, t.BorderSoft, 0)
-	})
-	nav.Children(func() {
-		status := "Not connected"
-		if zh {
-			status = "未连接"
-		}
-		if w.app.WereadLoggedIn {
-			status = "Connected"
-			if zh {
-				status = "已连接"
-			}
-		}
-		user := ui.ButtonBase(c.Key("weread-account")).FillWidth().Height(40).Padding(mui.Space(1.5), mui.Space(1.5)).
-			Radius(mui.RadiusControl).Background(t.SurfaceAlt).Cursor(ui.CursorPointer).
-			Label("WeRead account").Tooltip("Sign in with web cookie").FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-		user.Children(func() {
-			ui.Row(c).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
-				avatar := "微"
-				if !zh {
-					avatar = "W"
-				}
-				ui.Box(c).Size(22, 22).Radius(11).Background(t.Accent.Alpha(0.16)).Center().Children(func() {
-					ui.Text(c, avatar).FontSize(11).FontWeight(700).TextColor(t.Accent)
-				})
-				ui.Column(c).Gap(1).MinWidth(0).Children(func() {
-					name := "WeRead"
-					if zh {
-						name = "微信读书"
-					}
-					ui.Text(c, name).FontSize(11).FontWeight(600).TextColor(t.Text).SingleLine()
-					ui.Text(c, status).FontSize(10).TextColor(t.Muted).SingleLine()
-				})
+func (w *Window) wereadSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) {
+	if w.app == nil {
+		return
+	}
+	zh := localeIsChinese(c.Locale())
+	title := zhText(zh, "微信读书", "WeRead")
+	nav := &sidebarNav{w: w, focus: w.sidebarFocus, actions: map[string]func(){}}
+	w.sidebarFocus = ""
+	sidebar.OnShortcut(0, ui.KeyDown, nav.move(1))
+	sidebar.OnShortcut(0, ui.KeyUp, nav.move(-1))
+	sidebar.Children(func() {
+		head := ui.Column(c.Key("weread-sidebar-head")).FillWidth().Shrink(0).
+			Padding(13, 14, 8)
+		head.Children(func() {
+			titleRow := ui.Row(c.Key("weread-sidebar-title-row")).FillWidth().
+				Padding(0, 2).AlignItems(ui.Center)
+			titleRow.Children(func() {
+				titleText := mui.SectionHeader.Apply(ui.Text(c, title)).TextColor(t.Text).SingleLine()
+				titleText.Role(ui.RoleHeading).Level(2).Label(title)
 			})
 		})
-		if user.Clicked() {
-			w.openWereadLogin()
-		}
-
-		tab := wereadTabKey(w.app.WereadTab)
-		tabs := []struct{ key, symbol, en, zh string }{
-			{"today", "sun.max", "Today", "今日"},
-			{"review", "clock.arrow.circlepath", "Review", "回顾"},
-			{"shelf", "books.vertical", "Shelf", "书架"},
-			{"stats", "chart.bar", "Stats", "统计"},
-		}
-		for _, tb := range tabs {
-			tb := tb
-			label := tb.en
-			if zh {
-				label = tb.zh
-			}
-			selected := tab == tb.key
-			btn := ui.ButtonBase(c.Key("weread-tab:"+tb.key)).FillWidth().Height(34).
-				Padding(mui.Space(2), mui.Space(2)).Radius(7).
-				Background(func() ui.Color {
-					if selected {
-						return t.Accent.Alpha(0.12)
-					}
-					return ui.Color{}
-				}()).Cursor(ui.CursorPointer).Label(label).Role(ui.RoleTab).
-				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-			if selected {
-				btn.Selected(true)
-			}
-			btn.Children(func() {
-				color := t.Muted
-				if selected {
-					color = t.Accent
-				}
-				ui.Row(c).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
-					sfsymbols.Symbol(c, tb.symbol).Size(13).Color(color).Element.Role(ui.RoleNone)
-					ui.Text(c, label).FontSize(13).FontWeight(500).TextColor(color).SingleLine()
-				})
+		ui.Scroll(c.Key("weread-sidebar-scroll")).Grow(1).MinHeight(0).Clip().
+			TrackScroll(w.workspaceSidebarScroll(WorkspaceWeChatNotes)).
+			Padding(mui.Space(0.5), mui.Space(2), mui.Space(2)+mui.ScrollBottomInset).Children(func() {
+			contentWidth := max(w.sidebarWidth-2*mui.Space(2), 160)
+			pulseWrap := ui.Column(c.Key("weread-sidebar-pulse-wrap")).FillWidth().Padding(2, 2, 0, 2)
+			pulseWrap.Children(func() {
+				w.wereadSidebarPulseHeatmap(c, t, zh, contentWidth-4)
 			})
-			if btn.Clicked() {
-				w.app.WereadTab = tb.key
-				if tb.key != "shelf" {
-					w.app.WereadDetailOpen = false
-				} else if w.app.WereadDetailOpen {
-					w.app.WereadDetailOpen = false
-				}
-				w.invalidateMainWindow()
+			ui.Box(c).Height(mui.Space(2)).FillWidth()
+
+			tab := wereadTabKey(w.app.WereadTab)
+			tabs := []struct{ key, symbol, en, zh string }{
+				{"today", "sun.max", "Today", "今日"},
+				{"review", "clock.arrow.circlepath", "Review", "回顾"},
+				{"shelf", "books.vertical", "Shelf", "书架"},
+				{"stats", "chart.bar", "Stats", "统计"},
 			}
-		}
-
-		pairLabel := "Pair phone"
-		if zh {
-			pairLabel = "配对到手机"
-		}
-		pairActive := w.wereadLoginOpen && w.wereadLoginTab == wereadLoginTabPair
-		pairBtn := ui.ButtonBase(c.Key("weread-pair-open")).FillWidth().Height(30).
-			Padding(mui.Space(2), mui.Space(2)).Radius(7).
-			Background(func() ui.Color {
-				if pairActive {
-					return t.AccentSoft
-				}
-				return t.SurfaceAlt
-			}()).Cursor(ui.CursorPointer).Label(pairLabel).
-			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-		pairBtn.Children(func() {
-			color := t.Muted
-			if pairActive {
-				color = t.Accent
-			}
-			ui.Row(c).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
-				sfsymbols.Symbol(c, "qrcode").Size(12).Color(color).Element.Role(ui.RoleNone)
-				ui.Text(c, pairLabel).FontSize(12).FontWeight(600).TextColor(color).SingleLine()
-			})
-		})
-		if pairBtn.Clicked() {
-			w.openWereadPair()
-		}
-
-		ui.Box(c).Height(1).FillWidth().Background(t.BorderSoft)
-
-		w.wereadSidebarPulseHeatmap(c, t, zh)
-
-		syncLabel := "Sync"
-		if zh {
-			syncLabel = "同步"
-		}
-		if w.app.WereadSyncing {
-			syncLabel = "Syncing…"
-			if zh {
-				syncLabel = "同步中…"
-			}
-		}
-		sync := ui.ButtonBase(c.Key("weread-sync")).FillWidth().Height(32).
-			Padding(mui.Space(2), mui.Space(2)).Radius(7).Background(t.SurfaceAlt).
-			Cursor(ui.CursorPointer).Label(syncLabel).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-		sync.Children(func() {
-			ui.Row(c).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
-				sfsymbols.Symbol(c, "arrow.clockwise").Size(12).Color(t.Text).Element.Role(ui.RoleNone)
-				ui.Text(c, syncLabel).FontSize(12).FontWeight(500).TextColor(t.Text).SingleLine()
-			})
-		})
-		if sync.Clicked() {
-			w.startWereadSavedSync()
-		}
-		if w.app.WereadLoggedIn {
-			signOut := ui.ButtonBase(c.Key("weread-sign-out")).FillWidth().Height(28).Padding(0, mui.Space(2)).
-				Radius(7).Cursor(ui.CursorPointer).Label("Sign out").FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-			signOut.Children(func() {
-				label := "Sign out"
+			for _, tb := range tabs {
+				tb := tb
+				label := tb.en
 				if zh {
-					label = "退出登录"
+					label = tb.zh
 				}
-				ui.Text(c, label).FontSize(11).TextColor(t.Muted).SingleLine()
-			})
-			if signOut.Clicked() {
-				_ = w.app.signOutWeread()
-				w.invalidateMainWindow()
+				selected := tab == tb.key
+				rowEl := nav.row(c, t, mui.SidebarRow{
+					Key:      "weread-tab:" + tb.key,
+					Label:    label,
+					Symbol:   tb.symbol,
+					Selected: selected,
+					OnClick: func() {
+						w.app.WereadTab = tb.key
+						w.app.WereadDetailOpen = false
+						w.invalidateMainWindow()
+					},
+				})
+				rowEl.Role(ui.RoleTab).AccessSelected(selected)
 			}
-		}
+		})
+	})
+}
+
+func (w *Window) wereadSidebarFooter(c *ui.Context, t mui.Tokens, zh bool) {
+	if w.app == nil {
+		return
+	}
+	dotColor := t.Success
+	statusLabel := zhText(zh, "本地库就绪", "Local library ready")
+	if w.app.WereadSyncing {
+		dotColor = t.Accent
+		statusLabel = zhText(zh, "正在同步…", "Syncing…")
+	} else if w.app.WereadSyncError != "" {
+		dotColor = t.Danger
+		statusLabel = zhText(zh, "上次同步异常", "Sync error")
+	}
+
+	booksCount := len(w.app.WereadBooks)
+	notesCount := len(w.app.WereadAllNotes)
+	booksBadge := zhText(zh, fmt.Sprintf("%d 本", booksCount), fmt.Sprintf("%d book%s", booksCount, plural(booksCount)))
+	notesSub := zhText(zh, fmt.Sprintf("%d 条笔记", notesCount), fmt.Sprintf("%d note%s", notesCount, plural(notesCount)))
+	connLabel := zhText(zh, "未连接", "Not connected")
+	if w.app.WereadLoggedIn {
+		connLabel = zhText(zh, "已连接", "Connected")
+	}
+	footerLabel := zhText(zh, "侧栏状态", "Sidebar status")
+
+	footer := ui.Column(c.Key("sidebar-status-footer")).FillWidth().Shrink(0).
+		Padding(mui.Space(2.5), mui.Space(2.5), mui.Space(2.5)).
+		Role(ui.RoleGroup).Label(footerLabel)
+	footer.Draw(func(p *ui.Painter, box ui.Rect) {
+		p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
+	})
+	footer.Children(func() {
+		card := ui.Column(c.Key("sidebar-status-card")).FillWidth().
+			Padding(mui.Space(2.5), 11).Gap(mui.Space(2)).
+			Radius(10).Background(t.Surface).
+			Border(mui.Hairline, t.BorderSoft)
+		card.Children(func() {
+			// Top row: status dot + ready text + books count pill
+			ui.Row(c.Key("weread-status-top")).FillWidth().Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Grow(1).MinWidth(0).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Width(6.5).Height(6.5).Radius(3.25).Background(dotColor).Shrink(0)
+					ui.Text(c, statusLabel).FontSize(11.5).FontWeight(600).TextColor(t.Text).SingleLine()
+				})
+				pill := ui.Row(c.Key("sidebar-status-count")).
+					Padding(1.5, 6).Radius(999).Background(t.SurfaceAlt).
+					Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center).Shrink(0)
+				pill.Children(func() {
+					ui.Text(c, booksBadge).FontSize(10.5).FontWeight(500).TextColor(t.Muted).SingleLine()
+				})
+			})
+
+			// Meta row: notes count + connection status
+			meta := ui.Row(c.Key("weread-status-meta")).FillWidth().Gap(mui.Space(1.5)).
+				Padding(7, 0, 0, 0).AlignItems(ui.Center)
+			meta.Draw(func(p *ui.Painter, box ui.Rect) {
+				p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
+			})
+			meta.Children(func() {
+				ui.Text(c, notesSub).FontSize(10.5).TextColor(t.Muted).SingleLine().Grow(1)
+				ui.Text(c, connLabel).FontSize(10).TextColor(t.Muted).SingleLine().Shrink(0)
+			})
+
+			// Pair / sign-in button + compact sync/sign-out controls
+			pairWrap := ui.Column(c.Key("weread-status-pair")).FillWidth().Gap(mui.Space(1.5)).
+				Padding(8, 0, 0, 0)
+			pairWrap.Draw(func(p *ui.Painter, box ui.Rect) {
+				p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
+			})
+			pairWrap.Children(func() {
+				pairLabel := zhText(zh, "登录 / 局域网配对", "Sign in / LAN Pair")
+				pairActive := w.wereadLoginOpen
+				pairBg := t.SurfaceAlt
+				if pairActive {
+					pairBg = t.AccentSoft
+				}
+				pairBtn := ui.ButtonBase(c.Key("weread-pair-open")).FillWidth().Height(28).
+					Padding(0, 9).Radius(7).
+					Background(pairBg).Border(mui.Hairline, t.BorderSoft).
+					Cursor(ui.CursorPointer).Label(pairLabel).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				pairBtn.Draw(func(p *ui.Painter, box ui.Rect) {
+					if pairBtn.Hovered() && !pairActive {
+						p.Fill(box, t.SurfaceHover, 7)
+					}
+				})
+				pairBtn.Children(func() {
+					color := t.Text
+					iconColor := t.Muted
+					if pairActive {
+						color = t.Accent
+						iconColor = t.Accent
+					}
+					ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+						sfsymbols.Symbol(c, "qrcode").Size(13).Color(iconColor).Element.Role(ui.RoleNone)
+						ui.Text(c, pairLabel).FontSize(11.5).FontWeight(500).TextColor(color).SingleLine().Grow(1)
+						sfsymbols.Symbol(c, "chevron.right").Size(11).Color(iconColor).Element.Role(ui.RoleNone)
+					})
+				})
+				if pairBtn.Clicked() {
+					w.openWereadLogin()
+				}
+
+				ui.Row(c.Key("weread-status-actions")).FillWidth().Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+					syncLabel := zhText(zh, "同步", "Sync")
+					if w.app.WereadSyncing {
+						syncLabel = zhText(zh, "同步中…", "Syncing…")
+					}
+					sync := ui.ButtonBase(c.Key("weread-sync")).Grow(1).MinWidth(0).Height(26).
+						Padding(0, mui.Space(2)).Radius(6).
+						Cursor(ui.CursorPointer).Label(syncLabel).
+						FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+					sync.Draw(func(p *ui.Painter, box ui.Rect) {
+						if sync.Hovered() {
+							p.Fill(box, t.SurfaceAlt, 6)
+						}
+					})
+					sync.Children(func() {
+						ui.Row(c).Gap(4).AlignItems(ui.Center).Center().Children(func() {
+							sfsymbols.Symbol(c, "arrow.clockwise").Size(11).Color(t.Muted).Element.Role(ui.RoleNone)
+							ui.Text(c, syncLabel).FontSize(11).FontWeight(500).TextColor(t.Muted).SingleLine()
+						})
+					})
+					if sync.Clicked() {
+						w.startWereadSavedSync()
+					}
+					if w.app.WereadLoggedIn {
+						signOutLabel := zhText(zh, "退出登录", "Sign out")
+						signOut := ui.ButtonBase(c.Key("weread-sign-out")).Height(26).
+							Padding(0, mui.Space(2)).Radius(6).
+							Cursor(ui.CursorPointer).Label(signOutLabel).
+							FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+						signOut.Draw(func(p *ui.Painter, box ui.Rect) {
+							if signOut.Hovered() {
+								p.Fill(box, t.SurfaceAlt, 6)
+							}
+						})
+						signOut.Children(func() {
+							ui.Text(c, signOutLabel).FontSize(11).TextColor(t.Muted).SingleLine()
+						})
+						if signOut.Clicked() {
+							_ = w.app.signOutWeread()
+							w.invalidateMainWindow()
+						}
+					}
+				})
+			})
+		})
 	})
 }
 
@@ -541,15 +586,18 @@ func wereadTopHighlight(w *Window, offset int) (core.WereadNote, bool) {
 
 // --- Today ---
 
-// wereadHeatmapColors returns the 5-step intensity ramp (0 = no reading, 4 = >1h)
-// derived from the workspace brand color so both light and dark themes stay legible.
+// wereadHeatmapColors returns the 5-step intensity ramp for the annual and
+// sidebar Pulse heatmaps from folio-macos-clean.html's .hm-cell and
+// .wr-pulse-cell rules: empty days blend 6% of the body ink into SurfaceAlt,
+// active steps blend 24/46/70% of the accent (the prototype's primary) into
+// SurfaceAlt, and the busiest step is 94% accent with 6% ink.
 func wereadHeatmapColors(t mui.Tokens) [5]ui.Color {
 	return [5]ui.Color{
-		t.SurfaceAlt,
-		t.SurfaceAlt.Mix(t.WorkspaceWeChat, 0.28),
-		t.SurfaceAlt.Mix(t.WorkspaceWeChat, 0.50),
-		t.SurfaceAlt.Mix(t.WorkspaceWeChat, 0.74),
-		t.WorkspaceWeChat,
+		t.SurfaceAlt.Mix(t.Text, 0.06),
+		t.SurfaceAlt.Mix(t.Accent, 0.24),
+		t.SurfaceAlt.Mix(t.Accent, 0.46),
+		t.SurfaceAlt.Mix(t.Accent, 0.70),
+		t.Accent.Mix(t.Text, 0.06),
 	}
 }
 
@@ -828,9 +876,11 @@ func (w *Window) wereadTodayBook(today int, todayByBook map[string]int64) (core.
 	return core.WereadBook{}, false
 }
 
-// wereadSidebarPulseHeatmap renders a compact 13-week x 7-day Pulse card
-// inside the WeRead left navigation rail.
-func (w *Window) wereadSidebarPulseHeatmap(c *ui.Context, t mui.Tokens, zh bool) {
+// wereadSidebarPulseHeatmap renders the prototype's Pulse 3-month (13w x 7d)
+// reading heatmap card inside the WeRead main sidebar. cardWidth is the card's
+// outer width inside the sidebar's scroll padding; clicking it jumps to the
+// Stats tab with the annual view.
+func (w *Window) wereadSidebarPulseHeatmap(c *ui.Context, t mui.Tokens, zh bool, cardWidth float32) {
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	const weeks = 13
@@ -845,6 +895,7 @@ func (w *Window) wereadSidebarPulseHeatmap(c *ui.Context, t mui.Tokens, zh bool)
 	}
 	levels := make([]int, weeks*daysPerWeek)
 	activeDays := 0
+	var totalSec int64
 	for wk := 0; wk < weeks; wk++ {
 		for dw := 0; dw < daysPerWeek; dw++ {
 			dt := start.AddDate(0, 0, wk*7+dw)
@@ -855,54 +906,115 @@ func (w *Window) wereadSidebarPulseHeatmap(c *ui.Context, t mui.Tokens, zh bool)
 			sec := byDay[wereadDayFromTime(dt)]
 			if sec > 0 {
 				activeDays++
+				totalSec += sec
 			}
 			levels[wk*daysPerWeek+dw] = wereadHeatmapLevel(sec)
 		}
 	}
-	title := "13w Pulse"
-	countLabel := fmt.Sprintf("%dd", activeDays)
-	if zh {
-		title = "近 13 周"
-		countLabel = fmt.Sprintf("%d 天", activeDays)
-	}
+	totalHrs := fmt.Sprintf("%.1f", float64(totalSec)/3600.0)
+	liveLabel := zhText(zh, "阅读脉冲", "Pulse")
+	rangeLabel := zhText(zh, "近 3 个月", "LAST 3 MO")
+	activeLabel := zhText(zh, fmt.Sprintf("%d 天有阅读", activeDays), fmt.Sprintf("%d active days", activeDays))
+	monthsLabel := wereadPulseMonthRange(today, zh)
+	lessLabel := zhText(zh, "少", "L")
+	moreLabel := zhText(zh, "多", "H")
+	tipLabel := zhText(zh, "查看全年阅读统计", "View annual reading stats")
+
 	ramp := wereadHeatmapColors(t)
-	const gap float32 = 2
-	const cell float32 = 5
+	const padX float32 = 10
+	const gap float32 = 2.5
+	availW := max(cardWidth-padX*2-2*mui.Hairline, float32(weeks)*6+float32(weeks-1)*gap)
+	cell := max((availW-float32(weeks-1)*gap)/float32(weeks), 6)
 	gridW := float32(weeks)*cell + float32(weeks-1)*gap
 	gridH := float32(daysPerWeek)*cell + float32(daysPerWeek-1)*gap
 
-	card := ui.Column(c.Key("weread-sidebar-pulse")).FillWidth().
-		Padding(mui.Space(1.5), mui.Space(1.5)).Gap(mui.Space(1)).
-		Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
-		Role(ui.RoleGroup).Label(title)
+	card := ui.ButtonBase(c.Key("weread-sidebar-pulse")).FillWidth().
+		Padding(10, padX, 9).Radius(10).
+		Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
+		Cursor(ui.CursorPointer).Label(liveLabel).Tooltip(tipLabel).
+		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+	card.Draw(func(p *ui.Painter, box ui.Rect) {
+		if card.Hovered() {
+			p.Stroke(box, t.Border.Mix(t.Accent, 0.42), 10, mui.Hairline)
+		}
+	})
 	card.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-			ui.Text(c, title).FontSize(10).FontWeight(600).TextColor(t.Muted).SingleLine().Grow(1)
-			ui.Text(c, countLabel).FontSize(10).TextColor(t.Faint).SingleLine()
-		})
-		elapsed := w.workspaceAnimElapsed(WorkspaceWeChatNotes, "hm:annual:"+w.app.WereadTab+":"+w.app.WereadStatsRange, time.Now())
-		grid := ui.Box(c.Key("weread-sidebar-pulse-grid")).Width(gridW).Height(gridH)
-		grid.Draw(func(p *ui.Painter, box ui.Rect) {
-			for wk := 0; wk < weeks; wk++ {
-				scale := wereadHmPopScale(elapsed, wk)
-				s := cell * scale
-				pad := (cell - s) * 0.5
-				for dw := 0; dw < daysPerWeek; dw++ {
-					lv := levels[wk*daysPerWeek+dw]
-					if lv < 0 {
-						continue
-					}
-					r := ui.Rect{
-						X: box.X + float32(wk)*(cell+gap) + pad,
-						Y: box.Y + float32(dw)*(cell+gap) + pad,
-						W: s,
-						H: s,
-					}
-					p.Fill(r, ramp[lv], 1.5*scale)
-				}
+		ui.Column(c).FillWidth().Gap(7).Children(func() {
+			// Head row: accent dot + Pulse | LAST 3 MO
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Row(c).Gap(5).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+					ui.Box(c).Width(5.5).Height(5.5).Radius(2.75).Background(t.Accent).Shrink(0)
+					ui.Text(c, liveLabel).FontSize(10.5).FontWeight(600).TextColor(t.Accent).SingleLine()
+				})
+				ui.Text(c, rangeLabel).FontSize(9.5).TextColor(t.Muted).SingleLine().Shrink(0)
+			})
+			// KPI row: XX.Xh | N active days
+			ui.Row(c).FillWidth().AlignItems(ui.Baseline).Gap(6).Children(func() {
+				ui.Row(c).AlignItems(ui.Baseline).Gap(2).Grow(1).MinWidth(0).Children(func() {
+					ui.Text(c, totalHrs).FontSize(20).FontWeight(600).TextColor(t.Text).SingleLine()
+					ui.Text(c, "h").FontSize(11).FontWeight(500).TextColor(t.Muted).SingleLine()
+				})
+				ui.Text(c, activeLabel).FontSize(10.5).TextColor(t.Muted).SingleLine().Shrink(0)
+			})
+			// 13w x 7d grid. It shares the annual heatmap's workspace animation
+			// key because both cards draw in the same frame; a separate key made
+			// each call reset the other's start time every frame, pinning both
+			// grids at their first-frame scale.
+			elapsed := w.workspaceAnimElapsed(WorkspaceWeChatNotes, "hm:annual:"+w.app.WereadTab+":"+w.app.WereadStatsRange, time.Now())
+			if elapsed < wereadHmPopTotal(weeks) {
+				c.AnimationFrame()
 			}
+			grid := ui.Box(c.Key("weread-sidebar-pulse-grid")).Width(gridW).Height(gridH)
+			grid.Draw(func(p *ui.Painter, box ui.Rect) {
+				for wk := 0; wk < weeks; wk++ {
+					scale := wereadHmPopScale(elapsed, wk)
+					s := cell * scale
+					pad := (cell - s) * 0.5
+					for dw := 0; dw < daysPerWeek; dw++ {
+						lv := levels[wk*daysPerWeek+dw]
+						if lv < 0 {
+							continue
+						}
+						r := ui.Rect{
+							X: box.X + float32(wk)*(cell+gap) + pad,
+							Y: box.Y + float32(dw)*(cell+gap) + pad,
+							W: s,
+							H: s,
+						}
+						p.Fill(r, ramp[lv], 2*scale)
+					}
+				}
+			})
+			// Footer row: month labels | L/R ramp legend
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				ui.Text(c, monthsLabel).FontSize(9.5).TextColor(t.Muted).SingleLine().Grow(1)
+				ui.Row(c).Gap(2.5).AlignItems(ui.Center).Shrink(0).Children(func() {
+					ui.Text(c, lessLabel).FontSize(9.5).TextColor(t.Muted).SingleLine()
+					for lv := 0; lv < len(ramp); lv++ {
+						ui.Box(c).Width(6.5).Height(6.5).Radius(1.5).Background(ramp[lv])
+					}
+					ui.Text(c, moreLabel).FontSize(9.5).TextColor(t.Muted).SingleLine()
+				})
+			})
 		})
 	})
+	if card.Clicked() {
+		w.app.WereadTab = "stats"
+		w.app.WereadStatsRange = "year"
+		w.app.WereadDetailOpen = false
+		w.invalidateMainWindow()
+	}
+}
+
+func wereadPulseMonthRange(today time.Time, zh bool) string {
+	enMonths := [12]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+	m0 := today.AddDate(0, -2, 0).Month()
+	m1 := today.AddDate(0, -1, 0).Month()
+	m2 := today.Month()
+	if zh {
+		return fmt.Sprintf("%d月 · %d月 · %d月", m0, m1, m2)
+	}
+	return fmt.Sprintf("%s · %s · %s", enMonths[m0-1], enMonths[m1-1], enMonths[m2-1])
 }
 
 func (w *Window) wereadRecallCard(c *ui.Context, t mui.Tokens, zh bool, inner float32, review bool) {

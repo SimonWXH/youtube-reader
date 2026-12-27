@@ -112,15 +112,32 @@ func claimWereadPair(t *testing.T, sess *core.WereadPairSession) *http.Response 
 	return resp
 }
 
+// openWereadPairTab opens the footer's sign-in entry and switches the sheet to
+// its pairing tab, the path a reader takes to hand a code to the phone.
+func openWereadPairTab(t *testing.T, tt *ui.Tester, zh bool) {
+	t.Helper()
+	entry := "Sign in / LAN Pair"
+	tab := "Pair phone"
+	if zh {
+		entry = "登录 / 局域网配对"
+		tab = "传给手机"
+	}
+	if err := tt.Click(entry); err != nil {
+		t.Fatalf("click %s: %v", entry, err)
+	}
+	tt.Frame()
+	if err := tt.Click(tab); err != nil {
+		t.Fatalf("click %s tab: %v", tab, err)
+	}
+	tt.Frame()
+}
+
 func TestWereadPairNavOpensSignedOutGuidanceThenWaitingPanel(t *testing.T) {
 	a, w, tt, _ := setupWereadPairUI(t, false)
 
-	if err := tt.Click("Pair phone"); err != nil {
-		t.Fatalf("click Pair phone: %v", err)
-	}
-	tt.Frame()
+	openWereadPairTab(t, tt, false)
 	if !w.wereadLoginOpen || w.resolvedWereadLoginTab() != wereadLoginTabPair {
-		t.Fatalf("pair entry should open modal on pair tab: open=%v tab=%q", w.wereadLoginOpen, w.resolvedWereadLoginTab())
+		t.Fatalf("pair tab should stay open: open=%v tab=%q", w.wereadLoginOpen, w.resolvedWereadLoginTab())
 	}
 	for _, want := range []string{"Pair phone", "Sign in on this Mac first", "QR sign-in"} {
 		if !tt.HasText(want) {
@@ -223,10 +240,7 @@ func TestWereadPairNavOpensSignedOutGuidanceThenWaitingPanel(t *testing.T) {
 
 func TestWereadPairCloseCancelsStopsListener(t *testing.T) {
 	_, w, tt, _ := setupWereadPairUI(t, true)
-	if err := tt.Click("Pair phone"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openWereadPairTab(t, tt, false)
 	sess := w.wereadPair
 	if sess == nil {
 		t.Fatal("expected a pairing session")
@@ -255,10 +269,7 @@ func TestWereadPairCloseCancelsStopsListener(t *testing.T) {
 
 func TestWereadPairModalSuccessStateAndDone(t *testing.T) {
 	_, w, tt, _ := setupWereadPairUI(t, true)
-	if err := tt.Click("Pair phone"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openWereadPairTab(t, tt, false)
 	sess := w.wereadPair
 	addr := sess.Address()
 	resp := claimWereadPair(t, sess)
@@ -291,10 +302,7 @@ func TestWereadPairModalSuccessStateAndDone(t *testing.T) {
 	}
 
 	tt.SetLocale("zh-CN")
-	if err := tt.Click("配对到手机"); err != nil {
-		t.Fatalf("click Chinese pair entry: %v", err)
-	}
-	tt.Frame()
+	openWereadPairTab(t, tt, true)
 	second := w.wereadPair
 	if second == nil {
 		t.Fatal("Chinese pair entry did not start a session")
@@ -311,10 +319,7 @@ func TestWereadPairModalSuccessStateAndDone(t *testing.T) {
 
 func TestWereadPairModalExpiredStateClosesAndAllowsRegenerate(t *testing.T) {
 	_, w, tt, advance := setupWereadPairUI(t, true)
-	if err := tt.Click("Pair phone"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openWereadPairTab(t, tt, false)
 	sess := w.wereadPair
 	addr := sess.Address()
 	advance(121 * time.Second)
@@ -364,10 +369,7 @@ func TestWereadPairStartErrorStateAndRetry(t *testing.T) {
 	}
 	t.Cleanup(func() { wereadPairStart = oldStart })
 
-	if err := tt.Click("Pair phone"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openWereadPairTab(t, tt, false)
 	for _, want := range []string{"Pairing connection failed", "cannot open a local pairing port", "Regenerate", "Cancel"} {
 		if !tt.HasText(want) {
 			t.Fatalf("error state missing %q; texts=%v", want, tt.Texts())
@@ -392,10 +394,7 @@ func TestWereadPairStartErrorStateAndRetry(t *testing.T) {
 
 func TestWereadPairLeavingWorkspaceClosesSession(t *testing.T) {
 	_, w, tt, _ := setupWereadPairUI(t, true)
-	if err := tt.Click("Pair phone"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openWereadPairTab(t, tt, false)
 	sess := w.wereadPair
 	if sess == nil {
 		t.Fatal("expected session")
@@ -434,10 +433,7 @@ func saveWereadPairEvidence(t *testing.T, tt *ui.Tester, name string) {
 // key copy of each state so the captures cannot silently go stale.
 func TestWereadPairEvidenceShots(t *testing.T) {
 	_, w, tt, advance := setupWereadPairUI(t, false)
-	if err := tt.Click("Pair phone"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Frame()
+	openWereadPairTab(t, tt, false)
 	if !tt.HasText("Sign in on this Mac first") {
 		t.Fatalf("signed-out state copy missing; texts=%v", tt.Texts())
 	}
