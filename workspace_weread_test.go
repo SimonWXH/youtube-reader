@@ -366,6 +366,37 @@ func TestWereadAnnualHeatmapStates(t *testing.T) {
 	}
 }
 
+// Intent (YOR-223): annual heatmap fills standard desktop widths and caps
+// cell size cleanly on wide monitors so it never leaves a large blank strip.
+func TestWereadAnnualHeatmapLayout(t *testing.T) {
+	cell, gap, gridW, _ := wereadAnnualHeatmapLayout(1000)
+	if gap != 3 {
+		t.Fatalf("gap = %v, want 3 (matching macOS prototype)", gap)
+	}
+	if gridW < 999 || gridW > 1001 {
+		t.Fatalf("1000px container: gridW = %v, want ~1000", gridW)
+	}
+	if cell <= 13 || cell > 18 {
+		t.Fatalf("1000px container: cell = %v, want in (13, 18]", cell)
+	}
+
+	wideCell, _, wideW, wideH := wereadAnnualHeatmapLayout(1600)
+	if wideCell != 18 {
+		t.Fatalf("1600px container: cell = %v, want capped 18", wideCell)
+	}
+	if wantW := float32(53*18 + 52*3); wideW != wantW {
+		t.Fatalf("1600px container: gridW = %v, want %v", wideW, wantW)
+	}
+	if wantH := float32(7*18 + 6*3); wideH != wantH {
+		t.Fatalf("1600px container: gridH = %v, want %v", wideH, wantH)
+	}
+
+	narrowCell, _, _, _ := wereadAnnualHeatmapLayout(220)
+	if narrowCell != 5 {
+		t.Fatalf("220px container: cell = %v, want min 5", narrowCell)
+	}
+}
+
 // Intent (folio-macos-clean.html WeRead sidebar): the signed-in footer keeps
 // the old nav's Sign out action, which clears the local cookie and returns the
 // footer to its signed-out state without dropping the synced library.

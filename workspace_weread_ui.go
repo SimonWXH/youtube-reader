@@ -642,6 +642,29 @@ func wereadHmPopScale(elapsed time.Duration, week int) float32 {
 	return mui.Lerp(0.76, 1.0, mui.EaseProgress(mui.EaseEffectsFast, p))
 }
 
+// wereadAnnualHeatmapLayout computes cell size and grid dimensions so the
+// 53x7 annual heatmap fills standard desktop widths (matching the prototype's
+// 53-column grid with 3px gap) and caps cell size cleanly on wide monitors.
+func wereadAnnualHeatmapLayout(availW float32) (cell, gap, gridW, gridH float32) {
+	const (
+		weeks       = 53
+		daysPerWeek = 7
+		maxCell     = 18
+		minCell     = 5
+	)
+	gap = 3
+	cell = (availW - float32(weeks-1)*gap) / float32(weeks)
+	if cell > maxCell {
+		cell = maxCell
+	}
+	if cell < minCell {
+		cell = minCell
+	}
+	gridW = float32(weeks)*cell + float32(weeks-1)*gap
+	gridH = float32(daysPerWeek)*cell + float32(daysPerWeek-1)*gap
+	return cell, gap, gridW, gridH
+}
+
 // wereadAnnualHeatmap renders a Pulse-style 53-week x 7-day reading status
 // heatmap near the top of the WeRead workspace using local WereadReadDays data.
 func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner float32) {
@@ -694,16 +717,7 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 	ramp := wereadHeatmapColors(t)
 	cardPad := mui.Space(3)
 	availW := max(inner-cardPad*2, 220)
-	const gap float32 = 2
-	cell := (availW - float32(weeks-1)*gap) / float32(weeks)
-	if cell > 13 {
-		cell = 13
-	}
-	if cell < 5 {
-		cell = 5
-	}
-	gridW := float32(weeks)*cell + float32(weeks-1)*gap
-	gridH := float32(daysPerWeek)*cell + float32(daysPerWeek-1)*gap
+	cell, gap, gridW, gridH := wereadAnnualHeatmapLayout(availW)
 
 	wrap := ui.Column(c.Key("weread-annual-heatmap-wrap")).FillWidth().Padding(0, 0, wereadCardGap, 0)
 	wrap.Children(func() {
@@ -729,26 +743,29 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 			if elapsed < wereadHmPopTotal(weeks) {
 				c.AnimationFrame()
 			}
-			grid := ui.Box(c.Key("weread-heatmap-grid")).Width(gridW).Height(gridH)
-			grid.Draw(func(p *ui.Painter, box ui.Rect) {
-				for wk := 0; wk < weeks; wk++ {
-					scale := wereadHmPopScale(elapsed, wk)
-					s := cell * scale
-					pad := (cell - s) * 0.5
-					for dw := 0; dw < daysPerWeek; dw++ {
-						lv := levels[wk*daysPerWeek+dw]
-						if lv < 0 {
-							continue
+			// Center horizontally when wide monitors exceed the capped cell size.
+			ui.Row(c.Key("weread-heatmap-grid-row")).FillWidth().Justify(ui.Center).Children(func() {
+				grid := ui.Box(c.Key("weread-heatmap-grid")).Width(gridW).Height(gridH)
+				grid.Draw(func(p *ui.Painter, box ui.Rect) {
+					for wk := 0; wk < weeks; wk++ {
+						scale := wereadHmPopScale(elapsed, wk)
+						s := cell * scale
+						pad := (cell - s) * 0.5
+						for dw := 0; dw < daysPerWeek; dw++ {
+							lv := levels[wk*daysPerWeek+dw]
+							if lv < 0 {
+								continue
+							}
+							r := ui.Rect{
+								X: box.X + float32(wk)*(cell+gap) + pad,
+								Y: box.Y + float32(dw)*(cell+gap) + pad,
+								W: s,
+								H: s,
+							}
+							p.Fill(r, ramp[lv], 2*scale)
 						}
-						r := ui.Rect{
-							X: box.X + float32(wk)*(cell+gap) + pad,
-							Y: box.Y + float32(dw)*(cell+gap) + pad,
-							W: s,
-							H: s,
-						}
-						p.Fill(r, ramp[lv], 2*scale)
 					}
-				}
+				})
 			})
 
 			if w.app.WereadSyncing && activeDays == 0 {

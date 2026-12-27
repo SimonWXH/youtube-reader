@@ -376,8 +376,6 @@
     <string name="weread_today_streak">连续阅读 %1$d 天</string>
     <string name="weread_today_opened">今天翻开的书</string>
     <string name="weread_today_no_book">今天还没有翻开新书。</string>
-    <string name="weread_book_progress">已读 %1$d%%</string>
-    <string name="weread_book_author_progress">%1$s · 已读 %2$d%%</string>
     <string name="weread_recall_title">旧句重逢</string>
     <string name="weread_recall_next_quote">换一句</string>
     <string name="weread_recall_next_book">换一本</string>
@@ -504,7 +502,6 @@
     <string name="weread_quick_shelve_remove">清除覆盖</string>
     <string name="weread_metrics_sheet_title">阅读指标</string>
     <string name="weread_metrics_truth_note">仅展示微信读书真实返回的字段。网页版接口不提供字数、WPM 或页数，因此已隐藏。</string>
-    <string name="weread_metrics_real_badge">真实数据</string>
     <string name="weread_last_session_title">最近阅读</string>
     <string name="weread_metric_weekly">累计时长</string>
     <string name="weread_metric_avg">日均时长</string>

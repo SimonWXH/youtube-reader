@@ -219,7 +219,7 @@ fun WereadReviewTab(
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(48.dp)
-                                            .clip(CircleShape)
+                                            .clip(RoundedCornerShape(12.dp))
                                             .clickable(role = Role.Button) { selectedDay = fullDay },
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -239,20 +239,15 @@ fun WereadReviewTab(
                                             )
                                         }
                                         if (selected) {
-                                            Box(
+                                            Surface(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .padding(1.dp)
-                                                    .clip(RoundedCornerShape(12.dp)),
-                                            ) {
-                                                Surface(
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    shape = RoundedCornerShape(12.dp),
-                                                    color = Color.Transparent,
-                                                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
-                                                    content = {},
-                                                )
-                                            }
+                                                    .padding(1.dp),
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = Color.Transparent,
+                                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
+                                                content = {},
+                                            )
                                         }
                                     }
                                 }
