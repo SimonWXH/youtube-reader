@@ -1,5 +1,7 @@
 package com.simon.youtubereader.ui.weread
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -32,7 +35,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -46,9 +51,13 @@ import com.simon.youtubereader.R
 import com.simon.youtubereader.data.WereadBook
 import com.simon.youtubereader.data.WereadNote
 import com.simon.youtubereader.data.WereadNoteKind
-import com.simon.youtubereader.ui.pressFeedback
 import com.simon.youtubereader.ui.COVER_MAX_IMAGE_DIMENSION_PX
+import com.simon.youtubereader.ui.FolioEaseOutEasing
+import com.simon.youtubereader.ui.FolioSpringSoftEasing
+import com.simon.youtubereader.ui.LocalReduceMotion
+import com.simon.youtubereader.ui.pressFeedback
 import com.simon.youtubereader.ui.rememberNetworkBitmap
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -238,10 +247,28 @@ fun WereadCover(
     }
 }
 
-/** A 5dp rounded progress track used by the Today book card. */
+/** A 5dp rounded progress track used by the Today book card, matching `barGrowX` (420ms ease-out). */
 @Composable
 fun WereadProgressBar(progress: Int, modifier: Modifier = Modifier) {
     val fraction = (progress / 100f).coerceIn(0f, 1f)
+    val reduceMotion = LocalReduceMotion.current
+    val growX = remember { Animatable(if (reduceMotion) 1f else 0.08f) }
+    val alphaAnim = remember { Animatable(if (reduceMotion) 1f else 0.6f) }
+    LaunchedEffect(fraction, reduceMotion) {
+        if (reduceMotion) {
+            growX.snapTo(1f)
+            alphaAnim.snapTo(1f)
+        } else {
+            launch {
+                growX.snapTo(0.08f)
+                growX.animateTo(1f, tween(durationMillis = 420, easing = FolioEaseOutEasing))
+            }
+            launch {
+                alphaAnim.snapTo(0.6f)
+                alphaAnim.animateTo(1f, tween(durationMillis = 420, easing = FolioEaseOutEasing))
+            }
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -253,6 +280,11 @@ fun WereadProgressBar(progress: Int, modifier: Modifier = Modifier) {
             modifier = Modifier
                 .fillMaxWidth(fraction)
                 .fillMaxHeight()
+                .graphicsLayer {
+                    scaleX = growX.value
+                    alpha = alphaAnim.value
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary),
         )
@@ -419,9 +451,51 @@ fun WereadRecallCard(
             val book = bookFor(note)
             val quote = wereadNoteText(note)
             val isStarred = starredKeys.contains(note.id)
+            val reduceMotion = LocalReduceMotion.current
+            // Match folio-android-clean.html quoteSwap (280ms ease-out) and coverTurn (320ms spring-soft).
+            val bodyAlpha = remember { Animatable(1f) }
+            val bodyShiftY = remember { Animatable(0f) }
+            val coverScale = remember { Animatable(1f) }
+            val coverRotate = remember { Animatable(0f) }
+            val coverAlpha = remember { Animatable(1f) }
+            LaunchedEffect(currentOffset, flipped, reduceMotion) {
+                if (reduceMotion) {
+                    bodyAlpha.snapTo(1f)
+                    bodyShiftY.snapTo(0f)
+                    coverScale.snapTo(1f)
+                    coverRotate.snapTo(0f)
+                    coverAlpha.snapTo(1f)
+                } else {
+                    launch {
+                        bodyAlpha.snapTo(0.2f)
+                        bodyAlpha.animateTo(1f, tween(durationMillis = 280, easing = FolioEaseOutEasing))
+                    }
+                    launch {
+                        bodyShiftY.snapTo(8f)
+                        bodyShiftY.animateTo(0f, tween(durationMillis = 280, easing = FolioEaseOutEasing))
+                    }
+                    launch {
+                        coverAlpha.snapTo(0.4f)
+                        coverAlpha.animateTo(1f, tween(durationMillis = 320, easing = FolioSpringSoftEasing))
+                    }
+                    launch {
+                        coverScale.snapTo(0.93f)
+                        coverScale.animateTo(1f, tween(durationMillis = 320, easing = FolioSpringSoftEasing))
+                    }
+                    launch {
+                        coverRotate.snapTo(-1.6f)
+                        coverRotate.animateTo(0f, tween(durationMillis = 320, easing = FolioSpringSoftEasing))
+                    }
+                }
+            }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = bodyAlpha.value
+                        translationY = bodyShiftY.value.dp.toPx()
+                    },
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.Top,
             ) {
@@ -431,6 +505,12 @@ fun WereadRecallCard(
                     modifier = Modifier
                         .width(72.dp)
                         .height(100.dp)
+                        .graphicsLayer {
+                            alpha = coverAlpha.value
+                            scaleX = coverScale.value
+                            scaleY = coverScale.value
+                            rotationZ = coverRotate.value
+                        }
                         .clip(RoundedCornerShape(8.dp))
                         .clickable { flipped = !flipped },
                 )

@@ -460,32 +460,38 @@ private fun WereadPureCoverTile(
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
-    Box(
+    Surface(
         modifier = modifier
             .pressFeedback(interactionSource)
-            .aspectRatio(3f / 4f)
-            .clip(RoundedCornerShape(10.dp))
+            .aspectRatio(203f / 271f)
+            .clip(RoundedCornerShape(5.dp))
             .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+        shape = RoundedCornerShape(5.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
     ) {
-        WereadCover(
-            title = wereadBookTitle(book),
-            coverUrl = book.coverUrl,
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (!book.finished && book.readingProgress > 0) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color.Black.copy(alpha = 0.25f)),
-            ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            WereadCover(
+                title = wereadBookTitle(book),
+                coverUrl = book.coverUrl,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (!book.finished && book.readingProgress > 0) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth((book.readingProgress / 100f).coerceIn(0f, 1f))
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
                         .height(3.dp)
-                        .background(MaterialTheme.colorScheme.primary),
-                )
+                        .background(Color.Black.copy(alpha = 0.25f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth((book.readingProgress / 100f).coerceIn(0f, 1f))
+                            .height(3.dp)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
             }
         }
     }
@@ -511,11 +517,21 @@ private fun WereadBookGridCard(
             modifier = Modifier.padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            WereadCover(
-                title = wereadBookTitle(book),
-                coverUrl = book.coverUrl,
-                modifier = Modifier.fillMaxWidth().aspectRatio(3f / 4f),
-            )
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(203f / 271f),
+                shape = RoundedCornerShape(5.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shadowElevation = 2.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+            ) {
+                WereadCover(
+                    title = wereadBookTitle(book),
+                    coverUrl = book.coverUrl,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             Text(
                 text = wereadBookTitle(book),
                 style = MaterialTheme.typography.labelMedium,

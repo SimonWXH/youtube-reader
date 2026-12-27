@@ -1,6 +1,8 @@
 package com.simon.youtubereader.ui.weread
 
 import android.content.Intent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +53,11 @@ import com.simon.youtubereader.data.WereadMetricToggles
 import com.simon.youtubereader.data.WereadSnapshot
 import com.simon.youtubereader.data.WereadStats
 import com.simon.youtubereader.data.WereadTime
+import com.simon.youtubereader.ui.FolioSpringSoftEasing
+import com.simon.youtubereader.ui.FolioSpringSpatialEasing
+import com.simon.youtubereader.ui.LocalReduceMotion
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun WereadStatsTab(
@@ -109,6 +119,25 @@ fun WereadStatsTab(
 
         item(key = "stats-hero") {
             val summary = result.summary
+            val reduceMotion = LocalReduceMotion.current
+            val rollAlpha = remember { Animatable(1f) }
+            val rollOffsetY = remember { Animatable(0f) }
+            LaunchedEffect(range, reduceMotion) {
+                if (reduceMotion) {
+                    rollAlpha.snapTo(1f)
+                    rollOffsetY.snapTo(0f)
+                } else {
+                    // Match folio-android-clean.html numRollUp (240ms spring-spatial).
+                    launch {
+                        rollAlpha.snapTo(0f)
+                        rollAlpha.animateTo(1f, tween(durationMillis = 240, easing = FolioSpringSpatialEasing))
+                    }
+                    launch {
+                        rollOffsetY.snapTo(7f)
+                        rollOffsetY.animateTo(0f, tween(durationMillis = 240, easing = FolioSpringSpatialEasing))
+                    }
+                }
+            }
             WereadHeroCard {
                 Text(
                     text = stringResource(R.string.weread_stats_reading_time, result.rangeLabel),
@@ -120,6 +149,10 @@ fun WereadStatsTab(
                     text = wereadDuration(summary.totalSeconds),
                     style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = rollAlpha.value
+                        translationY = rollOffsetY.value.dp.toPx()
+                    },
                 )
                 Text(
                     text = stringResource(
@@ -229,6 +262,7 @@ fun WereadStatsTab(
 
                 val maxSeconds = result.bars.maxOfOrNull { it.seconds } ?: 0L
                 val maxIndex = result.bars.indexOfFirst { it.seconds == maxSeconds && maxSeconds > 0L }
+                val reduceMotion = LocalReduceMotion.current
                 Row(
                     modifier = Modifier.fillMaxWidth().height(96.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -241,6 +275,21 @@ fun WereadStatsTab(
                             0f
                         }
                         val lit = index == selectedBarIndex || (selectedBarIndex < 0 && index == maxIndex && bar.seconds > 0L)
+                        // Match folio-android-clean.html barGrowY (380ms spring-soft, staggered 18ms per bar).
+                        val growY = remember { Animatable(if (reduceMotion) 1f else 0.06f) }
+                        val barAlpha = remember { Animatable(if (reduceMotion) 1f else 0.4f) }
+                        LaunchedEffect(range, scatterMode, reduceMotion) {
+                            if (reduceMotion) {
+                                growY.snapTo(1f)
+                                barAlpha.snapTo(1f)
+                            } else {
+                                growY.snapTo(0.06f)
+                                barAlpha.snapTo(0.4f)
+                                delay((index * 18L).coerceAtMost(240L))
+                                launch { growY.animateTo(1f, tween(durationMillis = 380, easing = FolioSpringSoftEasing)) }
+                                launch { barAlpha.animateTo(1f, tween(durationMillis = 380, easing = FolioSpringSoftEasing)) }
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -253,6 +302,11 @@ fun WereadStatsTab(
                                 Box(
                                     modifier = Modifier
                                         .padding(bottom = bottomOffset)
+                                        .graphicsLayer {
+                                            scaleX = growY.value
+                                            scaleY = growY.value
+                                            alpha = barAlpha.value
+                                        }
                                         .size(if (lit) 9.dp else 6.dp)
                                         .clip(CircleShape)
                                         .background(
@@ -267,6 +321,11 @@ fun WereadStatsTab(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(barHeight)
+                                        .graphicsLayer {
+                                            scaleY = growY.value
+                                            alpha = barAlpha.value
+                                            transformOrigin = TransformOrigin(0.5f, 1f)
+                                        }
                                         .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp, bottomStart = 1.dp, bottomEnd = 1.dp))
                                         .background(
                                             if (lit) MaterialTheme.colorScheme.primary
