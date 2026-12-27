@@ -22,7 +22,6 @@
 - `android/`：独立的 Gradle 工程（`:app`），构建命令必须在该目录内执行。
 - `assets/`、`resources/darwin`：图标与打包资源；`dist/`：构建产物，不入库。
 - `Scripts/`：签名、状态图标与火狐扩展打包脚本；`.github/workflows/`：`ci.yml`（macOS）、`android.yml`、`release.yml`。
-- `docs/`：设计契约的唯一权威来源，导航见下节。
 
 ## 核心术语
 
@@ -45,14 +44,9 @@
 - 刷新按钮严格按当前工作区分发：视频走 YouTube，RSS 抓全部订阅源，稍后读重载本地列表并重试失败正文，微信读书同步划线笔记。
 - 本地库、设置、YouTube API Key、AI 服务商密钥与所选模型、微信读书 Cookie、配对临时数据、通知偏好与界面偏好都**不进**同步文件。
 
-## UI 设计权威来源（唯一入口）
+## 设计
 
-- 双端共用原则：[`docs/design/ui-principles.md`](docs/design/ui-principles.md)。
-- macOS 界面规格：[`docs/macos/ui-spec.md`](docs/macos/ui-spec.md)。
-- Android 设计契约：[`docs/android/design/design-spec.md`](docs/android/design/design-spec.md)、[`docs/android/design/platform-mapping.md`](docs/android/design/platform-mapping.md)、行为对照 [`docs/android/parity.md`](docs/android/parity.md)。
-- 微信读书后端与配对：[`docs/design/weread-backend.md`](docs/design/weread-backend.md)。
-- 愿景与价值观：[`VISION.md`](VISION.md)。旧的 `docs/design/unbuilt-workspaces.md` 与 `docs/android/design/prototype.html` 已删除，不得再作为参考。
-- 设计问题以最新代码和船长批准的 1218 / 1219 / 1219-02 决定为准；UI 设计与仓库旧文档冲突时，以 1218 PDF 方向为准。
+设计参考设计稿：docs/design/folio-clean-prototypes/。
 
 ## 端到端测试流程
 
@@ -69,7 +63,6 @@
 - 界面双语：英文与简体中文，设置里提供语言开关，默认英文。
 - 交付姿态：`no-mistakes +yolo`；每个 PR 都要通过 CI 报出必需的 `verify` 检查，纯 Markdown 改动跳过构建与测试但仍报 `verify`。交接或汇报 PR 时，要说清真实的检查结果与合并状态。
 - 合并 PR 不等于交付：本地构建、安装、验证都完成才算，步骤见 `youtube-reader-build-and-run` 技能。
-- Android 端的设计决策不得脱离 `youtube-reader-android-design` 技能的契约。
 - 隐私边界：任何 Cookie、API Key、划线或笔记正文不得打印、写入日志、提交进仓库或放进测试夹具；诊断只允许字段名与数量。
 
 ### 提速约定（五条）
