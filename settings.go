@@ -15,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
@@ -50,6 +51,8 @@ func appManifestVersion() string {
 const (
 	settingsWindowWidth   float32 = 740
 	settingsWindowHeight  float32 = 560
+	settingsSidebarWidth  float32 = 186
+	settingsHeadH         float32 = 46
 	settingsTitleBarH     float32 = 52
 	settingsPaneBarH      float32 = 40
 	settingsPaneInset     float32 = 16
@@ -168,6 +171,8 @@ type settingsWindow struct {
 	win *mygo.Window
 	// pane is the pane shown, restored from the last session on open.
 	pane settingsPane
+	// focusNav moves keyboard focus to the active sidebar tab after an arrow switch.
+	focusNav bool
 	// revealAPIKey shows the API key in its field. It is never persisted.
 	revealAPIKey bool
 	// revealAIKeys remembers which AI provider keys are shown in clear. It is
@@ -857,6 +862,25 @@ func (w *Window) invalidateMainWindow() {
 }
 
 // settingsView draws the window's content. It is also what the tests render,
+func settingsPaneSymbol(p settingsPane) string {
+	switch p {
+	case settingsAppearance:
+		return "paintpalette"
+	case settingsAPI:
+		return "key"
+	case settingsReading:
+		return "textformat"
+	case settingsBackups:
+		return "externaldrive"
+	case settingsNotifications:
+		return "bell"
+	case settingsAbout:
+		return "info.circle"
+	default:
+		return "slider.horizontal.3"
+	}
+}
+
 // so it never touches the native window.
 func (w *Window) settingsView(c *ui.Context) {
 	t := c.Theme()
@@ -874,31 +898,110 @@ func (w *Window) settingsView(c *ui.Context) {
 	themed.AccentText = tokens.AccentText
 	themed.Focus = tokens.Focus
 	c.OnWindowShortcut(0, ui.KeyEscape, w.closeSettingsWindow)
+	locale := c.Locale()
+	zh := localeIsChinese(locale)
 	ui.Themed(c, &themed).Fill().Background(tokens.App).Children(func() {
-		ui.Column(c).Fill().Background(tokens.App).Children(func() {
-			w.settingsTitleBar(c, tokens)
-			w.settingsPaneBar(c, tokens)
-			ui.Scroll(c).Grow(1).Children(func() {
-				// The body's bottom inset is small: the shorter panes fit 368 pt
-				// almost exactly, and a pane that overflows, as the AI pane or a
-				// long channel list does, still scrolls under it.
-				ui.Column(c).FillWidth().Padding(mui.Space(4), mui.Space(5), mui.Space(2)).Gap(mui.Space(3)).Children(func() {
-					switch w.settingsWindow.pane {
-					case settingsAppearance:
-						w.appearancePane(c, tokens, settings)
-					case settingsBackups:
-						w.backupsPane(c, tokens, settings)
-					case settingsNotifications:
-						w.notificationsPane(c, tokens, settings)
-					case settingsAPI:
-						w.apiPane(c, tokens, settings)
-					case settingsReading:
-						w.readingPane(c, tokens, settings)
-					case settingsAbout:
-						w.aboutPane(c, tokens, settings)
-					default:
-						w.generalPane(c, tokens, settings)
+		ui.Row(c.Key("settings-sheet")).Fill().Background(tokens.App).AlignItems(ui.Stretch).Children(func() {
+			// Left 186pt navigation sidebar matching .set-sidebar
+			sidebar := ui.Column(c.Key("settings-sidebar")).Width(settingsSidebarWidth).Shrink(0).FillHeight().
+				Background(tokens.Sidebar).Padding(12, 10).Gap(3)
+			sidebar.Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(ui.Rect{X: r.X + r.W - mui.Hairline, Y: r.Y, W: mui.Hairline, H: r.H}, tokens.Border, 0)
+			})
+			sidebar.Children(func() {
+				// Top clearance row for macOS traffic lights + Settings title
+				ui.Row(c.Key("settings-tl-row")).Height(28).FillWidth().Shrink(0).
+					Padding(2, 4, 12, 4).AlignItems(ui.Center).Justify(ui.End).DragWindow().
+					Children(func() {
+						label := "Settings"
+						if zh {
+							label = "设置"
+						}
+						ui.Text(c, label).FontSize(11).FontWeight(int(mui.Semibold)).TextColor(tokens.Muted).SingleLine()
+					})
+				// 7 navigation items matching .set-nav-btn
+				nav := ui.Column(c.Key("settings-panes")).FillWidth().Gap(3).
+					Role(ui.RoleTabList).Label(settingsCopy(locale).settingsPanes).FocusGroup(ui.Vertical)
+				nav.OnShortcut(0, ui.KeyDown, func() {
+					next := (int(w.settingsWindow.pane) + 1) % len(settingsPaneNames)
+					w.setSettingsPane(settingsPane(next))
+					w.settingsWindow.focusNav = true
+					c.Invalidate()
+				})
+				nav.OnShortcut(0, ui.KeyUp, func() {
+					prev := (int(w.settingsWindow.pane) - 1 + len(settingsPaneNames)) % len(settingsPaneNames)
+					w.setSettingsPane(settingsPane(prev))
+					w.settingsWindow.focusNav = true
+					c.Invalidate()
+				})
+				nav.Children(func() {
+					for i := range settingsPaneNames {
+						p := settingsPane(i)
+						active := p == w.settingsWindow.pane
+						name := p.titleIn(locale)
+						btn := ui.ButtonBase(c).Key("settings-nav-"+p.name()).
+							Height(30).FillWidth().Padding(0, 10).Radius(7).
+							Cursor(ui.CursorPointer).Role(ui.RoleTab).AccessSelected(active).Label(name).
+							FocusRingColor(tokens.Focus).FocusRingOffset(mui.FocusRingGap)
+						if active {
+							btn.AutoFocus()
+							if w.settingsWindow.focusNav {
+								btn.Focus()
+								w.settingsWindow.focusNav = false
+							}
+							btn.Background(tokens.Surface).Border(mui.Hairline, tokens.BorderSoft)
+						} else if btn.Hovered() {
+							btn.Background(tokens.SurfaceHover)
+						}
+						btn.Children(func() {
+							ui.Row(c).Fill().AlignItems(ui.Center).Gap(8).Children(func() {
+								iconColor := tokens.Muted
+								textColor := tokens.Muted
+								if active {
+									iconColor = tokens.Accent
+									textColor = tokens.Text
+								}
+								sfsymbols.Symbol(c, settingsPaneSymbol(p)).Size(15).Color(iconColor).Element.Role(ui.RoleNone)
+								ui.Text(c, name).FontSize(12.5).FontWeight(int(mui.Medium)).TextColor(textColor).SingleLine()
+							})
+						})
+						if btn.Clicked() {
+							w.setSettingsPane(p)
+						}
 					}
+				})
+			})
+			// Right main column matching .set-main
+			ui.Column(c.Key("settings-main")).Grow(1).MinWidth(0).FillHeight().Background(tokens.App).Children(func() {
+				// 46pt header matching .set-head
+				head := ui.Row(c.Key("settings-head")).Height(settingsHeadH).Shrink(0).FillWidth().
+					Padding(0, 18).AlignItems(ui.Center).Background(tokens.App).DragWindow()
+				head.Draw(func(p *ui.Painter, r ui.Rect) {
+					p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, tokens.BorderSoft, 0)
+				})
+				head.Children(func() {
+					ui.Text(c, w.settingsWindow.pane.titleIn(locale)).FontSize(14).FontWeight(int(mui.Semibold)).TextColor(tokens.Text).SingleLine()
+					ui.Spacer(c)
+				})
+				ui.Scroll(c.Key("settings-scroll")).Grow(1).MinHeight(0).Children(func() {
+					ui.Column(c).FillWidth().Padding(16, 20, 24, 20).Gap(16).Children(func() {
+						switch w.settingsWindow.pane {
+						case settingsAppearance:
+							w.appearancePane(c, tokens, settings)
+						case settingsBackups:
+							w.backupsPane(c, tokens, settings)
+						case settingsNotifications:
+							w.notificationsPane(c, tokens, settings)
+						case settingsAPI:
+							w.apiPane(c, tokens, settings)
+						case settingsReading:
+							w.readingPane(c, tokens, settings)
+						case settingsAbout:
+							w.aboutPane(c, tokens, settings)
+						default:
+							w.generalPane(c, tokens, settings)
+						}
+					})
 				})
 			})
 		})

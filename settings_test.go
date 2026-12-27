@@ -429,7 +429,7 @@ func TestSettingsTabOrderFollowsVisualOrder(t *testing.T) {
 		tt.Frame()
 		observe("Tab step " + strconv.Itoa(i))
 	}
-	for _, want := range []string{"segment General", "15 min", "Show Shorts", "Decrease", "Increase", "Install helper…"} {
+	for _, want := range []string{"General", "15 min", "Show Shorts", "Decrease", "Increase", "Install helper…"} {
 		if !seen[want] {
 			t.Errorf("Tab never reached %q", want)
 		}
@@ -450,30 +450,30 @@ func TestSettingsManualOffersNoHelper(t *testing.T) {
 	}
 }
 
-// TestSettingsPaneToolbarArrowsSwitch keeps the pane toolbar reachable and
-// usable from the keyboard alone: the chosen segment holds the focus when the
+// TestSettingsPaneToolbarArrowsSwitch keeps the pane sidebar reachable and
+// usable from the keyboard alone: the chosen tab holds the focus when the
 // window opens, its group is named, and the arrows switch panes straight away.
 func TestSettingsPaneToolbarArrowsSwitch(t *testing.T) {
 	a := settingsTestApp(t)
 	w, tt := settingsTester(t, a, settingsGeneral)
 	focused, ok := focusedElement(tt)
-	if !ok || focused.Role != ui.RoleRadio || focused.Name != "General" || !focused.Checked {
-		t.Fatalf("opening Settings focuses %+v, want the checked General segment", focused)
+	if !ok || focused.Role != ui.RoleTab || focused.Name != "General" || !focused.Selected {
+		t.Fatalf("opening Settings focuses %+v, want the selected General tab", focused)
 	}
-	if _, ok := tt.AccessByRole(ui.RoleRadioGroup, "Settings panes"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleTabList, "Settings panes"); !ok {
 		t.Fatal("the pane switcher has no accessible name")
 	}
-	tt.Key(0, ui.KeyRight)
+	tt.Key(0, ui.KeyDown)
 	tt.Frame()
 	if w.settingsWindow.pane != settingsAppearance {
-		t.Fatalf("Right moved the pane to %v, want Appearance", w.settingsWindow.pane)
+		t.Fatalf("Down moved the pane to %v, want Appearance", w.settingsWindow.pane)
 	}
 	if settings := loadSettingsFile(t, a.Dir); settings.LastSettingsPane != "Appearance" {
 		t.Fatalf("pane saved as %q", settings.LastSettingsPane)
 	}
 	focused, ok = focusedElement(tt)
-	if !ok || focused.Role != ui.RoleRadio || focused.Name != "Appearance" || !focused.Checked {
-		t.Fatalf("after Right the focus is %+v, want the checked Appearance segment", focused)
+	if !ok || focused.Role != ui.RoleTab || focused.Name != "Appearance" || !focused.Selected {
+		t.Fatalf("after Down the focus is %+v, want the selected Appearance tab", focused)
 	}
 }
 

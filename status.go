@@ -25,7 +25,7 @@ import (
 // token-sized square turned a quarter, so its tip stands 8.5 pt above the
 // panel inside a 10 pt strip that points at the menu bar item.
 const (
-	statusPopoverWidth     float32 = 320
+	statusPopoverWidth     float32 = 284
 	statusPopoverMaxHeight float32 = 420
 	statusArrowStrip       float32 = 10
 	statusArrowSide        float32 = 12
@@ -641,7 +641,7 @@ func statusPanelView(m status, actions statusActions, arrow float32) func(*ui.Co
 				ui.Column(c).MaxHeight(statusPopoverMaxHeight).Children(func() {
 					// Heading: the state's glyph beside its title, with the body copy
 					// aligned under the title.
-					ui.Column(c).Padding(mui.Space(3)).Children(func() {
+					ui.Column(c).Padding(mui.Space(3.5)).Children(func() {
 						ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Start).Children(func() {
 							// The glyph is decorative: the title carries the state, so it
 							// stays out of the accessible tree.
