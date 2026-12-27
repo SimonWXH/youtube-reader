@@ -246,10 +246,10 @@ func (w *Window) view(c *ui.Context) {
 	sidebar := w.sidebarWidth
 	d.shown = shown
 
-	// WeRead carries its own navigation column; Videos, RSS and Read Later
-	// share the collapsible library sidebar beside the rail (Read Later also
-	// folds it away while the reader is maximized).
-	showSidebar := !w.sidebarHidden && !w.readLaterMaximized() && w.activeWorkspaceName() != WorkspaceWeChatNotes
+	// Videos, RSS, Read Later and WeRead share the collapsible library sidebar
+	// beside the rail (Read Later also folds it away while the reader is
+	// maximized).
+	showSidebar := !w.sidebarHidden && !w.readLaterMaximized()
 	renderBody := func() {
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 			// Zone A hook: a folded sidebar has no column, split or grip.

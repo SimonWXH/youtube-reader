@@ -38,20 +38,6 @@ func (w *Window) wereadPairCookie() string {
 	return strings.TrimSpace(w.app.Store.GetWereadCookie(context.Background()))
 }
 
-// openWereadPair opens the login modal on the "Pair phone" tab and starts a
-// fresh one-time session when this Mac is signed in.
-func (w *Window) openWereadPair() {
-	if w.app == nil {
-		return
-	}
-	w.wereadLoginOpen = true
-	w.wereadLoginErr = ""
-	w.wereadLoginTab = wereadLoginTabPair
-	w.destroyWereadQRWebView()
-	w.startWereadPairSession()
-	w.invalidateMainWindow()
-}
-
 // startWereadPairSession replaces any running session with a new token, code
 // and listener. A signed-out Mac leaves w.wereadPair nil so the panel shows
 // the sign-in guidance instead of a dead QR code.

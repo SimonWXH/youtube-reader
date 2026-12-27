@@ -305,14 +305,20 @@ func TestWereadHeatmapLevelsAndColors(t *testing.T) {
 			t.Fatalf("wereadHeatmapLevel(%d) = %d, want %d", tc.sec, got, tc.want)
 		}
 	}
+	// Intent (folio-macos-clean.html .hm-cell / .wr-pulse-cell): the five steps
+	// are the prototype's ink and accent blends, not the workspace brand blue.
 	for _, dark := range []bool{false, true} {
 		tokens := mui.NewTokens(nil, dark)
 		ramp := wereadHeatmapColors(tokens)
-		if ramp[0] != tokens.SurfaceAlt {
-			t.Fatalf("dark=%v: level 0 = %+v, want SurfaceAlt", dark, ramp[0])
+		want := [5]ui.Color{
+			tokens.SurfaceAlt.Mix(tokens.Text, 0.06),
+			tokens.SurfaceAlt.Mix(tokens.Accent, 0.24),
+			tokens.SurfaceAlt.Mix(tokens.Accent, 0.46),
+			tokens.SurfaceAlt.Mix(tokens.Accent, 0.70),
+			tokens.Accent.Mix(tokens.Text, 0.06),
 		}
-		if ramp[4] != tokens.WorkspaceWeChat {
-			t.Fatalf("dark=%v: level 4 = %+v, want WorkspaceWeChat", dark, ramp[4])
+		if ramp != want {
+			t.Fatalf("dark=%v: ramp = %+v, want prototype blends %+v", dark, ramp, want)
 		}
 	}
 }
@@ -357,5 +363,167 @@ func TestWereadAnnualHeatmapStates(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("1 active days · 0.5 h") {
 		t.Fatalf("unexpected populated summary: %v", tt.Texts())
+	}
+}
+
+// Intent (folio-macos-clean.html WeRead sidebar): the signed-in footer keeps
+// the old nav's Sign out action, which clears the local cookie and returns the
+// footer to its signed-out state without dropping the synced library.
+func TestWereadSidebarSignOutClearsLogin(t *testing.T) {
+	a, w := setupWorkspaceTestApp(t)
+	ctx := context.Background()
+	if err := a.Store.SetWereadCookie(ctx, wereadPairTestCookie); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.SaveWereadBooks(ctx, []core.WereadBook{
+		{ID: core.NewWereadBookID("b1"), BookID: "b1", Title: "穷查理宝典", UpdatedAt: 100},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ReloadWeread(); err != nil {
+		t.Fatal(err)
+	}
+	w.selectWorkspace(WorkspaceWeChatNotes)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.Frame()
+	if !tt.HasText("Connected") || !tt.HasText("Sign out") {
+		t.Fatalf("signed-in footer missing Connected/Sign out; texts=%v", tt.Texts())
+	}
+	if err := tt.Click("Sign out"); err != nil {
+		t.Fatalf("click Sign out: %v", err)
+	}
+	tt.Frame()
+	if a.WereadLoggedIn {
+		t.Fatal("Sign out left the app signed in")
+	}
+	if tt.HasText("Sign out") || !tt.HasText("Not connected") {
+		t.Fatalf("footer should return to Not connected without Sign out; texts=%v", tt.Texts())
+	}
+	if !tt.HasText("穷查理宝典") {
+		t.Fatalf("Sign out dropped the locally synced book; texts=%v", tt.Texts())
+	}
+}
+
+// Intent (folio-macos-clean.html WeRead sidebar): both heatmaps draw in the
+// same frame and must share one entrance animation, so the Pulse grid settles
+// at full cell size instead of being pinned at its first-frame scale.
+func TestWereadSidebarPulseAnimationSettles(t *testing.T) {
+	a, w := setupWorkspaceTestApp(t)
+	ctx := context.Background()
+	if err := a.Store.SaveWereadBooks(ctx, []core.WereadBook{
+		{ID: core.NewWereadBookID("b1"), BookID: "b1", Title: "穷查理宝典", UpdatedAt: 100},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ReloadWeread(); err != nil {
+		t.Fatal(err)
+	}
+	w.selectWorkspace(WorkspaceWeChatNotes)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.Frame()
+	st := w.workspaceStates[WorkspaceWeChatNotes]
+	if st.AnimKey != "hm:annual:today:month" {
+		t.Fatalf("animation key = %q, want the shared annual/Pulse heatmap key", st.AnimKey)
+	}
+	start := st.AnimStart
+	tt.Frame()
+	if !w.workspaceStates[WorkspaceWeChatNotes].AnimStart.Equal(start) {
+		t.Fatal("a second frame restarted the heatmap animation; both heatmaps must share one start time")
+	}
+}
+
+// Intent (folio-macos-clean.html WeRead sidebar): WeRead uses the shared
+// collapsible main sidebar instead of the old 124 pt embedded nav, with its
+// title, Pulse 3-month heatmap card, four SidebarRow tabs, and status footer
+// holding Sign in / LAN Pair, Sync, and Sign out.
+func TestWereadUsesMainSidebarAndPulseNavigatesToStats(t *testing.T) {
+	a, w := setupWorkspaceTestApp(t)
+	ctx := context.Background()
+	today := wereadDayFromTime(time.Now())
+	if err := a.Store.SaveWereadBooks(ctx, []core.WereadBook{
+		{ID: core.NewWereadBookID("b1"), BookID: "b1", Title: "穷查理宝典", UpdatedAt: 100},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.SaveWereadNotes(ctx, []core.WereadNote{
+		{ID: core.NewWereadHighlightID("h1"), BookID: "b1", Kind: core.WereadHighlight, Content: "note", CreateTime: time.Now().UnixMilli(), UpdatedAt: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Store.SaveWereadReadingDays(ctx, []core.WereadReadingDay{
+		{BookID: "b1", Day: today, Seconds: 3600},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ReloadWeread(); err != nil {
+		t.Fatal(err)
+	}
+
+	w.selectWorkspace(WorkspaceWeChatNotes)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.Frame()
+
+	// English sidebar assertions.
+	for _, want := range []string{"WeRead", "Pulse", "LAST 3 MO", "1.0", "1 active days", "Today", "Review", "Shelf", "Stats", "Local library ready", "1 book", "1 note", "Not connected", "Sign in / LAN Pair", "Sync"} {
+		if !tt.HasText(want) {
+			t.Fatalf("English WeRead sidebar missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+	if _, ok := tt.Access("WeRead account"); ok {
+		t.Fatal("old embedded 124pt weread-nav account button must not be rendered")
+	}
+
+	// The title, Pulse card, and status footer sit in the main sidebar column
+	// beside the rail, at the sidebar's resizable width rather than 124 pt.
+	title, ok := tt.AccessByRole(ui.RoleHeading, "WeRead")
+	if !ok {
+		t.Fatalf("WeRead sidebar title missing; texts=%v", tt.Texts())
+	}
+	if title.Bounds.X < railWidth {
+		t.Fatalf("WeRead sidebar title at x=%v sits inside the %v pt rail instead of the main sidebar", title.Bounds.X, railWidth)
+	}
+	pulse, ok := tt.Access("Pulse")
+	if !ok {
+		t.Fatalf("Pulse heatmap card missing; texts=%v", tt.Texts())
+	}
+	wantPulseX := railWidth + mui.Space(2) + 2
+	wantPulseW := w.sidebarWidth - 2*mui.Space(2) - 4
+	if abs(pulse.Bounds.X-wantPulseX) > 1 || abs(pulse.Bounds.W-wantPulseW) > 1 {
+		t.Fatalf("Pulse card at x=%v width=%v, want x=%v width=%v inside the main sidebar", pulse.Bounds.X, pulse.Bounds.W, wantPulseX, wantPulseW)
+	}
+	footer, ok := tt.AccessByRole(ui.RoleGroup, "Sidebar status")
+	if !ok {
+		t.Fatalf("main sidebar status footer missing in WeRead; texts=%v", tt.Texts())
+	}
+	if footer.Bounds.W < minSidebarWidth {
+		t.Fatalf("WeRead sidebar width = %v, want >= %v (main sidebar, not 124pt wereadNav)", footer.Bounds.W, minSidebarWidth)
+	}
+
+	// Clicking the Pulse card jumps to Stats with the year range selected.
+	if err := tt.Click("Pulse"); err != nil {
+		t.Fatalf("click Pulse card: %v", err)
+	}
+	tt.Frame()
+	if a.WereadTab != "stats" || a.WereadStatsRange != "year" {
+		t.Fatalf("Pulse click = (tab=%q, range=%q), want (stats, year)", a.WereadTab, a.WereadStatsRange)
+	}
+
+	// Chinese locale check.
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	for _, want := range []string{"微信读书", "阅读脉冲", "近 3 个月", "1 天有阅读", "今日", "回顾", "书架", "统计", "本地库就绪", "1 本", "1 条笔记", "登录 / 局域网配对", "同步"} {
+		if !tt.HasText(want) {
+			t.Fatalf("Chinese WeRead sidebar missing %q; texts=%v", want, tt.Texts())
+		}
+	}
+
+	// Collapsing the main sidebar hides it in WeRead as well.
+	w.setSidebarHidden(true)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "Sidebar status"); ok {
+		t.Fatal("hiding the main sidebar should hide the WeRead sidebar too")
+	}
+	if _, ok := tt.Access("Pulse"); ok {
+		t.Fatal("hiding the main sidebar should hide the WeRead Pulse card too")
 	}
 }
