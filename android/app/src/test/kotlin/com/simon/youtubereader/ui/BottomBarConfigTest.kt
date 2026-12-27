@@ -163,4 +163,25 @@ class BottomBarConfigTest {
         assertEquals(FolioKeyframe.DOCK_ICON_BOUNCE.baseDurationMs, DockBounceDurationMs)
         assertEquals(340, DockBounceDurationMs)
     }
+
+    @Test
+    fun dockCapsuleProportionsAndActiveIconColorMatchPrototype() {
+        assertEquals(66f, DockCapsuleHeight.value)
+        assertEquals(6f, DockInnerPadding.value)
+        assertEquals(2f, DockTabGap.value)
+        assertEquals(3f, DockIconLabelGap.value)
+        assertEquals(0.84f, DockBounceScaleStart)
+        assertEquals(1.16f, DockBounceScalePeak)
+        assertEquals(1.04f, DockBounceScaleRest)
+        assertEquals(2f, DockBounceOffsetYStartDp)
+        assertEquals(-1.5f, DockBounceOffsetYPeakDp)
+        assertEquals(-0.5f, DockBounceOffsetYRestDp)
+
+        val primary = androidx.compose.ui.graphics.Color(0xFF123456)
+        assertEquals(primary, dockActiveIconColor(MainTab.Videos, true, primary, LightWorkspaceBrandColors))
+        assertEquals(LightWorkspaceBrandColors.videos, dockActiveIconColor(MainTab.Videos, false, primary, LightWorkspaceBrandColors))
+        assertEquals(LightWorkspaceBrandColors.rss, dockActiveIconColor(MainTab.Rss, false, primary, LightWorkspaceBrandColors))
+        assertEquals(LightWorkspaceBrandColors.readLater, dockActiveIconColor(MainTab.ReadLater, false, primary, LightWorkspaceBrandColors))
+        assertEquals(LightWorkspaceBrandColors.weRead, dockActiveIconColor(MainTab.WeRead, false, primary, LightWorkspaceBrandColors))
+    }
 }
