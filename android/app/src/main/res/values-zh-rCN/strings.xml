@@ -571,6 +571,7 @@
     <string name="scheme_style_expressive">鲜艳</string>
     <string name="scheme_style_neutral">中性</string>
     <string name="settings_motion_feedback_section">动效与反馈</string>
+    <string name="settings_display_language_section">显示与语言</string>
     <string name="settings_reduce_motion_title">减少动态效果</string>
     <string name="settings_reduce_motion_subtitle">减弱界面动画与容器过渡效果</string>
     <string name="settings_haptics_title">触觉反馈</string>

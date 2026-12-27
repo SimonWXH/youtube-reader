@@ -344,6 +344,7 @@ class LocalizedStringsTest {
         val expected = mapOf(
             "settings_theme" to ("Theme Mode" to "主题模式"),
             "settings_dock_follow_theme_title" to ("Accent bottom bar" to "底栏图标跟随主题色"),
+            "settings_display_language_section" to ("Display &amp; Language" to "显示与语言"),
             "bottom_bar_customize" to ("Navigation Bar" to "导航栏定制"),
             "settings_sub_dock_title" to ("Navigation Bar" to "导航栏定制"),
             "bottom_bar_tabs_section" to ("Tab Order &amp; Visibility" to "标签排序与显隐"),

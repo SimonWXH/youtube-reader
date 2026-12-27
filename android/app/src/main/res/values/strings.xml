@@ -574,6 +574,7 @@
     <string name="scheme_style_expressive">Expressive</string>
     <string name="scheme_style_neutral">Neutral</string>
     <string name="settings_motion_feedback_section">Motion &amp; Feedback</string>
+    <string name="settings_display_language_section">Display &amp; Language</string>
     <string name="settings_reduce_motion_title">Reduce motion</string>
     <string name="settings_reduce_motion_subtitle">Minimize animations and container transitions</string>
     <string name="settings_haptics_title">Haptic feedback</string>
