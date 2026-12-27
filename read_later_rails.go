@@ -22,13 +22,13 @@ const (
 	readLaterRailEdgeGap     float32 = rssTickRailEdgeGap
 	readLaterRailLaneWidth   float32 = readLaterRailWidth + readLaterRailEdgeGap
 	readLaterTrackInsetY     float32 = 12
-	readLaterPreviewWidth    float32 = 250
+	readLaterPreviewWidth    float32 = 230
 	readLaterPreviewGap      float32 = 8
 	readLaterPreviewMargin   float32 = 6
 	readLaterPreviewRunes    int     = 72
 	readLaterPreviewMaxLines int     = 3
-	readLaterHighlightTickW  float32 = 14
-	readLaterHighlightTickH  float32 = 3
+	readLaterHighlightTickW  float32 = 13
+	readLaterHighlightTickH  float32 = 2
 	readLaterHighlightHoverW float32 = 18
 	readLaterHighlightHoverH float32 = 4
 )
