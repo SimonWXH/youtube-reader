@@ -85,4 +85,12 @@ class ReadLaterListUiTest {
         )
         assertEquals(emptyList<String>(), filter(ReadLaterFilter.ALL, query = "no-such-page"))
     }
+
+    @Test
+    fun filterPreservesSourceCountsAndEmptyQueryReturnsAll() {
+        assertEquals(3, ReadLaterListUi.filterItems(items, highlightsByItem, ReadLaterFilter.ALL, "   ", emptyMap()).size)
+        assertEquals(1, ReadLaterListUi.filterItems(items, highlightsByItem, ReadLaterFilter.RAINDROP, "", emptyMap()).size)
+        assertEquals(1, ReadLaterListUi.filterItems(items, highlightsByItem, ReadLaterFilter.RSS, "", emptyMap()).size)
+        assertEquals(1, ReadLaterListUi.filterItems(items, highlightsByItem, ReadLaterFilter.MANUAL, "", emptyMap()).size)
+    }
 }

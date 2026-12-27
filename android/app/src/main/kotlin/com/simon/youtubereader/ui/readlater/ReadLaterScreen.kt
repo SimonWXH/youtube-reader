@@ -3,8 +3,13 @@ package com.simon.youtubereader.ui.readlater
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -488,9 +493,39 @@ fun ReadLaterScreen(
                             items(items = visibleItems, key = { it.id }) { item ->
                                 val itemHighlights = highlightsByItem[item.id].orEmpty()
                                 val isCollapsing = collapsingIds.contains(item.id)
+                                val indexInList = visibleItems.indexOf(item).coerceAtMost(9)
+                                val cardAlpha = remember(item.id) { Animatable(0f) }
+                                val cardShift = remember(item.id) { Animatable(10f) }
+                                LaunchedEffect(item.id) {
+                                    val delayMs = indexInList * 28
+                                    launch {
+                                        cardAlpha.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = tween(
+                                                durationMillis = 200,
+                                                delayMillis = delayMs,
+                                                easing = LinearEasing,
+                                            ),
+                                        )
+                                    }
+                                    launch {
+                                        cardShift.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = tween(
+                                                durationMillis = 280,
+                                                delayMillis = delayMs,
+                                                easing = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f),
+                                            ),
+                                        )
+                                    }
+                                }
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = !isCollapsing,
                                     exit = shrinkVertically() + fadeOut(),
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = cardAlpha.value
+                                        translationY = cardShift.value * density
+                                    },
                                 ) {
                                     val dismissState = rememberSwipeToDismissBoxState(
                                         confirmValueChange = { value ->
