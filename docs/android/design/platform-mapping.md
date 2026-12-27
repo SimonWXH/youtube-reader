@@ -16,7 +16,7 @@
 | 40 pt 统一顶栏（红绿灯内嵌、字标、侧栏切换、溢出菜单） | `TopAppBar`（64 dp）在 `Scaffold` 内；leading 打开目的地抽屉，trailing 刷新 + 溢出菜单 | 手机没有红绿灯与窗口拖拽；顶栏沿用系统高度 |
 | 48 pt 竖轨 + 260 pt 可缩放侧栏 | `FloatingBottomBar` + `ModalBottomSheet` 承载分组/频道/Smart Feeds | `NavigationDrawer` 在 M3E 已退役；抽屉保留全宽给网格 |
 | 工作区拖动排序、`Cmd+1..4` | `Settings → Customize bottom bar` 长按拖动；直接点击 tab | 顺序仅本机持久化；无悬停 tooltip 与快捷键 |
-| 独立 520×540 设置窗口、五窗格 | 全屏 `SettingsScreen`（顶栏返回），一个可滚动列表 | 设置不再是独立窗口，打开时隐藏底栏 |
+| 独立 740×560 设置窗口、七窗格 | 全屏 `SettingsScreen`（顶栏返回），四个分组、七个入口卡片组成的可滚动列表 | 设置不再是独立窗口，打开时隐藏底栏 |
 | 主窗口尺寸/位置持久化 | 单 Activity、`enableEdgeToEdge()`、肖像优先 | 手机窗口恒为全屏，无几何持久化 |
 | 菜单栏状态项 + popover | 顶栏状态入口 + `ModalBottomSheet` | 手机没有系统菜单栏；状态语义一致 |
 
@@ -57,7 +57,7 @@
 
 | macOS 表面 | Android 实现 | 差异与取舍 |
 | --- | --- | --- |
-| General（间隔/Shorts/列数/语言/helper/OPML） | `SettingsScreen` 对应项；helper 由 `WorkManager` 承担；列数不上手机；OPML 延后 | 平台机制差异，不是功能缺失 |
+| General（间隔/Shorts/列数/helper/OPML） | 分布于 `Sync & Storage`、`YouTube API` 与 `Appearance & Language`；helper 由 `WorkManager` 承担；列数不上手机；OPML 延后 | 平台机制差异，不是功能缺失 |
 | Backups（收藏备份、同步文件、强制接管） | SAF `CreateDocument`/`OpenDocument` 与 `OpenDocumentTree` | SAF URI 替代 POSIX 路径 |
 | Notifications（逐频道授权、批量开关、拒绝提示） | `POST_NOTIFICATIONS` 权限入口 + 分组 `ListItem` + Switch | 权限由系统管理，语义一致 |
 | API（双 Key、模型下拉）与 Reading（字体/字号） | 同分组的 `OutlinedTextField` + 模型 `ExposedDropdownMenuBox` + 字号设置 | 密钥与模型本机存储 |

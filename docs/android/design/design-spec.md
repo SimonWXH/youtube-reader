@@ -77,8 +77,9 @@ motionScheme = MotionScheme.expressive()
 
 ### 5.5 设置
 
-- 全屏页，M3E 分组卡片：主题与颜色（8 色板 × 4 风格、浅/深/跟随系统、纯黑、动态取色）、动效与反馈（Reduce Motion、触感、底栏跟随主题色、1.3× 字号）、阅读排版、通用（同步目录 SAF、刷新间隔、界面语言）、YouTube API Key、AI 与接口（OpenCode Go / DeepSeek / OpenAI / Gemini 切换、遮罩 Key、各自模型下拉与自定义 Base URL，从 OpenAI 兼容 `/models` 拉取，四态完整；SSE 流式输出与停止）、AI 翻译配置、自定义底栏与诊断日志（清空日志为 1.5 s 长按确认）。
-- `BottomBarConfig` 的手势开关（双击、长按全部已读、滑删确认）持久化在 Prefs；其中双击目前在 `AppRoot.kt` 打开自定义底栏页，长按 RSS 全部标为已读已接线，`longPressVideosMarkRead` 与 `confirmSwipeDelete` 未接线，全部开关尚未在设置界面暴露（当前仅暴露顺序与显隐）。
+- 全屏两层结构（顶栏返回，隐藏底栏）：首页是 4 组 7 张入口卡片——`Content & Sync` 下 `Sync & Storage`、`Navigation Bar & Gestures`、`Reading & Fonts`；`AI & API` 下 `YouTube API`、`AI & Translation`；`Appearance & Language` 下 `Appearance & Language`；`About` 下 `About & Diagnostics`。每张卡片为图标 + 标题 + 一行副标题 + 右侧状态值（如 `Sync folder selected`、`No API key set`、`Light · EN`、版本号）与箭头。
+- 七个二级页：`Sync & Storage`（同步目录 SAF、设备 ID）；`Navigation Bar & Gestures`（顶部悬浮底栏预览胶囊，点按切换显隐、长按拖拽排序；`Bottom bar gestures` 与 `Read Later gestures` 开关组：双击 Videos / RSS、长按 Videos / RSS、滑动删除前确认，全部持久化并接线）；`Reading & Fonts`（阅读字体与导入字体目录）；`YouTube API`（API Key 与后台刷新间隔）；`AI & Translation`（OpenCode Go / DeepSeek / OpenAI / Gemini 切换、遮罩 Key、各自模型下拉与自定义 Base URL，四态完整；SSE 流式输出与停止）；`Appearance & Language`（主题下拉 跟随系统/浅色/深色、AMOLED 纯黑、动态取色、8 套配色圆点选择、方案风格下拉 色调聚焦/活泼/鲜艳/中性、界面语言下拉 简体中文/English、动效与反馈的减少动态效果，及更下方的触感、底栏跟随主题色、1.3× 字号）；`About & Diagnostics`（版本、内存、诊断日志，清空日志为 1.5 s 长按确认）。
+- 与设计底稿的已知偏差（待收口）：设计底稿的外观页用三行下拉（主题模式 / 配色方案 / 方案风格）且没有「动态取色」行；实现把配色方案做成 8 个圆点网格并保留动态取色开关。设计底稿的导航页标题为 `Navigation Bar`、以带开关的列表行调整显隐；实现页标题为 `Customize bottom bar`，用可点按的底栏预览胶囊调整显隐。
 - 所选模型与密钥只存本机 SharedPreferences/DataStore，不进同步文件。
 
 ## 6. 五态与双语
@@ -104,4 +105,4 @@ motionScheme = MotionScheme.expressive()
 
 每屏在四组完整组合下截图对照：**Light×English、Light×简体中文、Dark×English、Dark×简体中文**。必检屏幕：视频列表（三标签 HorizontalPager 与 Scope Chip）、频道页与抽屉、吸底操作栏的视频详情、RSS 列表（三标签 HorizontalPager）、RSS 阅读器（含 `Aa` 面板与左进度+划线 / 右大纲双轨）、稍后读列表与阅读器、微信读书四标签（含书架 4 列网格与统计热力图）、设置页与自定义底栏、底栏手势开关、五态（Empty/Loading/Error/Offline/Content，含内联离线横幅）。
 
-附加压测：`font_scale = 1.3` 或设置页 `fontScale13` 开启后复检关键列表、设置行、底栏标签与对话框；验收后恢复。每处视觉或布局差异必须逐条书面说明：属于参考层微调还是实现偏差，偏差须在验收前修复。风格漂移是缺陷，不是备注。
+附加压测：`font_scale = 1.3` 或设置页 `fontScale13` 开启后复检关键列表、设置行、底栏标签与对话框；验收后恢复。对照底稿尚未收口的差异见 [`acceptance-gaps.md`](../design/acceptance-gaps.md)。每处视觉或布局差异必须逐条书面说明：属于参考层微调还是实现偏差，偏差须在验收前修复。风格漂移是缺陷，不是备注。
