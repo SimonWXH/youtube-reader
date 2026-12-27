@@ -166,9 +166,9 @@ func NewTokensForPalette(base *ui.Theme, prefersDark bool, paletteID, schemeStyl
 		t.App = ui.Hex("#f7f7f5")
 		t.Sidebar = ui.Hex("#f1f1ee")
 		t.SurfaceAlt = ui.Hex("#f5f5f3")
-		t.SurfaceHover = ui.Hex("#e9e9e5")
+		t.SurfaceHover = ui.Hex("#eaeae6")
 		t.Border = ui.Hex("#d9d9d4")
-		t.BorderSoft = ui.Hex("#e8e8e4")
+		t.BorderSoft = ui.Hex("#e6e6e1")
 	} else {
 		t.App = hslToColor(pal.Hue, lightNeutralSat, 0.968)
 		t.Sidebar = hslToColor(pal.Hue, lightNeutralSat, 0.942)

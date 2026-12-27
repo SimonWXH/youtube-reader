@@ -26,10 +26,26 @@ import (
 // Under Reduce Motion MyGo skips movement and width transitions but keeps
 // colour transitions smooth.
 const (
-	// MotionInteraction is hover, press, and selection colour changes.
+	// MotionInteraction is hover, press, and selection colour changes (--dur-hover).
 	MotionInteraction = 120 * time.Millisecond
-	// MotionPopover is a popover or overflow menu appearing and resizing.
+	// MotionPopover is a popover or overflow menu appearing and resizing (--dur-popover-in).
 	MotionPopover = 180 * time.Millisecond
+	// MotionPopoverOut is a popover or overflow menu dismissing (--dur-popover-out).
+	MotionPopoverOut = 130 * time.Millisecond
+	// MotionDetailIn is the detail pane opening (--dur-detail-in).
+	MotionDetailIn = 420 * time.Millisecond
+	// MotionDetailOut is the detail pane closing (--dur-detail-out).
+	MotionDetailOut = 220 * time.Millisecond
+	// MotionModalIn is an L2 modal panel opening (--dur-modal-in).
+	MotionModalIn = 240 * time.Millisecond
+	// MotionModalOut is an L2 modal panel closing (--dur-modal-out).
+	MotionModalOut = 160 * time.Millisecond
+	// MotionFast is a crisp state transition (--dur-fast).
+	MotionFast = 160 * time.Millisecond
+	// MotionMed is a standard layout or panel transition (--dur-med).
+	MotionMed = 240 * time.Millisecond
+	// MotionChart is chart bar and heatmap growth (--dur-chart).
+	MotionChart = 380 * time.Millisecond
 	// MotionLayout is the detail pane's width-only open and close.
 	MotionLayout = 240 * time.Millisecond
 )
@@ -50,6 +66,102 @@ var (
 	EaseExit = ui.CubicBezier(0.3, 0, 1, 1)
 	// EaseEffectsFast is the crisp curve for hover, border, and color shifts.
 	EaseEffectsFast = ui.CubicBezier(0.2, 0, 0, 1)
+	// EaseLinear is a constant-rate curve for opacity fades (--ease-linear).
+	EaseLinear = func(t float32) float32 { return t }
+)
+
+// Lerp linearly interpolates between a and b at progress t (clamped to [0, 1]).
+func Lerp(a, b, t float32) float32 {
+	if t <= 0 {
+		return a
+	}
+	if t >= 1 {
+		return b
+	}
+	return a + (b-a)*t
+}
+
+// EaseProgress evaluates an easing curve at progress t (clamped to [0, 1]).
+func EaseProgress(ease func(float32) float32, t float32) float32 {
+	if t <= 0 {
+		return 0
+	}
+	if t >= 1 {
+		return 1
+	}
+	if ease == nil {
+		return t
+	}
+	return ease(t)
+}
+
+// ShadowSpec encapsulates the MyGo single-layer shadow approximation for L1/L2
+// panels: a hairline stroke (0.5 pt) paired with one diffuse glow shadow.
+type ShadowSpec struct {
+	StrokeWidth float32
+	StrokeColor ui.Color
+	OffsetY     float32
+	Blur        float32
+	Spread      float32
+	Color       ui.Color
+}
+
+// L1Shadow returns the popover / overflow menu elevation spec matched to
+// folio-macos-clean.html (--l1-shadow).
+func L1Shadow(dark bool) ShadowSpec {
+	if dark {
+		return ShadowSpec{
+			StrokeWidth: 0.5,
+			StrokeColor: ui.RGBA(255, 255, 255, 0.10),
+			OffsetY:     16,
+			Blur:        38,
+			Spread:      -10,
+			Color:       ui.RGBA(0, 0, 0, 0.65),
+		}
+	}
+	return ShadowSpec{
+		StrokeWidth: 0.5,
+		StrokeColor: ui.RGBA(0, 0, 0, 0.12),
+		OffsetY:     ElevationOffsetY,
+		Blur:        ElevationBlur,
+		Spread:      ElevationSpread,
+		Color:       ui.RGBA(24, 26, 28, 0.24),
+	}
+}
+
+// L2Shadow returns the in-window modal panel elevation spec matched to
+// folio-macos-clean.html (--l2-shadow).
+func L2Shadow(dark bool) ShadowSpec {
+	if dark {
+		return ShadowSpec{
+			StrokeWidth: 0.5,
+			StrokeColor: ui.RGBA(255, 255, 255, 0.14),
+			OffsetY:     32,
+			Blur:        72,
+			Spread:      -16,
+			Color:       ui.RGBA(0, 0, 0, 0.78),
+		}
+	}
+	return ShadowSpec{
+		StrokeWidth: 0.5,
+		StrokeColor: ui.RGBA(0, 0, 0, 0.16),
+		OffsetY:     ElevationModalOffsetY,
+		Blur:        ElevationModalBlur,
+		Spread:      ElevationModalSpread,
+		Color:       ui.RGBA(20, 22, 26, 0.34),
+	}
+}
+
+// Layout dimension tokens matched to folio-macos-clean.html (:root).
+const (
+	TopbarHeight   float32 = 40  // --topbar-h
+	RailWidth      float32 = 48  // --rail-w
+	SidebarWidth   float32 = 252 // --sidebar-w
+	RSSListWidth   float32 = 332 // --rss-list-w
+	DetailWidth    float32 = 348 // --detail-w
+	ReaderBaseSize float32 = 16  // --reader-size
+	ReaderAISize   float32 = 13  // --reader-ai-size
+	VideoGridCols          = 4   // --video-cols
 )
 
 // Fade is the colour transition shared by buttons, rows, and cards. MyGo
@@ -121,6 +233,16 @@ type Tokens struct {
 	// WorkspaceDockHoverOutline marks the dock slot under the pointer: a
 	// 1 pt outline that reads on the sidebar without tinting any ink.
 	WorkspaceDockHoverOutline ui.Color
+	// Quiet channel illustration tokens (--quiet-*).
+	QuietCard    ui.Color
+	QuietBorder  ui.Color
+	QuietInk     ui.Color
+	QuietSoft    ui.Color
+	QuietSurface ui.Color
+	QuietYellow  ui.Color
+	QuietGreen   ui.Color
+	QuietCoral   ui.Color
+	QuietBlue    ui.Color
 }
 
 // NewTokens derives a palette from the system theme. Dark mode uses its own
@@ -152,8 +274,8 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 			SuccessSoft:  ui.RGBA(141, 199, 169, 0.14),
 			Focus:       ui.Hex("#9cc7f5"),
 			Shadow:      ui.RGBA(0, 0, 0, 0.36),
-			ModalScrim:  ui.RGBA(0, 0, 0, 0.44),
-			ModalShadow: ui.RGBA(0, 0, 0, 0.72),
+			ModalScrim:  ui.RGBA(0, 0, 0, 0.48),
+			ModalShadow: ui.RGBA(0, 0, 0, 0.78),
 
 			WorkspaceVideo:            ui.Hex("#ff5b74"),
 			WorkspaceRSS:              ui.Hex("#2bb24c"),
@@ -161,6 +283,15 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 			WorkspaceWeChat:           ui.Hex("#6cc3ff"),
 			WorkspaceDockIdle:         ui.Hex("#919294"),
 			WorkspaceDockHoverOutline: ui.Hex("#3f4249"),
+			QuietCard:                 ui.Hex("#222326"),
+			QuietBorder:               ui.Hex("#34373d"),
+			QuietInk:                  ui.Hex("#e8e6e1"),
+			QuietSoft:                 ui.Hex("#9d9991"),
+			QuietSurface:              ui.Hex("#2a2c30"),
+			QuietYellow:               ui.Hex("#f2c879"),
+			QuietGreen:                ui.Hex("#bfd8c2"),
+			QuietCoral:                ui.Hex("#e9a178"),
+			QuietBlue:                 ui.Hex("#9bb7d4"),
 		}
 	}
 	return Tokens{
@@ -168,16 +299,21 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 		Sidebar:     ui.Hex("#f1f1ee"),
 		Surface:      ui.Hex("#ffffff"),
 		SurfaceAlt:   ui.Hex("#f5f5f3"),
-		SurfaceHover: ui.Hex("#e9e9e5"),
+		SurfaceHover: ui.Hex("#eaeae6"),
 		Border:       ui.Hex("#d9d9d4"),
-		BorderSoft:   ui.Hex("#e8e8e4"),
+		BorderSoft:   ui.Hex("#e6e6e1"),
 		Text:         ui.Hex("#1f2023"),
 		Muted:        ui.Hex("#666970"),
+		// Deviation: folio-macos-clean.html specifies #767980 (4.36:1 on #fff),
+		// kept at #6f7278 (4.82:1) to satisfy WCAG AA 4.5:1 on Surface.
 		Faint:        ui.Hex("#6f7278"),
+		// Deviation: folio-macos-clean.html specifies #4F7A8A (4.14:1 on Sidebar #f1f1ee,
+		// 2.62:1 against hovered dock outline), kept at #2f6699 to satisfy WCAG AA 4.5:1
+		// on Sidebar and 3:1 focus/press outline contrast.
 		Accent:       ui.Hex("#2f6699"),
 		AccentText:   ui.Hex("#ffffff"),
-		AccentSoft:   ui.Hex("#e7f0f8"),
-		OnAccentSoft: ui.Hex("#1c4469"),
+		AccentSoft:   ui.Hex("#e3edf1"),
+		OnAccentSoft: ui.Hex("#1f3b45"),
 		PillActive:   ui.Hex("#ffffff"),
 		Danger:       ui.Hex("#a94b4b"),
 		DangerSoft:   ui.Hex("#f9ecec"),
@@ -187,8 +323,8 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 		SuccessSoft:  ui.Hex("#e6f2ec"),
 		Focus:       ui.Hex("#2f6699"),
 		Shadow:      ui.RGBA(28, 30, 33, 0.12),
-		ModalScrim:  ui.RGBA(0, 0, 0, 0.32),
-		ModalShadow: ui.RGBA(24, 26, 28, 0.34),
+		ModalScrim:  ui.RGBA(20, 22, 26, 0.28),
+		ModalShadow: ui.RGBA(20, 22, 26, 0.34),
 
 		WorkspaceVideo:            ui.Hex("#ff0033"),
 		WorkspaceRSS:              ui.Hex("#2bb24c"),
@@ -196,6 +332,15 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 		WorkspaceWeChat:           ui.Hex("#35a8ff"),
 		WorkspaceDockIdle:         ui.Hex("#7a7a7a"),
 		WorkspaceDockHoverOutline: ui.Hex("#c2c2bc"),
+		QuietCard:                 ui.Hex("#f7f4ee"),
+		QuietBorder:               ui.Hex("#e5ded2"),
+		QuietInk:                  ui.Hex("#3e3a35"),
+		QuietSoft:                 ui.Hex("#8f877b"),
+		QuietSurface:              ui.Hex("#fffdf8"),
+		QuietYellow:               ui.Hex("#f2c879"),
+		QuietGreen:                ui.Hex("#bfd8c2"),
+		QuietCoral:                ui.Hex("#e9a178"),
+		QuietBlue:                 ui.Hex("#9bb7d4"),
 	}
 }
 
@@ -210,6 +355,7 @@ const (
 	RadiusCheck   float32 = 3  // check boxes and tiny marks
 	RadiusControl float32 = 6  // buttons, inputs, selects, and sidebar rows
 	RadiusNotice  float32 = 8  // inline notices
+	RadiusPill    float32 = 9  // selected sidebar pills (--r-pill)
 	RadiusCard    float32 = 10 // cards, thumbnails, and detail media
 	RadiusWindow  float32 = 12 // windows and popovers
 )
@@ -242,9 +388,9 @@ const (
 	// The L2 panel rises higher than a popover so that it separates from
 	// the scrimmed window it covers, and keeps a wider spread so its ink
 	// spreads into the scrim instead of ending in a hard band.
-	ElevationModalOffsetY float32 = 24
-	ElevationModalBlur    float32 = 48
-	ElevationModalSpread  float32 = -12
+	ElevationModalOffsetY float32 = 28
+	ElevationModalBlur    float32 = 64
+	ElevationModalSpread  float32 = -16
 )
 
 // State is one of the eight defined interactive states.

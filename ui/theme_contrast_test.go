@@ -202,3 +202,76 @@ func TestMotionCurvesAndUIFont(t *testing.T) {
 		}
 	}
 }
+
+// TestBaselineTokensMatchPrototype pins the exact light/dark baseline tokens
+// and motion durations derived from folio-macos-clean.html (L30–160).
+func TestBaselineTokensMatchPrototype(t *testing.T) {
+	light := NewTokens(nil, false)
+	dark := NewTokens(nil, true)
+
+	for _, tc := range []struct {
+		name string
+		got  muic.Color
+		want muic.Color
+	}{
+		{"light SurfaceHover", light.SurfaceHover, muic.Hex("#eaeae6")},
+		{"light BorderSoft", light.BorderSoft, muic.Hex("#e6e6e1")},
+		{"light AccentSoft", light.AccentSoft, muic.Hex("#e3edf1")},
+		{"light OnAccentSoft", light.OnAccentSoft, muic.Hex("#1f3b45")},
+		{"light ModalScrim", light.ModalScrim, muic.RGBA(20, 22, 26, 0.28)},
+		{"light ModalShadow", light.ModalShadow, muic.RGBA(20, 22, 26, 0.34)},
+		{"dark ModalScrim", dark.ModalScrim, muic.RGBA(0, 0, 0, 0.48)},
+		{"dark ModalShadow", dark.ModalShadow, muic.RGBA(0, 0, 0, 0.78)},
+		{"light WorkspaceVideo", light.WorkspaceVideo, muic.Hex("#ff0033")},
+		{"light WorkspaceRSS", light.WorkspaceRSS, muic.Hex("#2bb24c")},
+		{"light WorkspaceReadLater", light.WorkspaceReadLater, muic.Hex("#f46b26")},
+		{"light WorkspaceWeChat", light.WorkspaceWeChat, muic.Hex("#35a8ff")},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("%s = %+v, want %+v", tc.name, tc.got, tc.want)
+		}
+	}
+
+	if ElevationModalOffsetY != 28 || ElevationModalBlur != 64 || ElevationModalSpread != -16 {
+		t.Errorf("L2 elevation = (%.0f, %.0f, %.0f), want (28, 64, -16)", ElevationModalOffsetY, ElevationModalBlur, ElevationModalSpread)
+	}
+	if MotionPopoverOut.Milliseconds() != 130 || MotionDetailIn.Milliseconds() != 420 || MotionDetailOut.Milliseconds() != 220 || MotionModalIn.Milliseconds() != 240 || MotionModalOut.Milliseconds() != 160 || MotionChart.Milliseconds() != 380 {
+		t.Errorf("motion durations mismatch prototype values")
+	}
+
+	// Quiet illustration tokens
+	if light.QuietCard != muic.Hex("#f7f4ee") || dark.QuietCard != muic.Hex("#222326") {
+		t.Errorf("QuietCard mismatch: light=%+v dark=%+v", light.QuietCard, dark.QuietCard)
+	}
+	if light.QuietYellow != muic.Hex("#f2c879") || light.QuietBlue != muic.Hex("#9bb7d4") {
+		t.Errorf("Quiet accent tokens mismatch")
+	}
+
+	// Layout dimensions and radii
+	if TopbarHeight != 40 || RailWidth != 48 || SidebarWidth != 252 || RSSListWidth != 332 || DetailWidth != 348 || RadiusPill != 9 || VideoGridCols != 4 {
+		t.Errorf("layout dimension tokens mismatch prototype values")
+	}
+
+	// L1/L2 elevation specs
+	l1L, l1D := L1Shadow(false), L1Shadow(true)
+	l2L, l2D := L2Shadow(false), L2Shadow(true)
+	if l1L.StrokeWidth != 0.5 || l1L.Blur != 34 || l1D.Blur != 38 {
+		t.Errorf("L1Shadow mismatch: light=%+v dark=%+v", l1L, l1D)
+	}
+	if l2L.StrokeWidth != 0.5 || l2L.Blur != 64 || l2D.Blur != 72 {
+		t.Errorf("L2Shadow mismatch: light=%+v dark=%+v", l2L, l2D)
+	}
+
+	// Frame interpolation helpers
+	if got := Lerp(10, 20, 0.5); got != 15 {
+		t.Errorf("Lerp(10, 20, 0.5) = %v, want 15", got)
+	}
+	if got := EaseProgress(EaseLinear, 0.25); got != 0.25 {
+		t.Errorf("EaseProgress(EaseLinear, 0.25) = %v, want 0.25", got)
+	}
+
+	// Soft reading theme muted ink matches prototype rgba(43, 38, 32, 0.62)
+	if got := ReadingThemeByID("soft").Muted; got != muic.RGBA(43, 38, 32, 0.62) {
+		t.Errorf("soft Muted = %+v, want rgba(43,38,32,0.62)", got)
+	}
+}
