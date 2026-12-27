@@ -618,8 +618,8 @@
     <string name="settings_sub_ai_title">AI 与翻译</string>
     <string name="settings_sub_ai_desc">服务商、模型与翻译提示词</string>
     <string name="settings_sub_appearance_title">外观与语言</string>
-    <string name="settings_sub_appearance_desc">主题、色板、动效与界面语言</string>
+    <string name="settings_sub_appearance_desc">主题、色板、动效与语言</string>
     <string name="settings_sub_about_title">关于与诊断</string>
-    <string name="settings_sub_about_desc">版本信息、内存与运行日志</string>
+    <string name="settings_sub_about_desc">版本、内存与运行日志</string>
     <string name="settings_about_tagline">本地优先的双平台订阅阅读器</string>
 </resources>
