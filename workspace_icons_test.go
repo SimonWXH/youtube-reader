@@ -74,7 +74,7 @@ var dockTitles = map[string][2]string{
 	WorkspaceVideos:      {"Videos", "视频"},
 	WorkspaceRSS:         {"RSS", "RSS 文章"},
 	WorkspaceReadLater:   {"Read Later", "稍后读"},
-	WorkspaceWeChatNotes: {"WeChat Notes", "微信读书笔记"},
+	WorkspaceWeChatNotes: {"WeRead", "微信读书"},
 }
 
 // TestWorkspaceDockIconPathsParse checks that all four supplied paths parse

@@ -282,8 +282,9 @@ type Window struct {
 	ai               aiManagerState
 	aiTranslationOff bool
 	railShown        bool
-	// focusSearch asks the active workspace's list to take the keyboard focus
-	// in its search field on the next frame; the rail search button sets it.
+	// focusSearch asks the active workspace to take the keyboard focus on the
+	// next frame: RSS and Read Later focus their search fields and Videos
+	// opens the command palette; the rail search button sets it.
 	focusSearch bool
 	// readLater holds the saved pages view's search text, loaded bodies and
 	// in-flight fetch state; the Add link panel is the rail quick add's modal.
