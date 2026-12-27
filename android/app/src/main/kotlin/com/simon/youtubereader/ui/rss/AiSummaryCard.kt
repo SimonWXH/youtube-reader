@@ -2,6 +2,13 @@ package com.simon.youtubereader.ui.rss
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -37,13 +44,17 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -52,6 +63,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.simon.youtubereader.R
+import com.simon.youtubereader.ui.FolioSpatialDecelEasing
+import com.simon.youtubereader.ui.LocalReduceMotion
+import kotlinx.coroutines.launch
 
 data class AiSummaryCardState(
     val loading: Boolean = false,
@@ -75,12 +89,69 @@ fun AiSummaryCard(
     var copied by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val isZh = LocalConfiguration.current.locales[0].language == "zh"
+    val reduceMotion = LocalReduceMotion.current
     val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<androidx.compose.ui.unit.IntSize>()
     val effectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val enterAlpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    val enterOffsetY = remember { Animatable(if (reduceMotion) 0f else -6f) }
+    val enterScale = remember { Animatable(if (reduceMotion) 1f else 0.96f) }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            enterAlpha.snapTo(1f)
+            enterOffsetY.snapTo(0f)
+            enterScale.snapTo(1f)
+        } else {
+            // Match folio-android-clean.html streamAlpha (220ms linear) + streamSpatial (300ms decel).
+            launch { enterAlpha.animateTo(1f, tween(durationMillis = 220, easing = LinearEasing)) }
+            launch { enterOffsetY.animateTo(0f, tween(durationMillis = 300, easing = FolioSpatialDecelEasing)) }
+            launch { enterScale.animateTo(1f, tween(durationMillis = 300, easing = FolioSpatialDecelEasing)) }
+        }
+    }
+
+    val infinite = rememberInfiniteTransition(label = "ai-stream-pulse")
+    val dotAlpha by infinite.animateFloat(
+        initialValue = 0.3f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 475, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "ai-dot-alpha",
+    )
+
+    val textFade = remember { Animatable(1f) }
+    val lineY = remember { Animatable(0f) }
+    LaunchedEffect(state.summary.length, reduceMotion) {
+        if (!reduceMotion && state.summary.isNotBlank()) {
+            // Match tokFadeIn (110ms linear) and streamLineY (260ms decel).
+            launch {
+                textFade.snapTo(0.86f)
+                textFade.animateTo(1f, tween(durationMillis = 110, easing = LinearEasing))
+            }
+            if (state.loading) {
+                launch {
+                    lineY.snapTo(6f)
+                    lineY.animateTo(0f, tween(durationMillis = 260, easing = FolioSpatialDecelEasing))
+                }
+            } else {
+                lineY.snapTo(0f)
+            }
+        } else {
+            textFade.snapTo(1f)
+            lineY.snapTo(0f)
+        }
+    }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                alpha = enterAlpha.value
+                translationY = enterOffsetY.value.dp.toPx()
+                scaleX = enterScale.value
+                scaleY = enterScale.value
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            }
             .animateContentSize(animationSpec = spatialSpec),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -125,6 +196,15 @@ fun AiSummaryCard(
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                         )
+                        if (state.loading) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .graphicsLayer { alpha = if (reduceMotion) 1f else dotAlpha }
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.weight(1f))
@@ -243,6 +323,10 @@ fun AiSummaryCard(
                         style = MaterialTheme.typography.bodyMedium,
                         lineHeight = 22.sp,
                         color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.graphicsLayer {
+                            alpha = textFade.value
+                            translationY = lineY.value.dp.toPx()
+                        },
                     )
                     state.loading -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (fraction in listOf(0.95f, 0.88f, 0.92f, 0.65f)) {
