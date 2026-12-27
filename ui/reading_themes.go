@@ -36,7 +36,7 @@ var ReadingThemes = []ReadingTheme{
 		NameEn:         "Soft",
 		Bg:             ui.Hex("#F4EFE4"),
 		Fg:             ui.Hex("#2B2620"),
-		Muted:          ui.RGBA(38, 34, 30, 0.62),
+		Muted:          ui.RGBA(43, 38, 32, 0.62),
 		Border:         ui.Hex("#E1D8C5"),
 		Highlight:      ui.RGBA(242, 198, 72, 0.45),
 		AIBg:           ui.Hex("#EAE1CE"),

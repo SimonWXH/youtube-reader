@@ -66,6 +66,102 @@ var (
 	EaseExit = ui.CubicBezier(0.3, 0, 1, 1)
 	// EaseEffectsFast is the crisp curve for hover, border, and color shifts.
 	EaseEffectsFast = ui.CubicBezier(0.2, 0, 0, 1)
+	// EaseLinear is a constant-rate curve for opacity fades (--ease-linear).
+	EaseLinear = func(t float32) float32 { return t }
+)
+
+// Lerp linearly interpolates between a and b at progress t (clamped to [0, 1]).
+func Lerp(a, b, t float32) float32 {
+	if t <= 0 {
+		return a
+	}
+	if t >= 1 {
+		return b
+	}
+	return a + (b-a)*t
+}
+
+// EaseProgress evaluates an easing curve at progress t (clamped to [0, 1]).
+func EaseProgress(ease func(float32) float32, t float32) float32 {
+	if t <= 0 {
+		return 0
+	}
+	if t >= 1 {
+		return 1
+	}
+	if ease == nil {
+		return t
+	}
+	return ease(t)
+}
+
+// ShadowSpec encapsulates the MyGo single-layer shadow approximation for L1/L2
+// panels: a hairline stroke (0.5 pt) paired with one diffuse glow shadow.
+type ShadowSpec struct {
+	StrokeWidth float32
+	StrokeColor ui.Color
+	OffsetY     float32
+	Blur        float32
+	Spread      float32
+	Color       ui.Color
+}
+
+// L1Shadow returns the popover / overflow menu elevation spec matched to
+// folio-macos-clean.html (--l1-shadow).
+func L1Shadow(dark bool) ShadowSpec {
+	if dark {
+		return ShadowSpec{
+			StrokeWidth: 0.5,
+			StrokeColor: ui.RGBA(255, 255, 255, 0.10),
+			OffsetY:     16,
+			Blur:        38,
+			Spread:      -10,
+			Color:       ui.RGBA(0, 0, 0, 0.65),
+		}
+	}
+	return ShadowSpec{
+		StrokeWidth: 0.5,
+		StrokeColor: ui.RGBA(0, 0, 0, 0.12),
+		OffsetY:     ElevationOffsetY,
+		Blur:        ElevationBlur,
+		Spread:      ElevationSpread,
+		Color:       ui.RGBA(24, 26, 28, 0.24),
+	}
+}
+
+// L2Shadow returns the in-window modal panel elevation spec matched to
+// folio-macos-clean.html (--l2-shadow).
+func L2Shadow(dark bool) ShadowSpec {
+	if dark {
+		return ShadowSpec{
+			StrokeWidth: 0.5,
+			StrokeColor: ui.RGBA(255, 255, 255, 0.14),
+			OffsetY:     32,
+			Blur:        72,
+			Spread:      -16,
+			Color:       ui.RGBA(0, 0, 0, 0.78),
+		}
+	}
+	return ShadowSpec{
+		StrokeWidth: 0.5,
+		StrokeColor: ui.RGBA(0, 0, 0, 0.16),
+		OffsetY:     ElevationModalOffsetY,
+		Blur:        ElevationModalBlur,
+		Spread:      ElevationModalSpread,
+		Color:       ui.RGBA(20, 22, 26, 0.34),
+	}
+}
+
+// Layout dimension tokens matched to folio-macos-clean.html (:root).
+const (
+	TopbarHeight   float32 = 40  // --topbar-h
+	RailWidth      float32 = 48  // --rail-w
+	SidebarWidth   float32 = 252 // --sidebar-w
+	RSSListWidth   float32 = 332 // --rss-list-w
+	DetailWidth    float32 = 348 // --detail-w
+	ReaderBaseSize float32 = 16  // --reader-size
+	ReaderAISize   float32 = 13  // --reader-ai-size
+	VideoGridCols          = 4   // --video-cols
 )
 
 // Fade is the colour transition shared by buttons, rows, and cards. MyGo
@@ -137,6 +233,16 @@ type Tokens struct {
 	// WorkspaceDockHoverOutline marks the dock slot under the pointer: a
 	// 1 pt outline that reads on the sidebar without tinting any ink.
 	WorkspaceDockHoverOutline ui.Color
+	// Quiet channel illustration tokens (--quiet-*).
+	QuietCard    ui.Color
+	QuietBorder  ui.Color
+	QuietInk     ui.Color
+	QuietSoft    ui.Color
+	QuietSurface ui.Color
+	QuietYellow  ui.Color
+	QuietGreen   ui.Color
+	QuietCoral   ui.Color
+	QuietBlue    ui.Color
 }
 
 // NewTokens derives a palette from the system theme. Dark mode uses its own
@@ -177,6 +283,15 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 			WorkspaceWeChat:           ui.Hex("#6cc3ff"),
 			WorkspaceDockIdle:         ui.Hex("#919294"),
 			WorkspaceDockHoverOutline: ui.Hex("#3f4249"),
+			QuietCard:                 ui.Hex("#222326"),
+			QuietBorder:               ui.Hex("#34373d"),
+			QuietInk:                  ui.Hex("#e8e6e1"),
+			QuietSoft:                 ui.Hex("#9d9991"),
+			QuietSurface:              ui.Hex("#2a2c30"),
+			QuietYellow:               ui.Hex("#f2c879"),
+			QuietGreen:                ui.Hex("#bfd8c2"),
+			QuietCoral:                ui.Hex("#e9a178"),
+			QuietBlue:                 ui.Hex("#9bb7d4"),
 		}
 	}
 	return Tokens{
@@ -217,6 +332,15 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 		WorkspaceWeChat:           ui.Hex("#35a8ff"),
 		WorkspaceDockIdle:         ui.Hex("#7a7a7a"),
 		WorkspaceDockHoverOutline: ui.Hex("#c2c2bc"),
+		QuietCard:                 ui.Hex("#f7f4ee"),
+		QuietBorder:               ui.Hex("#e5ded2"),
+		QuietInk:                  ui.Hex("#3e3a35"),
+		QuietSoft:                 ui.Hex("#8f877b"),
+		QuietSurface:              ui.Hex("#fffdf8"),
+		QuietYellow:               ui.Hex("#f2c879"),
+		QuietGreen:                ui.Hex("#bfd8c2"),
+		QuietCoral:                ui.Hex("#e9a178"),
+		QuietBlue:                 ui.Hex("#9bb7d4"),
 	}
 }
 
@@ -231,6 +355,7 @@ const (
 	RadiusCheck   float32 = 3  // check boxes and tiny marks
 	RadiusControl float32 = 6  // buttons, inputs, selects, and sidebar rows
 	RadiusNotice  float32 = 8  // inline notices
+	RadiusPill    float32 = 9  // selected sidebar pills (--r-pill)
 	RadiusCard    float32 = 10 // cards, thumbnails, and detail media
 	RadiusWindow  float32 = 12 // windows and popovers
 )
