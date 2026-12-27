@@ -68,6 +68,7 @@ internal val SettingsRowMinHeight = 62.dp
 internal val SettingsRowVerticalPadding = 13.dp
 internal val SettingsRowHorizontalPadding = 16.dp
 internal val SettingsTitleFontSize = 21.sp
+internal const val SettingsNavRowSubtitleMaxLines = Int.MAX_VALUE
 
 /** Destinations in the two-layer Settings hierarchy. */
 enum class SettingsRoute {
@@ -229,7 +230,10 @@ internal fun SettingsNavRow(
                 )
             }
             Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
@@ -240,8 +244,7 @@ internal fun SettingsNavRow(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = SettingsNavRowSubtitleMaxLines,
                 )
             }
             if (!trailingText.isNullOrBlank()) {
