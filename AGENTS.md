@@ -46,7 +46,7 @@
 
 ## 设计
 
-参考设计稿。
+设计参考设计稿：docs/design/folio-clean-prototypes/。
 
 ## 端到端测试流程
 
