@@ -3,8 +3,13 @@ package com.simon.youtubereader.ui.readlater
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -278,7 +283,7 @@ fun ReadLaterScreen(
                             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         )
                     },
-                    modifier = Modifier.height(48.dp),
+                    modifier = Modifier.height(36.dp),
                 )
             }
             item(key = "rl-filter-starred") {
@@ -294,7 +299,7 @@ fun ReadLaterScreen(
                             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         )
                     },
-                    modifier = Modifier.height(48.dp),
+                    modifier = Modifier.height(36.dp),
                 )
             }
             if (raindropCount > 0) {
@@ -311,7 +316,7 @@ fun ReadLaterScreen(
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             )
                         },
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier.height(36.dp),
                     )
                 }
             }
@@ -329,7 +334,7 @@ fun ReadLaterScreen(
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             )
                         },
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier.height(36.dp),
                     )
                 }
             }
@@ -347,7 +352,7 @@ fun ReadLaterScreen(
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             )
                         },
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier.height(36.dp),
                     )
                 }
             }
@@ -365,7 +370,7 @@ fun ReadLaterScreen(
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             )
                         },
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier.height(36.dp),
                     )
                 }
             }
@@ -387,7 +392,7 @@ fun ReadLaterScreen(
                             style = MaterialTheme.typography.labelLarge,
                         )
                     },
-                    modifier = Modifier.height(48.dp),
+                    modifier = Modifier.height(36.dp),
                 )
             }
         }
@@ -488,9 +493,39 @@ fun ReadLaterScreen(
                             items(items = visibleItems, key = { it.id }) { item ->
                                 val itemHighlights = highlightsByItem[item.id].orEmpty()
                                 val isCollapsing = collapsingIds.contains(item.id)
+                                val indexInList = visibleItems.indexOf(item).coerceAtMost(9)
+                                val cardAlpha = remember(item.id) { Animatable(0f) }
+                                val cardShift = remember(item.id) { Animatable(10f) }
+                                LaunchedEffect(item.id) {
+                                    val delayMs = indexInList * 28
+                                    launch {
+                                        cardAlpha.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = tween(
+                                                durationMillis = 200,
+                                                delayMillis = delayMs,
+                                                easing = LinearEasing,
+                                            ),
+                                        )
+                                    }
+                                    launch {
+                                        cardShift.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = tween(
+                                                durationMillis = 280,
+                                                delayMillis = delayMs,
+                                                easing = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f),
+                                            ),
+                                        )
+                                    }
+                                }
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = !isCollapsing,
                                     exit = shrinkVertically() + fadeOut(),
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = cardAlpha.value
+                                        translationY = cardShift.value * density
+                                    },
                                 ) {
                                     val dismissState = rememberSwipeToDismissBoxState(
                                         confirmValueChange = { value ->
@@ -523,7 +558,7 @@ fun ReadLaterScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .background(bgColor, RoundedCornerShape(16.dp))
+                                                    .background(bgColor, RoundedCornerShape(18.dp))
                                                     .padding(horizontal = 20.dp),
                                                 contentAlignment = if (direction == SwipeToDismissBoxValue.StartToEnd) {
                                                     Alignment.CenterStart
@@ -784,9 +819,9 @@ private fun ReadLaterItemCard(
         modifier = modifier
             .fillMaxWidth()
             .pressFeedback(interactionSource),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 1.dp,
     ) {
         Column(
             modifier = Modifier
@@ -796,8 +831,8 @@ private fun ReadLaterItemCard(
                     indication = androidx.compose.material3.ripple(),
                     onClick = onClick,
                 )
-                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(start = 14.dp, end = 6.dp, top = 13.dp, bottom = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

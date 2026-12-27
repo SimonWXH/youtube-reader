@@ -840,93 +840,107 @@ private fun VideoCard(
     onOpenChannel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    OutlinedCard(
+    // Match folio-android-clean.html .video-card: 20dp radius, surfaceLowest, subtle shadow,
+    // no whole-card alpha dimming (only title weight/color changes when read).
+    Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer { alpha = if (read) 0.65f else 1f },
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shadowElevation = 1.dp,
+        modifier = modifier.fillMaxWidth(),
     ) {
-        Box {
-            NetworkThumbnail(
-                url = video.thumbnailUrl,
-                fallbackUrls = youTubeThumbnailFallbacks(video.id),
-            )
-            if (favorite) {
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp),
-                    color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.72f),
-                    shape = CircleShape,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Favorite,
-                        contentDescription = stringResource(R.string.filter_favorites),
-                        tint = Color(0xFFFF5A5F),
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box {
+                NetworkThumbnail(
+                    url = video.thumbnailUrl,
+                    fallbackUrls = youTubeThumbnailFallbacks(video.id),
+                )
+                if (favorite) {
+                    Surface(
                         modifier = Modifier
-                            .padding(4.dp)
-                            .size(14.dp),
-                    )
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .size(24.dp),
+                        color = Color(0xA61F1F24),
+                        shape = CircleShape,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Filled.Favorite,
+                                contentDescription = stringResource(R.string.filter_favorites),
+                                tint = Color(0xFFFAFAFA),
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                }
+                if (video.duration.isNotBlank()) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(6.dp),
+                        color = Color(0xC71F1F24),
+                        shape = RoundedCornerShape(6.dp),
+                    ) {
+                        Text(
+                            formatDuration(video.duration),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = Color(0xFFFAFAFA),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
                 }
             }
-            if (video.duration.isNotBlank()) {
-                Surface(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp),
-                    color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.75f),
-                    shape = RoundedCornerShape(6.dp),
-                ) {
-                    Text(
-                        formatDuration(video.duration),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
-                    )
-                }
-            }
-        }
-        Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(
-                video.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = if (read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.heightIn(min = 40.dp),
-            )
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ChannelAvatar(
-                    url = avatarUrl,
-                    name = video.channelTitle,
-                    size = 20.dp,
-                    modifier = Modifier.clickable(onClick = onOpenChannel),
-                )
-                Spacer(Modifier.width(5.dp))
-                ReadDot(read = read)
-                Spacer(Modifier.width(4.dp))
                 Text(
-                    video.channelTitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    video.title,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontWeight = if (read) FontWeight.Normal else FontWeight.SemiBold,
+                    ),
+                    color = if (read) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    minLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(onClick = onOpenChannel),
                 )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    relativeTime(video.publishedAt),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ChannelAvatar(
+                        url = avatarUrl,
+                        name = video.channelTitle,
+                        size = 18.dp,
+                        modifier = Modifier.clickable(onClick = onOpenChannel),
+                    )
+                    if (!read) {
+                        Spacer(Modifier.width(5.dp))
+                        ReadDot(read = false)
+                    }
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        video.channelTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClick = onOpenChannel),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        relativeTime(video.publishedAt),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }

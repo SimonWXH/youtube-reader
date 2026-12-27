@@ -27,7 +27,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -36,9 +35,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.VideoItem
 import com.simon.youtubereader.data.youTubeThumbnailFallbacks
@@ -191,14 +192,28 @@ fun VideoDetailScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp),
         ) {
-            NetworkThumbnail(video.thumbnailUrl, fallbackUrls = youTubeThumbnailFallbacks(video.id))
+            NetworkThumbnail(
+                url = video.thumbnailUrl,
+                fallbackUrls = youTubeThumbnailFallbacks(video.id),
+                modifier = Modifier.clip(RoundedCornerShape(16.dp)),
+            )
             Spacer(Modifier.height(16.dp))
             Text(video.title, style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(12.dp))
-            DetailRow(stringResource(R.string.channel_label), video.channelTitle)
-            DetailRow(stringResource(R.string.published_label), relativeTime(video.publishedAt))
-            if (video.duration.isNotBlank()) {
-                DetailRow(stringResource(R.string.duration_label), formatDuration(video.duration))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    DetailRow(stringResource(R.string.channel_label), video.channelTitle)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    DetailRow(stringResource(R.string.published_label), relativeTime(video.publishedAt))
+                    if (video.duration.isNotBlank()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        DetailRow(stringResource(R.string.duration_label), formatDuration(video.duration))
+                    }
+                }
             }
             if (video.description.isNotBlank()) {
                 Spacer(Modifier.height(16.dp))
@@ -211,10 +226,9 @@ fun VideoDetailScreen(
 
 @Composable
 private fun DetailRow(label: String, value: String) {
-    OutlinedCard(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Column(Modifier.padding(12.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.bodyMedium)
-        }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(2.dp))
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }

@@ -139,4 +139,16 @@ class VideoListUiTest {
             VideoNavigation.emptyState(VideoNavigation.groupDestination("group-1")),
         )
     }
+
+    @Test
+    fun destinationPrefixesRoundTripCleanly() {
+        val groupDest = VideoNavigation.groupDestination("group-tech")
+        val channelDest = VideoNavigation.channelDestination("UC-abc123")
+        assertEquals("group-tech", VideoNavigation.groupIdOf(groupDest))
+        assertEquals(null, VideoNavigation.channelIdOf(groupDest))
+        assertEquals("UC-abc123", VideoNavigation.channelIdOf(channelDest))
+        assertEquals(null, VideoNavigation.groupIdOf(channelDest))
+        assertEquals(null, VideoNavigation.groupIdOf(VIDEO_DEST_ALL))
+        assertEquals(null, VideoNavigation.channelIdOf(VIDEO_DEST_FAVORITES))
+    }
 }
