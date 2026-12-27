@@ -18,8 +18,6 @@ const railTooltipWarmup = 600 * time.Millisecond
 // railAnimState holds the per-window sliding indicator position and tooltip
 // warmup timestamps without altering the Window struct in main.go.
 type railAnimState struct {
-	indicatorY    float32
-	indicatorInit bool
 	hoveredID     string
 	hoverStart    time.Time
 	lastHoverTime time.Time
@@ -141,32 +139,6 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 		tabs := ui.Column(c.Key("rail-workspaces")).Shrink(0).AlignItems(ui.Center).
 			Role(ui.RoleTabList).Label("Workspaces")
 		anim := w.railAnim()
-		slotStride := railButton + mui.Space(1.25)
-		activeIdx := 0
-		for i, id := range order {
-			if id == active {
-				activeIdx = i
-				break
-			}
-		}
-		targetY := float32(activeIdx) * slotStride
-		if !anim.indicatorInit || w.effectiveReduceMotion(c) {
-			anim.indicatorY = targetY
-			anim.indicatorInit = true
-		} else if diff := targetY - anim.indicatorY; diff > 0.5 || diff < -0.5 {
-			anim.indicatorY += diff * 0.28
-			c.Invalidate()
-		} else {
-			anim.indicatorY = targetY
-		}
-		tabs.Draw(func(p *ui.Painter, r ui.Rect) {
-			// Sliding active indicator capsule behind the selected workspace slot
-			pillX := r.X + (r.W-railButton)/2
-			pillY := r.Y + anim.indicatorY
-			p.Fill(ui.Rect{X: pillX, Y: pillY, W: railButton, H: railButton}, t.Surface, mui.RadiusControl)
-			// Leading 2.5 pt accent bar beside the active slot
-			p.Fill(ui.Rect{X: r.X - (railWidth-railButton)/2, Y: pillY + 7, W: 2.5, H: railButton - 14}, t.Accent, 1.5)
-		})
 		type pendingRailTip struct {
 			slot  ui.Element
 			title string
