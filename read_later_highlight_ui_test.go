@@ -218,3 +218,18 @@ func TestCaptureReadLaterSelectionBuildsRangesAndDismisses(t *testing.T) {
 		t.Fatalf("empty selection left pending pill state: %+v", w.readLater)
 	}
 }
+
+// Intent: pin Read Later reader topbar and dual-tick rail geometry to the
+// folio-macos-clean.html prototype values (.reader-topbar, .mac-rail-preview,
+// .mac-tick-btn.is-hl).
+func TestReadLaterPrototypeGeometry(t *testing.T) {
+	if readLaterHeaderHeight != 42 {
+		t.Fatalf("readLaterHeaderHeight = %v, want 42", readLaterHeaderHeight)
+	}
+	if readLaterPreviewWidth != 230 {
+		t.Fatalf("readLaterPreviewWidth = %v, want 230", readLaterPreviewWidth)
+	}
+	if readLaterHighlightTickW != 13 || readLaterHighlightTickH != 2 {
+		t.Fatalf("readLaterHighlightTick = %vx%v, want 13x2", readLaterHighlightTickW, readLaterHighlightTickH)
+	}
+}
