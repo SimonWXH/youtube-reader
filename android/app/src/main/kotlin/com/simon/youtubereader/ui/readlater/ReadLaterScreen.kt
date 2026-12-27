@@ -278,7 +278,7 @@ fun ReadLaterScreen(
                             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         )
                     },
-                    modifier = Modifier.height(48.dp),
+                    modifier = Modifier.height(36.dp),
                 )
             }
             item(key = "rl-filter-starred") {
@@ -294,7 +294,7 @@ fun ReadLaterScreen(
                             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                         )
                     },
-                    modifier = Modifier.height(48.dp),
+                    modifier = Modifier.height(36.dp),
                 )
             }
             if (raindropCount > 0) {
@@ -311,7 +311,7 @@ fun ReadLaterScreen(
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             )
                         },
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier.height(36.dp),
                     )
                 }
             }
@@ -329,7 +329,7 @@ fun ReadLaterScreen(
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             )
                         },
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier.height(36.dp),
                     )
                 }
             }
@@ -347,7 +347,7 @@ fun ReadLaterScreen(
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             )
                         },
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier.height(36.dp),
                     )
                 }
             }
@@ -365,7 +365,7 @@ fun ReadLaterScreen(
                                 style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
                             )
                         },
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier.height(36.dp),
                     )
                 }
             }
@@ -387,7 +387,7 @@ fun ReadLaterScreen(
                             style = MaterialTheme.typography.labelLarge,
                         )
                     },
-                    modifier = Modifier.height(48.dp),
+                    modifier = Modifier.height(36.dp),
                 )
             }
         }
@@ -523,7 +523,7 @@ fun ReadLaterScreen(
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
-                                                    .background(bgColor, RoundedCornerShape(16.dp))
+                                                    .background(bgColor, RoundedCornerShape(18.dp))
                                                     .padding(horizontal = 20.dp),
                                                 contentAlignment = if (direction == SwipeToDismissBoxValue.StartToEnd) {
                                                     Alignment.CenterStart
@@ -784,9 +784,9 @@ private fun ReadLaterItemCard(
         modifier = modifier
             .fillMaxWidth()
             .pressFeedback(interactionSource),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 1.dp,
     ) {
         Column(
             modifier = Modifier
@@ -796,8 +796,8 @@ private fun ReadLaterItemCard(
                     indication = androidx.compose.material3.ripple(),
                     onClick = onClick,
                 )
-                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(start = 14.dp, end = 6.dp, top = 13.dp, bottom = 13.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

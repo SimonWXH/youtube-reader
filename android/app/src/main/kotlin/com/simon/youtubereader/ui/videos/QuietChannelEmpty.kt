@@ -72,26 +72,26 @@ fun QuietChannelEmpty(
     val body = stringResource(
         if (history.complete) R.string.empty_channel_history_body_done else R.string.empty_channel_history_body,
     )
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = RoundedCornerShape(26.dp)
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 20.dp),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         item {
             Column(
                 modifier = Modifier
-                    .widthIn(max = 340.dp)
+                    .widthIn(max = 320.dp)
                     .fillMaxWidth()
                     .clip(cardShape)
                     .background(quiet.card)
                     .border(BorderStroke(1.dp, quiet.border), cardShape)
-                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                QuietChannelArt(Modifier.fillMaxWidth().height(132.dp))
-                Spacer(Modifier.height(16.dp))
+                QuietChannelArt(Modifier.fillMaxWidth().height(122.dp))
+                Spacer(Modifier.height(12.dp))
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
