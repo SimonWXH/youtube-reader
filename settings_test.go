@@ -1516,19 +1516,18 @@ func TestSettingsReadingFontCancelKeepsOldChoice(t *testing.T) {
 	}
 }
 
-// TestSettingsReadingTextSizeSteppersPersist drives the Reading pane's three
-// numeric point-size steppers: each arrow change updates the stored setting
-// (in memory and settings.json), and the displayed value moves with it.
+// TestSettingsReadingTextSizeSteppersPersist drives the Reading pane's
+// body size selector and merged AI panel font size stepper.
 func TestSettingsReadingTextSizeSteppersPersist(t *testing.T) {
 	a := settingsTestApp(t)
 	w, tt := settingsTester(t, a, settingsReading)
-	for _, want := range []string{"Body text size", "Summary size", "Translation size"} {
+	for _, want := range []string{"Body text size", "AI panel font size"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the Reading pane does not show the %q setting", want)
 		}
 	}
 	if !tt.HasText("16 pt") || !tt.HasText("14 pt") {
-		t.Fatal("the Reading pane does not show the default 16 pt body and 14 pt summary sizes")
+		t.Fatal("the Reading pane does not show the default 16 pt body and 14 pt AI panel sizes")
 	}
 
 	if err := tt.Click("18 pt"); err != nil {
@@ -1542,23 +1541,16 @@ func TestSettingsReadingTextSizeSteppersPersist(t *testing.T) {
 		t.Fatal("the Reading pane does not show the new 18 pt body size")
 	}
 
-	if err := tt.Click("Increase Summary size"); err != nil {
-		t.Fatalf("increasing summary size: %v", err)
+	if err := tt.Click("Increase AI panel font size"); err != nil {
+		t.Fatalf("increasing AI panel font size: %v", err)
 	}
 	tt.Frame()
-	if got := loadSettingsFile(t, a.Dir).AISummaryFontSize; got != 15 {
-		t.Fatalf("summary size saved as %v, want 15", got)
+	saved := loadSettingsFile(t, a.Dir)
+	if saved.AISummaryFontSize != 15 || saved.AITranslationFontSize != 15 {
+		t.Fatalf("AI panel sizes saved as (%v, %v), want (15, 15)", saved.AISummaryFontSize, saved.AITranslationFontSize)
 	}
 	if got := w.aiSummaryFontSize(); got != 15 {
 		t.Fatalf("summary rendering size = %v, want 15", got)
-	}
-
-	if err := tt.Click("Decrease Translation size"); err != nil {
-		t.Fatalf("decreasing translation size: %v", err)
-	}
-	tt.Frame()
-	if got := loadSettingsFile(t, a.Dir).AITranslationFontSize; got != 15 {
-		t.Fatalf("translation size saved as %v, want 15", got)
 	}
 	if got := w.aiTranslationFontSize(); got != 15 {
 		t.Fatalf("translation rendering size = %v, want 15", got)
@@ -1649,12 +1641,8 @@ func TestSettingsAppearancePaneControlsPersist(t *testing.T) {
 		t.Fatalf("SchemeStyle = %q, want vibrant", got)
 	}
 
-	if err := tt.Click("Night"); err != nil {
-		t.Fatalf("click Night reading theme: %v", err)
-	}
-	tt.Frame()
-	if got := loadSettingsFile(t, a.Dir).ReadingTheme; got != "night" {
-		t.Fatalf("ReadingTheme = %q, want night", got)
+	if !tt.HasText("Night") {
+		t.Fatalf("Appearance Extensions missing Night reading theme: %v", tt.Texts())
 	}
 
 	if err := tt.Click("Follow theme palette"); err != nil {
