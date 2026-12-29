@@ -35,7 +35,7 @@ func TestStage4CommandPaletteMotionAndReduceMotion(t *testing.T) {
 	if st.animating {
 		t.Fatal("palette still animating after 260ms")
 	}
-	if !tt.HasText("Switch to RSS") {
+	if !tt.HasText("Go to RSS") {
 		t.Fatalf("opened palette is missing its commands: %v", tt.Texts())
 	}
 	w.closeCommandPalette()
@@ -53,7 +53,7 @@ func TestStage4CommandPaletteMotionAndReduceMotion(t *testing.T) {
 	if st.closing || st.animating {
 		t.Fatalf("palette stayed closing after 180ms: closing=%v animating=%v", st.closing, st.animating)
 	}
-	if tt.HasText("Switch to RSS") {
+	if tt.HasText("Go to RSS") {
 		t.Fatal("closed palette still renders its commands")
 	}
 
@@ -66,7 +66,7 @@ func TestStage4CommandPaletteMotionAndReduceMotion(t *testing.T) {
 	if st := wr.cmdPalette(); st.animating || st.closing {
 		t.Fatalf("reduce motion palette opening ran an animation: %+v", st)
 	}
-	if !ttr.HasText("Switch to RSS") {
+	if !ttr.HasText("Go to RSS") {
 		t.Fatal("reduce motion palette did not paint in one frame")
 	}
 	wr.closeCommandPalette()
@@ -74,7 +74,7 @@ func TestStage4CommandPaletteMotionAndReduceMotion(t *testing.T) {
 	if tt := wr.cmdPalette(); tt.closing || tt.animating {
 		t.Fatalf("reduce motion palette closing held a frame: %+v", tt)
 	}
-	if ttr.HasText("Switch to RSS") {
+	if ttr.HasText("Go to RSS") {
 		t.Fatal("reduce motion palette did not close in one frame")
 	}
 }

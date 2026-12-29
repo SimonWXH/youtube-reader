@@ -262,23 +262,23 @@ func (w *Window) confirmUnsubscribeRSSFeed(c *ui.Context, feed core.RSSFeed) {
 	c.Invalidate()
 }
 
-// rssSmartFeedCopy is the sidebar's smart feed section: its header and the
-// three lists it offers, in the reference's order - the articles published in
-// the last 24 hours, every unread article, and the starred ones.
+// rssSmartFeedCopy is the sidebar's feed section: its header and the two
+// destinations every feed list starts from, the unread queue and the starred
+// articles, matching folio-macos-clean.html.
 type rssSmartFeedCopy struct {
 	header  string
 	today   string
 	all     string
 	starred string
+	groups  string
 }
 
-// rssSmartFeedWords returns the smart feed section's words in the reader's
-// language.
+// rssSmartFeedWords returns the feed section's words in the reader's language.
 func rssSmartFeedWords(locale string) rssSmartFeedCopy {
 	if strings.HasPrefix(strings.ToLower(locale), "zh") {
-		return rssSmartFeedCopy{header: "智能订阅", today: "今天", all: "全部未读", starred: "标星"}
+		return rssSmartFeedCopy{header: "订阅源", today: "今天", all: "全部订阅", starred: "星标文章", groups: "分组"}
 	}
-	return rssSmartFeedCopy{header: "Smart Feeds", today: "Today", all: "All Unread", starred: "Starred"}
+	return rssSmartFeedCopy{header: "RSS Feeds", today: "Today", all: "All Unread", starred: "Starred", groups: "Groups"}
 }
 
 // rssSidebar renders the RSS workspace's sources and smart feeds in the sidebar.
@@ -299,33 +299,29 @@ func (w *Window) rssSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) {
 	var drag rssGroupDragFrame
 	var fDrag rssFeedDragFrame
 
-	var totalUnreadCount, starredCount, todayUnreadCount int
+	var totalUnreadCount, starredCount int
 	selected := ""
 	if w.app != nil {
 		totalUnreadCount = w.app.RSSTotalUnread
 		starredCount = w.app.RSSStarredTotal
-		todayUnreadCount = w.app.RSSTodayUnreadCount()
 		selected = w.app.Selected
 	}
 
+	// The section heading stays pinned above the scrolling source list, as
+	// in the other workspaces.
+	pinned := ui.Column(c.Key("rss-sidebar-pinned")).FillWidth().Shrink(0).
+		Padding(0, mui.Space(2))
+	pinned.Children(func() {
+		sectionHeader(c, t, words.header)
+	})
+
 	ui.Scroll(c.Key("rss-sidebar-scroll")).Grow(1).MinHeight(0).Clip().
 		TrackScroll(w.workspaceSidebarScroll(WorkspaceRSS)).
-		Padding(0, mui.Space(2), mui.Space(2)+mui.ScrollBottomInset).Children(func() {
-		// 1. Smart Feeds: Today, All Unread and Starred, each an icon and a
-		// right-aligned unread count on the shared 32 pt row.
-		sectionHeader(c, t, words.header)
+		Padding(mui.FocusRingGap+mui.FocusRing, mui.Space(2), mui.Space(2)+mui.ScrollBottomInset).Children(func() {
+		// 1. All Unread and Starred, each an icon and a right-aligned count on
+		// the shared 32 pt row.
 		nav.row(c, t, mui.SidebarRow{
-			Key: "rss-today", Label: words.today, Symbol: "sun.max", Count: fmt.Sprintf("%d", todayUnreadCount),
-			Selected: selected == todayDestination,
-			OnClick: func() {
-				w.commitActiveRSSRenames()
-				if w.app != nil {
-					w.app.SelectDestination(todayDestination)
-				}
-			},
-		})
-		nav.row(c, t, mui.SidebarRow{
-			Key: "rss-all", Label: words.all, Symbol: "circle.fill", Count: fmt.Sprintf("%d", totalUnreadCount),
+			Key: "rss-all", Label: words.all, Symbol: "tray", Count: fmt.Sprintf("%d", totalUnreadCount),
 			Selected: selected == "all",
 			OnClick: func() {
 				w.commitActiveRSSRenames()
@@ -335,7 +331,7 @@ func (w *Window) rssSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) {
 			},
 		})
 		nav.row(c, t, mui.SidebarRow{
-			Key: "rss-starred", Label: words.starred, Symbol: "star.fill", Count: fmt.Sprintf("%d", starredCount),
+			Key: "rss-starred", Label: words.starred, Symbol: "star", Count: fmt.Sprintf("%d", starredCount),
 			Selected: selected == "starred",
 			OnClick: func() {
 				w.commitActiveRSSRenames()
@@ -374,6 +370,7 @@ func (w *Window) rssSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) {
 			})
 		} else {
 			// 2. Render Groups
+			sectionHeaderWithCount(c, t, words.groups, fmt.Sprintf("%d", len(w.app.RSSGroups)))
 			for i, g := range w.app.RSSGroups {
 				w.rssGroupSection(c, t, g, i, nav, &drag, &fDrag)
 			}
@@ -477,6 +474,7 @@ func (w *Window) rssGroupSection(c *ui.Context, t mui.Tokens, g core.RSSGroup, i
 				Label:          g.Name,
 				Count:          fmt.Sprintf("%d", groupUnread),
 				Fold:           true,
+				Grip:           true,
 				Expanded:       !collapsed,
 				Selected:       w.app != nil && w.app.Selected == "group:"+g.ID,
 				DropHover:      validDropTarget,

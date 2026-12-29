@@ -92,7 +92,7 @@ func TestRSSSidebarWorkspaceIsolation(t *testing.T) {
 	if !tt.HasText("Hacker News") {
 		t.Fatal("RSS sidebar should display RSS feed Hacker News")
 	}
-	for _, want := range []string{"Today", "All Unread", "Starred"} {
+	for _, want := range []string{"All Unread", "Starred"} {
 		if !tt.HasText(want) {
 			t.Fatalf("RSS sidebar should display the smart feed %q", want)
 		}

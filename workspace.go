@@ -556,8 +556,6 @@ func (w *Window) rssContent(c *ui.Context, t mui.Tokens) {
 		w.ensureAITitleTranslations(c, rssTitleCandidates(articles, aiAutoTitleLimit))
 	}
 	ui.Column(c).Grow(1).MinWidth(0).Background(t.App).Children(func() {
-		w.rssColumnHeader(c, t)
-		w.rssContentStrip(c, t, len(articles))
 		w.rssArticlesArea(c, t, articles, feeds)
 	})
 }

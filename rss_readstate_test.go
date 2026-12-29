@@ -990,10 +990,7 @@ func TestRSSFolderBulkReadMatchesTheFolderDestination(t *testing.T) {
 		t.Fatalf("the folder destination counts %d articles, want %d", got, shelfUnread)
 	}
 	if got := w.rssSelectionUnreadCount(); got != shelfUnread {
-		t.Fatalf("the column header counts %d unread articles, want %d", got, shelfUnread)
-	}
-	if !tt.HasText(fmt.Sprintf("%d unread", shelfUnread)) {
-		t.Fatalf("the column header does not show %d unread: %v", shelfUnread, tt.Texts())
+		t.Fatalf("the selection counts %d unread articles, want %d", got, shelfUnread)
 	}
 	if _, ok := tt.Find(fmt.Sprint(shelfUnread)); !ok {
 		t.Fatalf("the folder row does not show its %d unread articles: %v", shelfUnread, tt.Texts())

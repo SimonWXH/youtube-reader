@@ -347,24 +347,17 @@ func TestRSSArticlesUIInteraction(t *testing.T) {
 		t.Fatal("RSS workspace must NOT contain YouTube video titles or filters")
 	}
 
-	// 2. Verify Column Header renders current selection and unread count
+	// 2. The sidebar names the All Unread destination with its unread badge.
 	if !tt.HasText("All Unread") {
-		t.Fatalf("Column header missing 'All Unread': texts = %v", tt.Texts())
+		t.Fatalf("sidebar missing 'All Unread': texts = %v", tt.Texts())
 	}
-	if !tt.HasText("2 unread") {
-		t.Fatalf("Column header missing '2 unread': texts = %v", tt.Texts())
+	if !tt.HasText("2") {
+		t.Fatalf("sidebar missing All Unread's unread count: texts = %v", tt.Texts())
 	}
 
-	// 3. Verify the Article Filters strip keeps its search field and count, and
-	// leaves out the Unread filter the destination already forces
-	if !tt.HasText("Search articles") {
-		t.Fatalf("Article filters strip missing search field")
-	}
-	if _, ok := tt.Find("Unread"); ok {
-		t.Fatalf("the All Unread destination draws an Unread filter it cannot control")
-	}
-	if !tt.HasText("2 articles") {
-		t.Fatalf("Article filters strip missing '2 articles' count text")
+	// 3. The article column has no filter strip or search field of its own.
+	if tt.HasText("Search articles") || tt.HasText("Article filters") {
+		t.Fatalf("article column still draws a filter strip: texts = %v", tt.Texts())
 	}
 
 	// 4. Verify the unread list items; the read article stays out of it
@@ -412,9 +405,6 @@ func TestRSSArticlesUIInteraction(t *testing.T) {
 	}
 	if got := a.RSSUnreadCount(""); got != 1 {
 		t.Fatalf("unread count after opening one article = %d, want 1", got)
-	}
-	if !tt.HasText("1 unread") {
-		t.Fatalf("header should show '1 unread' after opening an article: texts = %v", tt.Texts())
 	}
 	if _, ok := tt.Find("Unread: Quantum Computing Advances"); ok {
 		t.Error("the read article still shows its unread dot")
@@ -496,9 +486,6 @@ func TestRSSArticlesUIInteraction(t *testing.T) {
 	}
 	if got := a.RSSUnreadCount(""); got != 0 {
 		t.Fatalf("unread count = %d, want 0", got)
-	}
-	if !tt.HasText("0 unread") {
-		t.Fatalf("header should show '0 unread': texts = %v", tt.Texts())
 	}
 	listed = false
 	for _, art := range a.VisibleRSSArticles() {
@@ -794,19 +781,13 @@ func TestRSSScenariosEndToEnd(t *testing.T) {
 		saveEvidenceScreenshot(t, tt, "scenario1_article_cards_layout.png")
 	})
 
-	// Scenario 2: Column header, count, unread filter, and chronological sorting
-	t.Run("Scenario 2: Column header, count, unread filter, and sorting", func(t *testing.T) {
+	// Scenario 2: Sidebar counts, unread filter, and chronological sorting
+	t.Run("Scenario 2: Sidebar counts, unread filter, and sorting", func(t *testing.T) {
 		if !tt.HasText("All Unread") {
-			t.Errorf("column header must show 'All Unread'")
+			t.Errorf("sidebar must show 'All Unread'")
 		}
-		if !tt.HasText("3 unread") {
-			t.Errorf("column header must show '3 unread', texts = %v", tt.Texts())
-		}
-		if !tt.HasText("3 articles") {
-			t.Errorf("toolbar strip must show '3 articles', texts = %v", tt.Texts())
-		}
-		if !tt.HasText("Search articles") {
-			t.Errorf("toolbar strip must have search input placeholder")
+		if tt.HasText("Search articles") {
+			t.Errorf("article column must not draw a search field")
 		}
 
 		vis := a.VisibleRSSArticles()
@@ -822,12 +803,6 @@ func TestRSSScenariosEndToEnd(t *testing.T) {
 		a.UnreadOnly = true
 		tt.Frame()
 
-		if !tt.HasText("3 unread") {
-			t.Errorf("with unread filter active, expected header '3 unread', texts = %v", tt.Texts())
-		}
-		if !tt.HasText("3 articles") {
-			t.Errorf("with unread filter active, expected strip '3 articles', texts = %v", tt.Texts())
-		}
 		if !tt.HasText("Next-Gen Quantum Processors Exceed 1000 Qubits with High Fidelity") {
 			t.Errorf("unread article should remain visible under unread filter")
 		}
@@ -885,9 +860,6 @@ func TestRSSScenariosEndToEnd(t *testing.T) {
 		if count := a.RSSUnreadCount(""); count != 0 {
 			t.Fatalf("unread count after opening three articles = %d, want 0", count)
 		}
-		if !tt.HasText("0 unread") {
-			t.Errorf("header should show '0 unread', texts = %v", tt.Texts())
-		}
 		stored, err := a.Store.GetRSSArticle(ctx, "art-103")
 		if err != nil || stored == nil {
 			t.Fatalf("failed to retrieve art-103 from sqlite store: %v", err)
@@ -913,9 +885,6 @@ func TestRSSScenariosEndToEnd(t *testing.T) {
 
 		if count := a.RSSUnreadCount(""); count != 0 {
 			t.Fatalf("after the menu, in-memory unread count = %d, want 0", count)
-		}
-		if !tt.HasText("0 unread") {
-			t.Errorf("header should show '0 unread', texts = %v", tt.Texts())
 		}
 		if a.SelectedRSSArticleID != "art-103" {
 			t.Fatalf("the menu moved the selection to %q", a.SelectedRSSArticleID)

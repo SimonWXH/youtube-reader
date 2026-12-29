@@ -72,6 +72,7 @@ type SidebarRow struct {
 	Avatar         string // the channel's or feed's picture URL; empty draws a fallback
 	AvatarSeed     string // stable feed ID for the generated geometric icon; empty falls back to Label
 	Fold           bool   // this row folds the rows below it
+	Grip           bool   // show the six-dot reorder handle before the count
 	Expanded       bool   // the fold is open, so the chevron points down
 	Selected       bool
 	DropHover      bool                 // row is the hovered target of an active channel drag
@@ -226,6 +227,12 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 						textColor = tokens.Text
 					}
 					SidebarGroupLabel.Apply(ui.Text(c, r.Label)).TextColor(textColor).SingleLine().Grow(1)
+					if r.Grip && !r.Renaming && !r.DropHover {
+						grip := ui.Row(c.Key(r.Key+":grip")).Width(14).Height(20).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
+						grip.Children(func() {
+							ui.Icon(c, IconGrip).Size(12, 12).TextColor(tokens.Muted).Opacity(0.28).Role(ui.RoleNone)
+						})
+					}
 					if r.DropHover && r.DropHoverLabel != "" {
 						bubble := ui.Row(c).Key(r.Key+":drop-bubble").
 							Padding(2, Space(1.5)).Radius(RadiusCheck).

@@ -752,7 +752,7 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 	case WorkspaceRSS:
 		refreshing = w.railRefresh.rss
 		count := len(w.app.RSSArticles)
-		countText = fmt.Sprintf("%d", count)
+		countText = fmt.Sprintf("%d %s", count, zhText(zh, "篇", "articles"))
 		n := len(w.app.RSSFeeds)
 		subText = fmt.Sprintf("%d feed%s", n, plural(n))
 		if zh {
@@ -761,16 +761,13 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 	case WorkspaceReadLater:
 		refreshing = w.railRefresh.readLater
 		count := len(w.app.ReadLaterItems)
-		countText = fmt.Sprintf("%d", count)
-		subText = "Offline reading"
-		if zh {
-			subText = "离线阅读"
-		}
+		countText = fmt.Sprintf("%d %s", count, zhText(zh, "篇", "saved"))
+		subText = "127.0.0.1:17832"
 	default:
 		refreshing = w.app.Busy
 		hasError = w.app.BackfillErr != ""
 		counts := w.sidebarCounts()
-		countText = fmt.Sprintf("%d", counts.total)
+		countText = fmt.Sprintf("%d %s", counts.total, zhText(zh, "条", "items"))
 		n := len(w.app.Channels)
 		subText = fmt.Sprintf("%d channel%s", n, plural(n))
 		if zh {
@@ -1415,7 +1412,7 @@ func (w *Window) groupSection(c *ui.Context, t mui.Tokens, g core.ChannelGroup, 
 		section.Children(func() {
 			row := nav.row(c, t, mui.SidebarRow{
 				Key: "group:" + g.ID, Label: g.Name, Count: fmt.Sprintf("%d", counts.group(g.ChannelIDs)),
-				Fold: true, Expanded: !collapsed,
+				Fold: true, Grip: true, Expanded: !collapsed,
 				Selected:       w.app.Selected == "group:"+g.ID,
 				DropHover:      validDropTarget,
 				DropHoverLabel: moveHereLabel(c.Locale()),

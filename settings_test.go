@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -203,7 +202,7 @@ func TestSettingsAPIKeyValidatesOnBlur(t *testing.T) {
 	if tt.HasText("That is not a YouTube Data API key.") {
 		t.Fatal("a valid key still shows the invalid message")
 	}
-	if !tt.HasText("Stored on this Mac only. Never synced.") {
+	if !tt.HasText("Stored locally only. Never synced or logged.") {
 		t.Fatal("a valid key does not show the neutral helper after blur")
 	}
 	if info, ok := tt.AccessByRole(ui.RoleTextField, "API key"); !ok || !info.Password {
@@ -218,7 +217,7 @@ func TestSettingsEmptyAPIKeyStaysNeutral(t *testing.T) {
 	a := settingsTestApp(t)
 	a.Settings.APIKey = ""
 	_, tt := settingsTester(t, a, settingsAPI)
-	if !tt.HasText("Stored on this Mac only. Never synced.") {
+	if !tt.HasText("Stored locally only. Never synced or logged.") {
 		t.Fatal("an empty API key does not show the neutral helper")
 	}
 	if tt.HasText("That is not a YouTube Data API key.") {
@@ -1592,7 +1591,7 @@ func TestSettingsReadingTranslationDisplayPersists(t *testing.T) {
 
 // TestSettingsAppearancePaneControlsPersist checks that the Appearance pane
 // renders its own local appearance controls (not General), updates the
-// Settings window surface live, persists all six preferences, and resets them.
+// Settings window surface live, and persists each preference.
 func TestSettingsAppearancePaneControlsPersist(t *testing.T) {
 	a := settingsTestApp(t)
 	_, tt := settingsTester(t, a, settingsAppearance)
@@ -1600,8 +1599,13 @@ func TestSettingsAppearancePaneControlsPersist(t *testing.T) {
 	if tt.HasText("Refresh interval") || tt.HasText("Show Shorts") {
 		t.Fatalf("Appearance pane still reuses General body: %v", tt.Texts())
 	}
-	if !tt.HasText("Theme mode") || !tt.HasText("Palette") || !tt.HasText("Color style") || !tt.HasText("Reading theme") || !tt.HasText("Reduce motion") {
-		t.Fatalf("Appearance pane is missing controls: %v", tt.Texts())
+	for _, want := range []string{"Appearance", "Palette", "Scheme style", "Rail icon follows theme accent", "Reduce Motion"} {
+		if !tt.HasText(want) {
+			t.Fatalf("Appearance pane is missing %q: %v", want, tt.Texts())
+		}
+	}
+	if tt.HasText("Reading theme") || tt.HasText("Reset defaults") {
+		t.Fatalf("Appearance pane still carries the removed extras: %v", tt.Texts())
 	}
 
 	lightCorner := tt.Image().RGBAAt(10, 10)
@@ -1614,7 +1618,7 @@ func TestSettingsAppearancePaneControlsPersist(t *testing.T) {
 	}
 	darkCorner := tt.Image().RGBAAt(10, 10)
 	if darkCorner == lightCorner {
-		t.Fatalf("window background stayed %v after switching Theme mode to Dark", darkCorner)
+		t.Fatalf("window background stayed %v after switching Appearance to Dark", darkCorner)
 	}
 
 	if err := tt.Click("Forest"); err != nil {
@@ -1630,7 +1634,7 @@ func TestSettingsAppearancePaneControlsPersist(t *testing.T) {
 	}
 
 	if err := tt.Click("Tonal Spot"); err != nil {
-		t.Fatalf("open Color style dropdown: %v", err)
+		t.Fatalf("open Scheme style dropdown: %v", err)
 	}
 	tt.Frame()
 	if err := tt.Click("Vibrant"); err != nil {
@@ -1639,10 +1643,6 @@ func TestSettingsAppearancePaneControlsPersist(t *testing.T) {
 	tt.Frame()
 	if got := loadSettingsFile(t, a.Dir).SchemeStyle; got != "vibrant" {
 		t.Fatalf("SchemeStyle = %q, want vibrant", got)
-	}
-
-	if !tt.HasText("Night") {
-		t.Fatalf("Appearance Extensions missing Night reading theme: %v", tt.Texts())
 	}
 
 	if err := tt.Click("Follow theme palette"); err != nil {
@@ -1659,31 +1659,6 @@ func TestSettingsAppearancePaneControlsPersist(t *testing.T) {
 	tt.Frame()
 	if !loadSettingsFile(t, a.Dir).ReduceMotion {
 		t.Fatal("ReduceMotion was not persisted as true")
-	}
-
-	var resetInfo ui.AccessInfo
-	for i := 0; i < 40; i++ {
-		if info, ok := tt.AccessByRole(ui.RoleButton, "Reset defaults"); ok &&
-			info.Bounds.Y >= 0 && info.Bounds.Y+info.Bounds.H <= settingsWindowHeight {
-			resetInfo = info
-			break
-		}
-		tt.Wheel(settingsWindowWidth/2, settingsWindowHeight/2, 0, 80)
-		tt.Advance(50 * time.Millisecond)
-		tt.Frame()
-	}
-	if resetInfo.Bounds.W == 0 {
-		t.Fatal("Reset defaults never scrolled into the settings window")
-	}
-	tt.ClickAt(resetInfo.Bounds.X+resetInfo.Bounds.W/2, resetInfo.Bounds.Y+resetInfo.Bounds.H/2)
-	tt.Frame()
-	tt.Frame()
-	after := loadSettingsFile(t, a.Dir)
-	if after.ThemeMode != "system" || after.PaletteID != mui.DefaultPaletteID || after.SchemeStyle != mui.DefaultSchemeStyle || after.ReadingTheme != mui.DefaultReadingThemeID || after.RailFollowTheme || after.ReduceMotion {
-		t.Fatalf("Reset defaults left unexpected settings: %+v", after)
-	}
-	if btn, ok := tt.AccessByRole(ui.RoleButton, "Reset defaults"); !ok || !btn.Disabled {
-		t.Fatalf("Reset defaults button = %+v (ok=%v), want disabled after reset", btn, ok)
 	}
 }
 
@@ -1706,9 +1681,9 @@ func TestSettingsAboutPaneShowsVersionAndDiagnostics(t *testing.T) {
 	}
 	for _, want := range []string{
 		"folio",
-		"v" + appManifestVersion(),
-		runtime.Version(),
-		"MyGo",
+		appVersionLine(),
+		"commit ",
+		"Go/MyGo",
 		"Memory Usage",
 		"Diagnostics & Runtime Log",
 		"Refresh",

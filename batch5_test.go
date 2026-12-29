@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
+	mui "github.com/simon/youtube-reader/ui"
 )
 
 func TestExtractWereadCookieHeader(t *testing.T) {
@@ -82,14 +83,14 @@ func TestWereadLoginModalTabsAndSubmitGuards(t *testing.T) {
 	if w.resolvedWereadLoginTab() != wereadLoginTabManual {
 		t.Fatalf("without webview, tab = %q, want %q", w.resolvedWereadLoginTab(), wereadLoginTabManual)
 	}
-	for _, want := range []string{"QR sign-in", "Manual", "Web cookie"} {
+	for _, want := range []string{"QR Scan", "Manual", "Web cookie"} {
 		if !tt.HasText(want) {
 			t.Fatalf("modal missing %q; texts=%v", want, tt.Texts())
 		}
 	}
 
 	// Switching to QR tab when webview is unavailable shows clear guidance.
-	if err := tt.Click("QR sign-in"); err != nil {
+	if err := tt.Click("QR Scan"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -103,7 +104,7 @@ func TestWereadLoginModalTabsAndSubmitGuards(t *testing.T) {
 	// Chinese copy follows locale.
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, want := range []string{"扫码登录", "手动粘贴", "刷新页面", "独立窗口打开"} {
+	for _, want := range []string{"扫码登录", "手动 Cookie", "刷新页面", "独立窗口打开"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Chinese QR tab missing %q; texts=%v", want, tt.Texts())
 		}
@@ -263,16 +264,21 @@ func TestReadLaterMaximizeHidesListAndRail(t *testing.T) {
 	}
 }
 
-func TestReadLaterEnterIgnoredWhileSearchFocused(t *testing.T) {
+func TestReadLaterHasNoSearchStripAndEnterMaximizes(t *testing.T) {
 	_, w := setupWorkspaceTestApp(t)
 	w.selectWorkspace(WorkspaceReadLater)
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
-	clickField(t, tt, "Search Read Later")
+	if _, ok := tt.Find("Search Read Later"); ok {
+		t.Fatal("Read Later list still draws the removed search strip")
+	}
+	if _, ok := tt.Find("搜索标题、网站"); ok {
+		t.Fatal("Read Later list still draws the removed Chinese search strip")
+	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
-	if w.readLater.maximized {
-		t.Fatal("Enter while search field has focus must not toggle maximize")
+	if !w.readLater.maximized {
+		t.Fatal("Enter in Read Later does not toggle maximize reading")
 	}
 }
 
@@ -321,13 +327,18 @@ func TestFirefoxExtensionEmbedAndSettingsReadingPane(t *testing.T) {
 	firefoxExtensionHealthTarget = srv.URL + "/health"
 
 	a := settingsTestApp(t)
-	_, tt := settingsTester(t, a, settingsReading)
+	w, readingTT := settingsTester(t, a, settingsReading)
+	if readingTT.HasText("Extensions") || readingTT.HasText(firefoxExtensionFileName) {
+		t.Fatalf("Reading pane still shows the Firefox card: %v", readingTT.Texts())
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		tokens := mui.NewTokens(c.Theme(), false)
+		w.firefoxExtensionCard(c, tokens, settingsCopy(c.Locale()))
+	}, 700, 760)
 	tt.SetClipboard("")
-	// Scroll to the Firefox extension section at the bottom of the Reading pane.
-	tt.Scroll(260, 300, 0, 600)
 	tt.Frame()
 
-	for _, want := range []string{"Extensions", firefoxExtensionFileName, "Reveal in Finder", "Copy path", "Check receiver"} {
+	for _, want := range []string{firefoxExtensionFileName, "Reveal in Finder", "Copy path", "Check receiver"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Reading pane missing %q; texts=%v", want, tt.Texts())
 		}
@@ -368,7 +379,7 @@ func TestFirefoxExtensionEmbedAndSettingsReadingPane(t *testing.T) {
 	// Verify Chinese localization.
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, want := range []string{"扩展", "在 Finder 中定位", "复制路径", "检测本机接收端", "接收端运行正常（127.0.0.1:17832）"} {
+	for _, want := range []string{"在 Finder 中定位", "复制路径", "检测本机接收端", "接收端运行正常（127.0.0.1:17832）"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Chinese Reading pane missing %q; texts=%v", want, tt.Texts())
 		}
