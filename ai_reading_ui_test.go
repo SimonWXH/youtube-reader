@@ -408,6 +408,7 @@ func TestRSSListTranslatesOnlyNewestUnreadTitles(t *testing.T) {
 	// prompt whose translations are not cached yet.
 	a.Settings.AI.AutoTranslateTitles = boolPtr(false)
 	a.Settings.AI.TranslationPrompt = "Another translation prompt."
+	a.SelectRSSArticle("")
 	_, before := stub.counts()
 	tt.Frame()
 	if _, after := stub.counts(); after != before {

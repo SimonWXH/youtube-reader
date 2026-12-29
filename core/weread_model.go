@@ -37,6 +37,7 @@ type WereadBook struct {
 	// Filled by the web-cookie source: bookshelf classification and reading
 	// time from the read-info endpoint.
 	Category     string `json:"category,omitempty"`
+	Publisher    string `json:"publisher,omitempty"`
 	ReadingTime  int64  `json:"readingTime,omitempty"` // seconds
 	TotalReadDay int    `json:"totalReadDay,omitempty"`
 	Finished     bool   `json:"finished,omitempty"`

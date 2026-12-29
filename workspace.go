@@ -311,6 +311,11 @@ func (w *Window) restoreWorkspaceState(id string) {
 			w.app.SelectedVideoID = ""
 		}
 		if id == WorkspaceRSS {
+			if st.SelectedItemID == "" {
+				if articles := w.app.VisibleRSSArticles(); len(articles) > 0 {
+					st.SelectedItemID = articles[0].ID
+				}
+			}
 			w.app.SelectRSSArticle(st.SelectedItemID)
 		} else {
 			w.app.SelectedRSSArticleID = ""

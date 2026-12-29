@@ -2167,21 +2167,21 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 					})
 				}
 			}
-			// Publishers / authors word cloud matching the prototype's .pub-cloud
-			authorCounts := map[string]int{}
+			// Publishers word cloud matching the prototype's .pub-cloud
+			pubCounts := map[string]int{}
 			for _, b := range w.app.WereadBooks {
-				a := strings.TrimSpace(b.Author)
-				if a != "" {
-					authorCounts[a]++
+				p := strings.TrimSpace(b.Publisher)
+				if p != "" {
+					pubCounts[p]++
 				}
 			}
-			if len(authorCounts) > 0 {
+			if len(pubCounts) > 0 {
 				type pubTag struct {
 					name  string
 					count int
 				}
-				tags := make([]pubTag, 0, len(authorCounts))
-				for name, cnt := range authorCounts {
+				tags := make([]pubTag, 0, len(pubCounts))
+				for name, cnt := range pubCounts {
 					tags = append(tags, pubTag{name: name, count: cnt})
 				}
 				sort.SliceStable(tags, func(i, j int) bool {

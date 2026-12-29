@@ -53,6 +53,7 @@ func rssShortcutFixture(t *testing.T, count int) (*App, *Window, *ui.Tester) {
 
 	w := &Window{app: a, selectedIndex: new(int)}
 	w.selectWorkspace(WorkspaceRSS)
+	a.SelectRSSArticle("")
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	return a, w, tt
