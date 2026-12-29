@@ -575,11 +575,20 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 						mui.Metadata.Apply(ui.Text(c, hlLabel)).FontSize(11).TextColor(t.Muted).SingleLine()
 					}
 					if item.Starred {
+						starKey := "rl-star:" + item.ID
 						starMark := ui.Row(c).Key("read-later-starred-mark:" + item.ID).Shrink(0).AlignItems(ui.Center).
 							Role(ui.RoleImage).Label("Starred: " + item.Title)
-						if popScale := w.favPopScale(c, "rl-star:"+item.ID); popScale != 1 {
+						if popScale := w.favPopScale(c, starKey); popScale != 1 {
 							starMark.Scale(popScale, popScale)
 						}
+						starMark.DrawOver(func(p *ui.Painter, r ui.Rect) {
+							if ringScale, ringOp, ringOn := w.ringConfirmMotion(c, starKey); ringOn && ringOp > 0 {
+								dw := r.W * (ringScale - 1) * 0.5
+								dh := r.H * (ringScale - 1) * 0.5
+								ringRect := ui.Rect{X: r.X - dw, Y: r.Y - dh, W: r.W + 2*dw, H: r.H + 2*dh}
+								p.Stroke(ringRect, t.Accent.Alpha(ringOp), ringRect.W*0.5, 1.5)
+							}
+						})
 						starMark.Children(func() {
 							sfsymbols.Symbol(c, "star.fill").Size(12).
 								Color(ui.RGBA(216, 158, 24, 255)).Element.Role(ui.RoleNone)
