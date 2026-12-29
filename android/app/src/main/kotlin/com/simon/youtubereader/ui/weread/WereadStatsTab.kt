@@ -54,9 +54,12 @@ import com.simon.youtubereader.data.WereadMetricToggles
 import com.simon.youtubereader.data.WereadSnapshot
 import com.simon.youtubereader.data.WereadStats
 import com.simon.youtubereader.data.WereadTime
+import com.simon.youtubereader.ui.FolioKeyframe
 import com.simon.youtubereader.ui.FolioSpringSoftEasing
 import com.simon.youtubereader.ui.FolioSpringSpatialEasing
 import com.simon.youtubereader.ui.LocalReduceMotion
+import com.simon.youtubereader.ui.folioScaledDurationMs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -177,37 +180,37 @@ fun WereadStatsTab(
                 }
                 WereadCard {
                     WereadCardLabel(stringResource(R.string.weread_metrics_sheet_title))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    val metricCells = buildList<Pair<String, String>> {
                         if (metricToggles.weekly) {
-                            WereadMetricMiniCell(
-                                label = stringResource(R.string.weread_metric_weekly),
-                                value = wereadDuration(m.periodTotalSeconds, short = true),
-                                modifier = Modifier.weight(1f),
-                            )
+                            add(stringResource(R.string.weread_metric_weekly) to wereadDuration(m.periodTotalSeconds, short = true))
                         }
                         if (metricToggles.avg) {
-                            WereadMetricMiniCell(
-                                label = stringResource(R.string.weread_metric_avg),
-                                value = wereadDuration(m.dailyAverageSeconds, short = true),
-                                modifier = Modifier.weight(1f),
-                            )
+                            add(stringResource(R.string.weread_metric_avg) to wereadDuration(m.dailyAverageSeconds, short = true))
                         }
                         if (metricToggles.recap) {
-                            WereadMetricMiniCell(
-                                label = stringResource(R.string.weread_metric_recap),
-                                value = "${m.readDays}d",
-                                modifier = Modifier.weight(1f),
-                            )
+                            add(stringResource(R.string.weread_metric_recap) to "${m.readDays}d")
                         }
                         if (metricToggles.rate) {
-                            WereadMetricMiniCell(
-                                label = stringResource(R.string.weread_metric_rate),
-                                value = "${m.completionRatePercent}%",
-                                modifier = Modifier.weight(1f),
-                            )
+                            add(stringResource(R.string.weread_metric_rate) to "${m.completionRatePercent}%")
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        metricCells.chunked(2).forEach { pair ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                pair.forEach { (label, value) ->
+                                    WereadMetricMiniCell(
+                                        label = label,
+                                        value = value,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (pair.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
                         }
                     }
                 }
@@ -276,8 +279,12 @@ fun WereadStatsTab(
                                 growY.snapTo(0.06f)
                                 barAlpha.snapTo(0.4f)
                                 delay((index * 18L).coerceAtMost(240L))
-                                launch { growY.animateTo(1f, tween(durationMillis = 380, easing = FolioSpringSoftEasing)) }
-                                launch { barAlpha.animateTo(1f, tween(durationMillis = 380, easing = FolioSpringSoftEasing)) }
+                                val barDuration = folioScaledDurationMs(
+                                    FolioKeyframe.BAR_GROW_Y.baseDurationMs,
+                                    reduceMotion = false,
+                                )
+                                launch { growY.animateTo(1f, tween(durationMillis = barDuration, easing = FolioSpringSoftEasing)) }
+                                launch { barAlpha.animateTo(1f, tween(durationMillis = barDuration, easing = FolioSpringSoftEasing)) }
                             }
                         }
                         Box(
@@ -404,25 +411,56 @@ fun WereadStatsTab(
                     WereadEmptyHint(stringResource(R.string.weread_stats_top_empty))
                 } else {
                     result.topBooks.take(3).forEachIndexed { index, book ->
-                        Text(
-                            text = stringResource(
-                                R.string.weread_stats_top_line,
-                                index + 1,
-                                book.title,
-                                wereadDuration(book.seconds, short = true),
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${index + 1}. ${book.title}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = wereadDuration(book.seconds, short = true),
+                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 if (result.categories.isNotEmpty()) {
+                    val reduceMotion = LocalReduceMotion.current
                     Spacer(Modifier.height(6.dp))
                     WereadCardLabel(if (zh) "偏好分析" else "Reading Preferences")
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        result.categories.take(4).forEach { category ->
+                        result.categories.take(4).forEachIndexed { index, category ->
+                            val percentInt = category.percent.roundToInt().coerceIn(0, 100)
+                            val targetFraction = (category.percent.toFloat() / 100f).coerceIn(0f, 1f)
+                            val growX = remember(category.title) { Animatable(if (reduceMotion) 1f else 0f) }
+                            LaunchedEffect(range, category.title, targetFraction, reduceMotion) {
+                                if (reduceMotion) {
+                                    growX.snapTo(1f)
+                                } else {
+                                    growX.snapTo(0f)
+                                    delay((index * 45L).coerceAtMost(180L))
+                                    growX.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(
+                                            durationMillis = folioScaledDurationMs(
+                                                FolioKeyframe.BAR_GROW_X.baseDurationMs,
+                                                reduceMotion = false,
+                                            ),
+                                            easing = FolioSpringSoftEasing,
+                                        ),
+                                    )
+                                }
+                            }
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -433,9 +471,10 @@ fun WereadStatsTab(
                                         style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
                                     )
                                     Text(
-                                        text = "${category.percent}%",
+                                        text = "$percentInt%",
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.SemiBold,
@@ -450,8 +489,12 @@ fun WereadStatsTab(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth((category.percent.toFloat() / 100f).coerceIn(0f, 1f))
+                                            .fillMaxWidth(targetFraction)
                                             .height(6.dp)
+                                            .graphicsLayer {
+                                                scaleX = growX.value
+                                                transformOrigin = TransformOrigin(0f, 0.5f)
+                                            }
                                             .clip(CircleShape)
                                             .background(MaterialTheme.colorScheme.primary),
                                     )

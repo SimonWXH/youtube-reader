@@ -467,6 +467,13 @@ fun VideosScreen(
                                         primaryLabel = stringResource(R.string.sheet_channels_groups),
                                         onPrimary = { sheetOpen = true },
                                     )
+                                    page == TAB_UNWATCHED -> StatePane(
+                                        icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
+                                        title = stringResource(R.string.empty_filtered_videos_title),
+                                        body = stringResource(R.string.empty_filtered_videos_body),
+                                        primaryLabel = stringResource(R.string.clear_filters),
+                                        onPrimary = { onUnreadOnlyChange(false) },
+                                    )
                                     state.videoDestinationEmpty && emptyState == VideoEmptyState.ChannelHistory -> QuietChannelEmpty(
                                         history = channelHistory(selectedChannelId.orEmpty()),
                                         onLoad = { selectedChannelId?.let(onLoadHistory) },

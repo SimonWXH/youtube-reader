@@ -2,6 +2,7 @@ package com.simon.youtubereader.ui.videos
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -111,15 +112,17 @@ fun VideoDetailScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        val buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             OutlinedButton(
                                 onClick = onCopyLink,
+                                contentPadding = buttonPadding,
                                 modifier = Modifier.weight(1f).height(48.dp),
                             ) {
                                 Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp))
@@ -132,6 +135,7 @@ fun VideoDetailScreen(
                             }
                             OutlinedButton(
                                 onClick = onToggleFavorite,
+                                contentPadding = buttonPadding,
                                 modifier = Modifier.weight(1f).height(48.dp),
                             ) {
                                 Icon(
@@ -153,10 +157,11 @@ fun VideoDetailScreen(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             FilledTonalButton(
                                 onClick = onOpenInYouTube,
+                                contentPadding = buttonPadding,
                                 modifier = Modifier.weight(1f).height(48.dp),
                             ) {
                                 Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
@@ -170,6 +175,7 @@ fun VideoDetailScreen(
                             Button(
                                 onClick = onMarkRead,
                                 enabled = view.canMarkRead,
+                                contentPadding = buttonPadding,
                                 modifier = Modifier.weight(1f).height(48.dp),
                             ) {
                                 Text(
