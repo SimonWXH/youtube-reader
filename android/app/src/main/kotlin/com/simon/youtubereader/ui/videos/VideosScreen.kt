@@ -371,7 +371,7 @@ fun VideosScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
 
-            if (scopeChipLabel != null) {
+            com.simon.youtubereader.ui.CollapseAnimatedVisibility(visible = scopeChipLabel != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -383,7 +383,7 @@ fun VideosScreen(
                         onClick = { onSelectDestination(VIDEO_DEST_ALL) },
                         label = {
                             Text(
-                                scopeChipLabel,
+                                scopeChipLabel.orEmpty(),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

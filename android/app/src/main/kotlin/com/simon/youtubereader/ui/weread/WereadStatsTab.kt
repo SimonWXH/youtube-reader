@@ -57,6 +57,7 @@ import com.simon.youtubereader.data.WereadTime
 import com.simon.youtubereader.ui.FolioKeyframe
 import com.simon.youtubereader.ui.FolioSpringSoftEasing
 import com.simon.youtubereader.ui.FolioSpringSpatialEasing
+import com.simon.youtubereader.ui.LocalMotionScale
 import com.simon.youtubereader.ui.LocalReduceMotion
 import com.simon.youtubereader.ui.folioScaledDurationMs
 import kotlin.math.roundToInt
@@ -256,6 +257,7 @@ fun WereadStatsTab(
                 val maxSeconds = result.bars.maxOfOrNull { it.seconds } ?: 0L
                 val maxIndex = result.bars.indexOfFirst { it.seconds == maxSeconds && maxSeconds > 0L }
                 val reduceMotion = LocalReduceMotion.current
+                val motionScale = LocalMotionScale.current
                 Row(
                     modifier = Modifier.fillMaxWidth().height(96.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
@@ -281,6 +283,7 @@ fun WereadStatsTab(
                                 delay((index * 18L).coerceAtMost(240L))
                                 val barDuration = folioScaledDurationMs(
                                     FolioKeyframe.BAR_GROW_Y.baseDurationMs,
+                                    motionScale = motionScale,
                                     reduceMotion = false,
                                 )
                                 launch { growY.animateTo(1f, tween(durationMillis = barDuration, easing = FolioSpringSoftEasing)) }
@@ -436,6 +439,7 @@ fun WereadStatsTab(
                 }
                 if (result.categories.isNotEmpty()) {
                     val reduceMotion = LocalReduceMotion.current
+                    val motionScale = LocalMotionScale.current
                     Spacer(Modifier.height(6.dp))
                     WereadCardLabel(if (zh) "偏好分析" else "Reading Preferences")
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -443,7 +447,7 @@ fun WereadStatsTab(
                             val percentInt = category.percent.roundToInt().coerceIn(0, 100)
                             val targetFraction = (category.percent.toFloat() / 100f).coerceIn(0f, 1f)
                             val growX = remember(category.title) { Animatable(if (reduceMotion) 1f else 0f) }
-                            LaunchedEffect(range, category.title, targetFraction, reduceMotion) {
+                            LaunchedEffect(range, category.title, targetFraction, reduceMotion, motionScale) {
                                 if (reduceMotion) {
                                     growX.snapTo(1f)
                                 } else {
@@ -454,6 +458,7 @@ fun WereadStatsTab(
                                         animationSpec = tween(
                                             durationMillis = folioScaledDurationMs(
                                                 FolioKeyframe.BAR_GROW_X.baseDurationMs,
+                                                motionScale = motionScale,
                                                 reduceMotion = false,
                                             ),
                                             easing = FolioSpringSoftEasing,
