@@ -599,9 +599,12 @@ func TestGridFocusFollowsMovedSelection(t *testing.T) {
 	w := &Window{app: a, selectedIndex: new(int)}
 	tt := ui.NewTester(w.view, 1280, 840)
 	tt.Frame()
-	if err := tt.Click("Video 3"); err != nil {
-		t.Fatalf("click a card: %v", err)
+	card, ok := tt.Find("Video 3")
+	if !ok {
+		t.Fatalf("Video 3 not found: %q", tt.Texts())
 	}
+	tt.ClickAt(card.X+card.W/2, card.Y+card.H/2)
+	tt.Frame()
 	if a.SelectedVideoID != videos[3].ID {
 		t.Fatalf("the click chose %q; want %q", a.SelectedVideoID, videos[3].ID)
 	}

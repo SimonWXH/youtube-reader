@@ -185,14 +185,13 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 	read := w.app.Sync.IsRead(v.ID)
 	favorited := w.app.Sync.IsFavorite(v.ID)
 	offsetY := videoCardEntranceOffsetY(elapsed, index)
-	card := ui.Column(c).Height(m.Height).Margin(-gridCellInset).Radius(mui.RadiusCard).Background(ui.Color{}).Transition(mui.Fade)
+	card := ui.Column(c).Height(m.Height).Margin(-gridCellInset).Radius(mui.RadiusCard).Background(t.App).Clip().Transition(mui.Fade)
 	hovered := card.Hovered()
-	pressed := card.Pressed()
 	stroke := videoCardStroke(t, selected, hovered)
 	card.Children(func() {
 		thumb := ui.Box(c).Height(m.Height - gridCardTextBlock).FillWidth().Radius(mui.RadiusCard).Clip().Border(mui.Hairline, stroke)
 		if !w.effectiveReduceMotion(c) {
-			if pressed {
+			if thumb.Pressed() {
 				thumb.Scale(0.985, 0.985)
 			} else if hovered {
 				thumb.Scale(1.025, 1.025)
