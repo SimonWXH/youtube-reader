@@ -375,7 +375,6 @@ func (w *Window) readLaterListColumn(c *ui.Context, t mui.Tokens) {
 				field.Focus()
 			}
 		})
-		w.readLaterSourceFilterStrip(c, t)
 
 		if len(items) == 0 {
 			msg := "No saved pages yet"
@@ -575,14 +574,25 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 						}
 						mui.Metadata.Apply(ui.Text(c, hlLabel)).FontSize(11).TextColor(t.Muted).SingleLine()
 					}
-					if item.Starred {
+					if item.Starred || row.Hovered() {
 						starKey := "rl-star:" + item.ID
-						starMark := ui.Row(c).Key("read-later-starred-mark:" + item.ID).Shrink(0).AlignItems(ui.Center).
-							Role(ui.RoleImage).Label("Starred: " + item.Title)
-						if popScale := w.favPopScale(c, starKey); popScale != 1 {
-							starMark.Scale(popScale, popScale)
+						starLabel := "Star"
+						if item.Starred {
+							starLabel = "Unstar"
 						}
-						starMark.DrawOver(func(p *ui.Painter, r ui.Rect) {
+						if zh {
+							starLabel = "收藏"
+							if item.Starred {
+								starLabel = "取消收藏"
+							}
+						}
+						starBtn := ui.ButtonBase(c.Key("read-later-starred-mark:"+item.ID)).
+							Shrink(0).Padding(2, 2).Radius(4).Cursor(ui.CursorPointer).
+							Role(ui.RoleButton).Label(starLabel + ": " + item.Title)
+						if popScale := w.favPopScale(c, starKey); popScale != 1 {
+							starBtn.Scale(popScale, popScale)
+						}
+						starBtn.DrawOver(func(p *ui.Painter, r ui.Rect) {
 							if ringScale, ringOp, ringOn := w.ringConfirmMotion(c, starKey); ringOn && ringOp > 0 {
 								dw := r.W * (ringScale - 1) * 0.5
 								dh := r.H * (ringScale - 1) * 0.5
@@ -590,10 +600,24 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 								p.Stroke(ringRect, t.Accent.Alpha(ringOp), ringRect.W*0.5, 1.5)
 							}
 						})
-						starMark.Children(func() {
-							sfsymbols.Symbol(c, "star.fill").Size(12).
-								Color(ui.RGBA(216, 158, 24, 255)).Element.Role(ui.RoleNone)
+						starBtn.Children(func() {
+							sym := "star"
+							col := t.Muted
+							if item.Starred {
+								sym = "star.fill"
+								col = ui.RGBA(216, 158, 24, 255)
+							}
+							sfsymbols.Symbol(c, sym).Size(12).Color(col).Element.Role(ui.RoleNone)
 						})
+						if starBtn.Clicked() {
+							next := !item.Starred
+							if err := w.app.SetReadLaterStarred(item.ID, next); err != nil {
+								w.toast(c, err.Error(), true)
+							} else if next {
+								w.startFavPop(c, starKey)
+							}
+							w.invalidateMainWindow()
+						}
 					}
 				})
 			})

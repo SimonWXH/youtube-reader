@@ -315,6 +315,11 @@ func (w *Window) restoreWorkspaceState(id string) {
 		} else {
 			w.app.SelectedRSSArticleID = ""
 		}
+		if id == WorkspaceReadLater && w.app.SelectedReadLaterID == "" {
+			if items := w.filteredReadLaterItems(); len(items) > 0 {
+				w.app.SelectReadLaterItem(items[0].ID)
+			}
+		}
 	}
 	if id == WorkspaceRSS {
 		w.rssReader = st.Reader

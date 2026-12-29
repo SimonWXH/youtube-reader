@@ -1501,6 +1501,41 @@ func (w *Window) wereadCalendar(c *ui.Context, t mui.Tokens, zh bool, now time.T
 
 // --- Shelf ---
 
+func wereadRelativeTime(zh bool, ms int64, now time.Time) string {
+	if ms <= 0 {
+		return zhText(zh, "未同步", "Not synced")
+	}
+	diff := now.Sub(time.UnixMilli(ms))
+	if diff < 0 {
+		diff = 0
+	}
+	switch {
+	case diff < time.Minute:
+		return zhText(zh, "刚刚", "just now")
+	case diff < time.Hour:
+		m := int(diff.Minutes())
+		return zhText(zh, fmt.Sprintf("%d 分钟前", m), fmt.Sprintf("%dm ago", m))
+	case diff < 24*time.Hour:
+		h := int(diff.Hours())
+		return zhText(zh, fmt.Sprintf("%d 小时前", h), fmt.Sprintf("%dh ago", h))
+	case diff < 30*24*time.Hour:
+		d := int(diff.Hours() / 24)
+		return zhText(zh, fmt.Sprintf("%d 天前", d), fmt.Sprintf("%dd ago", d))
+	case diff < 365*24*time.Hour:
+		mo := int(diff.Hours() / (24 * 30))
+		if mo < 1 {
+			mo = 1
+		}
+		return zhText(zh, fmt.Sprintf("%d 月前", mo), fmt.Sprintf("%dmo ago", mo))
+	default:
+		y := int(diff.Hours() / (24 * 365))
+		if y < 1 {
+			y = 1
+		}
+		return zhText(zh, fmt.Sprintf("%d 年前", y), fmt.Sprintf("%dy ago", y))
+	}
+}
+
 func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner float32) {
 	allBooks := w.app.WereadBooks
 	sq := strings.ToLower(strings.TrimSpace(wereadShelfSearch))
@@ -1517,9 +1552,8 @@ func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 
 	syncLabel := zhText(zh, "未同步", "Not synced")
 	if w.app.WereadLastSyncedAt > 0 {
-		syncLabel = zhText(zh,
-			"最近同步 "+time.UnixMilli(w.app.WereadLastSyncedAt).Format("01-02 15:04"),
-			"Synced "+time.UnixMilli(w.app.WereadLastSyncedAt).Format("01-02 15:04"))
+		rel := wereadRelativeTime(zh, w.app.WereadLastSyncedAt, time.Now())
+		syncLabel = zhText(zh, "最近同步 "+rel, "Synced "+rel)
 	}
 
 	card := w.wereadCard(c, t).Padding(16, 18).Gap(14).Radius(11)
@@ -1621,23 +1655,16 @@ func (w *Window) wereadBookCoverBox(c *ui.Context, t mui.Tokens, zh bool, b core
 			return box
 		}
 	}
-	coverTitle := wereadBookTitle(b)
-	if strings.TrimSpace(coverTitle) == "" {
-		coverTitle = "?"
-	}
-	if runes := []rune(coverTitle); len(runes) > 18 {
-		coverTitle = string(runes[:18])
-	}
-	box = box.Center().Padding(mui.Space(1.5))
+	box = box.Center()
 	box.Children(func() {
-		ui.Text(c, coverTitle).FontSize(11).FontWeight(600).TextColor(t.Muted).
-			MaxLines(3).Wrap().TextAlign(ui.Center)
+		ui.Text(c, "?").FontSize(max(12, min(width*0.36, 22))).FontWeight(600).TextColor(t.Muted).
+			SingleLine().TextAlign(ui.Center)
 	})
 	return box
 }
 
 // wereadShelfCover draws the book's real cover once it loads and falls back
-// to its title while the picture is absent or still loading.
+// to "?" while the picture is absent or still loading.
 func (w *Window) wereadShelfCover(c *ui.Context, t mui.Tokens, zh bool, b core.WereadBook, cardW float32) ui.Element {
 	box := ui.Box(c).FillWidth().Height(wereadCoverHigh).Radius(4).Clip().Background(t.SurfaceAlt)
 	if url := strings.TrimSpace(b.CoverURL); url != "" {
@@ -1649,14 +1676,10 @@ func (w *Window) wereadShelfCover(c *ui.Context, t mui.Tokens, zh bool, b core.W
 			return box
 		}
 	}
-	coverTitle := wereadBookTitle(b)
-	if runes := []rune(coverTitle); len(runes) > 18 {
-		coverTitle = string(runes[:18])
-	}
-	box = box.Center().Padding(mui.Space(2))
+	box = box.Center()
 	box.Children(func() {
-		ui.Text(c, coverTitle).FontSize(11).FontWeight(600).TextColor(t.Muted).
-			MaxLines(3).Wrap().TextAlign(ui.Center)
+		ui.Text(c, "?").FontSize(20).FontWeight(600).TextColor(t.Muted).
+			SingleLine().TextAlign(ui.Center)
 	})
 	return box
 }
@@ -2086,6 +2109,13 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 					scale := wereadBarGrowScale(chartElapsed, i, reduceMotion)
 					ui.Row(c).FillWidth().Gap(10).Padding(4, 0).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, fmt.Sprintf("%d", i+1)).Width(16).FontSize(12).FontWeight(600).TextColor(t.Muted).TextAlign(ui.Center).SingleLine()
+						var book core.WereadBook
+						if bk := w.wereadBook(b.BookID); bk != nil {
+							book = *bk
+						} else {
+							book.Title = b.Title
+						}
+						w.wereadBookCoverBox(c, t, zh, book, 32, 42, 4)
 						ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 							ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Baseline).Children(func() {
 								ui.Text(c, b.Title).FontSize(12.5).FontWeight(500).TextColor(t.Text).SingleLine().Grow(1)
@@ -2137,6 +2167,56 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 					})
 				}
 			}
+			// Publishers / authors word cloud matching the prototype's .pub-cloud
+			authorCounts := map[string]int{}
+			for _, b := range w.app.WereadBooks {
+				a := strings.TrimSpace(b.Author)
+				if a != "" {
+					authorCounts[a]++
+				}
+			}
+			if len(authorCounts) > 0 {
+				type pubTag struct {
+					name  string
+					count int
+				}
+				tags := make([]pubTag, 0, len(authorCounts))
+				for name, cnt := range authorCounts {
+					tags = append(tags, pubTag{name: name, count: cnt})
+				}
+				sort.SliceStable(tags, func(i, j int) bool {
+					if tags[i].count != tags[j].count {
+						return tags[i].count > tags[j].count
+					}
+					return tags[i].name < tags[j].name
+				})
+				if len(tags) > 10 {
+					tags = tags[:10]
+				}
+				maxCnt := tags[0].count
+				cloudWrap := ui.Column(c.Key("weread-stats-pub-cloud")).FillWidth().Padding(8, 0, 0, 0).Gap(4)
+				cloudWrap.Draw(func(p *ui.Painter, box ui.Rect) {
+					p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
+				})
+				cloudWrap.Children(func() {
+					ui.Text(c, zhText(zh, "常见出版方", "Publishers")).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
+					ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Baseline).Children(func() {
+						for _, tg := range tags {
+							ratio := float32(1)
+							if maxCnt > 1 {
+								ratio = float32(tg.count-1) / float32(maxCnt-1)
+							}
+							sz := 11 + ratio*5
+							wt := 400
+							if ratio > 0.5 {
+								wt = 600
+							}
+							op := 0.65 + ratio*0.35
+							ui.Text(c, tg.name).FontSize(sz).FontWeight(wt).TextColor(t.Text).Opacity(op).SingleLine()
+						}
+					})
+				})
+			}
 		})
 	})
 }
@@ -2151,6 +2231,7 @@ type wereadStatsSummary struct {
 }
 
 type wereadTopBook struct {
+	BookID  string
 	Title   string
 	Seconds int64
 }
@@ -2332,7 +2413,7 @@ func (w *Window) wereadStatsData(rng string, zh bool) (wereadStatsSummary, []wer
 		if b := w.wereadBook(bookID); b != nil {
 			title = wereadBookTitle(*b)
 		}
-		topBooks = append(topBooks, wereadTopBook{Title: title, Seconds: secs})
+		topBooks = append(topBooks, wereadTopBook{BookID: bookID, Title: title, Seconds: secs})
 	}
 	sort.SliceStable(topBooks, func(i, j int) bool { return topBooks[i].Seconds > topBooks[j].Seconds })
 	categories := make([]wereadCategoryShare, 0, len(byCategory))
