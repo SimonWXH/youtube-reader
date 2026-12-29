@@ -72,7 +72,12 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 			availInner := max(mainWidth-wereadMainPadX*2, 240)
 			inner := min(availInner, wereadMaxContentWidth)
 			ui.Row(c.Key("weread-wrap-row")).FillWidth().Justify(ui.Center).Children(func() {
-				ui.Column(c.Key("weread-wrap")).Width(inner).MinWidth(0).Gap(16).Children(func() {
+				tab := wereadTabKey(w.app.WereadTab)
+				wrap := ui.Column(c.Key("weread-wrap")).Width(inner).MinWidth(0).Gap(16)
+				if dy, op, animating := w.workspaceEnterMotion(c, "weread-tab:"+tab); animating {
+					wrap.Translate(0, dy).Opacity(op)
+				}
+				wrap.Children(func() {
 					if w.app.WereadSyncError != "" {
 						w.wereadNotice(c, t, zh, w.app.WereadSyncError, true)
 					} else if w.app.WereadSyncNotice != "" {

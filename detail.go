@@ -824,7 +824,8 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 			})
 
 			isFav := w.app.Sync.IsFavorite(v.ID)
-			bouncing := !prefersReducedMotion(c, windowSettings(w.app)) && detailFavBounceID == v.ID && !detailFavBounceAt.IsZero() && time.Since(detailFavBounceAt) < 220*time.Millisecond
+			popKey := "video-fav:" + v.ID
+			popScale := w.favPopScale(c, popKey)
 			label := words.favorite
 			favIcon := mui.IconStar
 			favColor := t.Text
@@ -838,9 +839,17 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 				Cursor(ui.CursorPointer).Grow(3).Basis(0).MinWidth(0).Center().
 				Label(label).Role(ui.RoleButton).Transition(mui.Fade).
 				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-			if bouncing {
-				favBtn.Scale(1.06, 1.06)
+			if popScale != 1 {
+				favBtn.Scale(popScale, popScale)
 			}
+			favBtn.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				if ringScale, ringOp, ringOn := w.ringConfirmMotion(c, popKey); ringOn && ringOp > 0 {
+					dw := r.W * (ringScale - 1) * 0.5
+					dh := r.H * (ringScale - 1) * 0.5
+					ringRect := ui.Rect{X: r.X - dw, Y: r.Y - dh, W: r.W + 2*dw, H: r.H + 2*dh}
+					p.Stroke(ringRect, t.Accent.Alpha(ringOp), mui.RadiusControl*ringScale, 1.5)
+				}
+			})
 			favBtn.Children(func() {
 				ui.Row(c).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, favIcon).Size(12, 12).TextColor(favColor).Role(ui.RoleNone)
@@ -849,8 +858,7 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 			})
 			favBtn.OnClick(func() {
 				w.app.ToggleFavorite(v)
-				detailFavBounceID = v.ID
-				detailFavBounceAt = time.Now()
+				w.startFavPop(c, popKey)
 				if w.app.Sync.IsFavorite(v.ID) {
 					w.toast(c, words.addedFavorites, false)
 				} else {
