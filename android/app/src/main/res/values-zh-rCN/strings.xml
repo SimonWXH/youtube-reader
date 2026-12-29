@@ -172,6 +172,10 @@
         <item quantity="one">已导入 %1$d 个字体（跳过 %2$d 个）</item>
         <item quantity="other">已导入 %1$d 个字体（跳过 %2$d 个）</item>
     </plurals>
+    <plurals name="settings_font_weights">
+        <item quantity="one">%1$d 个字重</item>
+        <item quantity="other">%1$d 个字重</item>
+    </plurals>
     <string name="settings_font_import_none">这个文件夹里没有 .ttf 或 .otf 字体文件。</string>
     <string name="settings_font_import_skipped">没有导入字体（跳过 %1$d 个）</string>
     <string name="settings_device_id">设备 ID</string>

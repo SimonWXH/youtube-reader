@@ -172,6 +172,10 @@
         <item quantity="one">Imported %1$d font (%2$d skipped)</item>
         <item quantity="other">Imported %1$d fonts (%2$d skipped)</item>
     </plurals>
+    <plurals name="settings_font_weights">
+        <item quantity="one">%1$d weight</item>
+        <item quantity="other">%1$d weights</item>
+    </plurals>
     <string name="settings_font_import_none">No .ttf or .otf font files in that folder.</string>
     <string name="settings_font_import_skipped">No fonts imported (%1$d skipped)</string>
     <string name="settings_device_id">Device ID</string>

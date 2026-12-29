@@ -39,6 +39,12 @@ class CommonTest {
     }
 
     @Test
+    fun hidesZeroDayLivestreamDuration() {
+        assertEquals("", formatDuration("P0D"))
+        assertEquals("", formatDuration("p0d"))
+    }
+
+    @Test
     fun resolvesImageReferersForGuardedHosts() {
         assertEquals("https://sspai.com/", refererForImageUrl("https://cdnfile.sspai.com/a.jpg"))
         assertEquals("https://www.landian.news/", refererForImageUrl("https://img.lancdn.com/landian/2026/12/156157.avif"))

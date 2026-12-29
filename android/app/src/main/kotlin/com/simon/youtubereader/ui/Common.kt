@@ -247,6 +247,7 @@ fun ReadDot(read: Boolean, modifier: Modifier = Modifier) {
 
 /** A YouTube ISO-8601 duration as the short clock form the Mac shows: 12:34, or 1:02:03. */
 fun formatDuration(iso: String): String {
+    if (iso.equals("P0D", ignoreCase = true)) return ""
     val total = durationSeconds(iso) ?: return iso
     val hours = total / 3600
     val minutes = (total % 3600) / 60

@@ -376,7 +376,11 @@ internal fun ReadingSettingsSubpage(
                             } ?: variants.first()
                             val isSelected = variants.any { it.id == selectedFontId }
                             val supportingText = if (variants.size > 1) {
-                                "${variants.size} weights"
+                                pluralStringResource(
+                                    R.plurals.settings_font_weights,
+                                    variants.size,
+                                    variants.size,
+                                )
                             } else {
                                 null
                             }
