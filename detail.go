@@ -251,7 +251,11 @@ func (w *Window) view(c *ui.Context) {
 	// maximized).
 	showSidebar := !w.sidebarHidden && !w.readLaterMaximized()
 	renderBody := func() {
-		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+		bodyRow := ui.Row(c).Fill().AlignItems(ui.Stretch)
+		if w.anyModalOpen() && !w.effectiveReduceMotion(c) {
+			bodyRow.Scale(0.985, 0.985)
+		}
+		bodyRow.Children(func() {
 			// Zone A hook: a folded sidebar has no column, split or grip.
 			layoutSidebar := sidebar
 			var line ui.Element
