@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
+	mui "github.com/simon/youtube-reader/ui"
 )
 
 // Test intent (YOR-218): Read Later renders its full collapsible sidebar
@@ -136,6 +137,8 @@ func TestReadLaterSidebarHidesOnMaximizeAndToggle(t *testing.T) {
 	// Toggle sidebar hidden keeps list column visible.
 	w.sidebarHidden = true
 	tt.Frame()
+	tt.Advance(mui.MotionSidebarToggle)
+	tt.Frame()
 	if tt.HasText("All Saved") {
 		t.Fatal("sidebar should hide when sidebarHidden is true")
 	}
@@ -144,6 +147,8 @@ func TestReadLaterSidebarHidesOnMaximizeAndToggle(t *testing.T) {
 	}
 	w.sidebarHidden = false
 	tt.Frame()
+	tt.Advance(mui.MotionSidebarToggle)
+	tt.Frame()
 	if !tt.HasText("All Saved") {
 		t.Fatal("sidebar should return when sidebarHidden is false")
 	}
@@ -151,10 +156,14 @@ func TestReadLaterSidebarHidesOnMaximizeAndToggle(t *testing.T) {
 	// Maximize hides sidebar, list, and rail.
 	tt.Key(0, ui.KeyEnter)
 	tt.Frame()
+	tt.Advance(mui.MotionSidebarToggle)
+	tt.Frame()
 	if tt.HasText("All Saved") || tt.HasText("Saved Links") || w.railShown {
 		t.Fatalf("maximize should hide sidebar, list, and rail; railShown=%v texts=%v", w.railShown, tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	tt.Advance(mui.MotionSidebarToggle)
 	tt.Frame()
 	if !tt.HasText("All Saved") || !tt.HasText("Saved Links") || !w.railShown {
 		t.Fatalf("Escape should restore sidebar, list, and rail; railShown=%v texts=%v", w.railShown, tt.Texts())

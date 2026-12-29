@@ -249,7 +249,17 @@ func (w *Window) view(c *ui.Context) {
 	// Videos, RSS, Read Later and WeRead share the collapsible library sidebar
 	// beside the rail (Read Later also folds it away while the reader is
 	// maximized).
-	showSidebar := !w.sidebarHidden && !w.readLaterMaximized()
+	sbHidden := w.sidebarHidden || w.readLaterMaximized()
+	sbWidthFrac, sbOpacity, sbAnim := w.sidebarToggleMotion(c, sbHidden)
+	showSidebar := !sbHidden || sbAnim
+	sbDisplayW := sidebar * sbWidthFrac
+	if !sbAnim {
+		if sbHidden {
+			sbDisplayW = 0
+		} else {
+			sbDisplayW = sidebar
+		}
+	}
 	renderBody := func() {
 		bodyRow := ui.Row(c).Fill().AlignItems(ui.Stretch)
 		if w.anyModalOpen() && !w.effectiveReduceMotion(c) {
@@ -257,15 +267,21 @@ func (w *Window) view(c *ui.Context) {
 		}
 		bodyRow.Children(func() {
 			// Zone A hook: a folded sidebar has no column, split or grip.
-			layoutSidebar := sidebar
+			layoutSidebar := sbDisplayW
 			var line ui.Element
-			if !showSidebar {
+			if !showSidebar || sbDisplayW <= 0.5 {
 				layoutSidebar = 0
 			} else {
-				ui.Column(c).Width(sidebar).Shrink(0).Clip().Children(func() {
+				sbCol := ui.Column(c).Width(sbDisplayW).Shrink(0).Clip()
+				if sbAnim && sbOpacity < 0.999 {
+					sbCol.Opacity(sbOpacity)
+				}
+				sbCol.Children(func() {
 					w.sidebar(c, tokens)
 				})
-				line = w.sidebarDivider(c, tokens, sidebar, 0, sidebarTotal)
+				if !sbHidden {
+					line = w.sidebarDivider(c, tokens, sidebar, 0, sidebarTotal)
+				}
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Clip().Children(func() {
 				dy, op, anim := w.workspaceEnterMotion(c, "ws:"+w.activeWorkspaceName())
@@ -277,7 +293,7 @@ func (w *Window) view(c *ui.Context) {
 					w.mainArea(c, tokens, shown, layoutSidebar)
 				})
 			})
-			if showSidebar {
+			if !sbHidden && !sbAnim {
 				w.sidebarDividerGrip(c, tokens, line, sidebar, shown, sidebarTotal)
 			}
 		})
@@ -694,13 +710,7 @@ func (w *Window) detailHeader(c *ui.Context, t mui.Tokens) {
 				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 				Role(ui.RoleButton).Label(words.copyLink).Tooltip(words.copyLink)
 			copyBtn.Children(func() {
-				ic := mui.IconCopy
-				col := t.Muted
-				if copied {
-					ic = mui.IconCheck
-					col = t.Accent
-				}
-				ui.Icon(c, ic).Size(15, 15).TextColor(col).Role(ui.RoleNone)
+				w.copySwapIcon(c, "detail-copy:"+v.ID, mui.IconCopy, t.Muted, t.Success, 15, copied)
 			})
 			copyBtn.OnClick(func() {
 				c.WriteClipboardThen(youtubeWatchURL(v.ID), func(err error) {
@@ -710,6 +720,7 @@ func (w *Window) detailHeader(c *ui.Context, t mui.Tokens) {
 					}
 					detailCopySuccessID = v.ID
 					detailCopySuccessAt = time.Now()
+					w.noteCopied("detail-copy:"+v.ID, c.Now())
 					w.toast(c, words.linkCopied, false)
 					w.invalidateMainWindow()
 				})
@@ -901,6 +912,14 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 		})
 		if !isRead {
 			markBtn.OnClick(func() {
+				if w.app.UnreadOnly {
+					w.startCollapse(c, "vid-card:"+v.ID, func() {
+						w.app.MarkRead(v)
+						w.invalidateMainWindow()
+					})
+					c.Invalidate()
+					return
+				}
 				w.app.MarkRead(v)
 				w.invalidateMainWindow()
 			})

@@ -449,6 +449,7 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 		Transition(ui.ElementTransition{Height: true, Animation: &ui.Snappy}).
 		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 		Role(ui.RoleListItem).Label(item.Title)
+	w.applyCollapse(c, "rl-item:"+item.ID, row, 0)
 	if selected {
 		row.Background(t.Surface).Border(mui.Hairline, t.Border).
 			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.05))
@@ -777,26 +778,31 @@ func (w *Window) deleteReadLaterItem(c *ui.Context, id string) {
 	if w.app == nil {
 		return
 	}
-	if err := w.app.DeleteReadLaterItem(id); err != nil {
-		w.toast(c, err.Error(), true)
-		return
-	}
-	if w.readLater.loaded != nil {
-		delete(w.readLater.loaded, id)
-	}
-	if w.readLater.failed != nil {
-		delete(w.readLater.failed, id)
-	}
-	if w.readLater.fetching != nil {
-		delete(w.readLater.fetching, id)
-	}
 	zh := localeIsChinese(frameLocale(c))
-	msg := "Deleted"
-	if zh {
-		msg = "已删除"
+	w.startCollapse(c, "rl-item:"+id, func() {
+		if err := w.app.DeleteReadLaterItem(id); err != nil {
+			w.toast(nil, err.Error(), true)
+			return
+		}
+		if w.readLater.loaded != nil {
+			delete(w.readLater.loaded, id)
+		}
+		if w.readLater.failed != nil {
+			delete(w.readLater.failed, id)
+		}
+		if w.readLater.fetching != nil {
+			delete(w.readLater.fetching, id)
+		}
+		msg := "Deleted"
+		if zh {
+			msg = "已删除"
+		}
+		w.toast(nil, msg, false)
+		w.invalidateMainWindow()
+	})
+	if c != nil {
+		c.Invalidate()
 	}
-	w.toast(c, msg, false)
-	w.invalidateMainWindow()
 }
 
 // readLaterUndoToast renders an inline undo bar when a recently deleted item

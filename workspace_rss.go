@@ -249,15 +249,17 @@ func (w *Window) confirmUnsubscribeRSSFeed(c *ui.Context, feed core.RSSFeed) {
 	if err != nil || result.Button != 1 {
 		return
 	}
-	if err := w.app.DeleteRSSFeed(feed.ID); err != nil {
-		w.toast(c, "Unsubscribe failed: "+err.Error(), true)
-		return
-	}
-	if w.app.Selected == "feed:"+feed.ID {
-		w.app.SelectDestination("all")
-	}
+	w.startCollapse(c, "rss-feed:"+feed.ID, func() {
+		if err := w.app.DeleteRSSFeed(feed.ID); err != nil {
+			w.toast(nil, "Unsubscribe failed: "+err.Error(), true)
+			return
+		}
+		if w.app.Selected == "feed:"+feed.ID {
+			w.app.SelectDestination("all")
+		}
+		w.invalidateMainWindow()
+	})
 	c.Invalidate()
-	w.invalidateMainWindow()
 }
 
 // rssSmartFeedCopy is the sidebar's smart feed section: its header and the
@@ -607,6 +609,9 @@ func (w *Window) renderRSSFeedRow(c *ui.Context, t mui.Tokens, f core.RSSFeed, g
 		w.reorderRSSFeedNear(c, droppedFeed.ID, droppedFeed.GroupID, f.ID, groupID)
 	}
 
+	w.noteNumRoll(c, "rss-count:"+f.ID, unread)
+	cntDY, cntOp, cntRoll := w.numRollMotion(c, "rss-count:"+f.ID)
+	w.applyCollapse(c, "rss-feed:"+f.ID, feedBlock, mui.SidebarChannelRowHeight+2)
 	feedBlock.Children(func() {
 		row := nav.row(c, t, mui.SidebarRow{
 			Key:          fmt.Sprintf("rss-feed:%s:%s", groupID, f.ID),
@@ -615,6 +620,9 @@ func (w *Window) renderRSSFeedRow(c *ui.Context, t mui.Tokens, f core.RSSFeed, g
 			Avatar:       f.AvatarURL,
 			AvatarSeed:   f.ID,
 			Count:        countStr,
+			CountRoll:    cntRoll,
+			CountDY:      cntDY,
+			CountOpacity: cntOp,
 			Selected:     w.app != nil && w.app.Selected == "feed:"+f.ID,
 			Error:        hasError,
 			ErrorTooltip: errTip,

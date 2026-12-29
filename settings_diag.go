@@ -213,15 +213,37 @@ func (w *Window) aboutDiagnostics(c *ui.Context, t mui.Tokens) {
 			Justify(ui.SpaceBetween).Gap(8).Margin(0, 0, 6, 0).Children(func() {
 			ui.Text(c, words.logSection).FontSize(11).FontWeight(int(mui.Semibold)).TextColor(t.Muted).SingleLine()
 			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
-				w.settingsCompactButton(c, t, "settings-diag-log-copy", words.logCopy, mui.IconCopy, settingsButtonSecondary, len(entries) > 0, func() {
+				logCopiedAt := w.motionState().copyStart["settings-diag-log-copy"]
+				logCopied := !logCopiedAt.IsZero() && c.Now().Sub(logCopiedAt) < mui.MotionCopyReset
+				logCopyBtn := ui.ButtonBase(c.Key("settings-diag-log-copy")).Height(compactBtnH).Padding(0, compactBtnPadX).
+					Radius(compactBtnRadius).Background(t.Surface).Border(mui.Hairline, t.Border).
+					Cursor(ui.CursorPointer).Label(words.logCopy).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				if len(entries) == 0 {
+					logCopyBtn.Disabled(true).Opacity(0.5)
+				}
+				logCopyBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if len(entries) > 0 && (logCopyBtn.Hovered() || logCopyBtn.Pressed()) {
+						p.Fill(r, t.SurfaceHover, compactBtnRadius)
+					}
+				})
+				logCopyBtn.Children(func() {
+					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+						w.copySwapIcon(c, "settings-diag-log-copy", mui.IconCopy, t.Text, t.Success, 13, logCopied)
+						ui.Text(c, words.logCopy).FontSize(12).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
+					})
+				})
+				if len(entries) > 0 && logCopyBtn.Clicked() {
 					c.WriteClipboardThen(logText, func(err error) {
 						if err != nil {
 							w.toast(c, words.logCopyFailed+err.Error(), true)
 							return
 						}
+						w.noteCopied("settings-diag-log-copy", c.Now())
 						w.toast(c, words.logCopied, false)
+						w.refreshSettingsWindow()
 					})
-				})
+				}
 				w.holdConfirmButton(c, t, "settings-diag-log-clear", words.logClear, len(entries) > 0, func() {
 					core.DefaultDiagLog.Clear()
 					w.toast(c, words.logCleared, false)

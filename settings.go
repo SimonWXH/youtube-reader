@@ -1567,6 +1567,14 @@ func appearanceIsDefault(s core.Settings) bool {
 // settingsSegmented builds a compact segmented control using the same metrics
 // as the settings pane bar.
 func (w *Window) settingsSegmented(c *ui.Context, t mui.Tokens, key, label string, options []settingsChoice, selectedValue string, onSelect func(string)) {
+	w.settingsSegmentedOrigin(c, t, key, label, options, selectedValue, func(next string, _, _ float32) {
+		if onSelect != nil {
+			onSelect(next)
+		}
+	})
+}
+
+func (w *Window) settingsSegmentedOrigin(c *ui.Context, t mui.Tokens, key, label string, options []settingsChoice, selectedValue string, onSelect func(next string, ox, oy float32)) {
 	selected := 0
 	for i, opt := range options {
 		if opt.value == selectedValue {
@@ -1578,7 +1586,9 @@ func (w *Window) settingsSegmented(c *ui.Context, t mui.Tokens, key, label strin
 	track := parts.Track.Height(settingsControlH).Shrink(0).Padding(settingsSegmentInset).Gap(settingsSegmentGap).
 		Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
 		AlignItems(ui.Center).Label(label)
+	var segBounds []ui.Rect
 	track.Children(func() {
+		segBounds = make([]ui.Rect, len(options))
 		for i, opt := range options {
 			segment := parts.Segment(i).Height(settingsSegmentH).Padding(0, settingsSegmentPadX).
 				Radius(settingsSegmentRadius).Center().FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
@@ -1587,16 +1597,25 @@ func (w *Window) settingsSegmented(c *ui.Context, t mui.Tokens, key, label strin
 				segment.Children(func() {
 					mui.Secondary.Apply(ui.Text(c, opt.label)).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
 				})
+				segBounds[i] = segment.Bounds()
 				continue
 			}
 			segment.Background(t.SurfaceAlt)
 			segment.Children(func() {
 				mui.Secondary.Apply(ui.Text(c, opt.label)).TextColor(t.Muted).SingleLine()
 			})
+			segBounds[i] = segment.Bounds()
 		}
 	})
 	if track.Changed() && selected >= 0 && selected < len(options) && onSelect != nil {
-		onSelect(options[selected].value)
+		var ox, oy float32
+		if selected < len(segBounds) {
+			r := segBounds[selected]
+			if r.W > 0 && r.H > 0 {
+				ox, oy = r.X+r.W/2, r.Y+r.H/2
+			}
+		}
+		onSelect(options[selected].value, ox, oy)
 	}
 }
 
@@ -1626,7 +1645,10 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 
 	w.settingsGroupCard(c, t, "appearance-theme", groupTitleText(zh, "Mode & Theme", "外观模式与强调色"), func() {
 		w.settingsRowItem(c, t, "settings-row-theme", false, words.appearanceThemeMode, "", func() {
-			w.settingsSegmented(c, t, "settings-theme-mode", words.appearanceThemeMode, themeChoices, themeMode, func(next string) {
+			w.settingsSegmentedOrigin(c, t, "settings-theme-mode", words.appearanceThemeMode, themeChoices, themeMode, func(next string, ox, oy float32) {
+				if next != themeMode {
+					w.startThemeReveal(c, t.App, t.Accent, ox, oy)
+				}
 				w.saveSettings(func(s *core.Settings) bool {
 					if s.ThemeMode == next {
 						return false
@@ -1800,15 +1822,34 @@ func (w *Window) aboutPane(c *ui.Context, t mui.Tokens, _ core.Settings) {
 			if zh {
 				copyLabel = "复制链接"
 			}
-			w.settingsCompactButton(c, t, "about-copy-repo", copyLabel, mui.IconCopy, settingsButtonSecondary, true, func() {
+			copiedAt := w.motionState().copyStart["about-copy-repo"]
+			copied := !copiedAt.IsZero() && c.Now().Sub(copiedAt) < mui.MotionCopyReset
+			repoBtn := ui.ButtonBase(c.Key("about-copy-repo")).Height(compactBtnH).Padding(0, compactBtnPadX).
+				Radius(compactBtnRadius).Background(t.Surface).Border(mui.Hairline, t.Border).
+				Cursor(ui.CursorPointer).Label(copyLabel + " repository URL").
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			repoBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+				if repoBtn.Hovered() || repoBtn.Pressed() {
+					p.Fill(r, t.SurfaceHover, compactBtnRadius)
+				}
+			})
+			repoBtn.Children(func() {
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					w.copySwapIcon(c, "about-copy-repo", mui.IconCopy, t.Text, t.Success, 13, copied)
+					ui.Text(c, copyLabel).FontSize(12).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
+				})
+			})
+			if repoBtn.Clicked() {
 				c.WriteClipboardThen("https://github.com/SimonWXH/youtube-reader", func(err error) {
 					if err != nil {
 						w.toast(c, "Copy failed: "+err.Error(), true)
 						return
 					}
+					w.noteCopied("about-copy-repo", c.Now())
 					w.toast(c, copyLabel, false)
+					w.refreshSettingsWindow()
 				})
-			}).Label(copyLabel + " repository URL")
+			}
 		})
 	})
 
@@ -1833,6 +1874,9 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 						PaddingX(compactInputPadX).Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
 						TextColor(t.Text).Label(words.apiKey).Tooltip(words.apiKeyTooltip).
 						FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+					if dx := w.errShakeX(c, "settings-api-key"); dx != 0 {
+						field.Translate(dx, 0)
+					}
 					mui.Control.Apply(field)
 					if !w.settingsWindow.revealAPIKey {
 						field.Password()
@@ -1883,6 +1927,7 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 							w.toast(c, validMsg, false)
 							return
 						}
+						w.startErrShake(c, "settings-api-key")
 						w.toast(c, words.invalidAPIKey, true)
 					})
 				})
@@ -2029,6 +2074,9 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 						Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
 						TextColor(t.Text).Label(core.AIProviderName(active) + " " + words.apiKey).
 						FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+					if dx := w.errShakeX(c, "settings-ai-key:"+string(active)); dx != 0 {
+						field.Translate(dx, 0)
+					}
 					mui.Control.Apply(field)
 					if !w.settingsWindow.revealAIKeys[active] {
 						field.Password()
@@ -2084,7 +2132,12 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 						w.toast(c, zhText(zh, "已清除 API 密钥。", "API key cleared."), false)
 						w.refreshSettingsWindow()
 					})
-					w.settingsCompactButton(c, t, "settings-ai-test:"+keyID, testLabel, nil, settingsButtonSecondary, strings.TrimSpace(key) != "", func() {
+					w.settingsCompactButton(c, t, "settings-ai-test:"+keyID, testLabel, nil, settingsButtonSecondary, true, func() {
+						if strings.TrimSpace(key) == "" {
+							w.startErrShake(c, "settings-ai-key:"+keyID)
+							w.toast(c, words.aiModelsNeedKey, true)
+							return
+						}
 						w.startAIModelFetch(active, strings.TrimSpace(key), true)
 						w.toast(c, zhText(zh, "已发起连接测试", "Connection test started"), false)
 					})

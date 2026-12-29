@@ -255,6 +255,8 @@ func TestToolbarSidebarToggleFoldsSidebar(t *testing.T) {
 	if !w.sidebarHidden {
 		t.Fatal("hiding the sidebar did not record the state")
 	}
+	tt.Advance(mui.MotionSidebarToggle)
+	tt.Frame()
 	if tt.HasText("Blender 3D") || tt.HasText("Library") {
 		t.Fatalf("sidebar still drawn: %q", tt.Texts())
 	}
@@ -267,6 +269,8 @@ func TestToolbarSidebarToggleFoldsSidebar(t *testing.T) {
 	if err := tt.Click("Show Sidebar"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(mui.MotionSidebarToggle)
+	tt.Frame()
 	if w.sidebarHidden || !tt.HasText("Blender 3D") {
 		t.Fatalf("sidebar did not come back: hidden=%v", w.sidebarHidden)
 	}

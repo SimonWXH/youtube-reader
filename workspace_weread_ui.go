@@ -1137,12 +1137,10 @@ func (w *Window) wereadRecallCard(c *ui.Context, t mui.Tokens, zh bool, inner fl
 				if hasNote && strings.TrimSpace(note.Content) != "" {
 					copied := !wereadRecallCopiedAt.IsZero() && time.Since(wereadRecallCopiedAt) < 1600*time.Millisecond
 					copyLabel := zhText(zh, "复制", "Copy")
-					symbol := "doc.on.doc"
 					textColor := t.Text
 					iconColor := t.Muted
 					if copied {
 						copyLabel = zhText(zh, "已复制", "Copied")
-						symbol = "checkmark"
 						textColor = t.Accent
 						iconColor = t.Accent
 					}
@@ -1157,7 +1155,7 @@ func (w *Window) wereadRecallCard(c *ui.Context, t mui.Tokens, zh bool, inner fl
 					})
 					copyBtn.Children(func() {
 						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-							sfsymbols.Symbol(c, symbol).Size(11).Color(iconColor).Element.Role(ui.RoleNone)
+							w.copySwapIcon(c, "weread-recall-copy", mui.IconCopy, iconColor, t.Success, 12, copied)
 							ui.Text(c, copyLabel).FontSize(11.5).FontWeight(500).TextColor(textColor).SingleLine()
 						})
 					})
@@ -1166,6 +1164,7 @@ func (w *Window) wereadRecallCard(c *ui.Context, t mui.Tokens, zh bool, inner fl
 						c.WriteClipboardThen(quote, func(err error) {
 							if err == nil {
 								wereadRecallCopiedAt = time.Now()
+								w.noteCopied("weread-recall-copy", c.Now())
 								w.invalidateMainWindow()
 							}
 						})
