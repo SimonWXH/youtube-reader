@@ -851,6 +851,11 @@ func (w *Window) groupSection(c *ui.Context, t mui.Tokens, g core.ChannelGroup, 
 						Shadow(0, 8, 22, 0, ui.RGBA(0, 0, 0, 0.14)).
 						ZIndex(10)
 				}
+				if w.effectiveReduceMotion(c) {
+					block.Transition(ui.ElementTransition{Duration: -1})
+				} else {
+					block.Transition(ui.ElementTransition{Duration: 220 * time.Millisecond, Ease: mui.Ease, Position: true, Shadows: true})
+				}
 				if _, missed := row.DragMissed(); missed {
 					drag.missed = true
 				}
