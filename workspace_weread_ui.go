@@ -1827,22 +1827,27 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 	ui.Row(c.Key("weread-stats-topbar")).FillWidth().AlignItems(ui.Center).Gap(12).Padding(0, 0, 4, 0).Children(func() {
 		rangeTabs := ui.Row(c.Key("weread-stats-ranges")).AlignItems(ui.Center).Gap(2).
 			Padding(2, 2).Radius(8).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft)
+		rangeOptions := []struct{ key, zh, en string }{
+			{"week", "周", "Week"},
+			{"month", "月", "Month"},
+			{"year", "年", "Year"},
+			{"all", "全部", "All"},
+		}
+		var rangeEls []ui.Element
+		rangeSelected := 0
 		rangeTabs.Children(func() {
-			for _, tab := range []struct{ key, zh, en string }{
-				{"week", "周", "Week"},
-				{"month", "月", "Month"},
-				{"year", "年", "Year"},
-				{"all", "全部", "All"},
-			} {
+			rangeEls = make([]ui.Element, len(rangeOptions))
+			for i, tab := range rangeOptions {
 				tab := tab
 				label := zhText(zh, tab.zh, tab.en)
 				selected := rng == tab.key
-				btn := ui.ButtonBase(c.Key("weread-stats-range:"+tab.key)).Height(24).Padding(0, 11).
-					Radius(6).Label(label).Cursor(ui.CursorPointer).
-					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 				if selected {
-					btn.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
+					rangeSelected = i
 				}
+				btn := ui.ButtonBase(c.Key("weread-stats-range:"+tab.key)).Height(24).Padding(0, 11).
+					Radius(6).Label(label).Cursor(ui.CursorPointer).Background(ui.Transparent).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				rangeEls[i] = btn
 				btn.Children(func() {
 					color := t.Muted
 					if selected {
@@ -1855,6 +1860,50 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 					w.invalidateMainWindow()
 				}
 			}
+		})
+		segSt := segThumbFor("weread-stats-ranges")
+		segReduce := w.effectiveReduceMotion(c)
+		rangeTabs.Draw(func(p *ui.Painter, box ui.Rect) {
+			if rangeSelected < 0 || rangeSelected >= len(rangeEls) {
+				return
+			}
+			target := rangeEls[rangeSelected].LayoutBounds()
+			if target.W <= 0 {
+				return
+			}
+			relX := target.X - box.X
+			now := c.Now()
+			if !segSt.init || segReduce {
+				segSt.init = true
+				segSt.selIdx = rangeSelected
+				segSt.fromX, segSt.fromW = relX, target.W
+				segSt.toX, segSt.toW = relX, target.W
+				segSt.curX, segSt.curW = relX, target.W
+				segSt.start = time.Time{}
+			} else if segSt.selIdx != rangeSelected {
+				segSt.fromX, segSt.fromW = segSt.curX, segSt.curW
+				segSt.toX, segSt.toW = relX, target.W
+				segSt.selIdx = rangeSelected
+				segSt.start = now
+			} else if segSt.start.IsZero() {
+				segSt.toX, segSt.toW = relX, target.W
+				segSt.curX, segSt.curW = relX, target.W
+			}
+			if !segSt.start.IsZero() {
+				elapsed := now.Sub(segSt.start)
+				if elapsed >= segThumbDuration {
+					segSt.curX, segSt.curW = segSt.toX, segSt.toW
+					segSt.start = time.Time{}
+				} else {
+					prog := float32(elapsed) / float32(segThumbDuration)
+					segSt.curX = mui.Lerp(segSt.fromX, segSt.toX, mui.EaseProgress(mui.EaseJelly, prog))
+					segSt.curW = mui.Lerp(segSt.fromW, segSt.toW, mui.EaseProgress(mui.EaseDrawer, prog))
+					c.AnimationFrame()
+				}
+			}
+			thumb := ui.Rect{X: box.X + segSt.curX, Y: box.Y + 2, W: segSt.curW, H: box.H - 4}
+			p.Fill(thumb, t.Surface, 6)
+			p.Stroke(thumb, t.BorderSoft, 6, mui.Hairline)
 		})
 		ui.Box(c).Grow(1)
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
