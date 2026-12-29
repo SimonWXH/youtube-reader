@@ -99,15 +99,11 @@ func TestDescriptionMoreTracksRenderedLines(t *testing.T) {
 
 	a.SelectedVideoID = long.ID
 	tt.Frame()
-	if n := countText(tt, "More"); n == 0 {
-		t.Fatal("a hidden seventh line must offer More")
+	if n := countText(tt, "More"); n != 0 {
+		t.Fatalf("stage 1 detail pane renders full description without More, got %d", n)
 	}
-	if err := tt.Click("More"); err != nil {
-		t.Fatalf("click More: %v", err)
-	}
-	tt.Frame()
-	if !tt.HasText("Show less") {
-		t.Fatal("More must reveal the full description")
+	if !tt.HasText("Line 7") && !tt.HasText(long.Description) {
+		t.Fatalf("full description should be rendered directly without folding: %q", tt.Texts())
 	}
 }
 
@@ -150,8 +146,11 @@ func TestDescriptionMoreUsesTheFittedPaneWidth(t *testing.T) {
 	if w.detail.shown != fitted {
 		t.Fatalf("pane shows %v; want the fitted %v", w.detail.shown, fitted)
 	}
-	if n := countText(tt, "More"); n == 0 {
-		t.Fatalf("a description that hides lines at the fitted %v width offered no More", fitted)
+	if n := countText(tt, "More"); n != 0 {
+		t.Fatalf("stage 1 detail pane renders full description without More at fitted %v width, got %d", fitted, n)
+	}
+	if !tt.HasText(desc) {
+		t.Fatal("fitted pane did not render the full description")
 	}
 }
 
@@ -458,7 +457,7 @@ func TestDetailErrorRetryReloadsTheStore(t *testing.T) {
 	w := &Window{app: a, selectedIndex: new(int)}
 	tt := ui.NewTester(w.view, 1280, 840)
 	tt.Frame()
-	if !tt.HasText("Open on YouTube…") {
+	if !tt.HasText("Open on YouTube") {
 		t.Fatalf("the pane did not open on the selected video: %q", tt.Texts())
 	}
 
@@ -481,7 +480,7 @@ func TestDetailErrorRetryReloadsTheStore(t *testing.T) {
 	if !tt.HasText("Retry") {
 		t.Fatalf("the error offers no Retry: %q", tt.Texts())
 	}
-	if tt.HasText("Open on YouTube…") {
+	if tt.HasText("Open on YouTube") {
 		t.Fatal("the pane kept the stale content instead of the error")
 	}
 
@@ -492,7 +491,7 @@ func TestDetailErrorRetryReloadsTheStore(t *testing.T) {
 		t.Fatalf("click Retry: %v", err)
 	}
 	tt.Frame()
-	if !tt.HasText("Open on YouTube…") {
+	if !tt.HasText("Open on YouTube") {
 		t.Fatalf("Retry did not reload the video: %q", tt.Texts())
 	}
 	if a.SelectedVideoID != video.ID {
@@ -523,17 +522,17 @@ func TestDetailScrollStartsAtTheTopForANewVideo(t *testing.T) {
 	tt := ui.NewTester(w.view, 1280, 300)
 	tt.Frame()
 
-	top, ok := tt.Find("Description")
+	top, ok := tt.Find("First video")
 	if !ok {
-		t.Fatal("the pane shows no description heading")
+		t.Fatal("the pane shows no video title")
 	}
 	tt.Move(1100, 150)
 	tt.Scroll(1100, 150, 0, 200)
 	tt.Frame()
 	tt.Frame()
-	moved, ok := tt.Find("Description")
+	moved, ok := tt.Find("First video")
 	if !ok {
-		t.Fatal("the scrolled pane shows no description heading")
+		t.Fatal("the scrolled pane shows no video title")
 	}
 	if moved.Y >= top.Y {
 		t.Fatalf("pane did not scroll: heading moved from %v to %v", top.Y, moved.Y)
@@ -541,9 +540,9 @@ func TestDetailScrollStartsAtTheTopForANewVideo(t *testing.T) {
 
 	a.SelectedVideoID = second.ID
 	tt.Frame()
-	next, ok := tt.Find("Description")
+	next, ok := tt.Find("Second video")
 	if !ok {
-		t.Fatal("the next video shows no description heading")
+		t.Fatal("the next video shows no video title")
 	}
 	if next.Y < top.Y-0.5 || next.Y > top.Y+0.5 {
 		t.Fatalf("next video starts at %v; want the top at %v", next.Y, top.Y)

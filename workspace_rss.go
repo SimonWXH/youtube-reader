@@ -492,9 +492,28 @@ func (w *Window) rssGroupSection(c *ui.Context, t mui.Tokens, g core.RSSGroup, i
 
 			if !renaming {
 				row.Drag(rssGroupDrag{ID: g.ID})
+				row.OnShortcut(ui.Alt, ui.KeyUp, func() {
+					if index > 0 && w.moveRSSGroup(g.ID, index-1) {
+						c.Invalidate()
+					}
+				})
+				row.OnShortcut(ui.Alt, ui.KeyDown, func() {
+					if index < len(w.app.RSSGroups)-1 && w.moveRSSGroup(g.ID, index+2) {
+						c.Invalidate()
+					}
+				})
 				if row.Dragging() {
 					drag.alive = true
-					row.Opacity(0.4)
+					block.Radius(mui.RadiusNotice).
+						Background(t.Surface.Alpha(0.96)).
+						Border(1, t.Accent.Alpha(0.55)).
+						Shadow(0, 8, 22, 0, ui.RGBA(0, 0, 0, 0.14)).
+						ZIndex(10)
+				}
+				if w.effectiveReduceMotion(c) {
+					block.Transition(ui.ElementTransition{Duration: -1})
+				} else {
+					block.Transition(ui.ElementTransition{Duration: 220 * time.Millisecond, Ease: mui.Ease, Position: true, Shadows: true})
 				}
 				if _, missed := row.DragMissed(); missed {
 					drag.missed = true

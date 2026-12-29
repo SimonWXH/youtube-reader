@@ -672,7 +672,38 @@ func (w *Window) detailHeader(c *ui.Context, t mui.Tokens) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
 	head.Children(func() {
-		mui.SectionHeader.Apply(ui.Text(c, detailCopy(c.Locale()).details)).TextColor(t.Muted).SingleLine().Grow(1)
+		words := detailCopy(c.Locale())
+		mui.SectionHeader.Apply(ui.Text(c, words.videoDetails)).TextColor(t.Muted).SingleLine().Grow(1)
+		if w.detail.content == detailContentVideo && w.detail.video.ID != "" {
+			v := w.detail.video
+			copied := detailCopySuccessID == v.ID && !detailCopySuccessAt.IsZero() && time.Since(detailCopySuccessAt) < 1600*time.Millisecond
+			copyBtn := ui.ButtonBase(c).Key("details-copy-link-top").Size(mui.Space(7), mui.Space(7)).
+				Radius(mui.RadiusControl).Border(0, ui.Color{}).Background(ui.Color{}).
+				Cursor(ui.CursorPointer).Transition(mui.Fade).
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
+				Role(ui.RoleButton).Label(words.copyLink).Tooltip(words.copyLink)
+			copyBtn.Children(func() {
+				ic := mui.IconCopy
+				col := t.Muted
+				if copied {
+					ic = mui.IconCheck
+					col = t.Accent
+				}
+				ui.Icon(c, ic).Size(15, 15).TextColor(col).Role(ui.RoleNone)
+			})
+			copyBtn.OnClick(func() {
+				c.WriteClipboardThen(youtubeWatchURL(v.ID), func(err error) {
+					if err != nil {
+						w.toast(c, words.couldNotCopy, true)
+						return
+					}
+					detailCopySuccessID = v.ID
+					detailCopySuccessAt = time.Now()
+					w.toast(c, words.linkCopied, false)
+					w.invalidateMainWindow()
+				})
+			})
+		}
 		close := ui.ButtonBase(c).Key("details-close").Size(mui.Space(7), mui.Space(7)).
 			Radius(mui.RadiusControl).Border(0, ui.Color{}).Background(ui.Color{}).
 			TextColor(t.Muted).Cursor(ui.CursorPointer).Transition(mui.Fade).
@@ -741,7 +772,6 @@ var (
 func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 	d := &w.detail
 	innerWidth := max(d.shown-2*mui.Space(4), 0)
-	settledWidth := max(detailWidthForRoom(d.width, w.detailFitWidth(c))-2*mui.Space(4), 0)
 
 	body := ui.Scroll(c.Key(v.ID)).Grow(1).MinWidth(0).
 		Padding(mui.Space(4), mui.Space(4), mui.Space(4)+mui.ScrollBottomInset, mui.Space(4)).Gap(mui.Space(3))
@@ -752,42 +782,9 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 
 		w.detailMeta(c, t, v)
 
-		desc := strings.TrimSpace(v.Description)
-		if desc != "" {
-			ui.Column(c).Gap(mui.Space(1)).Children(func() {
-				words := detailCopy(c.Locale())
-				mui.SectionHeader.Apply(ui.Text(c, words.description)).TextColor(t.Text).
-					Margin(mui.Space(2), 0, mui.Space(1), 0)
-				text := mui.Body.Apply(ui.Text(c, desc)).TextColor(t.Muted).Wrap()
-				if !d.more {
-					text.MaxLines(6)
-				}
-				if descriptionOverflows(desc, settledWidth) {
-					more := ui.ButtonBase(c).Key("details-description-more").
-						Height(mui.Body.LineHeight).Padding(0).Radius(mui.RadiusControl).
-						Background(t.App).TextColor(t.Accent).Cursor(ui.CursorPointer).
-						Justify(ui.Start).Transition(mui.Fade).FocusRingColor(t.Focus).
-						FocusRingOffset(mui.FocusRingGap)
-					if d.more {
-						more.Label(words.showLess).Tooltip(words.showLess)
-					} else {
-						more.Label(words.more).Tooltip(words.showFullDescription)
-					}
-					more.Children(func() {
-						label := words.more
-						if d.more {
-							label = words.showLess
-						}
-						mui.Body.Apply(ui.Text(c, label)).TextColor(t.Accent).SingleLine()
-					})
-					more.OnClick(func() {
-						d.more = !d.more
-					})
-				}
-			})
+		if desc := strings.TrimSpace(v.Description); desc != "" {
+			mui.Body.Apply(ui.Text(c, desc)).TextColor(t.Muted).Wrap()
 		}
-
-		w.detailFacts(c, t, v)
 	})
 
 	actions := ui.Column(c).Shrink(0).Padding(mui.Space(3), mui.Space(4), mui.Space(4)+mui.ScrollBottomInset, mui.Space(4)).
@@ -797,57 +794,41 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 	})
 	actions.Children(func() {
 		words := detailCopy(c.Locale())
-		w.detailAction(c, t, "details-open-youtube", words.openOnYouTube, true, func() {
-			w.app.MarkRead(v)
-			c.OpenURL(youtubeWatchURL(v.ID))
-		}).FillWidth()
+		zh := localeIsChinese(c.Locale())
 		ui.Row(c).Gap(mui.Space(2)).Children(func() {
-			copied := detailCopySuccessID == v.ID && !detailCopySuccessAt.IsZero() && time.Since(detailCopySuccessAt) < 1600*time.Millisecond
-			copyLabel := words.copyLink
-			copySymbol := "doc.on.doc"
-			copyColor := t.Text
-			if copied {
-				copyLabel = words.linkCopied
-				copySymbol = "checkmark"
-				copyColor = t.Accent
+			openLabel := "Open on YouTube"
+			if zh {
+				openLabel = "在 YouTube 打开"
 			}
-			copyBtn := ui.ButtonBase(c.Key("details-copy-link")).Height(mui.Space(7)).Padding(0, mui.Space(2.5)).
-				Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
-				Cursor(ui.CursorPointer).Grow(1).Basis(0).MinWidth(0).Center().
-				Label(copyLabel).Role(ui.RoleButton).Transition(mui.Fade).
+			openBtn := ui.ButtonBase(c.Key("details-open-youtube")).Height(mui.Space(7.5)).Padding(0, mui.Space(3)).
+				Radius(mui.RadiusControl).Background(t.Accent).TextColor(t.AccentText).
+				Cursor(ui.CursorPointer).Grow(7).Basis(0).MinWidth(0).Center().
+				Label(openLabel).Role(ui.RoleButton).Transition(mui.Fade).
 				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-			copyBtn.Children(func() {
+			openBtn.Children(func() {
 				ui.Row(c).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
-					sfsymbols.Symbol(c, copySymbol).Size(12).Color(copyColor).Element.Role(ui.RoleNone)
-					mui.Control.Apply(ui.Text(c, copyLabel)).TextColor(copyColor).SingleLine()
+					ui.Icon(c, mui.IconExternal).Size(13, 13).TextColor(t.AccentText).Role(ui.RoleNone)
+					mui.Control.Apply(ui.Text(c, openLabel)).TextColor(t.AccentText).SingleLine()
 				})
 			})
-			copyBtn.OnClick(func() {
-				c.WriteClipboardThen(youtubeWatchURL(v.ID), func(err error) {
-					if err != nil {
-						w.toast(c, words.couldNotCopy, true)
-						return
-					}
-					detailCopySuccessID = v.ID
-					detailCopySuccessAt = time.Now()
-					w.toast(c, words.linkCopied, false)
-					w.invalidateMainWindow()
-				})
+			openBtn.OnClick(func() {
+				w.app.MarkRead(v)
+				c.OpenURL(youtubeWatchURL(v.ID))
 			})
 
 			isFav := w.app.Sync.IsFavorite(v.ID)
 			bouncing := !prefersReducedMotion(c, windowSettings(w.app)) && detailFavBounceID == v.ID && !detailFavBounceAt.IsZero() && time.Since(detailFavBounceAt) < 220*time.Millisecond
 			label := words.favorite
-			favSymbol := "star"
+			favIcon := mui.IconStar
 			favColor := t.Text
 			if isFav {
 				label = words.unfavorite
-				favSymbol = "star.fill"
+				favIcon = mui.IconStarFill
 				favColor = ui.Hex("#F5C451")
 			}
-			favBtn := ui.ButtonBase(c.Key("details-favorite")).Height(mui.Space(7)).Padding(0, mui.Space(2.5)).
+			favBtn := ui.ButtonBase(c.Key("details-favorite")).Height(mui.Space(7.5)).Padding(0, mui.Space(2.5)).
 				Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
-				Cursor(ui.CursorPointer).Grow(1).Basis(0).MinWidth(0).Center().
+				Cursor(ui.CursorPointer).Grow(3).Basis(0).MinWidth(0).Center().
 				Label(label).Role(ui.RoleButton).Transition(mui.Fade).
 				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 			if bouncing {
@@ -855,7 +836,7 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 			}
 			favBtn.Children(func() {
 				ui.Row(c).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
-					sfsymbols.Symbol(c, favSymbol).Size(12).Color(favColor).Element.Role(ui.RoleNone)
+					ui.Icon(c, favIcon).Size(12, 12).TextColor(favColor).Role(ui.RoleNone)
 					mui.Control.Apply(ui.Text(c, label)).TextColor(t.Text).SingleLine()
 				})
 			})
@@ -871,6 +852,40 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 				w.invalidateMainWindow()
 			})
 		})
+
+		isRead := w.app.Sync.IsRead(v.ID)
+		markLabel := "Mark as watched"
+		if zh {
+			markLabel = "标记为已看"
+		}
+		if isRead {
+			markLabel = "Watched"
+			if zh {
+				markLabel = "已看"
+			}
+		}
+		markBtn := ui.ButtonBase(c.Key("details-mark-read")).Height(mui.Space(7)).FillWidth().
+			Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
+			Center().Label(markLabel).Role(ui.RoleButton).Transition(mui.Fade).
+			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		if isRead {
+			markBtn = markBtn.Disabled(true)
+		} else {
+			markBtn = markBtn.Cursor(ui.CursorPointer)
+		}
+		markBtn.Children(func() {
+			col := t.Text
+			if isRead {
+				col = t.Muted
+			}
+			mui.Control.Apply(ui.Text(c, markLabel)).TextColor(col).SingleLine()
+		})
+		if !isRead {
+			markBtn.OnClick(func() {
+				w.app.MarkRead(v)
+				w.invalidateMainWindow()
+			})
+		}
 	})
 }
 
@@ -898,6 +913,13 @@ func (w *Window) detailHero(c *ui.Context, t mui.Tokens, v core.Video, width flo
 	case src != nil:
 		frame.Children(func() {
 			ui.Image(c, src).Fit(ui.Cover).Fill()
+			if dur := formatVideoDuration(v.Duration); dur != "" {
+				ui.Row(c).Key("detail-hero-duration:"+v.ID).Absolute().Bottom(8).Right(8).
+					Height(20).Padding(0, 7).Radius(5).Background(ui.RGBA(16, 17, 20, videoCardDurationAlpha)).
+					AlignItems(ui.Center).Children(func() {
+					ui.Text(c, dur).FontSize(11).FontWeight(500).TextColor(ui.Hex("#FFFFFF")).SingleLine()
+				})
+			}
 		})
 	case err != nil:
 		frame.Tooltip(detailCopy(c.Locale()).thumbnailUnavailable).Children(func() {
@@ -911,8 +933,9 @@ func (w *Window) detailHero(c *ui.Context, t mui.Tokens, v core.Video, width flo
 }
 
 func (w *Window) detailMeta(c *ui.Context, t mui.Tokens, v core.Video) {
-	meta := ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Wrap()
+	meta := ui.Row(c).Gap(mui.Space(1.5)).AlignItems(ui.Center).Wrap()
 	meta.Children(func() {
+		mui.ChannelAvatar(c, t, v.AvatarURL, v.ChannelTitle, 20)
 		first := true
 		add := func(text string, color ui.Color) {
 			if !first {
@@ -926,12 +949,6 @@ func (w *Window) detailMeta(c *ui.Context, t mui.Tokens, v core.Video) {
 		}
 		if stamp := strings.TrimSpace(v.PublishedAt); stamp != "" {
 			add(core.RelativeDateIn(c.Locale(), v.PublishedAt, time.Now()), t.Muted)
-		}
-		if v.Duration != "" {
-			add(detailDuration(v.Duration), t.Muted)
-		}
-		if w.app.Sync.IsRead(v.ID) {
-			add(detailCopy(c.Locale()).read, t.Success)
 		}
 	})
 }

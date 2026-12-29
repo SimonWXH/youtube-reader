@@ -185,15 +185,19 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 	read := w.app.Sync.IsRead(v.ID)
 	favorited := w.app.Sync.IsFavorite(v.ID)
 	offsetY := videoCardEntranceOffsetY(elapsed, index)
-	face := t.Surface
-	card := ui.Column(c).Height(m.Height).Margin(-gridCellInset).Radius(mui.RadiusCard).Background(face).Clip().Transition(mui.Fade)
+	card := ui.Column(c).Height(m.Height).Margin(-gridCellInset).Radius(mui.RadiusCard).Background(t.App).Clip().Transition(mui.Fade)
 	hovered := card.Hovered()
-	if hovered && !selected {
-		face = t.SurfaceAlt
-		card.Background(face).Shadow(0, 6, 16, -6, t.Shadow)
-	}
+	stroke := videoCardStroke(t, selected, hovered)
 	card.Children(func() {
-		ui.Box(c).Height(m.Height - gridCardTextBlock).FillWidth().Clip().Children(func() {
+		thumb := ui.Box(c).Height(m.Height - gridCardTextBlock).FillWidth().Radius(mui.RadiusCard).Clip().Border(mui.Hairline, stroke)
+		if !w.effectiveReduceMotion(c) {
+			if thumb.Pressed() {
+				thumb.Scale(0.985, 0.985)
+			} else if hovered {
+				thumb.Scale(1.025, 1.025)
+			}
+		}
+		thumb.Children(func() {
 			mui.Thumbnail(c, t, v.ThumbnailURL, 0, 0)
 			if favorited {
 				starLabel := "Favorited"
@@ -214,26 +218,17 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 				})
 			}
 		})
-		ui.Column(c).Grow(1).Padding(mui.Space(2)).Gap(mui.Space(1)).Children(func() {
+		ui.Column(c).Grow(1).Padding(mui.Space(2), 0, 0, 0).Gap(mui.Space(1)).Children(func() {
 			mui.CardTitle.Apply(ui.Text(c, v.Title)).FontWeight(videoCardTitleWeight(read)).TextColor(cardTitleColorForVideo(t, selected, read)).
 				Height(mui.CardTitle.LineHeight * 2).MaxLines(2).Wrap().Label(v.Title)
 			w.videoCardFooter(c, t, v)
 		})
 	})
-	stroke := videoCardStroke(t, selected, hovered)
 	// The keyboard focus ring is the grid's, so it shows only once the grid
 	// was reached from the keyboard. It sits outside the selection stroke and
 	// its halo, and marks the first card while nothing is chosen, where the
 	// arrows start from.
 	focused := index == focusIndex && w.gridKeyboardFocus
-	// The framework paints the cell's own hover and selection faces under the
-	// card. Cover the corners its smaller radius leaves open so only this card's
-	// faces show.
-	card.Draw(func(p *ui.Painter, r ui.Rect) {
-		if hovered || selected {
-			coverCardCorners(p, r, mui.RadiusCard, t.App, face)
-		}
-	})
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if offsetY > 0 {
 			// Fade a subtle surface veil out as the macCardIn entrance settles,
@@ -241,7 +236,6 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 			alpha := (offsetY / 8) * 0.28
 			p.Fill(r, t.App.Alpha(alpha), mui.RadiusCard)
 		}
-		p.Stroke(r, stroke, mui.RadiusCard, mui.Hairline)
 		if selected {
 			p.Stroke(outsetRect(r, mui.FocusRing), t.Accent.Alpha(0.24), mui.RadiusCard+mui.FocusRing, mui.FocusRing)
 		}

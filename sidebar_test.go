@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
@@ -767,8 +768,10 @@ func TestSidebarGroupDragPreviewsTheOrder(t *testing.T) {
 		if got := groupNames(a.Groups); !slices.Equal(got, want) {
 			t.Fatalf("dark=%v: order while held = %q, want the drop's order %q", dark, got, want)
 		}
-		// The rows show the new order before the pointer lets go: Charlie's
-		// block is now above Alpha's.
+		// The rows show the new order before the pointer lets go: wait for the
+		// 220ms sibling shift transition to settle, then verify Charlie is above Alpha.
+		tt.Advance(240 * time.Millisecond)
+		tt.Frame()
 		if box, top := rowBox(t, tt, "Charlie"), rowBox(t, tt, "Alpha"); box.Y >= top.Y {
 			t.Fatalf("dark=%v: Charlie at y=%v is not above Alpha at y=%v", dark, box.Y, top.Y)
 		}
