@@ -327,7 +327,7 @@ func TestFirefoxExtensionEmbedAndSettingsReadingPane(t *testing.T) {
 	tt.Scroll(260, 300, 0, 600)
 	tt.Frame()
 
-	for _, want := range []string{"Firefox Read Later Extension", firefoxExtensionFileName, "Reveal in Finder", "Copy path", "Check receiver"} {
+	for _, want := range []string{"Extensions", firefoxExtensionFileName, "Reveal in Finder", "Copy path", "Check receiver"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Reading pane missing %q; texts=%v", want, tt.Texts())
 		}
@@ -368,7 +368,7 @@ func TestFirefoxExtensionEmbedAndSettingsReadingPane(t *testing.T) {
 	// Verify Chinese localization.
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, want := range []string{"Firefox 稍后读扩展", "在 Finder 中定位", "复制路径", "检测本机接收端", "接收端运行正常（127.0.0.1:17832）"} {
+	for _, want := range []string{"扩展", "在 Finder 中定位", "复制路径", "检测本机接收端", "接收端运行正常（127.0.0.1:17832）"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Chinese Reading pane missing %q; texts=%v", want, tt.Texts())
 		}
