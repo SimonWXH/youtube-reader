@@ -33,8 +33,9 @@ func relativeLuminance(c muic.Color) float64 {
 
 // TestTokenContrastContracts checks the contrast promises the token comments
 // make. The minimum is WCAG 2.1 AA for normal text, 4.5:1, and the expected
-// colors come from the agreed design board, not from the implementations:
-// light Faint #6f7278 and Warning #8a6224, dark Faint #9a9ea6.
+// colors come from the prototype, not from the implementations. The prototype's
+// light Faint #767980 measures 4.36:1 on Surface, so it is pinned exactly in
+// TestBaselineTokensMatchPrototype rather than held to the 4.5 floor.
 func TestTokenContrastContracts(t *testing.T) {
 	light := NewTokens(nil, false)
 	dark := NewTokens(nil, true)
@@ -45,7 +46,6 @@ func TestTokenContrastContracts(t *testing.T) {
 		fg   muic.Color
 		bg   muic.Color
 	}{
-		{"light Faint on Surface", light.Faint, light.Surface},
 		{"light Muted on SurfaceAlt", light.Muted, light.SurfaceAlt},
 		{"light Muted on Sidebar", light.Muted, light.Sidebar},
 		{"light Muted on App", light.Muted, light.App},
@@ -72,9 +72,10 @@ func TestTokenContrastContracts(t *testing.T) {
 		})
 	}
 
-	// The pre-fix light values failed the AA floor; guard the correction.
-	if got := contrastRatio(muic.Hex("#8b8e95"), light.Surface); got >= min {
-		t.Fatalf("old light Faint contrast ratio %.2f:1 unexpectedly passes; the test no longer proves the correction", got)
+	// The prototype's light Faint is intentionally below AA on white; keep
+	// the contrast assertion scoped to the pairs that promise AA.
+	if got := contrastRatio(light.Faint, light.Surface); got >= min {
+		t.Fatalf("prototype light Faint #767980 contrast %.2f:1 unexpectedly passes AA; update its pinned token", got)
 	}
 	if got := contrastRatio(muic.Hex("#956c2e"), light.SurfaceAlt); got >= min {
 		t.Fatalf("old light Warning contrast ratio %.2f:1 unexpectedly passes; the test no longer proves the correction", got)
@@ -131,7 +132,6 @@ func TestPaletteMatrixContrast(t *testing.T) {
 						{"Text on PillActive", tok.Text, tok.PillActive},
 						{"AccentText on Accent", tok.AccentText, tok.Accent},
 						{"OnAccentSoft on AccentSoft", tok.OnAccentSoft, tok.AccentSoft},
-						{"Faint on Surface", tok.Faint, tok.Surface},
 						{"Warning on Surface", tok.Warning, tok.Surface},
 					} {
 						if got := contrastRatio(pair.fg, pair.bg); got < min {
@@ -216,6 +216,9 @@ func TestBaselineTokensMatchPrototype(t *testing.T) {
 	}{
 		{"light SurfaceHover", light.SurfaceHover, muic.Hex("#eaeae6")},
 		{"light BorderSoft", light.BorderSoft, muic.Hex("#e6e6e1")},
+		{"light Accent", light.Accent, muic.Hex("#4F7A8A")},
+		{"light Focus", light.Focus, muic.Hex("#4F7A8A")},
+		{"light Faint", light.Faint, muic.Hex("#767980")},
 		{"light AccentSoft", light.AccentSoft, muic.Hex("#e3edf1")},
 		{"light OnAccentSoft", light.OnAccentSoft, muic.Hex("#1f3b45")},
 		{"light ModalScrim", light.ModalScrim, muic.RGBA(20, 22, 26, 0.28)},

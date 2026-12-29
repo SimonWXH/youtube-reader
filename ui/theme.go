@@ -188,9 +188,9 @@ type Tokens struct {
 	// Dark records whether the palette is the dark appearance, so painted
 	// illustrations can pick their light or dark ink set without a second
 	// theme query.
-	Dark       bool
-	App        ui.Color // App is the content and detail background.
-	Sidebar    ui.Color // Sidebar is the navigation column behind its rows.
+	Dark         bool
+	App          ui.Color // App is the content and detail background.
+	Sidebar      ui.Color // Sidebar is the navigation column behind its rows.
 	Surface      ui.Color // Surface is cards, inputs, and popover panels.
 	SurfaceAlt   ui.Color // SurfaceAlt is one step lower: hover, disabled, segmented slots.
 	SurfaceHover ui.Color // SurfaceHover is the hovered row or chip fill.
@@ -210,8 +210,8 @@ type Tokens struct {
 	WarningSoft  ui.Color // WarningSoft is the tinted backdrop for warning notices.
 	Success      ui.Color // Success is the up-to-date mark.
 	SuccessSoft  ui.Color // SuccessSoft is the tinted backdrop for success notices.
-	Focus      ui.Color // Focus draws the 2 pt ring.
-	Shadow     ui.Color // Shadow is a legacy shadow ink; the L1 popover ink is specified with the elevation geometry.
+	Focus        ui.Color // Focus draws the 2 pt ring.
+	Shadow       ui.Color // Shadow is a legacy shadow ink; the L1 popover ink is specified with the elevation geometry.
 	// ModalScrim is the L2 backdrop over the window behind an in-window
 	// modal panel. It is ink, not a surface: a modal never replaces the
 	// window's surfaces with an opaque colour.
@@ -250,9 +250,9 @@ type Tokens struct {
 func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 	if prefersDark {
 		return Tokens{
-			Dark:        true,
-			App:         ui.Hex("#191a1c"),
-			Sidebar:     ui.Hex("#1f2023"),
+			Dark:         true,
+			App:          ui.Hex("#191a1c"),
+			Sidebar:      ui.Hex("#1f2023"),
 			Surface:      ui.Hex("#25272b"),
 			SurfaceAlt:   ui.Hex("#2c2e33"),
 			SurfaceHover: ui.Hex("#34373e"),
@@ -272,10 +272,10 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 			WarningSoft:  ui.RGBA(212, 171, 106, 0.15),
 			Success:      ui.Hex("#8dc7a9"),
 			SuccessSoft:  ui.RGBA(141, 199, 169, 0.14),
-			Focus:       ui.Hex("#9cc7f5"),
-			Shadow:      ui.RGBA(0, 0, 0, 0.36),
-			ModalScrim:  ui.RGBA(0, 0, 0, 0.48),
-			ModalShadow: ui.RGBA(0, 0, 0, 0.78),
+			Focus:        ui.Hex("#9cc7f5"),
+			Shadow:       ui.RGBA(0, 0, 0, 0.36),
+			ModalScrim:   ui.RGBA(0, 0, 0, 0.48),
+			ModalShadow:  ui.RGBA(0, 0, 0, 0.78),
 
 			WorkspaceVideo:            ui.Hex("#ff5b74"),
 			WorkspaceRSS:              ui.Hex("#2bb24c"),
@@ -295,8 +295,8 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 		}
 	}
 	return Tokens{
-		App:         ui.Hex("#f7f7f5"),
-		Sidebar:     ui.Hex("#f1f1ee"),
+		App:          ui.Hex("#f7f7f5"),
+		Sidebar:      ui.Hex("#f1f1ee"),
 		Surface:      ui.Hex("#ffffff"),
 		SurfaceAlt:   ui.Hex("#f5f5f3"),
 		SurfaceHover: ui.Hex("#eaeae6"),
@@ -304,13 +304,8 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 		BorderSoft:   ui.Hex("#e6e6e1"),
 		Text:         ui.Hex("#1f2023"),
 		Muted:        ui.Hex("#666970"),
-		// Deviation: folio-macos-clean.html specifies #767980 (4.36:1 on #fff),
-		// kept at #6f7278 (4.82:1) to satisfy WCAG AA 4.5:1 on Surface.
-		Faint:        ui.Hex("#6f7278"),
-		// Deviation: folio-macos-clean.html specifies #4F7A8A (4.14:1 on Sidebar #f1f1ee,
-		// 2.62:1 against hovered dock outline), kept at #2f6699 to satisfy WCAG AA 4.5:1
-		// on Sidebar and 3:1 focus/press outline contrast.
-		Accent:       ui.Hex("#2f6699"),
+		Faint:        ui.Hex("#767980"),
+		Accent:       ui.Hex("#4F7A8A"),
 		AccentText:   ui.Hex("#ffffff"),
 		AccentSoft:   ui.Hex("#e3edf1"),
 		OnAccentSoft: ui.Hex("#1f3b45"),
@@ -321,10 +316,10 @@ func NewTokens(base *ui.Theme, prefersDark bool) Tokens {
 		WarningSoft:  ui.Hex("#f7f0e2"),
 		Success:      ui.Hex("#397a5b"),
 		SuccessSoft:  ui.Hex("#e6f2ec"),
-		Focus:       ui.Hex("#2f6699"),
-		Shadow:      ui.RGBA(28, 30, 33, 0.12),
-		ModalScrim:  ui.RGBA(20, 22, 26, 0.28),
-		ModalShadow: ui.RGBA(20, 22, 26, 0.34),
+		Focus:        ui.Hex("#4F7A8A"),
+		Shadow:       ui.RGBA(28, 30, 33, 0.12),
+		ModalScrim:   ui.RGBA(20, 22, 26, 0.28),
+		ModalShadow:  ui.RGBA(20, 22, 26, 0.34),
 
 		WorkspaceVideo:            ui.Hex("#ff0033"),
 		WorkspaceRSS:              ui.Hex("#2bb24c"),

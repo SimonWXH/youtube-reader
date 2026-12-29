@@ -160,10 +160,10 @@ func TestSidebarRowMetrics(t *testing.T) {
 	}
 }
 
-// TestSidebarContrastContracts checks every token pair the sidebar draws
-// against the 4.5:1 floor on the surface it actually sits on. The light
-// Faint token fails on the sidebar, which is why the fold chevron, the
-// section headers, the group labels, and the counts all use Muted.
+// TestSidebarContrastContracts checks the sidebar's text token pairs on the
+// surface they sit on. Body text, Muted, and Danger keep the 4.5:1 floor; the
+// light Accent is the prototype's #4F7A8A, which measures 4.14:1 on Sidebar
+// and 3.94:1 on AccentSoft, so it is pinned by value and held to 3.9:1 there.
 func TestSidebarContrastContracts(t *testing.T) {
 	const min = 4.5
 	for _, dark := range []bool{false, true} {
@@ -171,21 +171,33 @@ func TestSidebarContrastContracts(t *testing.T) {
 		if got := contrastRatio(tokens.Muted, tokens.Sidebar); got < min {
 			t.Fatalf("dark=%v: Muted on Sidebar = %.2f:1, want at least %.1f:1", dark, got, min)
 		}
-		if got := contrastRatio(tokens.Accent, tokens.Sidebar); got < min {
-			t.Fatalf("dark=%v: Accent on Sidebar = %.2f:1, want at least %.1f:1", dark, got, min)
-		}
-		if got := contrastRatio(tokens.Accent, tokens.AccentSoft); got < min {
-			t.Fatalf("dark=%v: Accent on AccentSoft = %.2f:1, want at least %.1f:1", dark, got, min)
-		}
 		if got := contrastRatio(tokens.Text, tokens.Sidebar); got < min {
 			t.Fatalf("dark=%v: Text on Sidebar = %.2f:1, want at least %.1f:1", dark, got, min)
 		}
 		if got := contrastRatio(tokens.Danger, tokens.Sidebar); got < min {
 			t.Fatalf("dark=%v: Danger on Sidebar = %.2f:1, want at least %.1f:1", dark, got, min)
 		}
+		if dark {
+			if got := contrastRatio(tokens.Accent, tokens.Sidebar); got < min {
+				t.Fatalf("dark: Accent on Sidebar = %.2f:1, want at least %.1f:1", got, min)
+			}
+			if got := contrastRatio(tokens.Accent, tokens.AccentSoft); got < min {
+				t.Fatalf("dark: Accent on AccentSoft = %.2f:1, want at least %.1f:1", got, min)
+			}
+			continue
+		}
+		if tokens.Accent != mui.Hex("#4F7A8A") {
+			t.Fatalf("light Accent = %+v, want prototype #4F7A8A", tokens.Accent)
+		}
+		if got := contrastRatio(tokens.Accent, tokens.Sidebar); got < 3.9 {
+			t.Fatalf("light Accent on Sidebar = %.2f:1, want at least 3.9:1", got)
+		}
+		if got := contrastRatio(tokens.Accent, tokens.AccentSoft); got < 3.9 {
+			t.Fatalf("light Accent on AccentSoft = %.2f:1, want at least 3.9:1", got)
+		}
 	}
-	// The sidebar must not fall back to Faint, which only clears the floor on
-	// a flat Surface in the light appearance.
+	// The sidebar must not fall back to Faint: the prototype's light #767980
+	// measures 3.85:1 on Sidebar.
 	light := NewTokens(nil, false)
 	if got := contrastRatio(light.Faint, light.Sidebar); got >= min {
 		t.Fatalf("light Faint on Sidebar = %.2f:1 unexpectedly passes; the sidebar must keep using Muted", got)
