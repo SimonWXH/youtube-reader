@@ -1745,7 +1745,9 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 	}
 	summary, bars, topBooks, categories, rangeLabel := w.wereadStatsData(rng, zh)
 	reduceMotion := w.effectiveReduceMotion(c)
-	chartElapsed := w.workspaceAnimElapsed(WorkspaceWeChatNotes, "chart:stats:"+rng, time.Now())
+	// Share the workspace animation key with the heatmap cards rendered in the
+	// same frame so neither resets the other's start time.
+	chartElapsed := w.workspaceAnimElapsed(WorkspaceWeChatNotes, "hm:annual:"+w.app.WereadTab+":"+rng, time.Now())
 	if !reduceMotion && chartElapsed < time.Duration(len(bars)*18+360)*time.Millisecond {
 		c.AnimationFrame()
 	}
