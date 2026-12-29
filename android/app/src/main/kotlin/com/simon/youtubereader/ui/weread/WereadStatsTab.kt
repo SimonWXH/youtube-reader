@@ -2,6 +2,7 @@ package com.simon.youtubereader.ui.weread
 
 import android.content.Intent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -13,21 +14,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.WereadLocalLogic
 import com.simon.youtubereader.data.WereadMetricToggles
@@ -59,6 +65,7 @@ import com.simon.youtubereader.ui.FolioSpringSoftEasing
 import com.simon.youtubereader.ui.FolioSpringSpatialEasing
 import com.simon.youtubereader.ui.LocalMotionScale
 import com.simon.youtubereader.ui.LocalReduceMotion
+import com.simon.youtubereader.ui.NetworkThumbnail
 import com.simon.youtubereader.ui.folioScaledDurationMs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -73,16 +80,31 @@ fun WereadStatsTab(
 ) {
     val zh = rememberWereadChinese()
     val context = LocalContext.current
+    val reduceMotion = LocalReduceMotion.current
+    val motionScale = LocalMotionScale.current
+
     var range by rememberSaveable { mutableStateOf(WereadStats.RANGE_MONTH) }
+    var periodOffset by rememberSaveable(range) { mutableIntStateOf(0) }
     var scatterMode by rememberSaveable { mutableStateOf(false) }
-    var selectedBarIndex by rememberSaveable(range) { mutableIntStateOf(-1) }
-    val result = remember(snapshot.books, snapshot.notes, snapshot.readingDays, range, nowMillis, zh) {
+    var selectedBarIndex by rememberSaveable(range, periodOffset) { mutableIntStateOf(-1) }
+
+    val effectiveNowMillis = remember(nowMillis, range, periodOffset) {
+        val dayMs = 86_400_000L
+        when (range) {
+            WereadStats.RANGE_WEEK -> nowMillis + periodOffset * 7L * dayMs
+            WereadStats.RANGE_MONTH -> nowMillis + periodOffset * 30L * dayMs
+            WereadStats.RANGE_YEAR -> nowMillis + periodOffset * 365L * dayMs
+            else -> nowMillis
+        }
+    }
+
+    val result = remember(snapshot.books, snapshot.notes, snapshot.readingDays, range, effectiveNowMillis, zh) {
         WereadStats.compute(
             books = snapshot.books,
             notes = snapshot.notes,
             days = snapshot.readingDays,
             rangeKey = range,
-            nowMillis = nowMillis,
+            nowMillis = effectiveNowMillis,
             zh = zh,
         )
     }
@@ -90,70 +112,255 @@ fun WereadStatsTab(
     val daysByKey = remember(snapshot.readingDays) {
         snapshot.readingDays.associate { it.day to it.seconds }
     }
+    val booksByTitle = remember(snapshot.books) {
+        snapshot.books.associateBy { it.title }
+    }
     val rangeItems = listOf(
         WereadStats.RANGE_WEEK to stringResource(R.string.weread_stats_week),
         WereadStats.RANGE_MONTH to stringResource(R.string.weread_stats_month),
         WereadStats.RANGE_YEAR to stringResource(R.string.weread_stats_year),
         WereadStats.RANGE_ALL to stringResource(R.string.weread_stats_all),
     )
+    val selectedRangeIndex = rangeItems.indexOfFirst { it.first == range }.coerceAtLeast(0)
+
+    val summary = result.summary
+    val shareText = if (zh) {
+        "微信读书 · ${result.rangeLabel}\n阅读时长：${wereadDuration(summary.totalSeconds)}\n阅读天数：${summary.readDays} 天\n在读/读完：${summary.booksRead}/${summary.finished} 本\n划线笔记：${summary.notes} 条"
+    } else {
+        "WeRead · ${result.rangeLabel}\nReading time: ${wereadDuration(summary.totalSeconds)}\nDays read: ${summary.readDays}\nBooks read/finished: ${summary.booksRead}/${summary.finished}\nHighlights: ${summary.notes}"
+    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "stats-ranges") {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // 1. Segmented period selector with sliding pill indicator (stats-seg)
+        item(key = "stats-seg") {
+            Surface(
+                modifier = Modifier.fillMaxWidth().height(40.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                rangeItems.forEach { (key, label) ->
-                    item(key = "range-$key") {
-                        WereadFilterChip(
-                            selected = range == key,
-                            onClick = {
-                                range = key
-                                selectedBarIndex = -1
-                            },
-                            label = label,
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize().padding(3.dp),
+                ) {
+                    val segWidth = maxWidth / rangeItems.size
+                    val indicatorOffset by animateDpAsState(
+                        targetValue = segWidth * selectedRangeIndex,
+                        animationSpec = tween(
+                            durationMillis = folioScaledDurationMs(
+                                FolioKeyframe.CARD_SHIFT.baseDurationMs,
+                                motionScale = motionScale,
+                                reduceMotion = reduceMotion,
+                            ),
+                            easing = FolioSpringSpatialEasing,
+                        ),
+                        label = "stats-seg-indicator",
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .offset(x = indicatorOffset)
+                            .width(segWidth)
+                            .fillMaxHeight(),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 1.dp,
+                    ) {}
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        rangeItems.forEach { (key, label) ->
+                            val active = range == key
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        range = key
+                                        periodOffset = 0
+                                        selectedBarIndex = -1
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Period navigation row + Export pill (stats-period-row)
+        item(key = "stats-period-row") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (range == WereadStats.RANGE_ALL) {
+                    Text(
+                        text = if (zh) "全部累计" else "All time",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .clickable { periodOffset -= 1 },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                    contentDescription = if (zh) "上一期" else "Previous",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = result.rangeLabel,
+                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 6.dp),
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .clickable(enabled = periodOffset < 0) {
+                                    if (periodOffset < 0) periodOffset += 1
+                                },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = if (zh) "下一期" else "Next",
+                                    tint = if (periodOffset < 0) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                    },
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                            }
+                            runCatching {
+                                context.startActivity(
+                                    Intent.createChooser(intent, if (zh) "导出阅读统计" else "Export reading stats"),
+                                )
+                            }
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Share,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = if (zh) "导出" else "Export",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }
             }
         }
 
-        item(key = "stats-hero") {
-            val summary = result.summary
-            val reduceMotion = LocalReduceMotion.current
+        // 3. Unified overview card with big duration + subline + 2x2 KPI grid (stats-overview)
+        item(key = "stats-overview") {
             val rollAlpha = remember { Animatable(1f) }
             val rollOffsetY = remember { Animatable(0f) }
-            LaunchedEffect(range, reduceMotion) {
+            LaunchedEffect(range, periodOffset, reduceMotion, motionScale) {
                 if (reduceMotion) {
                     rollAlpha.snapTo(1f)
                     rollOffsetY.snapTo(0f)
                 } else {
-                    // Match folio-android-clean.html numRollUp (240ms spring-spatial).
+                    val dur = folioScaledDurationMs(
+                        FolioKeyframe.NUM_ROLL_UP.baseDurationMs,
+                        motionScale = motionScale,
+                        reduceMotion = false,
+                    )
                     launch {
                         rollAlpha.snapTo(0f)
-                        rollAlpha.animateTo(1f, tween(durationMillis = 240, easing = FolioSpringSpatialEasing))
+                        rollAlpha.animateTo(1f, tween(durationMillis = dur, easing = FolioSpringSpatialEasing))
                     }
                     launch {
                         rollOffsetY.snapTo(7f)
-                        rollOffsetY.animateTo(0f, tween(durationMillis = 240, easing = FolioSpringSpatialEasing))
+                        rollOffsetY.animateTo(0f, tween(durationMillis = dur, easing = FolioSpringSpatialEasing))
                     }
                 }
             }
-            WereadHeroCard {
+            val m = remember(result, snapshot.books) {
+                WereadLocalLogic.truthfulMetrics(result, snapshot.books)
+            }
+            val metricCells = buildList<Pair<String, String>> {
+                if (metricToggles.weekly) {
+                    add(stringResource(R.string.weread_metric_weekly) to wereadDuration(m.periodTotalSeconds, short = true))
+                }
+                if (metricToggles.avg) {
+                    add(stringResource(R.string.weread_metric_avg) to wereadDuration(m.dailyAverageSeconds, short = true))
+                }
+                if (metricToggles.recap) {
+                    add(stringResource(R.string.weread_metric_recap) to if (zh) "${m.readDays} 天" else "${m.readDays}d")
+                }
+                if (metricToggles.rate) {
+                    add(stringResource(R.string.weread_metric_rate) to "${m.completionRatePercent}%")
+                }
+            }
+            WereadCard {
                 Text(
                     text = stringResource(R.string.weread_stats_reading_time, result.rangeLabel),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium,
                 )
                 Text(
                     text = wereadDuration(summary.totalSeconds),
-                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFeatureSettings = "tnum",
+                        letterSpacing = (-0.5).sp,
+                    ),
                     fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.graphicsLayer {
                         alpha = rollAlpha.value
                         translationY = rollOffsetY.value.dp.toPx()
@@ -169,32 +376,13 @@ fun WereadStatsTab(
                         summary.notes,
                     ),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-        }
-
-        if (metricToggles.weekly || metricToggles.avg || metricToggles.recap || metricToggles.rate) {
-            item(key = "stats-metrics-grid") {
-                val m = remember(result, snapshot.books) {
-                    WereadLocalLogic.truthfulMetrics(result, snapshot.books)
-                }
-                WereadCard {
-                    WereadCardLabel(stringResource(R.string.weread_metrics_sheet_title))
-                    val metricCells = buildList<Pair<String, String>> {
-                        if (metricToggles.weekly) {
-                            add(stringResource(R.string.weread_metric_weekly) to wereadDuration(m.periodTotalSeconds, short = true))
-                        }
-                        if (metricToggles.avg) {
-                            add(stringResource(R.string.weread_metric_avg) to wereadDuration(m.dailyAverageSeconds, short = true))
-                        }
-                        if (metricToggles.recap) {
-                            add(stringResource(R.string.weread_metric_recap) to "${m.readDays}d")
-                        }
-                        if (metricToggles.rate) {
-                            add(stringResource(R.string.weread_metric_rate) to "${m.completionRatePercent}%")
-                        }
-                    }
+                if (metricCells.isNotEmpty()) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         metricCells.chunked(2).forEach { pair ->
                             Row(
@@ -202,15 +390,32 @@ fun WereadStatsTab(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 pair.forEach { (label, value) ->
-                                    WereadMetricMiniCell(
-                                        label = label,
-                                        value = value,
+                                    Surface(
                                         modifier = Modifier.weight(1f),
-                                    )
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = value,
+                                                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                            )
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
                                 }
-                                if (pair.size == 1) {
-                                    Spacer(Modifier.weight(1f))
-                                }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -218,6 +423,7 @@ fun WereadStatsTab(
             }
         }
 
+        // 4. Daily reading chart with Y-axis, gridlines, bars/dots & X-axis (wr-chart-frame)
         item(key = "stats-bars") {
             WereadCard {
                 Row(
@@ -226,124 +432,181 @@ fun WereadStatsTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     WereadCardLabel(stringResource(R.string.weread_stats_daily))
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Surface(
-                            shape = CircleShape,
-                            color = if (!scatterMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.clip(CircleShape).clickable { scatterMode = false },
-                        ) {
-                            Text(
-                                text = if (zh) "柱状" else "Bars",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (!scatterMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = if (scatterMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.clip(CircleShape).clickable { scatterMode = true },
-                        ) {
-                            Text(
-                                text = if (zh) "散点" else "Dots",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (scatterMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        listOf(false to (if (zh) "柱状" else "Bars"), true to (if (zh) "点阵" else "Dots")).forEach { (isDot, lbl) ->
+                            val active = scatterMode == isDot
+                            Surface(
+                                shape = CircleShape,
+                                color = if (active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                shadowElevation = if (active) 1.dp else 0.dp,
+                                modifier = Modifier.clip(CircleShape).clickable { scatterMode = isDot },
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
                         }
                     }
                 }
 
                 val maxSeconds = result.bars.maxOfOrNull { it.seconds } ?: 0L
+                val chartMaxSeconds = maxSeconds.coerceAtLeast(3600L)
                 val maxIndex = result.bars.indexOfFirst { it.seconds == maxSeconds && maxSeconds > 0L }
-                val reduceMotion = LocalReduceMotion.current
-                val motionScale = LocalMotionScale.current
+                val chartHeight = 108.dp
+
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(96.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.Bottom,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    result.bars.forEachIndexed { index, bar ->
-                        val ratio = if (maxSeconds > 0L && bar.seconds > 0L) {
-                            bar.seconds.toFloat() / maxSeconds.toFloat()
-                        } else {
-                            0f
-                        }
-                        val lit = index == selectedBarIndex || (selectedBarIndex < 0 && index == maxIndex && bar.seconds > 0L)
-                        // Match folio-android-clean.html barGrowY (380ms spring-soft, staggered 18ms per bar).
-                        val growY = remember { Animatable(if (reduceMotion) 1f else 0.06f) }
-                        val barAlpha = remember { Animatable(if (reduceMotion) 1f else 0.4f) }
-                        LaunchedEffect(range, scatterMode, reduceMotion) {
-                            if (reduceMotion) {
-                                growY.snapTo(1f)
-                                barAlpha.snapTo(1f)
-                            } else {
-                                growY.snapTo(0.06f)
-                                barAlpha.snapTo(0.4f)
-                                delay((index * 18L).coerceAtMost(240L))
-                                val barDuration = folioScaledDurationMs(
-                                    FolioKeyframe.BAR_GROW_Y.baseDurationMs,
-                                    motionScale = motionScale,
-                                    reduceMotion = false,
-                                )
-                                launch { growY.animateTo(1f, tween(durationMillis = barDuration, easing = FolioSpringSoftEasing)) }
-                                launch { barAlpha.animateTo(1f, tween(durationMillis = barDuration, easing = FolioSpringSoftEasing)) }
+                    // Y-axis ticks
+                    Column(
+                        modifier = Modifier.height(chartHeight),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.End,
+                    ) {
+                        Text(
+                            text = wereadShortAxis(chartMaxSeconds),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = wereadShortAxis(chartMaxSeconds / 2),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "0",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Box(modifier = Modifier.fillMaxWidth().height(chartHeight)) {
+                            // Subtle horizontal gridlines
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                repeat(3) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                        thickness = 0.5.dp,
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                result.bars.forEachIndexed { index, bar ->
+                                    val ratio = if (bar.seconds > 0L) {
+                                        (bar.seconds.toFloat() / chartMaxSeconds.toFloat()).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
+                                    }
+                                    val lit = index == selectedBarIndex ||
+                                        (selectedBarIndex < 0 && index == maxIndex && bar.seconds > 0L)
+                                    val growY = remember { Animatable(if (reduceMotion) 1f else 0.06f) }
+                                    val barAlpha = remember { Animatable(if (reduceMotion) 1f else 0.4f) }
+                                    LaunchedEffect(range, periodOffset, scatterMode, reduceMotion, motionScale) {
+                                        if (reduceMotion) {
+                                            growY.snapTo(1f)
+                                            barAlpha.snapTo(1f)
+                                        } else {
+                                            growY.snapTo(0.06f)
+                                            barAlpha.snapTo(0.4f)
+                                            delay((index * 16L).coerceAtMost(220L))
+                                            val dur = folioScaledDurationMs(
+                                                FolioKeyframe.BAR_GROW_Y.baseDurationMs,
+                                                motionScale = motionScale,
+                                                reduceMotion = false,
+                                            )
+                                            launch { growY.animateTo(1f, tween(dur, easing = FolioSpringSoftEasing)) }
+                                            launch { barAlpha.animateTo(1f, tween(dur, easing = FolioSpringSoftEasing)) }
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                            .clickable { selectedBarIndex = if (selectedBarIndex == index) -1 else index },
+                                        contentAlignment = Alignment.BottomCenter,
+                                    ) {
+                                        if (scatterMode) {
+                                            val bottomOffset = (ratio * 90f).dp
+                                            Box(
+                                                modifier = Modifier
+                                                    .padding(bottom = bottomOffset)
+                                                    .graphicsLayer {
+                                                        scaleX = growY.value
+                                                        scaleY = growY.value
+                                                        alpha = barAlpha.value
+                                                    }
+                                                    .size(if (lit) 9.dp else 6.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (lit) MaterialTheme.colorScheme.primary
+                                                        else if (bar.seconds > 0L) MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)
+                                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                    ),
+                                            )
+                                        } else {
+                                            val barHeight = if (ratio > 0f) (4f + ratio * 94f).dp else 3.dp
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(barHeight)
+                                                    .graphicsLayer {
+                                                        scaleY = growY.value
+                                                        alpha = barAlpha.value
+                                                        transformOrigin = TransformOrigin(0.5f, 1f)
+                                                    }
+                                                    .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp, bottomStart = 1.dp, bottomEnd = 1.dp))
+                                                    .background(
+                                                        if (lit) MaterialTheme.colorScheme.primary
+                                                        else MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                                                    ),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(96.dp)
-                                .clickable { selectedBarIndex = if (selectedBarIndex == index) -1 else index },
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            if (scatterMode) {
-                                val bottomOffset = (ratio * 76f).dp
-                                Box(
-                                    modifier = Modifier
-                                        .padding(bottom = bottomOffset)
-                                        .graphicsLayer {
-                                            scaleX = growY.value
-                                            scaleY = growY.value
-                                            alpha = barAlpha.value
-                                        }
-                                        .size(if (lit) 9.dp else 6.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (lit) MaterialTheme.colorScheme.primary
-                                            else if (bar.seconds > 0L) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                                        ),
-                                )
-                            } else {
-                                val barHeight = if (ratio > 0f) (4f + ratio * 72f).dp else 4.dp
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(barHeight)
-                                        .graphicsLayer {
-                                            scaleY = growY.value
-                                            alpha = barAlpha.value
-                                            transformOrigin = TransformOrigin(0.5f, 1f)
-                                        }
-                                        .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp, bottomStart = 1.dp, bottomEnd = 1.dp))
-                                        .background(
-                                            if (lit) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                                        ),
-                                )
+                        // X-axis labels
+                        if (result.bars.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            val first = result.bars.first().label
+                            val mid = result.bars[result.bars.size / 2].label
+                            val last = result.bars.last().label
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(first, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(mid, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(last, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontFeatureSettings = "tnum"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
                 }
 
-                val selectedBar = result.bars.getOrNull(selectedBarIndex)
-                if (selectedBar != null) {
+                val selectedBar = result.bars.getOrNull(selectedBarIndex) ?: result.bars.getOrNull(maxIndex)
+                if (selectedBar != null && selectedBar.seconds > 0L) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
@@ -367,38 +630,224 @@ fun WereadStatsTab(
             }
         }
 
+        // 5. Annual heatmap with month headers, weekday labels & legend (hm-months / hm-weekdays / hm-legend)
         item(key = "stats-heatmap") {
             WereadCard {
                 WereadCardLabel(if (zh) "年度热力图" else "Annual Heatmap")
-                val today = WereadTime.todayDay(nowMillis)
+                val today = WereadTime.todayDay(effectiveNowMillis)
                 val todayMillis = WereadTime.millisForDay(today)
                 val dayMillis = 86_400_000L
                 val weeks = 26
                 val gap = 3.dp
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val cellSize = ((maxWidth - gap * (weeks - 1)) / weeks).coerceAtLeast(6.dp)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(gap),
+                val monthLabels = if (zh) {
+                    listOf("7月", "8月", "9月", "10月", "11月", "12月")
+                } else {
+                    listOf("Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 18.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    monthLabels.forEach { m ->
+                        Text(
+                            text = m,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier.width(14.dp).height(86.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        for (w in (weeks - 1) downTo 0) {
-                            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                                for (d in 0 until 7) {
-                                    val daysAgo = w * 7 + (6 - d)
-                                    val dayKey = WereadTime.todayDay(todayMillis - daysAgo * dayMillis)
-                                    val secs = daysByKey[dayKey] ?: 0L
-                                    val cellColor = when {
-                                        secs >= 3600L -> MaterialTheme.colorScheme.primary
-                                        secs >= 1800L -> MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)
-                                        secs > 0L -> MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
-                                        else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                        Text(if (zh) "一" else "M", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (zh) "三" else "W", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(if (zh) "五" else "F", style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.5.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                        val cellSize = ((maxWidth - gap * (weeks - 1)) / weeks).coerceAtLeast(6.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(gap),
+                        ) {
+                            for (w in (weeks - 1) downTo 0) {
+                                Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                                    for (d in 0 until 7) {
+                                        val daysAgo = w * 7 + (6 - d)
+                                        val dayKey = WereadTime.todayDay(todayMillis - daysAgo * dayMillis)
+                                        val secs = daysByKey[dayKey] ?: 0L
+                                        val cellColor = when {
+                                            secs >= 3600L -> MaterialTheme.colorScheme.primary
+                                            secs >= 1800L -> MaterialTheme.colorScheme.primary.copy(alpha = 0.66f)
+                                            secs >= 600L -> MaterialTheme.colorScheme.primary.copy(alpha = 0.42f)
+                                            secs > 0L -> MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                            else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .size(cellSize)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(cellColor),
+                                        )
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (zh) "近 26 周阅读分布" else "Last 26 weeks",
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(if (zh) "少" else "Less", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        listOf(0f, 0.22f, 0.42f, 0.66f, 1f).forEach { alpha ->
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(
+                                        if (alpha == 0f) MaterialTheme.colorScheme.surfaceContainerHighest
+                                        else MaterialTheme.colorScheme.primary.copy(alpha = alpha),
+                                    ),
+                            )
+                        }
+                        Text(if (zh) "多" else "More", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+
+        // 6. Top 3 books card with rank, cover thumbnail, title & trailing duration bar (top-book-row)
+        item(key = "stats-top") {
+            WereadCard {
+                WereadCardLabel(stringResource(R.string.weread_stats_top))
+                if (result.topBooks.isEmpty()) {
+                    WereadEmptyHint(stringResource(R.string.weread_stats_top_empty))
+                } else {
+                    val maxBookSecs = result.topBooks.maxOfOrNull { it.seconds }?.coerceAtLeast(1L) ?: 1L
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        result.topBooks.take(3).forEachIndexed { index, book ->
+                            val matched = booksByTitle[book.title]
+                            val ratio = (book.seconds.toFloat() / maxBookSecs.toFloat()).coerceIn(0.08f, 1f)
+                            val growX = remember(book.title) { Animatable(if (reduceMotion) 1f else 0f) }
+                            LaunchedEffect(range, periodOffset, book.title, reduceMotion, motionScale) {
+                                if (reduceMotion) {
+                                    growX.snapTo(1f)
+                                } else {
+                                    growX.snapTo(0f)
+                                    delay((index * 45L).coerceAtMost(135L))
+                                    growX.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(
+                                            durationMillis = folioScaledDurationMs(
+                                                FolioKeyframe.BAR_GROW_X.baseDurationMs,
+                                                motionScale = motionScale,
+                                                reduceMotion = false,
+                                            ),
+                                            easing = FolioSpringSoftEasing,
+                                        ),
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = "${index + 1}",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (index == 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.width(14.dp),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(width = 30.dp, height = 40.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (!matched?.coverUrl.isNullOrBlank()) {
+                                        NetworkThumbnail(
+                                            url = matched!!.coverUrl,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Filled.MenuBook,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = book.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (!matched?.author.isNullOrBlank()) {
+                                        Text(
+                                            text = matched!!.author,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.width(72.dp),
+                                ) {
+                                    Text(
+                                        text = wereadDuration(book.seconds, short = true),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                    )
                                     Box(
                                         modifier = Modifier
-                                            .size(cellSize)
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(cellColor),
-                                    )
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(ratio)
+                                                .height(4.dp)
+                                                .graphicsLayer {
+                                                    scaleX = growX.value
+                                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                                }
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.primary),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -407,47 +856,17 @@ fun WereadStatsTab(
             }
         }
 
-        item(key = "stats-top") {
-            WereadCard {
-                WereadCardLabel(stringResource(R.string.weread_stats_top))
-                if (result.topBooks.isEmpty()) {
-                    WereadEmptyHint(stringResource(R.string.weread_stats_top_empty))
-                } else {
-                    result.topBooks.take(3).forEachIndexed { index, book ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${index + 1}. ${book.title}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = wereadDuration(book.seconds, short = true),
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-                if (result.categories.isNotEmpty()) {
-                    val reduceMotion = LocalReduceMotion.current
-                    val motionScale = LocalMotionScale.current
-                    Spacer(Modifier.height(6.dp))
-                    WereadCardLabel(if (zh) "偏好分析" else "Reading Preferences")
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // 7. Separate reading preferences card (prefs / cat-row)
+        if (result.categories.isNotEmpty()) {
+            item(key = "stats-prefs") {
+                WereadCard {
+                    WereadCardLabel(if (zh) "偏好分析 · 分类偏好" else "Preferences · Categories")
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         result.categories.take(4).forEachIndexed { index, category ->
                             val percentInt = category.percent.roundToInt().coerceIn(0, 100)
                             val targetFraction = (category.percent.toFloat() / 100f).coerceIn(0f, 1f)
                             val growX = remember(category.title) { Animatable(if (reduceMotion) 1f else 0f) }
-                            LaunchedEffect(range, category.title, targetFraction, reduceMotion, motionScale) {
+                            LaunchedEffect(range, periodOffset, category.title, targetFraction, reduceMotion, motionScale) {
                                 if (reduceMotion) {
                                     growX.snapTo(1f)
                                 } else {
@@ -466,21 +885,22 @@ fun WereadStatsTab(
                                     )
                                 }
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
                                         text = category.title,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f),
                                     )
                                     Text(
                                         text = "$percentInt%",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.SemiBold,
                                     )
@@ -510,32 +930,15 @@ fun WereadStatsTab(
                 }
             }
         }
+    }
+}
 
-        item(key = "stats-export") {
-            val summary = result.summary
-            val shareText = if (zh) {
-                "微信读书 · ${result.rangeLabel}\n阅读时长：${wereadDuration(summary.totalSeconds)}\n阅读天数：${summary.readDays} 天\n在读/读完：${summary.booksRead}/${summary.finished} 本\n划线笔记：${summary.notes} 条"
-            } else {
-                "WeRead · ${result.rangeLabel}\nReading time: ${wereadDuration(summary.totalSeconds)}\nDays read: ${summary.readDays}\nBooks read/finished: ${summary.booksRead}/${summary.finished}\nHighlights: ${summary.notes}"
-            }
-            OutlinedButton(
-                onClick = {
-                    val intent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, shareText)
-                    }
-                    runCatching {
-                        context.startActivity(Intent.createChooser(intent, if (zh) "导出阅读统计" else "Export reading stats"))
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().height(48.dp),
-            ) {
-                Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(if (zh) "导出阅读统计" else "Export reading stats")
-            }
-        }
-
-        item(key = "stats-spacer") { Spacer(Modifier.height(12.dp)) }
+private fun wereadShortAxis(seconds: Long): String {
+    val hours = seconds / 3600L
+    val mins = (seconds % 3600L) / 60L
+    return when {
+        hours > 0L && mins > 0L -> "${hours}h${mins}m"
+        hours > 0L -> "${hours}h"
+        else -> "${mins}m"
     }
 }
