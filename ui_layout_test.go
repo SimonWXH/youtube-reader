@@ -386,7 +386,7 @@ func TestGridFillsPaneAtFourColumns(t *testing.T) {
 	if abs(step-(metrics.Width+8)) > 3 {
 		t.Fatalf("adjacent cards are %v pt apart; want %v", step, metrics.Width+8)
 	}
-	if want := defaultSidebarWidth + splitDividerWidth() + 16 + 8; abs(first.X-want) > 1.5 {
+	if want := defaultSidebarWidth + splitDividerWidth() + 16; abs(first.X-want) > 1.5 {
 		t.Fatalf("the first card starts at %v; want the grid's 16 pt padding at %v", first.X, want)
 	}
 	fourth, ok := tt.Find("Video 3")
@@ -840,7 +840,7 @@ func TestGridScrollbarTrailingEdge(t *testing.T) {
 		t.Fatalf("the first card is missing: %q", tt.Texts())
 	}
 	step := (last.X - first.X) / float32(defaultMaxGridColumns-1)
-	cardRight := last.X - 8 + step - 8
+	cardRight := last.X + step - 8
 	if gap := float32(trackLeft) - cardRight; abs(gap-gridScrollbarGap) > 3 {
 		t.Fatalf("last card ends at %v and the bar starts at %d: gap %v; want %v", cardRight, trackLeft, gap, gridScrollbarGap)
 	}

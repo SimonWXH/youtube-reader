@@ -599,9 +599,7 @@ func TestReadLaterAddLinkDialogAddsSelectedPage(t *testing.T) {
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 
-	if err := tt.Click("Quick Add"); err != nil {
-		t.Fatalf("click Quick Add: %v", err)
-	}
+	w.openAddLinkDialog()
 	tt.Frame()
 	if !tt.HasText("Add Link to Read Later") {
 		t.Fatalf("the add link dialog did not open: %v", tt.Texts())

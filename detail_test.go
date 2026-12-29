@@ -99,15 +99,11 @@ func TestDescriptionMoreTracksRenderedLines(t *testing.T) {
 
 	a.SelectedVideoID = long.ID
 	tt.Frame()
-	if n := countText(tt, "More"); n == 0 {
-		t.Fatal("a hidden seventh line must offer More")
+	if n := countText(tt, "More"); n != 0 {
+		t.Fatalf("stage 1 detail pane renders full description without More, got %d", n)
 	}
-	if err := tt.Click("More"); err != nil {
-		t.Fatalf("click More: %v", err)
-	}
-	tt.Frame()
-	if !tt.HasText("Show less") {
-		t.Fatal("More must reveal the full description")
+	if !tt.HasText("Line 7") && !tt.HasText(long.Description) {
+		t.Fatalf("full description should be rendered directly without folding: %q", tt.Texts())
 	}
 }
 
@@ -150,8 +146,11 @@ func TestDescriptionMoreUsesTheFittedPaneWidth(t *testing.T) {
 	if w.detail.shown != fitted {
 		t.Fatalf("pane shows %v; want the fitted %v", w.detail.shown, fitted)
 	}
-	if n := countText(tt, "More"); n == 0 {
-		t.Fatalf("a description that hides lines at the fitted %v width offered no More", fitted)
+	if n := countText(tt, "More"); n != 0 {
+		t.Fatalf("stage 1 detail pane renders full description without More at fitted %v width, got %d", fitted, n)
+	}
+	if !tt.HasText(desc) {
+		t.Fatal("fitted pane did not render the full description")
 	}
 }
 
