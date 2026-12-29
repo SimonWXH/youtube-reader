@@ -16,10 +16,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.VideoItem
@@ -90,10 +91,21 @@ fun VideoDetailScreen(
         },
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.video_detail_title)) },
+                title = {
+                    Text(
+                        video.channelTitle.ifBlank { stringResource(R.string.video_detail_title) },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.padding(12.dp)) {
+                    IconButton(onClick = onBack, modifier = Modifier.padding(4.dp)) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onCopyLink) {
+                        Icon(Icons.Filled.ContentCopy, stringResource(R.string.action_copy_link))
                     }
                 },
             )
@@ -115,28 +127,29 @@ fun VideoDetailScreen(
                             .padding(horizontal = 16.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        val buttonPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            OutlinedButton(
-                                onClick = onCopyLink,
-                                contentPadding = buttonPadding,
+                            Button(
+                                onClick = onOpenInYouTube,
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                                 modifier = Modifier.weight(1f).height(48.dp),
                             ) {
-                                Icon(Icons.Filled.ContentCopy, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
+                                Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
                                 Text(
-                                    stringResource(R.string.action_copy_link),
+                                    stringResource(R.string.action_open_youtube),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            OutlinedButton(
+                            FilledTonalButton(
                                 onClick = onToggleFavorite,
-                                contentPadding = buttonPadding,
-                                modifier = Modifier.weight(1f).height(48.dp),
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                                modifier = Modifier.height(48.dp),
                             ) {
                                 Icon(
                                     if (view.favoriteAction == VideoFavoriteAction.REMOVE) Icons.Filled.Favorite
@@ -151,40 +164,20 @@ fun VideoDetailScreen(
                                         else R.string.action_favorite,
                                     ),
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        OutlinedButton(
+                            onClick = onMarkRead,
+                            enabled = view.canMarkRead,
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
                         ) {
-                            FilledTonalButton(
-                                onClick = onOpenInYouTube,
-                                contentPadding = buttonPadding,
-                                modifier = Modifier.weight(1f).height(48.dp),
-                            ) {
-                                Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    stringResource(R.string.action_open_youtube),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            Button(
-                                onClick = onMarkRead,
-                                enabled = view.canMarkRead,
-                                contentPadding = buttonPadding,
-                                modifier = Modifier.weight(1f).height(48.dp),
-                            ) {
-                                Text(
-                                    if (view.canMarkRead) stringResource(R.string.action_mark_read)
-                                    else stringResource(R.string.action_read_done),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                            Text(
+                                if (view.canMarkRead) stringResource(R.string.action_mark_read)
+                                else stringResource(R.string.action_read_done),
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
