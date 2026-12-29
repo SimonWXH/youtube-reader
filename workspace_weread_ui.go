@@ -177,6 +177,9 @@ func (w *Window) wereadSidebarFooter(c *ui.Context, t mui.Tokens, zh bool) {
 	if w.app.WereadSyncing {
 		dotColor = t.Accent
 		statusLabel = zhText(zh, "正在同步…", "Syncing…")
+	} else if w.offline {
+		dotColor = t.Warning
+		statusLabel = zhText(zh, "离线 · 本地可读", "Offline · cached")
 	} else if w.app.WereadSyncError != "" {
 		dotColor = t.Danger
 		statusLabel = zhText(zh, "上次同步异常", "Sync error")
@@ -186,9 +189,9 @@ func (w *Window) wereadSidebarFooter(c *ui.Context, t mui.Tokens, zh bool) {
 	notesCount := len(w.app.WereadAllNotes)
 	booksBadge := zhText(zh, fmt.Sprintf("%d 本", booksCount), fmt.Sprintf("%d book%s", booksCount, plural(booksCount)))
 	notesSub := zhText(zh, fmt.Sprintf("%d 条笔记", notesCount), fmt.Sprintf("%d note%s", notesCount, plural(notesCount)))
-	connLabel := zhText(zh, "未连接", "Not connected")
-	if w.app.WereadLoggedIn {
-		connLabel = zhText(zh, "已连接", "Connected")
+	syncMeta := zhText(zh, "已同步", "Synced")
+	if w.offline {
+		syncMeta = zhText(zh, "缓存只读", "Cached")
 	}
 	footerLabel := zhText(zh, "侧栏状态", "Sidebar status")
 
@@ -225,8 +228,8 @@ func (w *Window) wereadSidebarFooter(c *ui.Context, t mui.Tokens, zh bool) {
 				p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
 			})
 			meta.Children(func() {
-				ui.Text(c, notesSub).FontSize(10.5).TextColor(t.Muted).SingleLine().Grow(1)
-				ui.Text(c, connLabel).FontSize(10).TextColor(t.Muted).SingleLine().Shrink(0)
+				mui.Metadata.Apply(ui.Text(c, notesSub)).FontSize(10.5).TextColor(t.Muted).SingleLine().Grow(1).MinWidth(0)
+				mui.MonospacePath.Apply(ui.Text(c, syncMeta)).FontSize(10).TextColor(t.Muted).Opacity(0.78).SingleLine().Shrink(0)
 			})
 
 			// Pair / sign-in button + compact sync/sign-out controls

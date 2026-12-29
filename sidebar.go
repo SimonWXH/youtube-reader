@@ -474,14 +474,13 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 		return
 	}
 
-	readyText := "Local library ready"
-	if zh {
-		readyText = "本地库就绪"
-	}
+	refreshing := false
+	hasError := false
 	subText := ""
 	countText := ""
 	switch ws {
 	case WorkspaceRSS:
+		refreshing = w.railRefresh.rss
 		count := len(w.app.RSSArticles)
 		countText = fmt.Sprintf("%d", count)
 		n := len(w.app.RSSFeeds)
@@ -490,6 +489,7 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 			subText = fmt.Sprintf("%d 个订阅源", n)
 		}
 	case WorkspaceReadLater:
+		refreshing = w.railRefresh.readLater
 		count := len(w.app.ReadLaterItems)
 		countText = fmt.Sprintf("%d", count)
 		subText = "Offline reading"
@@ -497,6 +497,8 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 			subText = "离线阅读"
 		}
 	default:
+		refreshing = w.app.Busy
+		hasError = w.app.BackfillErr != ""
 		counts := w.sidebarCounts()
 		countText = fmt.Sprintf("%d", counts.total)
 		n := len(w.app.Channels)
@@ -506,48 +508,93 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 		}
 	}
 
-	footerLabel := "Sidebar status"
-	if zh {
-		footerLabel = "侧栏状态"
+	dotColor := t.Success
+	readyText := zhText(zh, "本地库就绪", "Local library ready")
+	switch {
+	case refreshing:
+		dotColor = t.Accent
+		readyText = zhText(zh, "正在刷新…", "Refreshing…")
+	case w.offline:
+		dotColor = t.Warning
+		readyText = zhText(zh, "离线 · 本地可读", "Offline · cached")
+	case hasError:
+		dotColor = t.Danger
+		readyText = zhText(zh, "上次同步异常", "Sync error")
 	}
 
+	syncMeta := zhText(zh, "已同步", "Synced")
+	if w.offline {
+		syncMeta = zhText(zh, "缓存只读", "Cached")
+	}
+
+	footerLabel := zhText(zh, "侧栏状态", "Sidebar status")
+
 	footer := ui.Column(c.Key("sidebar-status-footer")).FillWidth().Shrink(0).
-		Padding(mui.Space(1.5), mui.Space(2.5), mui.Space(2)).Gap(mui.Space(1.5)).
+		Padding(mui.Space(2.5), mui.Space(2.5), mui.Space(2.5)).
 		Role(ui.RoleGroup).Label(footerLabel)
 	footer.Draw(func(p *ui.Painter, box ui.Rect) {
 		p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
 	footer.Children(func() {
-		card := ui.Row(c.Key("sidebar-status-card")).FillWidth().
-			Padding(mui.Space(2), mui.Space(2.5)).Gap(mui.Space(2)).
-			Radius(mui.SidebarPillRadius).Background(t.Surface).
-			Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center)
+		card := ui.Column(c.Key("sidebar-status-card")).FillWidth().
+			Padding(mui.Space(2.5), 11).Gap(mui.Space(2)).
+			Radius(10).Background(t.Surface).
+			Border(mui.Hairline, t.BorderSoft)
 		card.Children(func() {
-			ui.Column(c.Key("sidebar-status-meta")).Grow(1).MinWidth(0).Gap(1).Children(func() {
-				ui.Row(c.Key("sidebar-status-title-row")).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Width(6).Height(6).Radius(3).Background(t.Success).Shrink(0)
-					mui.Control.Apply(ui.Text(c, readyText)).FontSize(11.5).FontWeight(500).TextColor(t.Text).SingleLine()
-					ui.Spacer(c)
-					synced := "Synced"
-					if zh {
-						synced = "已同步"
-					}
-					mui.Metadata.Apply(ui.Text(c, synced)).FontSize(10).TextColor(t.Faint).SingleLine().Shrink(0)
+			// Top row: status dot + state label + neutral count pill
+			ui.Row(c.Key("sidebar-status-top")).FillWidth().Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key("sidebar-status-title-row")).Grow(1).MinWidth(0).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Width(6.5).Height(6.5).Radius(3.25).Background(dotColor).Shrink(0)
+					mui.Control.Apply(ui.Text(c, readyText)).FontSize(11.5).FontWeight(600).TextColor(t.Text).SingleLine()
 				})
-				mui.Metadata.Apply(ui.Text(c, subText)).FontSize(10.5).TextColor(t.Muted).SingleLine()
+				pill := ui.Row(c.Key("sidebar-status-count")).
+					Padding(1.5, 6).Radius(999).Background(t.SurfaceAlt).
+					Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center).Shrink(0)
+				countValue := 0
+				fmt.Sscanf(countText, "%d", &countValue)
+				rollKey := "sidebar-status-count:" + string(ws)
+				w.noteNumRoll(c, rollKey, countValue)
+				dy, op, _ := w.numRollMotion(c, rollKey)
+				pill.Children(func() {
+					mui.Metadata.Apply(ui.Text(c, countText)).FontSize(10.5).FontWeight(500).TextColor(t.Muted).SingleLine().
+						Translate(0, dy).Opacity(op)
+				})
 			})
-			pill := ui.Row(c.Key("sidebar-status-count")).
-				Padding(2, mui.Space(1.75)).Radius(999).Background(t.AccentSoft).
-				AlignItems(ui.Center).Shrink(0)
-			countValue := 0
-			fmt.Sscanf(countText, "%d", &countValue)
-			rollKey := "sidebar-status-count:" + string(ws)
-			w.noteNumRoll(c, rollKey, countValue)
-			dy, op, _ := w.numRollMotion(c, rollKey)
-			pill.Children(func() {
-				mui.Metadata.Apply(ui.Text(c, countText)).FontSize(10.5).FontWeight(500).TextColor(t.Accent).SingleLine().
-					Translate(0, dy).Opacity(op)
+
+			// Second row: subText + mono Synced/Cached
+			meta := ui.Row(c.Key("sidebar-status-meta-row")).FillWidth().Gap(mui.Space(1.5)).
+				Padding(7, 0, 0, 0).AlignItems(ui.Center)
+			meta.Draw(func(p *ui.Painter, box ui.Rect) {
+				p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
 			})
+			meta.Children(func() {
+				mui.Metadata.Apply(ui.Text(c, subText)).FontSize(10.5).TextColor(t.Muted).SingleLine().Grow(1).MinWidth(0)
+				mui.MonospacePath.Apply(ui.Text(c, syncMeta)).FontSize(10).TextColor(t.Muted).Opacity(0.78).SingleLine().Shrink(0)
+			})
+
+			if ws == WorkspaceReadLater {
+				ext := ui.Column(c.Key("readlater-status-ext")).FillWidth().Gap(5).
+					Padding(8, 0, 0, 0)
+				ext.Draw(func(p *ui.Painter, box ui.Rect) {
+					p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
+				})
+				ext.Children(func() {
+					ui.Row(c.Key("readlater-ext-max-row")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, zhText(zh, "沉浸最大化阅读", "Maximize reader")).FontSize(11).TextColor(t.Muted).SingleLine().Grow(1).MinWidth(0)
+						kbd := ui.Row(c).Padding(2.5, 5).Radius(4).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).Shrink(0)
+						kbd.Children(func() {
+							mui.MonospacePath.Apply(ui.Text(c, "Enter")).FontSize(9.5).TextColor(t.Text).SingleLine()
+						})
+					})
+					ui.Row(c.Key("readlater-ext-ff-row")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+						ui.Row(c).Grow(1).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
+							ui.Box(c).Width(5.5).Height(5.5).Radius(2.75).Background(t.Success).Shrink(0)
+							ui.Text(c, zhText(zh, "火狐扩展已就绪", "Firefox extension")).FontSize(11).TextColor(t.Muted).SingleLine()
+						})
+						mui.MonospacePath.Apply(ui.Text(c, ":17832")).FontSize(10).TextColor(t.Text).SingleLine().Shrink(0)
+					})
+				})
+			}
 		})
 	})
 }

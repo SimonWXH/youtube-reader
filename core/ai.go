@@ -61,6 +61,10 @@ const (
 const (
 	TranslationDisplayBilingual      = "bilingual"
 	TranslationDisplayTranslatedOnly = "translated"
+
+	SummaryLengthShort    = "short"
+	SummaryLengthMedium   = "medium"
+	SummaryLengthDetailed = "detailed"
 )
 
 // AISettings is the local AI provider and translation configuration. It lives
@@ -96,6 +100,35 @@ type AISettings struct {
 	// translation beneath, TranslationDisplayTranslatedOnly draws only the
 	// translation. Empty or unknown reads as bilingual, the default.
 	TranslationDisplay string `json:"translationDisplay,omitempty"`
+	// SummaryEnabled controls automatic AI summary generation. Nil means on,
+	// the default. Turning it off only stops auto-generation and keeps cached
+	// summaries visible.
+	SummaryEnabled *bool `json:"summaryEnabled,omitempty"`
+	// SummaryLength is "short", "medium" or "detailed"; empty or unknown reads
+	// as "medium", the default.
+	SummaryLength string `json:"summaryLength,omitempty"`
+	// SummaryPrompt replaces the built-in summary instruction when set; empty
+	// uses the built-in summary prompt.
+	SummaryPrompt string `json:"summaryPrompt,omitempty"`
+}
+
+// SummaryEnabledOn reports whether automatic AI summaries are enabled; an unset
+// setting means on.
+func (s AISettings) SummaryEnabledOn() bool {
+	return s.SummaryEnabled == nil || *s.SummaryEnabled
+}
+
+// EffectiveSummaryLength returns "short", "medium" or "detailed", defaulting to
+// "medium" for empty or unknown values.
+func (s AISettings) EffectiveSummaryLength() string {
+	switch s.SummaryLength {
+	case SummaryLengthShort:
+		return SummaryLengthShort
+	case SummaryLengthDetailed:
+		return SummaryLengthDetailed
+	default:
+		return SummaryLengthMedium
+	}
 }
 
 // TranslationOnly reports whether translated paragraphs replace the original
@@ -298,6 +331,20 @@ func randomAISessionID() string {
 		return fmt.Sprintf("ses_%d", time.Now().UnixNano())
 	}
 	return "ses_" + hex.EncodeToString(b[:])
+}
+
+// DefaultAIBaseURL returns the default API base URL for provider.
+func DefaultAIBaseURL(provider AIProviderID) string {
+	switch provider {
+	case AIProviderDeepSeek:
+		return deepSeekBaseURL
+	case AIProviderOpenAI:
+		return openAIBaseURL
+	case AIProviderGemini:
+		return geminiBaseURL
+	default:
+		return opencodeGoBaseURL
+	}
 }
 
 // DefaultAIModel returns the model id used when a request names none.
