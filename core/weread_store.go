@@ -21,8 +21,8 @@ func (s *Store) SaveWereadBooks(ctx context.Context, books []WereadBook) error {
 			SQL: `INSERT INTO weread_books(
 				id, book_id, title, author, cover_url, reading_progress, marked_status,
 				note_count, review_count, bookmark_count, sort_value, updated_at,
-				category, reading_time, total_read_day, finished, last_read_date
-			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+				category, publisher, reading_time, total_read_day, finished, last_read_date
+			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(id) DO UPDATE SET
 				book_id=excluded.book_id,
 				title=COALESCE(NULLIF(excluded.title, ''), weread_books.title),
@@ -36,6 +36,7 @@ func (s *Store) SaveWereadBooks(ctx context.Context, books []WereadBook) error {
 				sort_value=MAX(weread_books.sort_value, excluded.sort_value),
 				updated_at=MAX(weread_books.updated_at, excluded.updated_at),
 				category=COALESCE(NULLIF(excluded.category, ''), weread_books.category),
+				publisher=COALESCE(NULLIF(excluded.publisher, ''), weread_books.publisher),
 				reading_time=MAX(weread_books.reading_time, excluded.reading_time),
 				total_read_day=MAX(weread_books.total_read_day, excluded.total_read_day),
 				finished=MAX(weread_books.finished, excluded.finished),
@@ -43,7 +44,7 @@ func (s *Store) SaveWereadBooks(ctx context.Context, books []WereadBook) error {
 			Args: []any{
 				b.ID, b.BookID, b.Title, b.Author, b.CoverURL, b.ReadingProgress,
 				b.MarkedStatus, b.NoteCount, b.ReviewCount, b.BookmarkCount, b.Sort, b.UpdatedAt,
-				b.Category, b.ReadingTime, b.TotalReadDay, boolInt(b.Finished), b.LastReadDate,
+				b.Category, b.Publisher, b.ReadingTime, b.TotalReadDay, boolInt(b.Finished), b.LastReadDate,
 			},
 		})
 	}
@@ -97,7 +98,7 @@ func (s *Store) SaveWereadNotes(ctx context.Context, notes []WereadNote) error {
 func (s *Store) ListWereadBooks(ctx context.Context) ([]WereadBook, error) {
 	rows, err := s.db.Query(ctx, `SELECT id, book_id, title, author, cover_url,
 		reading_progress, marked_status, note_count, review_count, bookmark_count,
-		sort_value, updated_at, category, reading_time, total_read_day, finished,
+		sort_value, updated_at, category, publisher, reading_time, total_read_day, finished,
 		last_read_date FROM weread_books ORDER BY sort_value DESC, id ASC`)
 	if err != nil {
 		return nil, err
@@ -118,10 +119,11 @@ func (s *Store) ListWereadBooks(ctx context.Context) ([]WereadBook, error) {
 		b.Sort, _ = int64FromAny(r[10])
 		b.UpdatedAt, _ = int64FromAny(r[11])
 		b.Category, _ = r[12].(string)
-		b.ReadingTime, _ = int64FromAny(r[13])
-		b.TotalReadDay, _ = intFromAny(r[14])
-		b.Finished = intFromAnyBool(r[15])
-		b.LastReadDate, _ = int64FromAny(r[16])
+		b.Publisher, _ = r[13].(string)
+		b.ReadingTime, _ = int64FromAny(r[14])
+		b.TotalReadDay, _ = intFromAny(r[15])
+		b.Finished = intFromAnyBool(r[16])
+		b.LastReadDate, _ = int64FromAny(r[17])
 		out = append(out, b)
 	}
 	return out, nil

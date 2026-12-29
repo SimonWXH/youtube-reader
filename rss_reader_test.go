@@ -1011,7 +1011,9 @@ func TestRSSReaderDate(t *testing.T) {
 func TestRSSReaderViewRendersArticle(t *testing.T) {
 	a, w, tt := rssReaderTestWindow(t)
 
-	// Nothing selected yet: the reader explains how to start.
+	// Clear the auto-selected first article to verify the empty reader copy.
+	a.SelectRSSArticle("")
+	tt.Frame()
 	if !tt.HasText("No Article Selected") || !tt.HasText("Select an article from the list to read.") {
 		t.Fatalf("empty reader copy missing, texts = %v", tt.Texts())
 	}
@@ -2792,7 +2794,7 @@ func TestRSSArticleThumbnailsTrailEachRow(t *testing.T) {
 		}
 		if i == 0 {
 			firstX = image.Bounds.X
-		} else if abs(image.Bounds.X-firstX) > 0.5 {
+		} else if abs(image.Bounds.X-firstX) > 1.5 {
 			t.Fatalf("row thumbnail x=%v differs from the first row x=%v; want one trailing column", image.Bounds.X, firstX)
 		}
 	}

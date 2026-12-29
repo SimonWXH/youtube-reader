@@ -358,6 +358,7 @@ type wereadShelfBookRaw struct {
 	Author          string           `json:"author"`
 	Cover           string           `json:"cover"`
 	Category        string           `json:"category"`
+	Publisher       string           `json:"publisher"`
 	ReadingProgress wereadFlexInt    `json:"readingProgress"`
 	MarkedStatus    wereadFlexInt    `json:"markedStatus"`
 	FinishReading   wereadFlexInt    `json:"finishReading"`
@@ -366,9 +367,10 @@ type wereadShelfBookRaw struct {
 	UpdateTime      wereadFlexInt    `json:"updateTime"`
 	Sort            wereadFlexInt    `json:"sort"`
 	Book            *struct {
-		Title  string `json:"title"`
-		Author string `json:"author"`
-		Cover  string `json:"cover"`
+		Title     string `json:"title"`
+		Author    string `json:"author"`
+		Cover     string `json:"cover"`
+		Publisher string `json:"publisher"`
 	} `json:"book"`
 }
 
@@ -423,6 +425,10 @@ func ParseWereadShelf(data []byte) ([]WereadBook, error) {
 		if int64(b.UpdateTime) > sortValue {
 			sortValue = int64(b.UpdateTime)
 		}
+		publisher := strings.TrimSpace(b.Publisher)
+		if publisher == "" && b.Book != nil {
+			publisher = strings.TrimSpace(b.Book.Publisher)
+		}
 		finished := int64(b.FinishReading) != 0 || int64(b.Finished) != 0 || int64(b.MarkedStatus) == 1
 		out = append(out, WereadBook{
 			ID:              NewWereadBookID(bookID),
@@ -431,6 +437,7 @@ func ParseWereadShelf(data []byte) ([]WereadBook, error) {
 			Author:          author,
 			CoverURL:        cover,
 			Category:        wereadPrimaryCategory(b.Category),
+			Publisher:       publisher,
 			ReadingProgress: int(b.ReadingProgress),
 			MarkedStatus:    int(b.MarkedStatus),
 			Sort:            sortValue,
@@ -466,6 +473,9 @@ func mergeWereadBooks(shelf, notebooks []WereadBook) []WereadBook {
 			}
 			if cur.Category == "" {
 				cur.Category = b.Category
+			}
+			if cur.Publisher == "" {
+				cur.Publisher = b.Publisher
 			}
 			if b.ReadingProgress > cur.ReadingProgress {
 				cur.ReadingProgress = b.ReadingProgress

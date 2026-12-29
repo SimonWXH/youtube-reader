@@ -99,6 +99,7 @@ func OpenStore(ctx context.Context, path string) (*Store, error) {
 		// page without one is not requested again on every refresh.
 		{"rss_articles", "cover_checked", "cover_checked INTEGER NOT NULL DEFAULT 0"},
 		{"weread_books", "category", "category TEXT"},
+		{"weread_books", "publisher", "publisher TEXT"},
 		{"weread_books", "reading_time", "reading_time INTEGER NOT NULL DEFAULT 0"},
 		{"weread_books", "total_read_day", "total_read_day INTEGER NOT NULL DEFAULT 0"},
 		{"weread_books", "finished", "finished INTEGER NOT NULL DEFAULT 0"},
