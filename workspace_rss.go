@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,40 @@ import (
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
 )
+
+// rssArticleReadMinutes estimates an article's reading time from its snippet
+// or stored HTML so the compact card can show the prototype's minute foot.
+func rssArticleReadMinutes(art core.RSSArticle) int {
+	text := strings.TrimSpace(art.Snippet)
+	if text == "" {
+		text = strings.TrimSpace(core.CleanSnippet(art.ContentHTML, "", 600))
+	}
+	if text == "" {
+		return 1
+	}
+	words := 0
+	cjk := 0
+	inWord := false
+	for _, r := range text {
+		switch {
+		case r >= 0x4E00 && r <= 0x9FFF:
+			cjk++
+			inWord = false
+		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'):
+			if !inWord {
+				words++
+				inWord = true
+			}
+		default:
+			inWord = false
+		}
+	}
+	mins := float64(words)/220 + float64(cjk)/400
+	if mins < 1 {
+		return 1
+	}
+	return int(math.Ceil(mins))
+}
 
 type rssGroupDrag struct{ ID string }
 type rssFeedDrag struct{ ID, GroupID string }
@@ -453,6 +488,7 @@ func (w *Window) rssGroupSection(c *ui.Context, t mui.Tokens, g core.RSSGroup, i
 				OnFoldClick: func() {
 					w.commitActiveRSSRenames()
 					_ = w.app.SetRSSGroupCollapsed(g.ID, !collapsed)
+					w.noteSideGroupExpanded(c, "rss-group:"+g.ID, collapsed)
 				},
 				OnDoubleClick: func() {
 					w.startRenameRSSGroup(g.ID, g.Name)
@@ -532,9 +568,16 @@ func (w *Window) rssGroupSection(c *ui.Context, t mui.Tokens, g core.RSSGroup, i
 				}
 			}
 
-			for _, f := range feedsInGroup {
-				w.renderRSSFeedRow(c, t, f, g.ID, nav, fDrag)
+			dy, op, animated := w.sideChildInMotion(c, "rss-group:"+g.ID, true)
+			children := ui.Column(c).FillWidth()
+			if animated {
+				children.Translate(0, dy).Opacity(op)
 			}
+			children.Children(func() {
+				for _, f := range feedsInGroup {
+					w.renderRSSFeedRow(c, t, f, g.ID, nav, fDrag)
+				}
+			})
 		})
 
 		w.rssGroupSectionDrop(c, section, index, drag)

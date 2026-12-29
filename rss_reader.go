@@ -8,9 +8,9 @@ import (
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
-	"github.com/simon/youtube-reader/ui/imgcache"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
+	"github.com/simon/youtube-reader/ui/imgcache"
 )
 
 // The reader view's section rail: a 24 pt lane on the reader's right edge
@@ -605,22 +605,62 @@ func (w *Window) rssReaderPane(c *ui.Context, t mui.Tokens) {
 	// full text, or the version the feed itself delivered.
 	feedView := w.rssReader.viewFeed && art.IsFullText
 	blocks := w.rssReaderBlocks(*art, feedView)
+	rt := w.currentReadingTheme()
+	readerT := w.readingTokens(t)
+	readerBg := t.App
+	if w.readingThemeExplicit() {
+		readerBg = rt.Bg
+	}
+	swapKey := art.ID
+	if feedView {
+		swapKey += ":feed"
+	}
+	dy, op, swapping := w.readerSwapMotion(c, swapKey)
 
-	ui.Row(c.Key("rss-reader-pane")).Fill().Background(t.App).AlignItems(ui.Stretch).Children(func() {
+	ui.Row(c.Key("rss-reader-pane")).Fill().Background(readerBg).AlignItems(ui.Stretch).Children(func() {
 		// The reading page is one selectable scope: its headline, metadata and
 		// body words can be dragged and copied like ordinary text, while the
 		// controls inside it keep their own text and clicks.
-		ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Clip().Selectable().Children(func() {
-			w.rssReaderHeader(c, t, *art, blocks)
+		column := ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Clip().Selectable()
+		if swapping {
+			column.Translate(0, dy).Opacity(op)
+		}
+		column.Children(func() {
+			w.rssReaderHeader(c, readerT, *art, blocks)
 			ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-					w.rssReaderBody(c, t, *art, blocks, feedView)
+					w.rssReaderBody(c, readerT, *art, blocks, feedView)
 				})
-				w.rssTickRail(c, t, blocks)
+				w.rssTickRail(c, readerT, blocks)
 				ui.Box(c.Key("rss-ticks-edge-gap")).Width(rssTickRailEdgeGap).Shrink(0)
 			})
 		})
+		w.readingAaPopover(c, t, "rss")
 	})
+}
+
+// readingTokens derives the reading pane's tokens from the active reading
+// theme so the reader surface, text, rules and controls follow the four
+// prototype reading themes independently of the app appearance.
+func (w *Window) readingThemeExplicit() bool {
+	return w.app != nil && strings.TrimSpace(w.app.settingsSnapshot().ReadingTheme) != ""
+}
+
+func (w *Window) readingTokens(t mui.Tokens) mui.Tokens {
+	if !w.readingThemeExplicit() {
+		return t
+	}
+	rt := w.currentReadingTheme()
+	t.App = rt.Bg
+	t.Text = rt.Fg
+	t.Muted = rt.Muted
+	t.Faint = rt.Muted.Alpha(0.72)
+	t.Border = rt.Border
+	t.BorderSoft = rt.Border
+	t.Surface = rt.Bg
+	t.SurfaceAlt = rt.AIBg
+	t.SurfaceHover = rt.AIChipOnBg
+	return t
 }
 
 // rssReaderEmpty is the reader pane's state before an article is chosen.
@@ -770,6 +810,7 @@ type rssHeaderActionSpec struct {
 	disabled bool     // the control cannot act right now
 	on       bool     // the control's own menu is showing: drawn on the accent tint
 	tooltip  string   // the pointer's words when they differ from the label
+	popKey   string   // Stage 4 favPop/ringConfirm key for a star toggle
 	onClick  func()
 }
 
@@ -805,13 +846,42 @@ func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActi
 	if !idle {
 		el = el.Cursor(ui.CursorDefault).Disabled(true)
 	}
+	popScale := float32(1)
+	if spec.popKey != "" {
+		popScale = w.favPopScale(c, spec.popKey)
+	} else {
+		w.stopSpin("spin:" + spec.key)
+	}
 	el.Children(func() {
 		if spec.busy {
-			ui.Spinner(c).Size(mui.Space(4), mui.Space(4)).TextColor(t.Muted).Label(spec.label)
+			angle := w.spinAngle(c, "spin:"+spec.key)
+			ui.Row(c).Size(rssHeaderActionSize, rssHeaderActionSize).Center().Children(func() {
+				sym := sfsymbols.Symbol(c, "arrow.clockwise").Size(rssHeaderActionGlyph).Color(t.Muted).Element.Role(ui.RoleNone)
+				if angle != 0 {
+					sym.Rotate(angle)
+				}
+			})
 			return
 		}
-		sfsymbols.Symbol(c, spec.glyph).Size(rssHeaderActionGlyph).Color(color).Element.Role(ui.RoleNone)
+		ui.Row(c).Size(rssHeaderActionSize, rssHeaderActionSize).Center().Children(func() {
+			sym := sfsymbols.Symbol(c, spec.glyph).Size(rssHeaderActionGlyph).Color(color).Element.Role(ui.RoleNone)
+			if popScale != 1 {
+				sym.Scale(popScale, popScale)
+			}
+		})
 	})
+	if spec.popKey != "" {
+		key := spec.popKey
+		if ringScale, ringOp, ringOn := w.ringConfirmMotion(c, key); ringOn && ringOp > 0 {
+			el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				const grow float32 = 3
+				w2 := (r.W + 2*grow) * ringScale
+				h2 := (r.H + 2*grow) * ringScale
+				box := ui.Rect{X: r.X + r.W/2 - w2/2, Y: r.Y + r.H/2 - h2/2, W: w2, H: h2}
+				p.Stroke(box, t.Accent.Alpha(ringOp), 999, 1.5)
+			})
+		}
+	}
 	if idle {
 		el.Draw(rssActionFace(el, t))
 		if spec.onClick != nil {
@@ -922,10 +992,15 @@ func (w *Window) rssStarAction(c *ui.Context, t mui.Tokens, art core.RSSArticle)
 	if art.Starred {
 		glyph, color = "star.fill", t.Accent
 	}
-	return w.rssHeaderAction(c, t, rssHeaderActionSpec{
-		key: "rss-reader-star", label: label, glyph: glyph, color: color,
-		onClick: func() { w.toggleRSSArticleStar(c, art) },
+	popKey := "rss-star:" + art.ID
+	el := w.rssHeaderAction(c, t, rssHeaderActionSpec{
+		key: "rss-reader-star", label: label, glyph: glyph, color: color, popKey: popKey,
+		onClick: func() {
+			w.startFavPop(c, popKey)
+			w.toggleRSSArticleStar(c, art)
+		},
 	})
+	return el
 }
 
 // rssBodyToggleAction switches the open article between the feed's own version
@@ -1176,7 +1251,7 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 	scale := w.readingType()
 	promptHash := w.aiCurrentPromptHash()
 	bodyText := articleBlocksPlainText(blocks)
-	showSummary := len(blocks) > 0 && (core.ShouldAutoSummarize(bodyText) ||
+	showSummary := len(blocks) > 0 && w.readerSummaryEnabled() && (core.ShouldAutoSummarize(bodyText) ||
 		w.aiManualSummary(aiSourceRSS, art.ID, art.Title, bodyText))
 	if len(blocks) > 0 {
 		if showSummary {
@@ -1196,14 +1271,13 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 		TrackScroll(&st.scroll).
 		Padding(mui.Space(5), gutter, mui.Space(8)+mui.ScrollBottomInset, gutter).
 		Role(ui.RoleGroup).Label("Article body")
-	if w.app != nil && strings.TrimSpace(w.app.settingsSnapshot().ReadingTheme) != "" {
+	if w.readingThemeExplicit() {
 		body.Background(w.currentReadingTheme().Bg)
 	}
 
 	bounds := make([]ui.Rect, len(blocks))
 	body.Children(func() {
 		ui.Column(c.Key("rss-reader-content:" + art.ID)).FillWidth().Gap(scale.BlockGap).Children(func() {
-			w.readingAaPopover(c, t, "rss")
 			if degraded {
 				// The line above the body follows the fetch: a quiet placeholder
 				// while the text is on its way, a compact failure state when it
@@ -1224,7 +1298,7 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 			if len(blocks) > 0 {
 				if showSummary {
 					w.aiSummaryCard(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
-				} else if w.aiConfigured() {
+				} else if w.aiConfigured() && w.readerSummaryEnabled() {
 					w.aiSummaryTriggerPill(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
 				}
 				w.aiTranslateErrorNotice(c, t, aiSourceRSS, art.ID)

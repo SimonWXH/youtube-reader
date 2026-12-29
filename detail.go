@@ -7,9 +7,9 @@ import (
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
-	"github.com/simon/youtube-reader/ui/imgcache"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
+	"github.com/simon/youtube-reader/ui/imgcache"
 )
 
 // detailsDividerGrip is the width of the divider's hit area: the 1 pt line
@@ -264,7 +264,14 @@ func (w *Window) view(c *ui.Context) {
 				line = w.sidebarDivider(c, tokens, sidebar, 0, sidebarTotal)
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Clip().Children(func() {
-				w.mainArea(c, tokens, shown, layoutSidebar)
+				dy, op, anim := w.workspaceEnterMotion(c, "ws:"+w.activeWorkspaceName())
+				area := ui.Column(c).Fill()
+				if anim {
+					area.Translate(0, dy).Opacity(op)
+				}
+				area.Children(func() {
+					w.mainArea(c, tokens, shown, layoutSidebar)
+				})
 			})
 			if showSidebar {
 				w.sidebarDividerGrip(c, tokens, line, sidebar, shown, sidebarTotal)

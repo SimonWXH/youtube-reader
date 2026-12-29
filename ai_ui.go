@@ -3,7 +3,9 @@ package main
 import (
 	"math"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
@@ -39,7 +41,7 @@ func (w *Window) setReadingFontSize(size float32) {
 	if w.app == nil {
 		return
 	}
-	clamped := clamp(size, 14, 20)
+	clamped := clamp(size, 14, 22)
 	_, _ = w.app.updateSettings(func(s *core.Settings) bool {
 		if s.RSSReadingFontSize == clamped {
 			return false
@@ -81,10 +83,110 @@ func (w *Window) readingAaToggle(c *ui.Context, t mui.Tokens, keyPrefix string) 
 	}).AccessSelected(on)
 }
 
-// readingAaPopover draws the inline typography panel (4 reading themes, font
-// size stepper, and font family presets) when w.ai.aaOpen is true.
+// readingAaState carries the Aa popover's open/close clock and the reader's
+// per-window summary/translation switches (the prototype's Asist section).
+type readingAaState struct {
+	lastOpen   bool
+	opening    bool
+	openStart  time.Time
+	closing    bool
+	closeStart time.Time
+	summaryOn  bool
+	summarySet bool
+}
+
+var (
+	readingAaMu     sync.Mutex
+	readingAaStates = map[*Window]*readingAaState{}
+)
+
+func (w *Window) readingAa() *readingAaState {
+	readingAaMu.Lock()
+	defer readingAaMu.Unlock()
+	st, ok := readingAaStates[w]
+	if !ok {
+		st = &readingAaState{}
+		readingAaStates[w] = st
+	}
+	return st
+}
+
+// readerSummaryEnabled reports the Aa popover's "AI Summary" switch; it
+// defaults to on so the assistant behaves as before until the reader turns it
+// off in the popover.
+func (w *Window) readerSummaryEnabled() bool {
+	st := w.readingAa()
+	if !st.summarySet {
+		return true
+	}
+	return st.summaryOn
+}
+
+// readingAaPopoverProgress returns the popover's opacity/scale progress for
+// the current open state and asks for animation frames while the 180ms open or
+// 130ms close is still running. done reports the close has finished and the
+// caller can drop the panel.
+func (w *Window) readingAaPopoverProgress(c *ui.Context) (p float32, done bool) {
+	st := w.readingAa()
+	now := c.Now()
+	reduce := w.effectiveReduceMotion(c)
+	if w.ai.aaOpen {
+		st.closing = false
+		if !st.lastOpen {
+			st.lastOpen = true
+			st.opening = true
+			st.openStart = now
+		}
+		if reduce {
+			st.opening = false
+			return 1, false
+		}
+		if st.opening {
+			elapsed := now.Sub(st.openStart)
+			if elapsed >= mui.MotionPopover {
+				st.opening = false
+				return 1, false
+			}
+			if elapsed < 0 {
+				elapsed = 0
+			}
+			c.AnimationFrame()
+			q := mui.EaseProgress(mui.Ease, float32(elapsed)/float32(mui.MotionPopover))
+			return q, false
+		}
+		return 1, false
+	}
+	if st.lastOpen {
+		st.lastOpen = false
+		st.closing = true
+		st.closeStart = now
+	}
+	if !st.closing {
+		return 0, true
+	}
+	if reduce {
+		st.closing = false
+		return 0, true
+	}
+	elapsed := now.Sub(st.closeStart)
+	if elapsed >= mui.MotionPopoverOut {
+		st.closing = false
+		return 0, true
+	}
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	c.AnimationFrame()
+	q := 1 - mui.EaseProgress(mui.EaseExit, float32(elapsed)/float32(mui.MotionPopoverOut))
+	return q, false
+}
+
+// readingAaPopover draws the absolute typography panel (4 reading themes,
+// font ladder, family presets, and the assistant switches) anchored below the
+// reader's top bar at top-right, matching .aa-popover.
 func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string) ui.Element {
-	if !w.ai.aaOpen {
+	p, done := w.readingAaPopoverProgress(c)
+	if done {
 		return ui.Element{}
 	}
 	zh := localeIsChinese(c.Locale())
@@ -94,24 +196,34 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 	if w.app != nil {
 		snap := w.app.settingsSnapshot()
 		if snap.RSSReadingFontSize > 0 {
-			curSize = snap.RSSReadingFontSize
+			curSize = mui.NormalizeArticleSize(snap.RSSReadingFontSize)
 		}
 		curFont = strings.TrimSpace(snap.ReadingFont)
 	}
-	themeLbl, sizeLbl, fontLbl := "Theme", "Size", "Font"
+	themeLbl, fontLbl, sizeLbl, assistLbl := "Theme", "Font", "Body size", "Assistant"
 	if zh {
-		themeLbl, sizeLbl, fontLbl = "阅读主题", "字号", "字体"
+		themeLbl, fontLbl, sizeLbl, assistLbl = "阅读主题", "阅读字体", "正文字号", "阅读助手"
 	}
 
-	panel := ui.Column(c.Key(keyPrefix + "-aa-popover")).FillWidth().
-		Radius(12).Background(t.Surface).Border(mui.Hairline, t.Border).
-		Shadow(0, 10, 26, -6, t.Shadow).
-		Padding(14, 14).Gap(11).
+	panel := ui.Column(c.Key(keyPrefix+"-aa-popover")).Absolute().Top(48).Right(14).
+		Width(288).Shrink(0).Radius(12).Background(t.Surface).
+		Border(mui.Hairline, t.Border).Padding(14).Gap(11).ZIndex(40).
 		Role(ui.RoleGroup).Label("Aa")
+	panel = mui.ApplyShadowSpec(panel, mui.L1Shadow(t.Dark))
+	reduce := w.effectiveReduceMotion(c)
+	if reduce {
+		if p < 1 {
+			return ui.Element{}
+		}
+	} else if p < 1 {
+		scale := 0.94 + 0.06*p
+		panel.Translate(0, -6*(1-p)).Scale(scale, scale).Opacity(p)
+	}
+
 	panel.Children(func() {
-		// 4 reading themes (4-column equal row matching .aa-theme-row)
+		// Theme section: four equal tiles matching .aa-theme-row.
 		ui.Column(c).FillWidth().Gap(7).Children(func() {
-			ui.Text(c, themeLbl).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
+			mui.Control.Apply(ui.Text(c, themeLbl)).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 				for _, opt := range mui.ReadingThemes {
 					opt := opt
@@ -121,14 +233,17 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 						name = opt.NameZh
 					}
 					border := opt.Border
-					bw := float32(1.5)
 					if active {
 						border = t.Accent
+					} else {
+						border = t.Border
 					}
 					btn := ui.ButtonBase(c.Key(keyPrefix+"-aa-theme-"+opt.ID)).Grow(1).Height(36).
-						Radius(8).Label(name).
-						Background(opt.Bg).Border(bw, border).TextColor(opt.Fg).
-						Cursor(ui.CursorPointer)
+						Radius(8).Label(name).Background(opt.Bg).Border(1.5, border).
+						TextColor(opt.Fg).Cursor(ui.CursorPointer).Transition(mui.Fade)
+					if active {
+						btn.Shadow(0, 0, 0, 2, t.Accent.Alpha(0.22))
+					}
 					btn.Children(func() {
 						ui.Text(c, name).FontSize(11.5).FontWeight(500).TextColor(opt.Fg).SingleLine()
 					})
@@ -139,43 +254,13 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 			})
 		})
 
-		ui.Box(c).FillWidth().Height(mui.Hairline).Background(t.Border)
+		ui.Box(c).FillWidth().Height(mui.Hairline).Background(t.BorderSoft)
 
-		// Font size stepper inside segmented track matching .aa-seg
+		// Font family segmented control (prototype's four reading faces).
 		ui.Column(c).FillWidth().Gap(7).Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-				ui.Text(c, sizeLbl).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
-				ui.Spacer(c)
-				ui.Text(c, itoa(int(math.Round(float64(curSize))))+" pt").FontSize(11).FontWeight(500).TextColor(t.Muted).SingleLine()
-			})
-			ui.Row(c).FillWidth().Gap(3).Padding(3, 3).Radius(9).Background(t.SurfaceAlt).AlignItems(ui.Center).Children(func() {
-				minus := ui.ButtonBase(c.Key(keyPrefix+"-aa-size-minus")).Grow(1).Height(26).
-					Radius(6).Label("A-").
-					Background(t.Surface).TextColor(t.Text).Cursor(ui.CursorPointer)
-				minus.Children(func() {
-					ui.Text(c, "A-").FontSize(11.5).FontWeight(500).TextColor(t.Text).SingleLine()
-				})
-				if minus.Clicked() {
-					w.setReadingFontSize(curSize - 1)
-				}
-				plus := ui.ButtonBase(c.Key(keyPrefix+"-aa-size-plus")).Grow(1).Height(26).
-					Radius(6).Label("A+").
-					Background(t.Surface).TextColor(t.Text).Cursor(ui.CursorPointer)
-				plus.Children(func() {
-					ui.Text(c, "A+").FontSize(11.5).FontWeight(500).TextColor(t.Text).SingleLine()
-				})
-				if plus.Clicked() {
-					w.setReadingFontSize(curSize + 1)
-				}
-			})
-		})
-
-		ui.Box(c).FillWidth().Height(mui.Hairline).Background(t.Border)
-
-		// Font family presets inside segmented track matching .aa-seg
-		ui.Column(c).FillWidth().Gap(7).Children(func() {
-			ui.Text(c, fontLbl).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
-			ui.Row(c).FillWidth().Gap(3).Padding(3, 3).Radius(9).Background(t.SurfaceAlt).AlignItems(ui.Center).Children(func() {
+			mui.Control.Apply(ui.Text(c, fontLbl)).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
+			ui.Row(c).FillWidth().Gap(3).Padding(3).Radius(9).Background(t.SurfaceAlt).
+				AlignItems(ui.Center).Children(func() {
 				type fontOpt struct {
 					val string
 					zh  string
@@ -183,8 +268,9 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 				}
 				fonts := []fontOpt{
 					{"", "默认", "Default"},
+					{"LXGW WenKai", "文楷", "WenKai"},
+					{"Sarasa UI SC", "更纱", "Sarasa"},
 					{"Georgia", "衬线", "Serif"},
-					{"Menlo", "等宽", "Mono"},
 				}
 				for _, f := range fonts {
 					f := f
@@ -199,15 +285,89 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 						bg = t.Surface
 						fg = t.Text
 					}
-					btn := ui.ButtonBase(c.Key(keyPrefix+"-aa-font-"+f.en)).Grow(1).Height(26).
-						Radius(6).Label(name).
-						Background(bg).TextColor(fg).Cursor(ui.CursorPointer)
+					btn := ui.ButtonBase(c.Key(keyPrefix + "-aa-font-" + f.en)).Grow(1).Height(26).
+						Radius(6).Label(name).Background(bg).TextColor(fg).
+						Cursor(ui.CursorPointer).Transition(mui.Fade)
+					if active {
+						btn.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08))
+					}
 					btn.Children(func() {
 						ui.Text(c, name).FontSize(11.5).FontWeight(500).TextColor(fg).SingleLine()
 					})
 					if btn.Clicked() {
 						w.setReadingFont(f.val)
 					}
+				}
+			})
+		})
+
+		ui.Box(c).FillWidth().Height(mui.Hairline).Background(t.BorderSoft)
+
+		// Body size ladder: 14 / 16 / 18 / 20 / 22 pt.
+		ui.Column(c).FillWidth().Gap(7).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+				mui.Control.Apply(ui.Text(c, sizeLbl)).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
+				ui.Spacer(c)
+				mui.Metadata.Apply(ui.Text(c, itoa(int(math.Round(float64(curSize))))+" pt")).
+					FontSize(11).TextColor(t.Muted).SingleLine()
+			})
+			ui.Row(c).FillWidth().Gap(3).Padding(3).Radius(9).Background(t.SurfaceAlt).
+				AlignItems(ui.Center).Children(func() {
+				for _, size := range []float32{14, 16, 18, 20, 22} {
+					size := size
+					active := math.Abs(float64(curSize-size)) < 0.01
+					bg := ui.Transparent
+					fg := t.Muted
+					if active {
+						bg = t.Surface
+						fg = t.Text
+					}
+					btn := ui.ButtonBase(c.Key(keyPrefix + "-aa-size-" + itoa(int(size)))).
+						Grow(1).Height(26).Radius(6).Label(itoa(int(size)) + " pt").
+						Background(bg).TextColor(fg).Cursor(ui.CursorPointer).Transition(mui.Fade)
+					if active {
+						btn.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08))
+					}
+					btn.Children(func() {
+						mui.Metadata.Apply(ui.Text(c, itoa(int(size)))).FontSize(11.5).
+							FontWeight(500).TextColor(fg).SingleLine()
+					})
+					if btn.Clicked() {
+						w.setReadingFontSize(size)
+					}
+				}
+			})
+		})
+
+		ui.Box(c).FillWidth().Height(mui.Hairline).Background(t.BorderSoft)
+
+		// Assistant switches: summary panel and translation.
+		ui.Column(c).FillWidth().Gap(9).Children(func() {
+			mui.Control.Apply(ui.Text(c, assistLbl)).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
+			summaryLabel, transLabel := "Show AI summary", "Translate article"
+			if zh {
+				summaryLabel, transLabel = "显示 AI 总结", "翻译正文"
+			}
+			summaryOn := w.readerSummaryEnabled()
+			summaryRow := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2))
+			summaryRow.Children(func() {
+				ui.Text(c, summaryLabel).FontSize(12.5).TextColor(t.Text).Grow(1).SingleLine()
+				sw := w.settingsSwitch(c, t, keyPrefix+"-aa-switch-summary", &summaryOn, summaryLabel)
+				if sw.Changed() {
+					st := w.readingAa()
+					st.summarySet = true
+					st.summaryOn = summaryOn
+					w.invalidateMainWindow()
+				}
+			})
+			transOn := !w.aiTranslationOff
+			transRow := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2))
+			transRow.Children(func() {
+				ui.Text(c, transLabel).FontSize(12.5).TextColor(t.Text).Grow(1).SingleLine()
+				sw := w.settingsSwitch(c, t, keyPrefix+"-aa-switch-translation", &transOn, transLabel)
+				if sw.Changed() {
+					w.aiTranslationOff = !transOn
+					w.invalidateMainWindow()
 				}
 			})
 		})
@@ -218,7 +378,7 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 // aiSummaryTriggerPill renders the compact inline capsule under the article
 // title that lets the reader trigger a manual AI summary.
 func (w *Window) aiSummaryTriggerPill(c *ui.Context, t mui.Tokens, kind, id, title, body string) ui.Element {
-	if w.app == nil || !w.aiConfigured() || id == "" || strings.TrimSpace(body) == "" {
+	if w.app == nil || !w.aiConfigured() || id == "" || strings.TrimSpace(body) == "" || !w.readerSummaryEnabled() {
 		return ui.Element{}
 	}
 	rt := w.currentReadingTheme()
@@ -317,6 +477,38 @@ func articleBlocksPlainText(blocks []core.ArticleBlock) string {
 	return b.String()
 }
 
+// aiCardMotionState tracks one summary card's entrance, streaming token
+// boundary and caret/dot pulse clocks.
+type aiCardMotionState struct {
+	panelSeen bool
+	panelAt   time.Time
+	lastText  string
+	textAt    time.Time
+	prevLen   int
+	thinking  bool
+}
+
+var (
+	aiCardMotionMu     sync.Mutex
+	aiCardMotionStates = map[*Window]map[string]*aiCardMotionState{}
+)
+
+func (w *Window) aiCardMotion(key string) *aiCardMotionState {
+	aiCardMotionMu.Lock()
+	defer aiCardMotionMu.Unlock()
+	m := aiCardMotionStates[w]
+	if m == nil {
+		m = map[string]*aiCardMotionState{}
+		aiCardMotionStates[w] = m
+	}
+	st := m[key]
+	if st == nil {
+		st = &aiCardMotionState{}
+		m[key] = st
+	}
+	return st
+}
+
 // aiSummaryCard is the summary card between the headline and the body. Its
 // caller decides whether the card belongs for this body (RSS articles show it
 // above the automatic length floor or after the reader asked by hand; saved
@@ -325,7 +517,7 @@ func articleBlocksPlainText(blocks []core.ArticleBlock) string {
 // arrives, and folds open with a spring height transition. The card is absent
 // when no provider key is configured.
 func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, body string) ui.Element {
-	if w.app == nil || !w.aiConfigured() || id == "" || strings.TrimSpace(body) == "" {
+	if w.app == nil || !w.aiConfigured() || id == "" || strings.TrimSpace(body) == "" || !w.readerSummaryEnabled() {
 		return ui.Element{}
 	}
 	w.ensureAISummary(c, kind, id, title, body)
@@ -341,13 +533,50 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 	}
 	rt := w.currentReadingTheme()
 	cardKey := aiSourceKey(kind, id)
-	justCopied := w.ai.aaCopiedKey == cardKey && time.Now().Before(w.ai.aaCopiedUntil)
+	now := c.Now()
+	reduce := w.effectiveReduceMotion(c)
+	justCopied := w.ai.aaCopiedKey == cardKey && now.Before(w.ai.aaCopiedUntil)
 
+	motion := w.aiCardMotion(cardKey)
+	if !motion.panelSeen {
+		motion.panelSeen = true
+		motion.panelAt = now
+	}
+	panelElapsed := now.Sub(motion.panelAt)
+	panelDy, panelOp := mui.AIPanelInMotion(panelElapsed, reduce)
+	if !reduce && panelElapsed < mui.MotionAIPanelIn {
+		c.AnimationFrame()
+	}
+	if e.text != motion.lastText {
+		if motion.lastText != "" && strings.HasPrefix(strings.TrimSpace(e.text), strings.TrimSpace(motion.lastText)) {
+			motion.prevLen = len(strings.TrimSpace(motion.lastText))
+		} else {
+			motion.prevLen = 0
+		}
+		motion.lastText = e.text
+		motion.textAt = now
+	}
+	tokOpacity := mui.TokFadeOpacity(now.Sub(motion.textAt), reduce)
+	if e.loading && !reduce {
+		c.AnimationFrame()
+	}
+	caretOpacity := mui.CaretBlinkOpacity(now.Sub(motion.panelAt), reduce)
+	pulseOpacity := mui.DotPulseOpacity(now.Sub(motion.panelAt), 0, reduce)
+
+	return w.aiSummaryCardContent(c, t, kind, id, title, body, e, cardKey, rt, tag, regen, regenerating, failedLabel, retryLabel, stopLabel, copyLabel, copiedLabel, justCopied, zh, now, reduce, motion, panelDy, panelOp, tokOpacity, caretOpacity, pulseOpacity)
+}
+
+// aiSummaryCardContent builds the card body. It is split from the frame-entry
+// helper above so those clocks are read once per frame.
+func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, title, body string, e *aiSummaryEntry, cardKey string, rt mui.ReadingTheme, tag, regen, regenerating, failedLabel, retryLabel, stopLabel, copyLabel, copiedLabel string, justCopied, zh bool, now time.Time, reduce bool, motion *aiCardMotionState, panelDy, panelOp, tokOpacity, caretOpacity, pulseOpacity float32) ui.Element {
 	card := ui.Column(c.Key("ai-summary-card:"+kind+":"+id)).FillWidth().
 		Radius(10).Background(rt.AIBg).Border(mui.Hairline, rt.AIBorder).
 		Padding(13, 15).Gap(10).
 		Transition(ui.ElementTransition{Height: true, Animation: &ui.Snappy}).
 		Role(ui.RoleGroup).Label(tag)
+	if panelOp < 1 || panelDy != 0 {
+		card.Translate(0, panelDy).Opacity(panelOp)
+	}
 
 	card.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(7).Children(func() {
@@ -359,8 +588,8 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 			})
 			ui.Text(c, tag).FontSize(12.5).FontWeight(600).TextColor(rt.AIAccent).SingleLine()
 			if e.loading {
-				dot := ui.Box(c.Key("ai-summary-status-dot")).Width(6).Height(6).Radius(3).Background(rt.AIAccent)
-				_ = dot
+				ui.Box(c.Key("ai-summary-status-dot")).Width(6).Height(6).Radius(3).
+					Background(rt.AIAccent).Opacity(pulseOpacity)
 			}
 			ui.Spacer(c)
 			switch {
@@ -390,7 +619,29 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 					Cursor(ui.CursorPointer).Transition(mui.Fade)
 				copyBtn.Children(func() {
 					ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Children(func() {
-						sfsymbols.Symbol(c, "doc.on.doc").Size(10).Color(rt.Muted).Element.Role(ui.RoleNone)
+						if justCopied {
+							progress := w.checkStrokeProgress(c, cardKey, w.ai.aaCopiedUntil)
+							check := ui.Box(c.Key("ai-summary-copy-check")).Size(13, 13)
+							check.Draw(func(p *ui.Painter, r ui.Rect) {
+								if progress <= 0 {
+									return
+								}
+								// Checkmark path (2.5,6.8)→(5.4,9.6)→(10.5,3.6) drawn progressively.
+								pts := [3][2]float32{{r.X + 2.5, r.Y + 6.8}, {r.X + 5.4, r.Y + 9.6}, {r.X + 10.5, r.Y + 3.6}}
+								seg1 := float32(0.42)
+								if progress <= seg1 {
+									q := progress / seg1
+									cur := [2]float32{pts[0][0] + (pts[1][0]-pts[0][0])*q, pts[0][1] + (pts[1][1]-pts[0][1])*q}
+									p.StrokePolyline([][2]float32{pts[0], cur}, 1.6, t.Success)
+									return
+								}
+								q := (progress - seg1) / (1 - seg1)
+								cur := [2]float32{pts[1][0] + (pts[2][0]-pts[1][0])*q, pts[1][1] + (pts[2][1]-pts[1][1])*q}
+								p.StrokePolyline([][2]float32{pts[0], pts[1], cur}, 1.6, t.Success)
+							})
+						} else {
+							sfsymbols.Symbol(c, "doc.on.doc").Size(10).Color(rt.Muted).Element.Role(ui.RoleNone)
+						}
 						mui.Helper.Apply(ui.Text(c, copyText)).TextColor(rt.Muted).SingleLine()
 					})
 				})
@@ -399,7 +650,8 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 					c.WriteClipboardThen(summaryText, func(err error) {
 						if err == nil {
 							w.ai.aaCopiedKey = cardKey
-							w.ai.aaCopiedUntil = time.Now().Add(2 * time.Second)
+							w.ai.aaCopiedUntil = c.Now().Add(2 * time.Second)
+							w.noteCopied(cardKey, c.Now())
 							w.invalidateMainWindow()
 						}
 					})
@@ -441,33 +693,55 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 			}
 		})
 
-		ui.Box(c.Key("ai-summary-divider:"+kind+":"+id)).FillWidth().Height(1).Background(rt.AIDivider)
+		ui.Box(c.Key("ai-summary-divider:" + kind + ":" + id)).FillWidth().Height(1).Background(rt.AIDivider)
 
 		switch {
 		case e.text != "":
-			bodyRow := ui.Row(c).FillWidth().AlignItems(ui.End).Gap(2)
-			bodyRow.Children(func() {
-				scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.Text(c, strings.TrimSpace(e.text))).
-					TextColor(rt.Fg).Wrap().Grow(1)
-				if e.loading {
-					// Blinking streaming caret matching .rd-ai-caret (0.72s cycle)
-					on := (time.Now().UnixMilli()/360)%2 == 0
-					caretAlpha := float32(1.0)
-					if !on {
-						caretAlpha = 0.12
-					}
-					ui.Box(c.Key("ai-summary-caret")).Width(2).Height(13).Radius(1).
-						Background(rt.AIAccent).Opacity(caretAlpha)
+			if e.loading {
+				// Streaming: split the stable prefix from the fresh suffix so
+				// each token fades in over 110ms, with the prototype's blinking
+				// inline caret following the last token.
+				trimmed := strings.TrimSpace(e.text)
+				prev := min(motion.prevLen, len(trimmed))
+				if prev < 0 {
+					prev = 0
 				}
-			})
-		case e.loading:
-			for i, right := range []float32{48, 92, 24, 120} {
-				bar := ui.Box(c.Key("ai-summary-skeleton:"+kind+":"+id+":"+itoa(i))).Height(9).
-					FillWidth().Radius(5).Background(rt.AIDivider).Margin(0, right, 0, 0)
-				bar.Draw(func(p *ui.Painter, r ui.Rect) {
-					p.Fill(r, rt.AIDivider, 5)
+				for prev > 0 && !utf8.RuneStart(trimmed[prev]) {
+					prev--
+				}
+				oldPart, newPart := trimmed[:prev], trimmed[prev:]
+				spans := []ui.Span{{Text: oldPart}}
+				if newPart != "" {
+					spans = append(spans, ui.Span{Text: newPart, Color: rt.Fg.Alpha(0.25 + 0.75*tokOpacity)})
+				}
+				spans = append(spans, ui.Span{Text: "\u258F", Color: rt.AIAccent.Alpha(caretOpacity)})
+				bodyRow := ui.Row(c).FillWidth().AlignItems(ui.End).Gap(2)
+				bodyRow.Children(func() {
+					scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.RichText(c, spans...)).
+						TextColor(rt.Fg).Wrap().Grow(1)
+				})
+			} else {
+				bodyRow := ui.Row(c).FillWidth().AlignItems(ui.End).Gap(2)
+				bodyRow.Children(func() {
+					scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.Text(c, strings.TrimSpace(e.text))).
+						TextColor(rt.Fg).Wrap().Grow(1)
 				})
 			}
+		case e.loading:
+			thinking := "Reading article structure…"
+			if zh {
+				thinking = "正在梳理文章结构…"
+			}
+			ui.Row(c.Key("ai-summary-thinking")).FillWidth().AlignItems(ui.Center).Gap(8).Padding(4, 0).Children(func() {
+				ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
+					for i := 0; i < 3; i++ {
+						delay := time.Duration(i) * 150 * time.Millisecond
+						ui.Box(c).Width(4).Height(4).Radius(2).Background(rt.AIAccent).
+							Opacity(mui.DotPulseOpacity(now.Sub(motion.panelAt), delay, reduce))
+					}
+				})
+				mui.Secondary.Apply(ui.Text(c, thinking)).TextColor(rt.Muted).SingleLine()
+			})
 		case e.err != "":
 			mui.Helper.Apply(ui.Text(c, failedLabel+": "+e.err)).TextColor(t.Danger).Wrap()
 		default:

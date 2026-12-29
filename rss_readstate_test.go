@@ -520,7 +520,9 @@ func TestRSSArticleMenuOffersOnlyMarkAsRead(t *testing.T) {
 
 	tt.SetLocale("zh")
 	tt.Frame()
-	if err := tt.RightClick("feed-c story 1"); err != nil {
+	// The compact Stage-4 rows are taller, so the last row can sit below the
+	// fold; feed-b story 0 is an unread row that stays in view.
+	if err := tt.RightClick("feed-b story 0"); err != nil {
 		t.Fatalf("open an unread row's menu in Chinese: %v", err)
 	}
 	zhMenu := tt.Menu()

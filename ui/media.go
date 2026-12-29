@@ -155,7 +155,7 @@ func mediaTile(c *ui.Context, tokens Tokens, url, title string, size, radius flo
 // ArticleThumbnailSize is the frame an article row reserves at its trailing
 // edge for the article picture, so rows without one keep the same text alignment.
 const (
-	ArticleThumbnailWidth  float32 = 72
+	ArticleThumbnailWidth  float32 = 68
 	ArticleThumbnailHeight float32 = 48
 )
 
@@ -173,7 +173,8 @@ func articleImageLabel(locale, title string) string {
 // stable id and display name so the fallback matches the sidebar row, plus
 // the article title for the frame's accessible name.
 func ArticleThumbnail(c *ui.Context, tokens Tokens, heroURL, avatarURL, seed, feedName, articleTitle string, w, h float32) ui.Element {
-	frame := ui.Box(c).Size(w, h).Radius(RadiusControl).Clip().Background(tokens.SurfaceAlt).
+	frame := ui.Box(c).Size(w, h).Radius(6).Clip().Background(tokens.SurfaceAlt).
+		Border(Hairline, tokens.BorderSoft).
 		Role(ui.RoleImage).Label(articleImageLabel(c.Locale(), articleTitle))
 	if strings.TrimSpace(heroURL) != "" {
 		opts := imgcache.Options{MaxSide: int(w * 2)}

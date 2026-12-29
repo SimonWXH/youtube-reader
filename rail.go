@@ -342,13 +342,23 @@ func (w *Window) railIconButton(c *ui.Context, t mui.Tokens, spec railIconSpec) 
 	} else {
 		btn = btn.Cursor(ui.CursorPointer)
 	}
-	btn.Children(func() {
-		if spec.spinner {
-			ui.Spinner(c).Size(railGlyph, railGlyph).TextColor(face)
-			return
-		}
-		sfsymbols.Symbol(c, spec.glyph).Size(railGlyph).Color(face).Element.Role(ui.RoleNone)
-	})
+	spinKey := "rail-spin:" + spec.key
+	if spec.spinner {
+		angle := w.spinAngle(c, spinKey)
+		btn.Children(func() {
+			ui.Row(c).Size(railButton, railButton).Center().Children(func() {
+				sym := sfsymbols.Symbol(c, "arrow.clockwise").Size(railGlyph).Color(face).Element.Role(ui.RoleNone)
+				if angle != 0 {
+					sym.Rotate(angle)
+				}
+			})
+		})
+	} else {
+		w.stopSpin(spinKey)
+		btn.Children(func() {
+			sfsymbols.Symbol(c, spec.glyph).Size(railGlyph).Color(face).Element.Role(ui.RoleNone)
+		})
+	}
 	if !spec.disabled && btn.Pressed() && !w.effectiveReduceMotion(c) {
 		btn.Scale(0.93, 0.93)
 	}
