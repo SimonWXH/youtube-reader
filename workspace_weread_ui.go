@@ -16,11 +16,12 @@ import (
 )
 
 const (
-	wereadMainPadX  float32 = 16
-	wereadMainPadY  float32 = 14
-	wereadCardGap   float32 = 10
-	wereadCardRad   float32 = 8
-	wereadCoverHigh float32 = 92
+	wereadMainPadX       float32 = 16
+	wereadMainPadY       float32 = 14
+	wereadCardGap        float32 = 10
+	wereadCardRad        float32 = 8
+	wereadCoverHigh      float32 = 92
+	wereadQuoteSerifFont         = "Iowan Old Style, Charter, Songti SC, STSong, Noto Serif CJK SC, Noto Serif SC, Georgia, serif"
 )
 
 // wereadSyncStart and wereadSyncDeliver keep WeRead network sync off the
@@ -1085,7 +1086,7 @@ func (w *Window) wereadRecallCard(c *ui.Context, t mui.Tokens, zh bool, inner fl
 			}
 			quoteCol.Children(func() {
 				ui.Text(c, meta).FontSize(11.5).TextColor(t.Muted).SingleLine()
-				ui.Text(c, "“"+quote+"”").FontSize(16.5).LineHeight(1.65).TextColor(t.Text).Wrap()
+				ui.Text(c, "“"+quote+"”").Font(wereadQuoteSerifFont).FontSize(16.5).LineHeight(1.65).TextColor(t.Text).Wrap()
 				if sub := wereadNoteBookLabel(w, note); sub != "" {
 					ui.Text(c, sub).FontSize(12.5).TextColor(t.Muted).SingleLine()
 				}
@@ -1253,7 +1254,7 @@ func (w *Window) wereadReviewView(c *ui.Context, t mui.Tokens, zh bool, inner fl
 					w.wereadBookCoverBox(c, t, zh, book, 46, 61, 5)
 					ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
 						ui.Text(c, meta).FontSize(11).TextColor(t.Muted).SingleLine()
-						ui.Text(c, "“"+quote+"”").FontSize(13.5).LineHeight(1.58).TextColor(t.Text).MaxLines(4).Wrap()
+						ui.Text(c, "“"+quote+"”").Font(wereadQuoteSerifFont).FontSize(13.5).LineHeight(1.58).TextColor(t.Text).MaxLines(4).Wrap()
 						if bookLabel != "" {
 							ui.Text(c, bookLabel).FontSize(11.5).TextColor(t.Muted).SingleLine()
 						}
