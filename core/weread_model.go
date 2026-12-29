@@ -1,6 +1,9 @@
 package core
 
-import "strconv"
+import (
+	"strconv"
+	"time"
+)
 
 // WereadNoteKind separates the three kinds of personal content the official
 // WeRead Skill can export. Bookmarks only have a count in the API and never
@@ -73,6 +76,18 @@ type WereadNote struct {
 // be the same text cannot overwrite each other in the notes table.
 func NewWereadHighlightID(bookmarkID string) string { return "hl:" + bookmarkID }
 func NewWereadReviewID(reviewID string) string      { return "rv:" + reviewID }
+
+// WereadTimestampTime converts a WeRead Unix timestamp (in seconds or
+// milliseconds) into a time.Time. Returns zero time if ts <= 0.
+func WereadTimestampTime(ts int64) time.Time {
+	if ts <= 0 {
+		return time.Time{}
+	}
+	if ts >= 1e12 {
+		return time.UnixMilli(ts)
+	}
+	return time.Unix(ts, 0)
+}
 
 // WereadSyncConfig is a local policy only. IntervalMins of zero means sync on
 // each launch, the default; a positive value is a repeating interval in

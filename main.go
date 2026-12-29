@@ -319,6 +319,7 @@ type Window struct {
 	wereadPairQRPayload      string
 	wereadPairQR             *ui.Bitmap
 	wereadReviewSearch       string
+	wereadReviewLimit        int
 	wereadRecallOffset       int
 	wereadPopularLoading     bool
 	wereadPopularErr         string
