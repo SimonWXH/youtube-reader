@@ -203,11 +203,12 @@ fun YouTubeReaderTheme(
         density = baseDensity.density,
         fontScale = baseDensity.fontScale * fontScaleMultiplier,
     )
+    val effectiveMotionScale = if (appearance.motionSlow) FolioMotionScaleSlow else motionScale
     CompositionLocalProvider(
         LocalExtendedColors provides extended,
         LocalAppDarkTheme provides darkTheme,
         LocalReduceMotion provides appearance.reduceMotion,
-        LocalMotionScale provides motionScale,
+        LocalMotionScale provides effectiveMotionScale,
         LocalFontScale provides fontScaleMultiplier,
         LocalHapticsEnabled provides appearance.hapticsEnabled,
         LocalDensity provides scaledDensity,

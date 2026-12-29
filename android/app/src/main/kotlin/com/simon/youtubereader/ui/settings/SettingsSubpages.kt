@@ -673,6 +673,7 @@ internal enum class AppearanceSettingItem(val section: AppearanceSection) {
     SCHEME_STYLE(AppearanceSection.THEME_COLOR),
     DOCK_FOLLOW_THEME(AppearanceSection.THEME_COLOR),
     REDUCE_MOTION(AppearanceSection.MOTION_FEEDBACK),
+    MOTION_SPEED(AppearanceSection.MOTION_FEEDBACK),
     HAPTICS(AppearanceSection.MOTION_FEEDBACK),
     FONT_SCALE_13(AppearanceSection.DISPLAY_LANGUAGE),
     LANGUAGE(AppearanceSection.DISPLAY_LANGUAGE),
@@ -732,48 +733,103 @@ internal fun AppearanceSettingsSubpage(
                             shape = shape,
                             onCheckedChange = { onUpdateAppearance(appearance.copy(amoledPureBlack = it)) },
                         )
-                        AppearanceSettingItem.PALETTE -> SettingsDropdownRow(
-                            title = stringResource(R.string.settings_palette_title),
-                            subtitle = if (appearancePaletteShowsSubtitle()) {
-                                stringResource(paletteLabelRes(appearance.palette))
-                            } else {
-                                null
-                            },
-                            leadingContent = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(appearance.palette.seedColorArgb)),
+                        AppearanceSettingItem.PALETTE -> SettingsCardBlock(shape = shape) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_palette_title),
+                                    style = MaterialTheme.typography.bodyLarge,
                                 )
-                            },
-                            selectedValue = appearance.palette.name,
-                            options = ColorPalettePreset.entries.map { preset ->
-                                preset.name to stringResource(paletteLabelRes(preset))
-                            },
-                            optionSwatches = paletteSwatches,
-                            shape = shape,
-                            onSelect = { name ->
-                                onUpdateAppearance(
-                                    appearance.copy(
-                                        palette = ColorPalettePreset.valueOf(name),
-                                        dynamicColor = false,
-                                    ),
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    ColorPalettePreset.entries.forEach { preset ->
+                                        val selected = appearance.palette == preset
+                                        val swatchColor = Color(preset.seedColorArgb)
+                                        Box(
+                                            modifier = Modifier
+                                                .size(32.dp)
+                                                .clip(CircleShape)
+                                                .background(swatchColor)
+                                                .clickable {
+                                                    onUpdateAppearance(
+                                                        appearance.copy(
+                                                            palette = preset,
+                                                            dynamicColor = false,
+                                                        ),
+                                                    )
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (selected) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(12.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color.White),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        AppearanceSettingItem.SCHEME_STYLE -> SettingsCardBlock(shape = shape) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_scheme_style_title),
+                                    style = MaterialTheme.typography.bodyLarge,
                                 )
-                            },
-                        )
-                        AppearanceSettingItem.SCHEME_STYLE -> SettingsDropdownRow(
-                            title = stringResource(R.string.settings_scheme_style_title),
-                            icon = Icons.Outlined.AutoAwesome,
-                            selectedValue = appearance.schemeStyle.name,
-                            options = ColorSchemeStyle.entries.map { style ->
-                                style.name to stringResource(schemeStyleLabelRes(style))
-                            },
-                            shape = shape,
-                            onSelect = { name ->
-                                onUpdateAppearance(appearance.copy(schemeStyle = ColorSchemeStyle.valueOf(name)))
-                            },
-                        )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    ColorSchemeStyle.entries.forEach { style ->
+                                        val selected = appearance.schemeStyle == style
+                                        Surface(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    onUpdateAppearance(appearance.copy(schemeStyle = style))
+                                                },
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                            },
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = stringResource(schemeStyleLabelRes(style)),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         AppearanceSettingItem.DOCK_FOLLOW_THEME -> SettingsCardSwitch(
                             title = stringResource(R.string.settings_dock_follow_theme_title),
                             subtitle = stringResource(R.string.settings_dock_follow_theme_subtitle),
@@ -804,6 +860,57 @@ internal fun AppearanceSettingsSubpage(
                             shape = shape,
                             onCheckedChange = { onUpdateAppearance(appearance.copy(reduceMotion = it)) },
                         )
+                        AppearanceSettingItem.MOTION_SPEED -> SettingsCardBlock(shape = shape) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = SettingsRowMinHeight)
+                                    .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = if (language == "zh") "动效速度" else "Motion speed",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                        .padding(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    listOf(false to "1×", true to "0.35×").forEach { (slow, label) ->
+                                        val selected = appearance.motionSlow == slow
+                                        Surface(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(7.dp))
+                                                .clickable {
+                                                    onUpdateAppearance(appearance.copy(motionSlow = slow))
+                                                },
+                                            shape = RoundedCornerShape(7.dp),
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.surface
+                                            } else {
+                                                Color.Transparent
+                                            },
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         AppearanceSettingItem.HAPTICS -> SettingsCardSwitch(
                             title = stringResource(R.string.settings_haptics_title),
                             subtitle = stringResource(R.string.settings_haptics_subtitle),
