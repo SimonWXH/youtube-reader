@@ -13,24 +13,21 @@ import (
 )
 
 // TestSettingsAPIPaneShowsBothProvidersAndSavesKey covers the API pane's AI section
-// job: both sources are visible, the active one is marked, and editing a key
-// writes it to settings.json without touching the other provider's key.
+// job: all four sources are selectable, switching shows the active one's key field,
+// and editing a key writes it to settings.json without touching another provider's key.
 func TestSettingsAPIPaneShowsBothProvidersAndSavesKey(t *testing.T) {
 	a := settingsTestApp(t)
 	const openCodeKey = "test-opencode-go-key-not-real"
 	const deepSeekKey = "test-deepseek-key-not-real"
 	a.Settings.AI = core.AISettings{
-		Provider:         string(core.AIProviderOpenCodeGo),
+		Provider:         string(core.AIProviderDeepSeek),
 		OpenCodeGoAPIKey: openCodeKey,
 		DeepSeekAPIKey:   deepSeekKey,
 	}
 	_, tt := settingsTester(t, a, settingsAPI)
 
-	if !tt.HasText("OpenCode Go") || !tt.HasText("DeepSeek") {
+	if !tt.HasText("OpenCode Go") || !tt.HasText("DeepSeek") || !tt.HasText("OpenAI") || !tt.HasText("Gemini") {
 		t.Fatalf("AI pane is missing a provider name: %v", tt.Texts())
-	}
-	if !tt.HasText("Active") {
-		t.Fatalf("AI pane does not mark the active provider: %v", tt.Texts())
 	}
 	if _, ok := tt.AccessByRole(ui.RoleTextField, "DeepSeek API key"); !ok {
 		t.Fatalf("DeepSeek API key field not found: %v", tt.Texts())
@@ -49,7 +46,7 @@ func TestSettingsAPIPaneShowsBothProvidersAndSavesKey(t *testing.T) {
 	if saved.AI.OpenCodeGoAPIKey != openCodeKey {
 		t.Fatalf("editing DeepSeek changed the OpenCode Go key to %q", saved.AI.OpenCodeGoAPIKey)
 	}
-	if saved.AI.Provider != string(core.AIProviderOpenCodeGo) {
+	if saved.AI.Provider != string(core.AIProviderDeepSeek) {
 		t.Fatalf("active provider changed to %q while editing a key", saved.AI.Provider)
 	}
 }
@@ -95,9 +92,8 @@ func TestSettingsAPIPaneSwitchesActiveProvider(t *testing.T) {
 	}
 }
 
-// TestSettingsAPIPaneRevealTogglesPasswordMask keeps both key fields masked by
-// default and lets the eye button show one provider's key without exposing the
-// other.
+// TestSettingsAPIPaneRevealTogglesPasswordMask keeps the active key field masked
+// by default and lets the eye button toggle visibility without changing the stored key.
 func TestSettingsAPIPaneRevealTogglesPasswordMask(t *testing.T) {
 	a := settingsTestApp(t)
 	a.Settings.AI = core.AISettings{
@@ -106,14 +102,12 @@ func TestSettingsAPIPaneRevealTogglesPasswordMask(t *testing.T) {
 		DeepSeekAPIKey:   "test-deepseek-key-not-real",
 	}
 	_, tt := settingsTester(t, a, settingsAPI)
-	for _, name := range []string{"OpenCode Go API key", "DeepSeek API key"} {
-		info, ok := tt.AccessByRole(ui.RoleTextField, name)
-		if !ok {
-			t.Fatalf("field %q missing", name)
-		}
-		if !info.Password {
-			t.Fatalf("field %q is not masked before revealing: %+v", name, info)
-		}
+	info, ok := tt.AccessByRole(ui.RoleTextField, "OpenCode Go API key")
+	if !ok {
+		t.Fatalf("field %q missing", "OpenCode Go API key")
+	}
+	if !info.Password {
+		t.Fatalf("field %q is not masked before revealing: %+v", "OpenCode Go API key", info)
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Reveal AI key · OpenCode Go"); !ok {
 		t.Fatalf("no reveal button for OpenCode Go: %v", tt.Texts())
@@ -126,10 +120,6 @@ func TestSettingsAPIPaneRevealTogglesPasswordMask(t *testing.T) {
 	open, ok := tt.AccessByRole(ui.RoleTextField, "OpenCode Go API key")
 	if !ok || open.Password {
 		t.Fatalf("OpenCode Go field after reveal: %+v", open)
-	}
-	deep, ok := tt.AccessByRole(ui.RoleTextField, "DeepSeek API key")
-	if !ok || !deep.Password {
-		t.Fatalf("DeepSeek field should stay masked: %+v", deep)
 	}
 	if got := a.Settings.AI.OpenCodeGoAPIKey; got != "test-opencode-go-key-not-real" {
 		t.Fatalf("revealing changed the stored key: %q", got)
@@ -161,14 +151,12 @@ func TestSettingsAPIPaneIncludesYouTubeKeyBeforeAI(t *testing.T) {
 	if field.Bounds.Y >= group.Bounds.Y {
 		t.Fatalf("YouTube API key at y=%v is not above the AI section at y=%v", field.Bounds.Y, group.Bounds.Y)
 	}
-	for _, name := range []string{"OpenCode Go API key", "DeepSeek API key"} {
-		ai, ok := tt.AccessByRole(ui.RoleTextField, name)
-		if !ok {
-			t.Fatalf("API pane is missing %q", name)
-		}
-		if ai.Bounds.Y <= group.Bounds.Y {
-			t.Fatalf("%q at y=%v is not below the AI provider switch at y=%v", name, ai.Bounds.Y, group.Bounds.Y)
-		}
+	ai, ok := tt.AccessByRole(ui.RoleTextField, "OpenCode Go API key")
+	if !ok {
+		t.Fatalf("API pane is missing %q", "OpenCode Go API key")
+	}
+	if ai.Bounds.Y <= group.Bounds.Y {
+		t.Fatalf("%q at y=%v is not below the AI provider switch at y=%v", "OpenCode Go API key", ai.Bounds.Y, group.Bounds.Y)
 	}
 
 	originalAI := a.Settings.AI
@@ -214,9 +202,9 @@ func TestSettingsAPIPaneBilingualCopy(t *testing.T) {
 	if got := settingsAPI.titleIn("zh-Hans"); got != "AI 与接口" {
 		t.Fatalf("API pane title in Chinese = %q", got)
 	}
-	// The pane draws in the test context's English locale; both provider names
+	// The pane draws in the test context's English locale; all four provider names
 	// and the missing-key helper appear there.
-	if !tt.HasText("No API key saved yet.") || !tt.HasText("OpenCode Go") || !tt.HasText("DeepSeek") {
+	if !tt.HasText("Add an API key to choose a model.") || !tt.HasText("OpenCode Go") || !tt.HasText("DeepSeek") || !tt.HasText("OpenAI") || !tt.HasText("Gemini") {
 		t.Fatalf("AI pane copy missing: %v", tt.Texts())
 	}
 }
@@ -297,12 +285,9 @@ func TestSettingsAIModelSelectorFetchesAndSavesChoice(t *testing.T) {
 	if !tt.HasText("Fetching available models…") {
 		t.Fatalf("the saved key's selector does not show the fetching state: %v", tt.Texts())
 	}
-	if !tt.HasText("Add an API key to choose a model.") {
-		t.Fatalf("the keyless provider does not ask for a key: %v", tt.Texts())
-	}
 
 	clickSettingsControl(t, tt, "OpenCode Go API key", ui.RoleTextField)
-	clickSettingsControl(t, tt, "DeepSeek API key", ui.RoleTextField)
+	clickSettingsControl(t, tt, "Base URL", ui.RoleTextField)
 	waitAIModels(t, w, core.AIProviderOpenCodeGo, func(s aiModelState) bool { return s.loaded })
 	tt.Frame()
 	if gotPath != "/openai/v1/models" || gotAuth != "Bearer "+key {

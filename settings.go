@@ -1665,7 +1665,7 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 		w.settingsRowItem(c, t, "settings-row-style", false, words.appearanceStyle, styleDesc, func() {
 			w.settingsInlineSelect(c, t, "settings-scheme-style", settingsPopupWidth, styleChoices, &selectedStyleLabel, func(choice string) {
 				for _, ch := range styleChoices {
-					if ch.label == choice {
+					if ch.value == choice || ch.label == choice {
 						next := ch.value
 						w.saveSettings(func(s *core.Settings) bool {
 							if s.SchemeStyle == next {

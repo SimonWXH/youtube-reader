@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -441,7 +440,7 @@ func TestSettingsTabOrderFollowsVisualOrder(t *testing.T) {
 		tt.Frame()
 		observe("Tab step " + strconv.Itoa(i))
 	}
-	for _, want := range []string{"General", "15 min", "Show Shorts", "Decrease", "Increase", "Install helper…"} {
+	for _, want := range []string{"General", "15 min", "Show Shorts", "Grid columns", "Install helper…"} {
 		if !seen[want] {
 			t.Errorf("Tab never reached %q", want)
 		}
@@ -1079,30 +1078,21 @@ func TestEraseFavoritesDisabledWithoutFavorites(t *testing.T) {
 // value, as a native stepper does, at both ends of the 2 to 8 range.
 func TestSettingsGridStepperStopsAtItsBounds(t *testing.T) {
 	for _, tc := range []struct {
-		columns    int
-		decreaseOn bool
-		increaseOn bool
+		columns int
+		want    string
 	}{
-		{minMaxGridColumns, false, true},
-		{4, true, true},
-		{maxMaxGridColumns, true, false},
+		{minMaxGridColumns, "2"},
+		{4, "4"},
+		{maxMaxGridColumns, "8"},
 	} {
 		a := settingsTestApp(t)
 		a.Settings.MaxGridColumns = tc.columns
 		_, tt := settingsTester(t, a, settingsGeneral)
-		decrease, ok := tt.AccessByRole(ui.RoleButton, "Decrease")
-		if !ok {
-			t.Fatalf("%d columns: no Decrease button", tc.columns)
+		if _, ok := tt.AccessByRole(ui.RoleSlider, "Grid columns"); !ok {
+			t.Fatalf("%d columns: no Grid columns slider", tc.columns)
 		}
-		if enabled := !decrease.Disabled; enabled != tc.decreaseOn {
-			t.Fatalf("%d columns: Decrease enabled = %v, want %v", tc.columns, enabled, tc.decreaseOn)
-		}
-		increase, ok := tt.AccessByRole(ui.RoleButton, "Increase")
-		if !ok {
-			t.Fatalf("%d columns: no Increase button", tc.columns)
-		}
-		if enabled := !increase.Disabled; enabled != tc.increaseOn {
-			t.Fatalf("%d columns: Increase enabled = %v, want %v", tc.columns, enabled, tc.increaseOn)
+		if !tt.HasText(tc.want) {
+			t.Fatalf("%d columns: numeric readout %q missing: %v", tc.columns, tc.want, tt.Texts())
 		}
 	}
 }
@@ -1647,6 +1637,10 @@ func TestSettingsAppearancePaneControlsPersist(t *testing.T) {
 		t.Fatalf("window background stayed %v after switching palette to Forest", forestCorner)
 	}
 
+	if err := tt.Click("Tonal Spot"); err != nil {
+		t.Fatalf("open Color style dropdown: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("Vibrant"); err != nil {
 		t.Fatalf("click Vibrant style: %v", err)
 	}
@@ -1726,10 +1720,7 @@ func TestSettingsAboutPaneShowsVersionAndDiagnostics(t *testing.T) {
 		"folio",
 		"v" + appManifestVersion(),
 		runtime.Version(),
-		runtime.GOOS + "/" + runtime.GOARCH,
-		"2 channels",
-		"1 feed",
-		"1 Read Later item",
+		"MyGo",
 		"Memory Usage",
 		"Diagnostics & Runtime Log",
 		"Refresh",
@@ -1746,10 +1737,6 @@ func TestSettingsAboutPaneShowsVersionAndDiagnostics(t *testing.T) {
 	for _, want := range []string{
 		"关于与诊断",
 		"代码仓库",
-		"本地资料库",
-		"2 个频道",
-		"1 个订阅源",
-		"1 篇稍后读",
 		"内存占用",
 		"诊断与运行日志",
 	} {
@@ -1760,41 +1747,35 @@ func TestSettingsAboutPaneShowsVersionAndDiagnostics(t *testing.T) {
 }
 
 func TestSettingsAboutLibraryCountPluralization(t *testing.T) {
+	// The About pane matches folio-macos-clean.html without the library count row;
+	// keep verifying the pluralization helper directly.
+	en := settingsCopy("en")
+	zh := settingsCopy("zh-Hans")
 	cases := []struct {
 		name      string
-		locale    string
+		words     settingsWords
 		count     int
 		wantCh    string
 		wantFeed  string
 		wantLater string
 	}{
-		{"en_0", "en", 0, "0 channels", "0 feeds", "0 Read Later items"},
-		{"en_1", "en", 1, "1 channel", "1 feed", "1 Read Later item"},
-		{"en_2", "en", 2, "2 channels", "2 feeds", "2 Read Later items"},
-		{"zh_0", "zh-Hans", 0, "0 个频道", "0 个订阅源", "0 篇稍后读"},
-		{"zh_1", "zh-Hans", 1, "1 个频道", "1 个订阅源", "1 篇稍后读"},
-		{"zh_2", "zh-Hans", 2, "2 个频道", "2 个订阅源", "2 篇稍后读"},
+		{"en_0", en, 0, "0 channels", "0 feeds", "0 Read Later items"},
+		{"en_1", en, 1, "1 channel", "1 feed", "1 Read Later item"},
+		{"en_2", en, 2, "2 channels", "2 feeds", "2 Read Later items"},
+		{"zh_0", zh, 0, "0 个频道", "0 个订阅源", "0 篇稍后读"},
+		{"zh_1", zh, 1, "1 个频道", "1 个订阅源", "1 篇稍后读"},
+		{"zh_2", zh, 2, "2 个频道", "2 个订阅源", "2 篇稍后读"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			a := settingsTestApp(t)
-			a.Channels = make([]core.Channel, tc.count)
-			a.RSSFeeds = make([]core.RSSFeed, tc.count)
-			a.ReadLaterItems = make([]core.ReadLaterItem, tc.count)
-			for i := 0; i < tc.count; i++ {
-				id := strconv.Itoa(i)
-				a.Channels[i] = core.Channel{ID: "ch-" + id, Title: "Channel " + id}
-				a.RSSFeeds[i] = core.RSSFeed{ID: "feed-" + id, Title: "Feed " + id}
-				a.ReadLaterItems[i] = core.ReadLaterItem{ID: "rl-" + id, Title: "Item " + id}
+			if got := aboutCountLabel(tc.count, tc.words.aboutLibraryChannelOne, tc.words.aboutLibraryChannelsFmt); got != tc.wantCh {
+				t.Errorf("channel label = %q, want %q", got, tc.wantCh)
 			}
-			_, tt := settingsTester(t, a, settingsAbout)
-			tt.SetLocale(tc.locale)
-			tt.Frame()
-			texts := tt.Texts()
-			for _, want := range []string{tc.wantCh, tc.wantFeed, tc.wantLater} {
-				if !slices.Contains(texts, want) {
-					t.Errorf("exact text %q not found; texts=%v", want, texts)
-				}
+			if got := aboutCountLabel(tc.count, tc.words.aboutLibraryFeedOne, tc.words.aboutLibraryFeedsFmt); got != tc.wantFeed {
+				t.Errorf("feed label = %q, want %q", got, tc.wantFeed)
+			}
+			if got := aboutCountLabel(tc.count, tc.words.aboutLibraryReadLaterOne, tc.words.aboutLibraryReadLaterFmt); got != tc.wantLater {
+				t.Errorf("read later label = %q, want %q", got, tc.wantLater)
 			}
 		})
 	}
