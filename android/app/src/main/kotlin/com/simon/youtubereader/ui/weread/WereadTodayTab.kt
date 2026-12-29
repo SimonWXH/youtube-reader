@@ -247,6 +247,6 @@ fun WereadTodayTab(
             }
         }
 
-        item(key = "today-spacer") { Spacer(Modifier.height(12.dp)) }
+        item(key = "today-spacer") { Spacer(Modifier.height(24.dp)) }
     }
 }

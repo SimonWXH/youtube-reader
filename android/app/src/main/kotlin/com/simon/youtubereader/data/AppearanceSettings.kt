@@ -52,6 +52,7 @@ data class AppearanceSettings(
     val palette: ColorPalettePreset = ColorPalettePreset.MIDNIGHT,
     val schemeStyle: ColorSchemeStyle = ColorSchemeStyle.TONAL_SPOT,
     val reduceMotion: Boolean = false,
+    val motionSlow: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val dockFollowTheme: Boolean = false,
     val fontScale13: Boolean = false,
@@ -77,6 +78,7 @@ class AppearanceSettingsStore(context: Context) {
         palette = ColorPalettePreset.fromWireName(prefs.getString(KEY_PALETTE, ColorPalettePreset.MIDNIGHT.wireName)),
         schemeStyle = ColorSchemeStyle.fromWireName(prefs.getString(KEY_SCHEME_STYLE, ColorSchemeStyle.TONAL_SPOT.wireName)),
         reduceMotion = prefs.getBoolean(KEY_REDUCE_MOTION, false),
+        motionSlow = prefs.getBoolean(KEY_MOTION_SLOW, false),
         hapticsEnabled = prefs.getBoolean(KEY_HAPTICS_ENABLED, true),
         dockFollowTheme = prefs.getBoolean(KEY_DOCK_FOLLOW_THEME, false),
         fontScale13 = prefs.getBoolean(KEY_FONT_SCALE_13, false),
@@ -90,6 +92,7 @@ class AppearanceSettingsStore(context: Context) {
             .putString(KEY_PALETTE, settings.palette.wireName)
             .putString(KEY_SCHEME_STYLE, settings.schemeStyle.wireName)
             .putBoolean(KEY_REDUCE_MOTION, settings.reduceMotion)
+            .putBoolean(KEY_MOTION_SLOW, settings.motionSlow)
             .putBoolean(KEY_HAPTICS_ENABLED, settings.hapticsEnabled)
             .putBoolean(KEY_DOCK_FOLLOW_THEME, settings.dockFollowTheme)
             .putBoolean(KEY_FONT_SCALE_13, settings.fontScale13)
@@ -104,6 +107,7 @@ class AppearanceSettingsStore(context: Context) {
         const val KEY_PALETTE = "appearance_palette"
         const val KEY_SCHEME_STYLE = "appearance_scheme_style"
         const val KEY_REDUCE_MOTION = "appearance_reduce_motion"
+        const val KEY_MOTION_SLOW = "appearance_motion_slow"
         const val KEY_HAPTICS_ENABLED = "appearance_haptics_enabled"
         const val KEY_DOCK_FOLLOW_THEME = "appearance_dock_follow_theme"
         const val KEY_FONT_SCALE_13 = "appearance_font_scale_13"

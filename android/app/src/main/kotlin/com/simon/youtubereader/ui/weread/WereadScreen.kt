@@ -385,10 +385,10 @@ fun WereadScreen(
                     if (selected != TAB_SHELF) detailBookId = null
                 },
             )
-            notice?.let { current ->
+            notice?.takeIf { it.isError }?.let { current ->
                 WereadNoticeBanner(
                     notice = current,
-                    canRelogin = current.isError && snapshot.loggedIn,
+                    canRelogin = snapshot.loggedIn,
                     onRelogin = {
                         loginError = null
                         cookieInput = ""
@@ -396,6 +396,13 @@ fun WereadScreen(
                     },
                     onDismiss = { notice = null },
                 )
+            }
+            LaunchedEffect(notice) {
+                val current = notice
+                if (current != null && !current.isError) {
+                    kotlinx.coroutines.delay(2200L)
+                    if (notice == current) notice = null
+                }
             }
             Box(modifier = Modifier.fillMaxSize()) {
                 val showEmpty = snapshot.books.isEmpty() && (tab == TAB_TODAY || tab == TAB_SHELF)

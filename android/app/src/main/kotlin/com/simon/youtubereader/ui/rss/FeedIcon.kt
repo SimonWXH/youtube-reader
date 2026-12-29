@@ -203,11 +203,10 @@ fun ArticleThumbnail(
             )
         } else {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                FeedIcon(
-                    avatarUrl = feedAvatarUrl,
-                    seed = feedSeed,
-                    title = feedTitle,
-                    size = 28.dp,
+                GeometricFeedIcon(
+                    seed = feedSeed.trim().ifEmpty { feedTitle },
+                    size = 32.dp,
+                    cornerRadius = 8.dp,
                 )
             }
         }

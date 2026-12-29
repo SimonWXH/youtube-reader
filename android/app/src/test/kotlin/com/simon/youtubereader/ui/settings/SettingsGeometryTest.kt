@@ -89,6 +89,7 @@ class SettingsGeometryTest {
         assertEquals(
             listOf(
                 AppearanceSettingItem.REDUCE_MOTION,
+                AppearanceSettingItem.MOTION_SPEED,
                 AppearanceSettingItem.HAPTICS,
             ),
             motionItems,
