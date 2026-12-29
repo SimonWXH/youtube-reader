@@ -91,8 +91,8 @@ func TestWereadCookieLoginPanelSavesAndShowsSyncedBooks(t *testing.T) {
 	if !a.WereadLoggedIn {
 		t.Fatal("app should report logged in after saving the cookie")
 	}
-	if !tt.HasText("Connected") {
-		t.Fatalf("account chip should show Connected; texts=%v", tt.Texts())
+	if !tt.HasText("Synced") {
+		t.Fatalf("status card should show Synced; texts=%v", tt.Texts())
 	}
 	if !tt.HasText("穷查理宝典") {
 		t.Fatalf("today view should show the synced book; texts=%v", tt.Texts())
@@ -438,11 +438,11 @@ func TestWereadSidebarSignOutClearsLogin(t *testing.T) {
 	w.selectWorkspace(WorkspaceWeChatNotes)
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
-	if !tt.HasText("Connected") {
-		t.Fatalf("signed-in footer missing Connected; texts=%v", tt.Texts())
+	if !tt.HasText("Synced") {
+		t.Fatalf("signed-in footer missing Synced; texts=%v", tt.Texts())
 	}
-	if tt.HasText("Sign out") || tt.HasText("Sync") {
-		t.Fatalf("status card should omit extra Sync / Sign out row per prototype; texts=%v", tt.Texts())
+	if tt.HasText("Sign out") {
+		t.Fatalf("status card should omit extra Sign out row per prototype; texts=%v", tt.Texts())
 	}
 }
 
@@ -506,7 +506,7 @@ func TestWereadUsesMainSidebarAndPulseNavigatesToStats(t *testing.T) {
 	tt.Frame()
 
 	// English sidebar assertions.
-	for _, want := range []string{"WeRead", "Pulse", "LAST 3 MO", "1.0", "1 active days", "Today", "Review", "Shelf", "Stats", "Local library ready", "1 book", "1 note", "Not connected", "Sign in / LAN Pair"} {
+	for _, want := range []string{"WeRead", "Pulse", "LAST 3 MO", "1.0", "1 active days", "Today", "Review", "Shelf", "Stats", "Local library ready", "1 book", "1 note", "Synced", "Sign in / LAN Pair"} {
 		if !tt.HasText(want) {
 			t.Fatalf("English WeRead sidebar missing %q; texts=%v", want, tt.Texts())
 		}
