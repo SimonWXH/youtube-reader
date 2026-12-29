@@ -1,7 +1,11 @@
 package com.simon.youtubereader.ui
 
 import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.dynamicDarkColorScheme
@@ -9,8 +13,15 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -216,7 +227,38 @@ fun YouTubeReaderTheme(
         MaterialExpressiveTheme(
             colorScheme = colorScheme,
             motionScheme = if (appearance.reduceMotion) MotionScheme.standard() else MotionScheme.expressive(),
-            content = content,
-        )
+        ) {
+            val wipeProgress = remember { Animatable(1f) }
+            var lastDarkTheme by remember { mutableStateOf(darkTheme) }
+            LaunchedEffect(darkTheme, appearance.reduceMotion, effectiveMotionScale) {
+                if (darkTheme != lastDarkTheme) {
+                    lastDarkTheme = darkTheme
+                    if (appearance.reduceMotion) {
+                        wipeProgress.snapTo(1f)
+                    } else {
+                        val dur = folioScaledDurationMs(
+                            420,
+                            motionScale = effectiveMotionScale,
+                            reduceMotion = false,
+                        )
+                        wipeProgress.snapTo(0f)
+                        wipeProgress.animateTo(1f, tween(durationMillis = dur, easing = FolioSpringSoftEasing))
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = wipeProgress.value
+                        if (p < 1f) {
+                            alpha = 0.25f + 0.75f * p
+                            translationY = (1f - p) * 14f
+                        }
+                    },
+            ) {
+                content()
+            }
+        }
     }
 }
