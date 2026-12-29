@@ -1088,7 +1088,6 @@ func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings
 	family := mui.ReadingFontFamily(selected)
 	bodySize := int(mui.NormalizeArticleSize(settings.RSSReadingFontSize))
 	summarySize := normalizedAISummaryFontSize(settings.AISummaryFontSize)
-	translationSize := normalizedAITranslationFontSize(settings.AITranslationFontSize)
 	stepperDesc := "11–24 pt stepper"
 	if zh {
 		stepperDesc = "11–24 pt 数值步进"
@@ -1151,28 +1150,15 @@ func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings
 				})
 		})
 
-		w.settingsRowItem(c, t, "settings-row-summary-size", false, words.summaryTextSize, stepperDesc, func() {
-			w.settingsSizeStepper(c, t, "settings-summary-font-size", words.summaryTextSize, summarySize,
+		w.settingsRowItem(c, t, "settings-row-ai-panel-size", true, zhText(zh, "AI 总结与翻译字号", "AI panel font size"), stepperDesc, func() {
+			w.settingsSizeStepper(c, t, "settings-ai-panel-font-size", zhText(zh, "AI 总结与翻译字号", "AI panel font size"), summarySize,
 				minAISummaryFontSize, maxAISummaryFontSize, func(next int) {
 					w.saveSettings(func(s *core.Settings) bool {
 						value := float32(next)
-						if s.AISummaryFontSize == value {
+						if s.AISummaryFontSize == value && s.AITranslationFontSize == value {
 							return false
 						}
 						s.AISummaryFontSize = value
-						return true
-					})
-				})
-		})
-
-		w.settingsRowItem(c, t, "settings-row-translation-size", true, words.translationTextSize, stepperDesc, func() {
-			w.settingsSizeStepper(c, t, "settings-translation-font-size", words.translationTextSize, translationSize,
-				minAITranslationFontSize, maxAITranslationFontSize, func(next int) {
-					w.saveSettings(func(s *core.Settings) bool {
-						value := float32(next)
-						if s.AITranslationFontSize == value {
-							return false
-						}
 						s.AITranslationFontSize = value
 						return true
 					})
@@ -1189,7 +1175,7 @@ func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings
 		style.Apply(ui.Text(c, words.readingFontSample)).TextColor(theme.Fg).Wrap().FillWidth()
 	})
 
-	w.settingsGroupCard(c, t, "reading-firefox", words.firefoxExtSection, func() {
+	w.settingsGroupCard(c, t, "reading-extensions", groupTitleText(zh, "Extensions", "扩展"), func() {
 		w.firefoxExtensionCard(c, t, words)
 	})
 }
@@ -1731,10 +1717,6 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 				}
 			})
 		})
-
-		w.settingsRowItem(c, t, "settings-row-reading-theme", true, words.appearanceReadingTheme, "", func() {
-			w.settingsReadingTheme(c, t, settings)
-		})
 	})
 
 	railFollow := settings.RailFollowTheme
@@ -1761,6 +1743,12 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 					return true
 				})
 			}
+		})
+	})
+
+	w.settingsGroupCard(c, t, "appearance-extensions", groupTitleText(zh, "Extensions", "扩展"), func() {
+		w.settingsRowItem(c, t, "settings-row-reading-theme", true, words.appearanceReadingTheme, "", func() {
+			w.settingsReadingTheme(c, t, settings)
 		})
 	})
 
