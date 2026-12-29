@@ -614,6 +614,9 @@ func (w *Window) wereadManualTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 		PaddingX(mui.Space(2)).Radius(mui.RadiusControl).Background(t.SurfaceAlt).
 		Border(mui.Hairline, t.Border).TextColor(t.Text).FontSize(12.5).Label(label)
 	mui.Control.Apply(field)
+	if dx := w.errShakeX(c, "weread-cookie"); dx != 0 {
+		field.Translate(dx, 0)
+	}
 	if w.wereadCookieFocus {
 		w.wereadCookieFocus = false
 		field.Focus()

@@ -348,6 +348,7 @@ func (w *Window) startWereadCookieLogin() {
 	raw := w.wereadCookieInput
 	if _, err := sanitizeWereadCookie(raw); err != nil {
 		w.wereadLoginErr = err.Error()
+		w.startErrShake(nil, "weread-cookie")
 		w.invalidateMainWindow()
 		return
 	}
@@ -362,6 +363,7 @@ func (w *Window) startWereadCookieLogin() {
 			w.app.WereadSyncing = false
 			if err != nil {
 				w.wereadLoginErr = err.Error()
+				w.startErrShake(nil, "weread-cookie")
 				w.app.WereadSyncError = err.Error()
 			} else {
 				w.wereadLoginOpen = false
