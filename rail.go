@@ -13,7 +13,7 @@ import (
 // railTooltipWarmup is how long the pointer must rest on a cold rail slot
 // before its tooltip opens, and how long the rail stays warmed after a tooltip
 // has shown so moving to another slot opens its tooltip right away.
-const railTooltipWarmup = 600 * time.Millisecond
+const railTooltipWarmup = 400 * time.Millisecond
 
 // railAnimState holds the per-window sliding indicator position and tooltip
 // warmup timestamps without altering the Window struct in main.go.
@@ -28,7 +28,7 @@ type railAnimState struct {
 	indicatorStart time.Time
 }
 
-const railSlideDuration = 220 * time.Millisecond
+const railSlideDuration = 290 * time.Millisecond
 
 var (
 	railAnimMu     sync.Mutex
@@ -172,7 +172,7 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 				anim.indicatorIndex = anim.indicatorTo
 				anim.indicatorStart = time.Time{}
 			} else {
-				anim.indicatorIndex = mui.Lerp(anim.indicatorFrom, anim.indicatorTo, mui.EaseProgress(mui.Ease, p))
+				anim.indicatorIndex = mui.Lerp(anim.indicatorFrom, anim.indicatorTo, mui.EaseProgress(mui.EaseJelly, p))
 				c.AnimationFrame()
 			}
 		}
@@ -250,7 +250,13 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 						}
 						p.Fill(ui.Rect{X: r.X, Y: lineY, W: r.W, H: 2}, t.Accent, 0)
 					}
-					mui.WorkspaceIconDraw(p, r, meta.Icon, iconColor)
+					iconRect := r
+					if selected && !w.effectiveReduceMotion(c) {
+						dw := r.W * 0.03
+						dh := r.H * 0.03
+						iconRect = ui.Rect{X: r.X - dw, Y: r.Y - dh, W: r.W + 2*dw, H: r.H + 2*dh}
+					}
+					mui.WorkspaceIconDraw(p, iconRect, meta.Icon, iconColor)
 				})
 				if slot.Clicked() {
 					w.selectWorkspace(id)

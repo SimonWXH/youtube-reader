@@ -228,6 +228,7 @@ func (w *Window) applyResolveRSS(seq int, res *core.ResolvedRSSSource, err error
 		d.resolved = res
 		d.errMessage = ""
 	}
+	w.startErrShake(nil, "add-rss-dialog")
 	w.invalidateMainWindow()
 }
 
@@ -407,6 +408,9 @@ func (w *Window) addRSSDialogLinkField(c *ui.Context, t mui.Tokens, words addRSS
 		Label(words.fieldLabel).Placeholder(words.fieldPlaceholder).MinWidth(0).
 		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 	mui.Control.Apply(field)
+	if dx := w.errShakeX(c, "add-rss-dialog"); dx != 0 {
+		field.Translate(dx, 0)
+	}
 	if field.Focused() && d.state == addRSSDialogInitial {
 		field.Border(mui.Hairline, t.Accent)
 	}
@@ -593,6 +597,9 @@ func (w *Window) addRSSDialogNewGroupField(c *ui.Context, t mui.Tokens, words ad
 			Label(words.newGroupPlaceholder).Placeholder(words.newGroupPlaceholder).MinWidth(0).
 			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 		mui.Control.Apply(field)
+	if dx := w.errShakeX(c, "add-rss-dialog"); dx != 0 {
+		field.Translate(dx, 0)
+	}
 		if d.focusNewGroup {
 			d.focusNewGroup = false
 			field.Focus()

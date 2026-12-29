@@ -216,6 +216,7 @@ func TestWereadShelfRendersRealCoverURL(t *testing.T) {
 	// Let the short netimage fade settle, then check the cover cell paints
 	// the served reddish cover rather than the neutral placeholder.
 	time.Sleep(220 * time.Millisecond)
+	tt.Advance(240 * time.Millisecond)
 	tt.Frame()
 	if img := tt.Image(); img != nil {
 		r, g, b, _ := img.RGBAAt(int(card.X+card.W/2), int(card.Y+36)).RGBA()

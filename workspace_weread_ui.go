@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -49,6 +50,47 @@ func (w *Window) wereadContentScroll() *ui.ScrollState {
 	return &st.ContentScroll
 }
 
+type wereadTabAnimState struct {
+	seen  bool
+	key   string
+	start time.Time
+}
+
+var (
+	wereadTabAnimMu     sync.Mutex
+	wereadTabAnimStates = map[*Window]*wereadTabAnimState{}
+)
+
+func (w *Window) wereadTabEnterMotion(c *ui.Context, key string) (float32, float32, bool) {
+	wereadTabAnimMu.Lock()
+	st, ok := wereadTabAnimStates[w]
+	if !ok {
+		st = &wereadTabAnimState{}
+		wereadTabAnimStates[w] = st
+	}
+	wereadTabAnimMu.Unlock()
+	now := c.Now()
+	if !st.seen {
+		st.seen = true
+		st.key = key
+		return 0, 1, false
+	}
+	if st.key != key {
+		st.key = key
+		st.start = now
+	}
+	if w.effectiveReduceMotion(c) || st.start.IsZero() {
+		return 0, 1, false
+	}
+	elapsed := now.Sub(st.start)
+	if elapsed >= mui.MotionWsEnter {
+		return 0, 1, false
+	}
+	dy, op := mui.WsEnterMotion(elapsed, false)
+	c.AnimationFrame()
+	return dy, op, true
+}
+
 func wereadTabKey(tab string) string {
 	switch tab {
 	case "review", "shelf", "stats", "today":
@@ -72,7 +114,12 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 			availInner := max(mainWidth-wereadMainPadX*2, 240)
 			inner := min(availInner, wereadMaxContentWidth)
 			ui.Row(c.Key("weread-wrap-row")).FillWidth().Justify(ui.Center).Children(func() {
-				ui.Column(c.Key("weread-wrap")).Width(inner).MinWidth(0).Gap(16).Children(func() {
+				tab := wereadTabKey(w.app.WereadTab)
+				wrap := ui.Column(c.Key("weread-wrap")).Width(inner).MinWidth(0).Gap(16)
+				if dy, op, animating := w.wereadTabEnterMotion(c, tab); animating {
+					wrap.Translate(0, dy).Opacity(op)
+				}
+				wrap.Children(func() {
 					if w.app.WereadSyncError != "" {
 						w.wereadNotice(c, t, zh, w.app.WereadSyncError, true)
 					} else if w.app.WereadSyncNotice != "" {
@@ -343,6 +390,7 @@ func (w *Window) startWereadCookieLogin() {
 	raw := w.wereadCookieInput
 	if _, err := sanitizeWereadCookie(raw); err != nil {
 		w.wereadLoginErr = err.Error()
+		w.startErrShake(nil, "weread-cookie")
 		w.invalidateMainWindow()
 		return
 	}
@@ -357,6 +405,7 @@ func (w *Window) startWereadCookieLogin() {
 			w.app.WereadSyncing = false
 			if err != nil {
 				w.wereadLoginErr = err.Error()
+				w.startErrShake(nil, "weread-cookie")
 				w.app.WereadSyncError = err.Error()
 			} else {
 				w.wereadLoginOpen = false
@@ -709,6 +758,18 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 			// Scroll horizontally when narrow windows drop below the 660pt min width.
 			ui.ScrollHorizontal(c.Key("weread-heatmap-grid-scroll")).FillWidth().Children(func() {
 				grid := ui.Box(c.Key("weread-heatmap-grid")).Width(gridW).Height(gridH)
+				px, py, hasPtr := grid.PointerPosition()
+				hoverWk, hoverDw := -1, -1
+				if hasPtr && !reduceMotion {
+					step := cell + gap
+					if px >= 0 && py >= 0 && step > 0 {
+						wk := int(px / step)
+						dw := int(py / step)
+						if wk >= 0 && wk < weeks && dw >= 0 && dw < daysPerWeek {
+							hoverWk, hoverDw = wk, dw
+						}
+					}
+				}
 				grid.Draw(func(p *ui.Painter, box ui.Rect) {
 					for wk := 0; wk < weeks; wk++ {
 						scale := float32(1)
@@ -718,6 +779,9 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 						s := cell * scale
 						pad := (cell - s) * 0.5
 						for dw := 0; dw < daysPerWeek; dw++ {
+							if wk == hoverWk && dw == hoverDw {
+								continue
+							}
 							lv := levels[wk*daysPerWeek+dw]
 							if lv < 0 {
 								continue
@@ -729,6 +793,21 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 								H: s,
 							}
 							p.Fill(r, ramp[lv], 2*scale)
+						}
+					}
+					if hoverWk >= 0 && hoverDw >= 0 {
+						lv := levels[hoverWk*daysPerWeek+hoverDw]
+						if lv >= 0 {
+							hs := cell * 1.35
+							hpad := (cell - hs) * 0.5
+							hr := ui.Rect{
+								X: box.X + float32(hoverWk)*(cell+gap) + hpad,
+								Y: box.Y + float32(hoverDw)*(cell+gap) + hpad,
+								W: hs,
+								H: hs,
+							}
+							p.Fill(hr, ramp[lv], 2*1.35)
+							p.Stroke(hr, t.Text, 2*1.35, 1)
 						}
 					}
 				})
@@ -941,6 +1020,18 @@ func (w *Window) wereadSidebarPulseHeatmap(c *ui.Context, t mui.Tokens, zh bool,
 				c.AnimationFrame()
 			}
 			grid := ui.Box(c.Key("weread-sidebar-pulse-grid")).Width(gridW).Height(gridH)
+			px, py, hasPtr := grid.PointerPosition()
+			hoverWk, hoverDw := -1, -1
+			if hasPtr && !reduceMotion {
+				step := cell + gap
+				if px >= 0 && py >= 0 && step > 0 {
+					wk := int(px / step)
+					dw := int(py / step)
+					if wk >= 0 && wk < weeks && dw >= 0 && dw < daysPerWeek {
+						hoverWk, hoverDw = wk, dw
+					}
+				}
+			}
 			grid.Draw(func(p *ui.Painter, box ui.Rect) {
 				for wk := 0; wk < weeks; wk++ {
 					scale := float32(1)
@@ -950,6 +1041,9 @@ func (w *Window) wereadSidebarPulseHeatmap(c *ui.Context, t mui.Tokens, zh bool,
 					s := cell * scale
 					pad := (cell - s) * 0.5
 					for dw := 0; dw < daysPerWeek; dw++ {
+						if wk == hoverWk && dw == hoverDw {
+							continue
+						}
 						lv := levels[wk*daysPerWeek+dw]
 						if lv < 0 {
 							continue
@@ -961,6 +1055,21 @@ func (w *Window) wereadSidebarPulseHeatmap(c *ui.Context, t mui.Tokens, zh bool,
 							H: s,
 						}
 						p.Fill(r, ramp[lv], 2*scale)
+					}
+				}
+				if hoverWk >= 0 && hoverDw >= 0 {
+					lv := levels[hoverWk*daysPerWeek+hoverDw]
+					if lv >= 0 {
+						hs := cell * 1.35
+						hpad := (cell - hs) * 0.5
+						hr := ui.Rect{
+							X: box.X + float32(hoverWk)*(cell+gap) + hpad,
+							Y: box.Y + float32(hoverDw)*(cell+gap) + hpad,
+							W: hs,
+							H: hs,
+						}
+						p.Fill(hr, ramp[lv], 2*1.35)
+						p.Stroke(hr, t.Text, 2*1.35, 1)
 					}
 				}
 			})
@@ -1792,22 +1901,27 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 	ui.Row(c.Key("weread-stats-topbar")).FillWidth().AlignItems(ui.Center).Gap(12).Padding(0, 0, 4, 0).Children(func() {
 		rangeTabs := ui.Row(c.Key("weread-stats-ranges")).AlignItems(ui.Center).Gap(2).
 			Padding(2, 2).Radius(8).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft)
+		rangeOptions := []struct{ key, zh, en string }{
+			{"week", "周", "Week"},
+			{"month", "月", "Month"},
+			{"year", "年", "Year"},
+			{"all", "全部", "All"},
+		}
+		var rangeEls []ui.Element
+		rangeSelected := 0
 		rangeTabs.Children(func() {
-			for _, tab := range []struct{ key, zh, en string }{
-				{"week", "周", "Week"},
-				{"month", "月", "Month"},
-				{"year", "年", "Year"},
-				{"all", "全部", "All"},
-			} {
+			rangeEls = make([]ui.Element, len(rangeOptions))
+			for i, tab := range rangeOptions {
 				tab := tab
 				label := zhText(zh, tab.zh, tab.en)
 				selected := rng == tab.key
-				btn := ui.ButtonBase(c.Key("weread-stats-range:"+tab.key)).Height(24).Padding(0, 11).
-					Radius(6).Label(label).Cursor(ui.CursorPointer).
-					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 				if selected {
-					btn.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
+					rangeSelected = i
 				}
+				btn := ui.ButtonBase(c.Key("weread-stats-range:"+tab.key)).Height(24).Padding(0, 11).
+					Radius(6).Label(label).Cursor(ui.CursorPointer).Background(ui.Transparent).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				rangeEls[i] = btn
 				btn.Children(func() {
 					color := t.Muted
 					if selected {
@@ -1820,6 +1934,50 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 					w.invalidateMainWindow()
 				}
 			}
+		})
+		segSt := segThumbFor("weread-stats-ranges")
+		segReduce := w.effectiveReduceMotion(c)
+		rangeTabs.Draw(func(p *ui.Painter, box ui.Rect) {
+			if rangeSelected < 0 || rangeSelected >= len(rangeEls) {
+				return
+			}
+			target := rangeEls[rangeSelected].LayoutBounds()
+			if target.W <= 0 {
+				return
+			}
+			relX := target.X - box.X
+			now := c.Now()
+			if !segSt.init || segReduce {
+				segSt.init = true
+				segSt.selIdx = rangeSelected
+				segSt.fromX, segSt.fromW = relX, target.W
+				segSt.toX, segSt.toW = relX, target.W
+				segSt.curX, segSt.curW = relX, target.W
+				segSt.start = time.Time{}
+			} else if segSt.selIdx != rangeSelected {
+				segSt.fromX, segSt.fromW = segSt.curX, segSt.curW
+				segSt.toX, segSt.toW = relX, target.W
+				segSt.selIdx = rangeSelected
+				segSt.start = now
+			} else if segSt.start.IsZero() {
+				segSt.toX, segSt.toW = relX, target.W
+				segSt.curX, segSt.curW = relX, target.W
+			}
+			if !segSt.start.IsZero() {
+				elapsed := now.Sub(segSt.start)
+				if elapsed >= segThumbDuration {
+					segSt.curX, segSt.curW = segSt.toX, segSt.toW
+					segSt.start = time.Time{}
+				} else {
+					prog := float32(elapsed) / float32(segThumbDuration)
+					segSt.curX = mui.Lerp(segSt.fromX, segSt.toX, mui.EaseProgress(mui.EaseJelly, prog))
+					segSt.curW = mui.Lerp(segSt.fromW, segSt.toW, mui.EaseProgress(mui.EaseDrawer, prog))
+					c.AnimationFrame()
+				}
+			}
+			thumb := ui.Rect{X: box.X + segSt.curX, Y: box.Y + 2, W: segSt.curW, H: box.H - 4}
+			p.Fill(thumb, t.Surface, 6)
+			p.Stroke(thumb, t.BorderSoft, 6, mui.Hairline)
 		})
 		ui.Box(c).Grow(1)
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {

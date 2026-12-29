@@ -810,7 +810,9 @@ func TestDetailLocalAppearanceAndReduceMotion(t *testing.T) {
 
 	// Turning local ReduceMotion off allows the favorite bounce scale to draw.
 	a.Settings.ReduceMotion = false
-	detailFavBounceID, detailFavBounceAt = video.ID, time.Now()
+	tt.Click(favBtn.Name)
+	tt.Frame()
+	tt.Advance(mui.MotionFavPop * 2 / 5)
 	tt.Frame()
 	bouncedImg := tt.Image()
 	changed := false

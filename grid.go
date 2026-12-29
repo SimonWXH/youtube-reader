@@ -187,6 +187,9 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 	offsetY := videoCardEntranceOffsetY(elapsed, index)
 	card := ui.Column(c).Height(m.Height).Margin(-gridCellInset).Radius(mui.RadiusCard).Background(t.App).Clip().Transition(mui.Fade)
 	hovered := card.Hovered()
+	if hovered {
+		card.Background(t.SurfaceHover)
+	}
 	stroke := videoCardStroke(t, selected, hovered)
 	card.Children(func() {
 		thumb := ui.Box(c).Height(m.Height - gridCardTextBlock).FillWidth().Radius(mui.RadiusCard).Clip().Border(mui.Hairline, stroke)
@@ -355,7 +358,7 @@ func cardTitleColor(t mui.Tokens, selected bool) ui.Color {
 // cardTitleColorForVideo softens watched video titles to muted ink when not selected.
 func cardTitleColorForVideo(t mui.Tokens, selected, read bool) ui.Color {
 	if selected {
-		return t.Accent
+		return t.Text
 	}
 	if read {
 		return t.Muted
