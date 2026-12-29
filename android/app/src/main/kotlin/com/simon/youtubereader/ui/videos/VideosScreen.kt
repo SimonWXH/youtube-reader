@@ -336,6 +336,19 @@ fun VideosScreen(
                                         .weight(1f)
                                         .height(44.dp)
                                         .clickable {
+                                            when (index) {
+                                                TAB_ALL -> {
+                                                    if (videoDestination == VIDEO_DEST_FAVORITES) onSelectDestination(VIDEO_DEST_ALL)
+                                                    if (state.unreadOnly) onUnreadOnlyChange(false)
+                                                }
+                                                TAB_UNWATCHED -> {
+                                                    if (videoDestination == VIDEO_DEST_FAVORITES) onSelectDestination(VIDEO_DEST_ALL)
+                                                    if (!state.unreadOnly) onUnreadOnlyChange(true)
+                                                }
+                                                TAB_FAVORITES -> {
+                                                    if (videoDestination != VIDEO_DEST_FAVORITES) onSelectDestination(VIDEO_DEST_FAVORITES)
+                                                }
+                                            }
                                             scope.launch { pagerState.animateScrollToPage(index) }
                                         },
                                     contentAlignment = Alignment.Center,
@@ -449,7 +462,8 @@ fun VideosScreen(
                             onRefresh = onRefresh,
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            if (state.status == Status.FilteredEmpty && pageVideos.isEmpty()) {
+                            val isStaleFavoritesSlice = videoDestination == VIDEO_DEST_FAVORITES && page != TAB_FAVORITES
+                            if (state.status == Status.FilteredEmpty && pageVideos.isEmpty() && page == pagerState.settledPage && !isStaleFavoritesSlice) {
                                 StatePane(
                                     icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
                                     title = stringResource(R.string.empty_filtered_videos_title),
@@ -457,6 +471,8 @@ fun VideosScreen(
                                     primaryLabel = stringResource(R.string.clear_filters),
                                     onPrimary = onClearFilters,
                                 )
+                            } else if (isStaleFavoritesSlice && pageVideos.isEmpty()) {
+                                LoadingSkeleton()
                             } else if (pageVideos.isEmpty()) {
                                 val emptyState = VideoNavigation.emptyState(videoDestination)
                                 when {
@@ -886,7 +902,8 @@ private fun VideoCard(
                         }
                     }
                 }
-                if (video.duration.isNotBlank()) {
+                val formattedDuration = formatDuration(video.duration)
+                if (formattedDuration.isNotBlank()) {
                     Surface(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
@@ -895,7 +912,7 @@ private fun VideoCard(
                         shape = RoundedCornerShape(6.dp),
                     ) {
                         Text(
-                            formatDuration(video.duration),
+                            formattedDuration,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.SemiBold,
                                 fontFeatureSettings = "tnum",

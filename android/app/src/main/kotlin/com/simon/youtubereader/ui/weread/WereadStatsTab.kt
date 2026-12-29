@@ -436,10 +436,25 @@ fun WereadStatsTab(
                         subtitle = if (zh) "所选时段内，连续有阅读时长的天数" else "Consecutive reading days in period",
                         value = if (zh) "${summary.readDays} 天" else "${summary.readDays}d",
                     )
+                    val peakDateLabel = peakBar?.let { bar ->
+                        val dayInt = bar.label.toIntOrNull()
+                        val monthMatch = if (range == WereadStats.RANGE_MONTH && dayInt != null) {
+                            Regex("""(\d{4})年(\d{1,2})月""").find(result.rangeLabel)
+                                ?: Regex("""(\d{4})-(\d{1,2})""").find(result.rangeKey)
+                        } else null
+                        if (monthMatch != null && dayInt != null) {
+                            val monthNum = monthMatch.groupValues[2].toIntOrNull()
+                            if (monthNum != null && zh) "${monthNum}月${dayInt}日"
+                            else if (monthNum != null) "${monthNum}/${dayInt}"
+                            else bar.label
+                        } else {
+                            bar.label
+                        }
+                    } ?: "—"
                     RhythmRow(
                         title = if (zh) "阅读最多的一天" else "Most active day",
                         subtitle = if (peakBar != null && peakBar.seconds > 0L) wereadDuration(peakBar.seconds) else "—",
-                        value = peakBar?.label ?: "—",
+                        value = peakDateLabel,
                     )
                     RhythmRow(
                         title = if (zh) "有阅读记录的天数" else "Days recorded",

@@ -73,7 +73,7 @@ fun folioScaledDurationMs(
 ): Int {
     if (reduceMotion) return FolioReduceMotionFadeDurationMs
     if (motionScale <= 0f) return 0
-    return (baseMs * motionScale).toInt().coerceAtLeast(1)
+    return (baseMs / motionScale).toInt().coerceAtLeast(1)
 }
 
 /** M3E cubic-bezier easing curves matching `--spring-*` and `--ease-*` in folio-android-clean.html. */

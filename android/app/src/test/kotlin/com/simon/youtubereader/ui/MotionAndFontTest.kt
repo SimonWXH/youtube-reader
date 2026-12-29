@@ -7,7 +7,8 @@ class MotionAndFontTest {
     @Test
     fun motionScaleAndReduceMotionResolveExpectedDurations() {
         assertEquals(200, folioScaledDurationMs(FolioFastDurationMs, motionScale = FolioMotionScaleNormal, reduceMotion = false))
-        assertEquals(70, folioScaledDurationMs(FolioFastDurationMs, motionScale = FolioMotionScaleSlow, reduceMotion = false))
+        // 0.35x slow-mo matches folio-android-clean.html (`base / motionSpeed`): 200 / 0.35 = 571ms.
+        assertEquals(571, folioScaledDurationMs(FolioFastDurationMs, motionScale = FolioMotionScaleSlow, reduceMotion = false))
         assertEquals(FolioReduceMotionFadeDurationMs, folioScaledDurationMs(FolioFastDurationMs, motionScale = FolioMotionScaleNormal, reduceMotion = true))
         assertEquals(FolioReduceMotionFadeDurationMs, folioScaledDurationMs(FolioFastDurationMs, motionScale = FolioMotionScaleSlow, reduceMotion = true))
     }

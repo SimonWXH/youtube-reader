@@ -294,7 +294,8 @@ fun VideoDetailScreen(
                         )
                         val metaParts = buildList {
                             add(relativeTime(video.publishedAt))
-                            if (video.duration.isNotBlank()) add(formatDuration(video.duration))
+                            val formattedDuration = formatDuration(video.duration)
+                            if (formattedDuration.isNotBlank()) add(formattedDuration)
                         }
                         Text(
                             text = metaParts.joinToString(" · "),
