@@ -767,23 +767,23 @@ func TestWorkspaceDockTooltipWarmup(t *testing.T) {
 				t.Fatalf("slot %q not found", laterTitle)
 			}
 
-			// Cold hover: tooltip stays hidden before 600 ms.
+			// Cold hover: tooltip stays hidden before 400 ms.
 			tt.Move(videos.X+videos.W/2, videos.Y+videos.H/2)
-			tt.Advance(300 * time.Millisecond)
+			tt.Advance(200 * time.Millisecond)
 			tt.Frame()
 			if tip, ok := tt.AccessByRole(ui.RoleTooltip, ""); ok {
-				t.Fatalf("tooltip %q appeared after only 300ms on cold hover", tip.Name)
+				t.Fatalf("tooltip %q appeared after only 200ms on cold hover", tip.Name)
 			}
 
-			// After 600 ms total, the tooltip opens.
-			tt.Advance(350 * time.Millisecond)
+			// After 400 ms total, the tooltip opens.
+			tt.Advance(250 * time.Millisecond)
 			tt.Frame()
 			tip, ok := tt.AccessByRole(ui.RoleTooltip, "")
 			if !ok || tip.Name != videosTitle {
-				t.Fatalf("after 650ms tooltip = %+v (ok=%v), want %q", tip, ok, videosTitle)
+				t.Fatalf("after 450ms tooltip = %+v (ok=%v), want %q", tip, ok, videosTitle)
 			}
 
-			// Moving to another slot within 600 ms opens its tooltip immediately.
+			// Moving to another slot within 400 ms opens its tooltip immediately.
 			tt.Move(rss.X+rss.W/2, rss.Y+rss.H/2)
 			tt.Advance(50 * time.Millisecond)
 			tt.Frame()
@@ -792,21 +792,21 @@ func TestWorkspaceDockTooltipWarmup(t *testing.T) {
 				t.Fatalf("warm hover tooltip = %+v (ok=%v), want %q immediately", tip, ok, rssTitle)
 			}
 
-			// Leaving the rail longer than 600 ms cools the warmup window back down.
+			// Leaving the rail longer than 400 ms cools the warmup window back down.
 			tt.Move(1, 1)
-			tt.Advance(700 * time.Millisecond)
+			tt.Advance(500 * time.Millisecond)
 			tt.Frame()
 			tt.Move(later.X+later.W/2, later.Y+later.H/2)
-			tt.Advance(300 * time.Millisecond)
+			tt.Advance(200 * time.Millisecond)
 			tt.Frame()
 			if tip, ok := tt.AccessByRole(ui.RoleTooltip, ""); ok {
-				t.Fatalf("after cooldown, tooltip %q appeared after only 300ms", tip.Name)
+				t.Fatalf("after cooldown, tooltip %q appeared after only 200ms", tip.Name)
 			}
-			tt.Advance(350 * time.Millisecond)
+			tt.Advance(250 * time.Millisecond)
 			tt.Frame()
 			tip, ok = tt.AccessByRole(ui.RoleTooltip, "")
 			if !ok || tip.Name != laterTitle {
-				t.Fatalf("after cooldown + 650ms, tooltip = %+v (ok=%v), want %q", tip, ok, laterTitle)
+				t.Fatalf("after cooldown + 450ms, tooltip = %+v (ok=%v), want %q", tip, ok, laterTitle)
 			}
 		})
 	}
