@@ -16,12 +16,14 @@ import (
 )
 
 const (
-	wereadMainPadX       float32 = 16
-	wereadMainPadY       float32 = 14
-	wereadCardGap        float32 = 10
-	wereadCardRad        float32 = 8
-	wereadCoverHigh      float32 = 92
-	wereadQuoteSerifFont         = "Iowan Old Style, Charter, Songti SC, STSong, Noto Serif CJK SC, Noto Serif SC, Georgia, serif"
+	wereadMainPadX        float32 = 16
+	wereadMainPadY        float32 = 14
+	wereadMaxContentWidth float32 = 980
+	wereadReviewBatchSize         = 24
+	wereadCardGap         float32 = 10
+	wereadCardRad         float32 = 8
+	wereadCoverHigh       float32 = 92
+	wereadQuoteSerifFont          = "Iowan Old Style, Charter, Songti SC, STSong, Noto Serif CJK SC, Noto Serif SC, Georgia, serif"
 )
 
 // wereadSyncStart and wereadSyncDeliver keep WeRead network sync off the
@@ -67,31 +69,36 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 			TrackScroll(w.wereadContentScroll()).
 			Padding(wereadMainPadY, wereadMainPadX)
 		scroll.Children(func() {
-			inner := max(mainWidth-wereadMainPadX*2, 240)
-			if w.app.WereadSyncError != "" {
-				w.wereadNotice(c, t, zh, w.app.WereadSyncError, true)
-			} else if w.app.WereadSyncNotice != "" {
-				w.wereadNotice(c, t, zh, w.app.WereadSyncNotice, false)
-			}
-			if len(w.app.WereadBooks) == 0 && w.app.WereadTab != "stats" && w.app.WereadTab != "review" {
-				w.wereadEmptyState(c, t, zh)
-				return
-			}
-			tab := wereadTabKey(w.app.WereadTab)
-			switch tab {
-			case "today":
-				w.wereadTodayView(c, t, zh, inner)
-			case "review":
-				w.wereadReviewView(c, t, zh, inner)
-			case "shelf":
-				if w.app.WereadDetailOpen {
-					w.wereadDetailView(c, t, zh, inner)
-				} else {
-					w.wereadShelfView(c, t, zh, inner)
-				}
-			case "stats":
-				w.wereadStatsView(c, t, zh, inner)
-			}
+			availInner := max(mainWidth-wereadMainPadX*2, 240)
+			inner := min(availInner, wereadMaxContentWidth)
+			ui.Row(c.Key("weread-wrap-row")).FillWidth().Justify(ui.Center).Children(func() {
+				ui.Column(c.Key("weread-wrap")).Width(inner).MinWidth(0).Gap(16).Children(func() {
+					if w.app.WereadSyncError != "" {
+						w.wereadNotice(c, t, zh, w.app.WereadSyncError, true)
+					} else if w.app.WereadSyncNotice != "" {
+						w.wereadNotice(c, t, zh, w.app.WereadSyncNotice, false)
+					}
+					if len(w.app.WereadBooks) == 0 && w.app.WereadTab != "stats" && w.app.WereadTab != "review" {
+						w.wereadEmptyState(c, t, zh)
+						return
+					}
+					tab := wereadTabKey(w.app.WereadTab)
+					switch tab {
+					case "today":
+						w.wereadTodayView(c, t, zh, inner)
+					case "review":
+						w.wereadReviewView(c, t, zh, inner)
+					case "shelf":
+						if w.app.WereadDetailOpen {
+							w.wereadDetailView(c, t, zh, inner)
+						} else {
+							w.wereadShelfView(c, t, zh, inner)
+						}
+					case "stats":
+						w.wereadStatsView(c, t, zh, inner)
+					}
+				})
+			})
 		})
 	})
 	if !w.inShell {
@@ -598,23 +605,20 @@ func wereadHmPopScale(elapsed time.Duration, week int) float32 {
 }
 
 // wereadAnnualHeatmapLayout computes cell size and grid dimensions so the
-// 53x7 annual heatmap fills standard desktop widths (matching the prototype's
-// 53-column grid with 3px gap) and caps cell size cleanly on wide monitors.
+// 53x7 annual heatmap fills the card's available width evenly (matching the
+// prototype's 53-column 1fr grid with 3px gap and 660pt minimum total width).
 func wereadAnnualHeatmapLayout(availW float32) (cell, gap, gridW, gridH float32) {
 	const (
 		weeks       = 53
 		daysPerWeek = 7
-		maxCell     = 18
-		minCell     = 5
+		minGridW    = 660
 	)
 	gap = 3
-	cell = (availW - float32(weeks-1)*gap) / float32(weeks)
-	if cell > maxCell {
-		cell = maxCell
+	effectiveW := availW
+	if effectiveW < minGridW {
+		effectiveW = minGridW
 	}
-	if cell < minCell {
-		cell = minCell
-	}
+	cell = (effectiveW - float32(weeks-1)*gap) / float32(weeks)
 	gridW = float32(weeks)*cell + float32(weeks-1)*gap
 	gridH = float32(daysPerWeek)*cell + float32(daysPerWeek-1)*gap
 	return cell, gap, gridW, gridH
@@ -699,8 +703,8 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 			if !reduceMotion && elapsed < wereadHmPopTotal(weeks) {
 				c.AnimationFrame()
 			}
-			// Center horizontally when wide monitors exceed the capped cell size.
-			ui.Row(c.Key("weread-heatmap-grid-row")).FillWidth().Justify(ui.Center).Children(func() {
+			// Scroll horizontally when narrow windows drop below the 660pt min width.
+			ui.ScrollHorizontal(c.Key("weread-heatmap-grid-scroll")).FillWidth().Children(func() {
 				grid := ui.Box(c.Key("weread-heatmap-grid")).Width(gridW).Height(gridH)
 				grid.Draw(func(p *ui.Painter, box ui.Rect) {
 					for wk := 0; wk < weeks; wk++ {
@@ -1074,10 +1078,11 @@ func (w *Window) wereadRecallCard(c *ui.Context, t mui.Tokens, zh bool, inner fl
 		if note.Kind == core.WereadThought {
 			kindLabel = zhText(zh, "想法", "Thought")
 		}
-		meta := kindLabel
-		if note.CreateTime > 0 {
-			meta = fmt.Sprintf("%s · %s", kindLabel, time.UnixMilli(note.CreateTime).Format("2006/01/02 15:04"))
+		timeText := zhText(zh, "未记录", "Unrecorded")
+		if ts := core.WereadTimestampTime(note.CreateTime); !ts.IsZero() {
+			timeText = ts.Format("2006/01/02 15:04")
 		}
+		meta := fmt.Sprintf("%s · %s", kindLabel, timeText)
 		ui.Row(c.Key(fmt.Sprintf("weread-recall-body-%d", w.wereadRecallOffset))).FillWidth().Gap(18).AlignItems(ui.Stretch).Children(func() {
 			w.wereadBookCoverBox(c, t, zh, book, 84, 112, 7)
 			quoteCol := ui.Column(c.Key(fmt.Sprintf("weread-recall-quote-%d", w.wereadRecallOffset))).Grow(1).MinWidth(0).Justify(ui.SpaceBetween).Gap(8).Transition(mui.Fade)
@@ -1213,10 +1218,13 @@ func (w *Window) wereadReviewView(c *ui.Context, t mui.Tokens, zh bool, inner fl
 		return
 	}
 
-	// Render up to 24 cards in a 2-column grid matching .review-grid
+	limit := w.wereadReviewLimit
+	if limit <= 0 {
+		limit = wereadReviewBatchSize
+	}
 	display := notes
-	if len(display) > 24 {
-		display = display[:24]
+	if len(display) > limit {
+		display = display[:limit]
 	}
 	const cols = 2
 	const gap float32 = 12
@@ -1235,10 +1243,11 @@ func (w *Window) wereadReviewView(c *ui.Context, t mui.Tokens, zh bool, inner fl
 				if n.Kind == core.WereadThought {
 					kindLabel = zhText(zh, "想法", "Thought")
 				}
-				meta := kindLabel
-				if n.CreateTime > 0 {
-					meta = fmt.Sprintf("%s · %s", kindLabel, time.UnixMilli(n.CreateTime).Format("2006/01/02 15:04"))
+				timeText := zhText(zh, "未记录", "Unrecorded")
+				if ts := core.WereadTimestampTime(n.CreateTime); !ts.IsZero() {
+					timeText = ts.Format("2006/01/02 15:04")
 				}
+				meta := fmt.Sprintf("%s · %s", kindLabel, timeText)
 				quote := strings.TrimSpace(n.Content)
 				if quote == "" {
 					quote = strings.TrimSpace(n.Abstract)
@@ -1260,6 +1269,29 @@ func (w *Window) wereadReviewView(c *ui.Context, t mui.Tokens, zh bool, inner fl
 						}
 					})
 				})
+			}
+		})
+	}
+	if remaining := len(notes) - len(display); remaining > 0 {
+		ui.Row(c.Key("weread-review-more-row")).FillWidth().Justify(ui.Center).Padding(4, 0).Children(func() {
+			label := zhText(zh,
+				fmt.Sprintf("加载更多（剩余 %d 条）", remaining),
+				fmt.Sprintf("Load more (%d remaining)", remaining))
+			moreBtn := ui.ButtonBase(c.Key("weread-review-load-more")).Height(30).Padding(0, 14).
+				Radius(7).Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
+				Cursor(ui.CursorPointer).Label(label).
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			moreBtn.Draw(func(p *ui.Painter, box ui.Rect) {
+				if moreBtn.Hovered() {
+					p.Fill(box, t.SurfaceHover, 7)
+				}
+			})
+			moreBtn.Children(func() {
+				ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(t.Text).SingleLine()
+			})
+			if moreBtn.Clicked() {
+				w.wereadReviewLimit = limit + wereadReviewBatchSize
+				w.invalidateMainWindow()
 			}
 		})
 	}

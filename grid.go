@@ -190,12 +190,8 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 	stroke := videoCardStroke(t, selected, hovered)
 	card.Children(func() {
 		thumb := ui.Box(c).Height(m.Height - gridCardTextBlock).FillWidth().Radius(mui.RadiusCard).Clip().Border(mui.Hairline, stroke)
-		if !w.effectiveReduceMotion(c) {
-			if thumb.Pressed() {
-				thumb.Scale(0.985, 0.985)
-			} else if hovered {
-				thumb.Scale(1.025, 1.025)
-			}
+		if !w.effectiveReduceMotion(c) && hovered {
+			thumb.Scale(1.025, 1.025)
 		}
 		thumb.Children(func() {
 			mui.Thumbnail(c, t, v.ThumbnailURL, 0, 0)

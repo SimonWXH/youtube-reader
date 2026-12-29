@@ -362,34 +362,59 @@ func TestWereadAnnualHeatmapStates(t *testing.T) {
 	}
 }
 
-// Intent (YOR-223): annual heatmap fills standard desktop widths and caps
-// cell size cleanly on wide monitors so it never leaves a large blank strip.
+// Intent (YOR-237 R3, folio-macos-clean.html .hm-grid): annual heatmap fills
+// the card's available width evenly across 53 columns with 3pt gaps and no
+// 18pt cap, and keeps a 660pt minimum width for horizontal scrolling.
 func TestWereadAnnualHeatmapLayout(t *testing.T) {
-	cell, gap, gridW, _ := wereadAnnualHeatmapLayout(1000)
+	cell, gap, gridW, _ := wereadAnnualHeatmapLayout(956)
 	if gap != 3 {
 		t.Fatalf("gap = %v, want 3 (matching macOS prototype)", gap)
 	}
-	if gridW < 999 || gridW > 1001 {
-		t.Fatalf("1000px container: gridW = %v, want ~1000", gridW)
+	if gridW < 955 || gridW > 957 {
+		t.Fatalf("956px container: gridW = %v, want ~956", gridW)
 	}
-	if cell <= 13 || cell > 18 {
-		t.Fatalf("1000px container: cell = %v, want in (13, 18]", cell)
-	}
-
-	wideCell, _, wideW, wideH := wereadAnnualHeatmapLayout(1600)
-	if wideCell != 18 {
-		t.Fatalf("1600px container: cell = %v, want capped 18", wideCell)
-	}
-	if wantW := float32(53*18 + 52*3); wideW != wantW {
-		t.Fatalf("1600px container: gridW = %v, want %v", wideW, wantW)
-	}
-	if wantH := float32(7*18 + 6*3); wideH != wantH {
-		t.Fatalf("1600px container: gridH = %v, want %v", wideH, wantH)
+	if cell <= 14 || cell >= 16 {
+		t.Fatalf("956px container: cell = %v, want in (14, 16)", cell)
 	}
 
-	narrowCell, _, _, _ := wereadAnnualHeatmapLayout(220)
-	if narrowCell != 5 {
-		t.Fatalf("220px container: cell = %v, want min 5", narrowCell)
+	wideCell, _, wideW, wideH := wereadAnnualHeatmapLayout(1200)
+	if wideW < 1199 || wideW > 1201 {
+		t.Fatalf("1200px container: gridW = %v, want ~1200 (no 18pt cap)", wideW)
+	}
+	if wideCell <= 18 {
+		t.Fatalf("1200px container: cell = %v, want > 18 (no cap)", wideCell)
+	}
+	if wantH := float32(7)*wideCell + 6*3; wideH < wantH-0.1 || wideH > wantH+0.1 {
+		t.Fatalf("1200px container: gridH = %v, want %v", wideH, wantH)
+	}
+
+	narrowCell, _, narrowW, _ := wereadAnnualHeatmapLayout(400)
+	if narrowW < 659 || narrowW > 661 {
+		t.Fatalf("400px container: gridW = %v, want min 660", narrowW)
+	}
+	if narrowCell <= 9 || narrowCell >= 10 {
+		t.Fatalf("400px container: cell = %v, want ~9.5", narrowCell)
+	}
+}
+
+// Intent (YOR-237 R2): normalize WeRead Unix timestamps stored in seconds or
+// milliseconds, and return zero time for missing/zero values.
+func TestWereadTimestampTime(t *testing.T) {
+	if got := core.WereadTimestampTime(0); !got.IsZero() {
+		t.Fatalf("ts=0: got %v, want zero", got)
+	}
+	if got := core.WereadTimestampTime(-10); !got.IsZero() {
+		t.Fatalf("ts=-10: got %v, want zero", got)
+	}
+	sec := int64(1700000000)
+	ms := sec * 1000
+	gotSec := core.WereadTimestampTime(sec)
+	gotMS := core.WereadTimestampTime(ms)
+	if !gotSec.Equal(gotMS) {
+		t.Fatalf("seconds (%v) != millis (%v)", gotSec, gotMS)
+	}
+	if gotSec.Year() != 2023 {
+		t.Fatalf("ts=%d: year = %d, want 2023", sec, gotSec.Year())
 	}
 }
 
