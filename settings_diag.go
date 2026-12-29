@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -167,71 +166,92 @@ func (w *Window) holdConfirmButton(c *ui.Context, t mui.Tokens, key, label strin
 	})
 }
 
-func (w *Window) diagnosticsSection(c *ui.Context, t mui.Tokens) {
+// aboutDiagnostics renders the About pane's memory bar card and its redacted
+// runtime log card, matching the prototype's progress rows and log box.
+func (w *Window) aboutDiagnostics(c *ui.Context, t mui.Tokens) {
 	words := diagCopy(c.Locale())
+	zh := localeIsChinese(c.Locale())
 	snap := cachedOrSampleMemory(false)
+	peak := snap.RSSBytes
+	for _, v := range []uint64{snap.HeapAlloc, snap.HeapSys} {
+		if v > peak {
+			peak = v
+		}
+	}
+	frac := func(v uint64) float32 {
+		if peak == 0 {
+			return 0
+		}
+		return float32(v) / float32(peak)
+	}
 
-	w.settingsDivider(c, t)
-	w.settingsSectionHeader(c, t, words.memSection)
-
-	ui.Row(c).Gap(mui.Space(4)).AlignItems(ui.Center).Children(func() {
-		mui.Secondary.Apply(ui.Text(c, fmt.Sprintf("%s: %s", words.memRSS, formatBytesMIB(snap.RSSBytes)))).TextColor(t.Text)
-		mui.Secondary.Apply(ui.Text(c, fmt.Sprintf("%s: %s", words.memHeapAlloc, formatBytesMIB(snap.HeapAlloc)))).TextColor(t.Muted)
-		mui.Secondary.Apply(ui.Text(c, fmt.Sprintf("%s: %s", words.memGC, fmt.Sprintf("%d", snap.NumGC)))).TextColor(t.Muted)
-	})
-	ui.Row(c).Gap(mui.Space(4)).AlignItems(ui.Center).Children(func() {
-		mui.Secondary.Apply(ui.Text(c, fmt.Sprintf("%s: %s", words.memHeapSys, formatBytesMIB(snap.HeapSys)))).TextColor(t.Muted)
-		mui.Secondary.Apply(ui.Text(c, fmt.Sprintf("%s: %s", words.memStack, formatBytesMIB(snap.StackInuse)))).TextColor(t.Muted)
-		mui.Secondary.Apply(ui.Text(c, fmt.Sprintf("%s: %s", words.memSys, formatBytesMIB(snap.Sys)))).TextColor(t.Muted)
-	})
-	ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-		w.settingsButton(c, t, "settings-diag-mem-refresh", words.memRefresh, nil, settingsButtonSecondary, true, "", func() {
-			cachedOrSampleMemory(true)
-			w.refreshSettingsWindow()
+	w.settingsGroupCard(c, t, "about-memory", words.memSection, func() {
+		w.settingsRowNode(c, t, "about-row-memory", true, func() {
+			ui.Column(c).FillWidth().Padding(12, 14).Gap(10).Children(func() {
+				settingsProgressRow(c, t, "about-mem-rss", words.memRSS, formatBytesMIB(snap.RSSBytes), frac(snap.RSSBytes))
+				settingsProgressRow(c, t, "about-mem-alloc", words.memHeapAlloc, formatBytesMIB(snap.HeapAlloc), frac(snap.HeapAlloc))
+				settingsProgressRow(c, t, "about-mem-sys", words.memHeapSys, formatBytesMIB(snap.HeapSys), frac(snap.HeapSys))
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
+					ui.Text(c, fmt.Sprintf("%s %s · %s %s · %s %d",
+						words.memStack, formatBytesMIB(snap.StackInuse),
+						words.memSys, formatBytesMIB(snap.Sys),
+						words.memGC, snap.NumGC)).FontSize(11).TextColor(t.Muted).SingleLine().Shrink(1)
+					w.settingsCompactButton(c, t, "settings-diag-mem-refresh", words.memRefresh, nil, settingsButtonSecondary, true, func() {
+						cachedOrSampleMemory(true)
+						w.refreshSettingsWindow()
+					})
+				})
+			})
 		})
 	})
-
-	w.settingsDivider(c, t)
-	w.settingsSectionHeader(c, t, words.logSection)
-	w.settingsHelper(c, t, words.logHint, false)
 
 	entries := core.DefaultDiagLog.Entries()
 	logText := core.DefaultDiagLog.FormatText()
 
-	ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-		w.settingsButton(c, t, "settings-diag-log-copy", words.logCopy, nil, settingsButtonSecondary, len(entries) > 0, "", func() {
-			c.WriteClipboardThen(logText, func(err error) {
-				if err != nil {
-					w.toast(c, words.logCopyFailed+err.Error(), true)
-					return
-				}
-				w.toast(c, words.logCopied, false)
+	ui.Column(c.Key("about-log-section")).FillWidth().Shrink(0).Children(func() {
+		ui.Row(c.Key("about-log-header")).FillWidth().Shrink(0).AlignItems(ui.Center).
+			Justify(ui.SpaceBetween).Gap(8).Margin(0, 0, 6, 0).Children(func() {
+			ui.Text(c, words.logSection).FontSize(11).FontWeight(int(mui.Semibold)).TextColor(t.Muted).SingleLine()
+			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+				w.settingsCompactButton(c, t, "settings-diag-log-copy", words.logCopy, mui.IconCopy, settingsButtonSecondary, len(entries) > 0, func() {
+					c.WriteClipboardThen(logText, func(err error) {
+						if err != nil {
+							w.toast(c, words.logCopyFailed+err.Error(), true)
+							return
+						}
+						w.toast(c, words.logCopied, false)
+					})
+				})
+				w.holdConfirmButton(c, t, "settings-diag-log-clear", words.logClear, len(entries) > 0, func() {
+					core.DefaultDiagLog.Clear()
+					w.toast(c, words.logCleared, false)
+					w.refreshSettingsWindow()
+				})
 			})
 		})
-		w.holdConfirmButton(c, t, "settings-diag-log-clear", words.logClear, len(entries) > 0, func() {
-			core.DefaultDiagLog.Clear()
-			w.toast(c, words.logCleared, false)
-			w.refreshSettingsWindow()
-		})
-		w.settingsHelper(c, t, fmt.Sprintf(words.logCountFormat, len(entries), core.DefaultDiagLogCapacity), false)
+		if len(entries) == 0 {
+			empty := ui.Row(c.Key("settings-log-box")).FillWidth().Padding(12, 12).
+				Radius(8).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft)
+			empty.Children(func() {
+				ui.Text(c, words.logEmpty).FontSize(11.5).TextColor(t.Muted).SingleLine()
+			})
+		} else {
+			const maxVisible = 8
+			start := 0
+			if len(entries) > maxVisible {
+				start = len(entries) - maxVisible
+			}
+			lines := make([]string, 0, len(entries)-start)
+			for i := len(entries) - 1; i >= start; i-- {
+				lines = append(lines, entries[i].FormatLine())
+			}
+			w.settingsLogBox(c, t, lines)
+		}
+		ui.Text(c, words.logHint).FontSize(10.5).TextColor(t.Muted).Wrap().Margin(6, 2, 0, 2)
+		if zh {
+			// Count label stays visible in Chinese as in the original pane.
+			ui.Text(c, fmt.Sprintf(words.logCountFormat, len(entries), core.DefaultDiagLogCapacity)).
+				FontSize(10.5).TextColor(t.Muted).SingleLine().Margin(2, 2, 0, 2)
+		}
 	})
-
-	if len(entries) == 0 {
-		w.settingsHelper(c, t, words.logEmpty, false)
-		return
-	}
-
-	const maxVisible = 12
-	start := 0
-	if len(entries) > maxVisible {
-		start = len(entries) - maxVisible
-	}
-	lines := make([]string, 0, len(entries)-start)
-	for i := len(entries) - 1; i >= start; i-- {
-		lines = append(lines, entries[i].FormatLine())
-	}
-	mui.Secondary.Apply(ui.Text(c, strings.Join(lines, "\n"))).
-		TextColor(t.Muted).
-		MaxLines(maxVisible).
-		Wrap()
 }

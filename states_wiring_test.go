@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
@@ -104,18 +103,12 @@ func TestEmptyCenterStatesInTheWindow(t *testing.T) {
 		if _, ok := tt.AccessByRole(ui.RoleButton, "Add content…"); !ok {
 			t.Fatalf("setup has no action: %q", tt.Texts())
 		}
-		previousCreate := newSettingsWindow
-		t.Cleanup(func() { newSettingsWindow = previousCreate })
-		created := 0
-		newSettingsWindow = func(opts mygo.WindowOptions) *mygo.Window {
-			created++
-			return &mygo.Window{}
-		}
 		if err := tt.Click("Add content…"); err != nil {
 			t.Fatalf("click Add content…: %v", err)
 		}
-		if created != 1 {
-			t.Fatalf("Add content… created %d settings windows, want 1", created)
+		tt.Frame()
+		if !w.settingsWindow.open {
+			t.Fatal("Add content… did not open the in-window settings sheet")
 		}
 	})
 
