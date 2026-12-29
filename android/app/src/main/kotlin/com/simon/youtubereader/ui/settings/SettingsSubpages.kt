@@ -55,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,11 +79,13 @@ import com.simon.youtubereader.data.AiClient
 import com.simon.youtubereader.data.AiProviderId
 import com.simon.youtubereader.data.AiReadingDefaults
 import com.simon.youtubereader.data.AiSettings
+import com.simon.youtubereader.data.AiSummaryLength
 import com.simon.youtubereader.data.AppearanceSettings
 import com.simon.youtubereader.data.ColorPalettePreset
 import com.simon.youtubereader.data.ColorSchemeStyle
 import com.simon.youtubereader.data.ImportedFont
 import com.simon.youtubereader.data.ThemeMode
+import com.simon.youtubereader.ui.errorShake
 import kotlinx.coroutines.delay
 
 internal data class FontImportSummary(
@@ -604,7 +607,7 @@ internal fun AiSettingsSubpage(
                 title = stringResource(R.string.settings_ai_translation_section),
                 icon = Icons.Outlined.Translate,
             ) {
-                SettingsCardBlock(shape = groupItemShape(0, 3)) {
+                SettingsCardBlock(shape = groupItemShape(0, 4)) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -638,12 +641,25 @@ internal fun AiSettingsSubpage(
                         )
                     }
                 }
+                SettingsDropdownRow(
+                    title = stringResource(R.string.settings_ai_summary_length),
+                    selectedValue = aiSettings.summaryLength.wireName,
+                    options = listOf(
+                        AiSummaryLength.SHORT.wireName to stringResource(R.string.settings_ai_summary_length_short),
+                        AiSummaryLength.STANDARD.wireName to stringResource(R.string.settings_ai_summary_length_standard),
+                        AiSummaryLength.DETAILED.wireName to stringResource(R.string.settings_ai_summary_length_detailed),
+                    ),
+                    shape = groupItemShape(1, 4),
+                    onSelect = { wire ->
+                        onUpdateAi(aiSettings.copy(summaryLength = AiSummaryLength.fromWireName(wire)))
+                    },
+                )
                 SettingsCardSwitch(
                     title = stringResource(R.string.settings_ai_auto_titles),
                     subtitle = stringResource(R.string.settings_ai_auto_titles_helper),
                     icon = null,
                     checked = aiSettings.autoTranslateTitles,
-                    shape = groupItemShape(1, 3),
+                    shape = groupItemShape(2, 4),
                     onCheckedChange = { onUpdateAi(aiSettings.copy(autoTranslateTitles = it)) },
                 )
                 SettingsCardSwitch(
@@ -651,7 +667,7 @@ internal fun AiSettingsSubpage(
                     subtitle = stringResource(R.string.settings_ai_auto_body_helper),
                     icon = null,
                     checked = aiSettings.autoTranslateBody,
-                    shape = groupItemShape(2, 3),
+                    shape = groupItemShape(3, 4),
                     onCheckedChange = { onUpdateAi(aiSettings.copy(autoTranslateBody = it)) },
                 )
             }
@@ -1173,13 +1189,22 @@ private fun AiModelRow(
                 )
             }
             load is AiModelLoad.Failed -> {
-                Text(
-                    stringResource(R.string.settings_ai_model_failed, load.message),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.settings_ai_model_retry))
+                var shakeTrigger by remember { mutableIntStateOf(0) }
+                LaunchedEffect(load) {
+                    shakeTrigger++
+                }
+                Column(
+                    modifier = Modifier.errorShake(shakeTrigger),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.settings_ai_model_failed, load.message),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.settings_ai_model_retry))
+                    }
                 }
             }
             load is AiModelLoad.Ready && load.models.isEmpty() -> {

@@ -1,6 +1,8 @@
 package com.simon.youtubereader.ui.weread
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -206,7 +208,7 @@ fun WereadFilterChip(
     )
 }
 
-/** A book cover placeholder that swaps in the network cover once it decodes. */
+/** A book cover placeholder that fades in the network cover once it decodes. */
 @Composable
 fun WereadCover(
     title: String,
@@ -214,33 +216,48 @@ fun WereadCover(
     modifier: Modifier = Modifier,
     textStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.labelSmall,
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val bitmap by rememberNetworkBitmap(coverUrl, maxDimensionPx = COVER_MAX_IMAGE_DIMENSION_PX)
+    val image = bitmap
+    val loaded = image != null && !image.isRecycled
+    val imageAlpha by animateFloatAsState(
+        targetValue = if (loaded) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (reduceMotion) 80 else 260,
+            easing = if (reduceMotion) LinearEasing else FolioEaseOutEasing,
+        ),
+        label = "weread-cover-alpha",
+    )
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
-        val image = bitmap
-        if (image != null && !image.isRecycled) {
-            Image(
-                bitmap = image.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = title.take(18),
-                    style = textStyle,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (!loaded || imageAlpha < 1f) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = title.take(18),
+                        style = textStyle,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (loaded && image != null && !image.isRecycled) {
+                Image(
+                    bitmap = image.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = imageAlpha },
                 )
             }
         }

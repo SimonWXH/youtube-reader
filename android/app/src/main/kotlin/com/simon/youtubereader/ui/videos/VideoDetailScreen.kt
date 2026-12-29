@@ -40,9 +40,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.CircleShape
@@ -72,6 +80,44 @@ internal object VideoDetailUi {
         canMarkRead = !isRead,
         favoriteAction = if (isFavorite) VideoFavoriteAction.REMOVE else VideoFavoriteAction.ADD,
     )
+}
+
+private val DESCRIPTION_URL_REGEX = Regex("""https?://[^\s<>()]+""")
+private const val MAX_URL_DISPLAY_LENGTH = 42
+
+internal fun shortenUrlForDisplay(url: String, maxLength: Int = MAX_URL_DISPLAY_LENGTH): String {
+    val clean = url.removePrefix("https://").removePrefix("http://")
+    return if (clean.length <= maxLength) clean else clean.take(maxLength - 1) + "…"
+}
+
+internal fun formatDescriptionWithLinks(
+    description: String,
+    linkColor: Color,
+): AnnotatedString = buildAnnotatedString {
+    val linkStyles = TextLinkStyles(
+        style = SpanStyle(
+            color = linkColor,
+            textDecoration = TextDecoration.Underline,
+            fontWeight = FontWeight.Medium,
+        ),
+    )
+    var cursor = 0
+    for (match in DESCRIPTION_URL_REGEX.findAll(description)) {
+        val raw = match.value
+        val trimmed = raw.trimEnd('.', ',', ';', ':', ')', ']', '}')
+        val trailing = raw.substring(trimmed.length)
+        if (match.range.first > cursor) {
+            append(description.substring(cursor, match.range.first))
+        }
+        withLink(LinkAnnotation.Url(url = trimmed, styles = linkStyles)) {
+            append(shortenUrlForDisplay(trimmed))
+        }
+        if (trailing.isNotEmpty()) append(trailing)
+        cursor = match.range.last + 1
+    }
+    if (cursor < description.length) {
+        append(description.substring(cursor))
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -262,13 +308,17 @@ fun VideoDetailScreen(
             }
             if (video.description.isNotBlank()) {
                 Spacer(Modifier.height(12.dp))
+                val formattedDescription = formatDescriptionWithLinks(
+                    description = video.description,
+                    linkColor = MaterialTheme.colorScheme.primary,
+                )
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = video.description,
+                        text = formattedDescription,
                         style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp),
