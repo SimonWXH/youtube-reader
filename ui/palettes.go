@@ -99,96 +99,197 @@ func clamp01(v, lo, hi float64) float64 {
 	return v
 }
 
-// hslToColor converts hue [0, 360), saturation [0, 1], and lightness [0, 1]
-// into an opaque sRGB ui.Color.
-func hslToColor(h, s, l float64) ui.Color {
-	h = math.Mod(h, 360)
+// oklch is a CSS oklch() color: lightness 0..1, chroma, and hue in degrees.
+type oklch struct {
+	L float64
+	C float64
+	H float64
+}
+
+func srgbChannelToLinear(v uint8) float64 {
+	s := float64(v) / 255
+	if s <= 0.04045 {
+		return s / 12.92
+	}
+	return math.Pow((s+0.055)/1.055, 2.4)
+}
+
+func linearChannelToSRGB(v float64) uint8 {
+	v = clamp01(v, 0, 1)
+	if v <= 0.0031308 {
+		return uint8(math.Round(12.92 * v * 255))
+	}
+	return uint8(math.Round((1.055*math.Pow(v, 1/2.4) - 0.055) * 255))
+}
+
+// srgbToOKLch converts an opaque sRGB color to OKLch using the published
+// Ottosson matrices (https://bottosson.github.io/posts/oklab/).
+func srgbToOKLch(c ui.Color) oklch {
+	r := srgbChannelToLinear(c.R)
+	g := srgbChannelToLinear(c.G)
+	b := srgbChannelToLinear(c.B)
+	l := 0.4122214708*r + 0.5363325363*g + 0.0514459929*b
+	m := 0.2119034982*r + 0.6806995451*g + 0.1073969566*b
+	s := 0.0883024619*r + 0.2817188376*g + 0.6299787005*b
+	l_ := math.Cbrt(l)
+	m_ := math.Cbrt(m)
+	s_ := math.Cbrt(s)
+	L := 0.2104542553*l_ + 0.7936177850*m_ - 0.0040720468*s_
+	a := 1.9779984951*l_ - 2.4285922050*m_ + 0.4505937099*s_
+	b_ := 0.0259040371*l_ + 0.7827717662*m_ - 0.8086757660*s_
+	h := math.Atan2(b_, a) * 180 / math.Pi
 	if h < 0 {
 		h += 360
 	}
-	s = clamp01(s, 0, 1)
-	l = clamp01(l, 0, 1)
-	c := (1 - math.Abs(2*l-1)) * s
-	x := c * (1 - math.Abs(math.Mod(h/60, 2)-1))
-	m := l - c/2
-	var r, g, b float64
+	return oklch{L: L, C: math.Hypot(a, b_), H: h}
+}
+
+func oklchLinearRGB(o oklch) (r, g, b float64) {
+	rad := o.H * math.Pi / 180
+	a := o.C * math.Cos(rad)
+	b_ := o.C * math.Sin(rad)
+	l_ := o.L + 0.3963377774*a + 0.2158037573*b_
+	m_ := o.L - 0.1055613458*a - 0.0638541728*b_
+	s_ := o.L - 0.0894841775*a - 1.2914855480*b_
+	l := l_ * l_ * l_
+	m := m_ * m_ * m_
+	s := s_ * s_ * s_
+	return 4.0767416621*l - 3.3077115913*m + 0.2309699292*s,
+		-1.2684380046*l + 2.6097574011*m - 0.3413193965*s,
+		-0.0041960863*l - 0.7034186147*m + 1.7076147010*s
+}
+
+func inSRGBGamut(r, g, b float64) bool {
+	const eps = 1e-4
+	return r >= -eps && r <= 1+eps && g >= -eps && g <= 1+eps && b >= -eps && b <= 1+eps
+}
+
+// oklchToColor converts OKLch to sRGB, reducing chroma only when the color
+// falls outside the sRGB gamut (the CSS oklch() gamut behavior).
+func oklchToColor(o oklch) ui.Color {
+	o.L = clamp01(o.L, 0, 1)
+	if o.C < 0 {
+		o.C = 0
+	}
+	r, g, b := oklchLinearRGB(o)
+	if !inSRGBGamut(r, g, b) {
+		lo, hi := 0.0, o.C
+		for range 18 {
+			mid := (lo + hi) / 2
+			rr, gg, bb := oklchLinearRGB(oklch{L: o.L, C: mid, H: o.H})
+			if inSRGBGamut(rr, gg, bb) {
+				lo = mid
+			} else {
+				hi = mid
+			}
+		}
+		r, g, b = oklchLinearRGB(oklch{L: o.L, C: lo, H: o.H})
+	}
+	return ui.RGB(linearChannelToSRGB(r), linearChannelToSRGB(g), linearChannelToSRGB(b))
+}
+
+// mixOklch implements CSS color-mix(in oklch, a pctA%, b): lightness and
+// chroma interpolate linearly and hue follows the shorter arc.
+func mixOklch(a, b ui.Color, pctA float64) ui.Color {
+	oa, ob := srgbToOKLch(a), srgbToOKLch(b)
+	w := clamp01(pctA, 0, 1)
+	// An achromatic endpoint has a powerless hue, so the chromatic side keeps
+	// its hue instead of bending toward 0 degrees.
+	var h float64
 	switch {
-	case h < 60:
-		r, g = c, x
-	case h < 120:
-		r, g = x, c
-	case h < 180:
-		g, b = c, x
-	case h < 240:
-		g, b = x, c
-	case h < 300:
-		r, b = x, c
+	case oa.C < 1e-6 && ob.C < 1e-6:
+		h = 0
+	case oa.C < 1e-6:
+		h = ob.H
+	case ob.C < 1e-6:
+		h = oa.H
 	default:
-		r, b = c, x
+		delta := math.Mod(ob.H-oa.H+540, 360) - 180
+		h = math.Mod(oa.H+delta*(1-w)+360, 360)
 	}
-	toByte := func(v float64) uint8 {
-		return uint8(math.Round(clamp01(v+m, 0, 1) * 255))
+	return oklchToColor(oklch{
+		L: oa.L*w + ob.L*(1-w),
+		C: oa.C*w + ob.C*(1-w),
+		H: h,
+	})
+}
+
+// paletteAccent derives the accent from a preset's seed color in OKLch: the
+// scheme style scales chroma between its bounds and lightness stays readable
+// against AccentText.
+func paletteAccent(seed oklch, dark bool, st SchemeStyle, ink ui.Color) ui.Color {
+	l := clamp01(seed.L, 0.42, 0.56)
+	c := clamp01(seed.C*st.PSatMul, st.PMin*0.12, st.PMax*0.16)
+	if dark {
+		l = clamp01(seed.L, 0.68, 0.78)
+		c = clamp01(seed.C*st.PSatMul*0.85, st.PMin*0.10, st.PMax*0.14)
 	}
-	return ui.RGB(toByte(r), toByte(g), toByte(b))
+	accent := oklchToColor(oklch{L: l, C: c, H: seed.H})
+	step := -0.005
+	if dark {
+		step = 0.005
+	}
+	for range 60 {
+		if srgbContrast(ink, accent) >= 4.5 {
+			break
+		}
+		if !dark && l <= 0.25 {
+			break
+		}
+		if dark && l >= 0.92 {
+			break
+		}
+		l += step
+		accent = oklchToColor(oklch{L: l, C: c, H: seed.H})
+	}
+	return accent
 }
 
 // NewTokensForPalette derives a full Tokens set for one of the 8 preset
 // palettes × 4 scheme styles across light and dark appearances. The default
-// Nordic + Tonal Spot combination preserves the exact baseline hex values.
+// Nordic + Tonal Spot combination preserves the exact baseline tokens; other
+// combinations tint the prototype's warm neutrals with the preset color and
+// derive accent roles with OKLch color-mix math.
 func NewTokensForPalette(base *ui.Theme, prefersDark bool, paletteID, schemeStyle string) Tokens {
 	if (paletteID == "" || paletteID == DefaultPaletteID) && (schemeStyle == "" || schemeStyle == DefaultSchemeStyle) {
 		return NewTokens(base, prefersDark)
 	}
 	pal := PaletteByID(paletteID)
 	st := SchemeStyleByID(schemeStyle)
-	pSat := clamp01(pal.Sat*st.PSatMul, st.PMin, st.PMax)
+	seedColor := ui.Hex(pal.Hex)
+	seed := srgbToOKLch(seedColor)
 
 	t := NewTokens(base, prefersDark)
 	if prefersDark {
-		t.App = hslToColor(pal.Hue, clamp01(st.NSat*0.6, 0, 0.06), 0.105)
-		t.Sidebar = hslToColor(pal.Hue, clamp01(st.NSat*0.65, 0, 0.06), 0.125)
-		t.Surface = hslToColor(pal.Hue, clamp01(st.NSat*0.6, 0, 0.06), 0.155)
-		t.SurfaceAlt = hslToColor(pal.Hue, clamp01(st.NSat*0.6, 0, 0.06), 0.18)
-		t.SurfaceHover = hslToColor(pal.Hue, clamp01(st.NSat*0.6, 0, 0.06), 0.22)
-		t.PillActive = hslToColor(pal.Hue, clamp01(st.NSat*0.6, 0, 0.07), 0.195)
-		t.Border = hslToColor(pal.Hue, 0.05, 0.24)
-		t.BorderSoft = hslToColor(pal.Hue, 0.05, 0.195)
-		t.Accent = hslToColor(pal.Hue, clamp01(pSat*0.85, 0.22, 0.72), 0.68)
+		tint := clamp01(st.NSat*0.80, 0.02, 0.10)
+		t.App = mixOklch(seedColor, ui.Hex("#191a1c"), tint)
+		t.Sidebar = mixOklch(seedColor, ui.Hex("#1f2023"), clamp01(tint*1.1, 0, 0.11))
+		t.Surface = mixOklch(seedColor, ui.Hex("#25272b"), clamp01(tint*1.25, 0, 0.12))
+		t.SurfaceAlt = mixOklch(seedColor, ui.Hex("#2c2e33"), clamp01(tint*1.25, 0, 0.12))
+		t.SurfaceHover = mixOklch(seedColor, ui.Hex("#34373e"), clamp01(tint*1.35, 0, 0.13))
+		t.PillActive = mixOklch(seedColor, ui.Hex("#2e3137"), clamp01(tint*1.25, 0, 0.12))
+		t.Border = mixOklch(seedColor, ui.Hex("#3a3d43"), clamp01(tint*1.6, 0, 0.16))
+		t.BorderSoft = mixOklch(seedColor, ui.Hex("#303237"), clamp01(tint*1.3, 0, 0.13))
+		t.Accent = paletteAccent(seed, true, st, t.AccentText)
 		t.Focus = t.Accent
-		t.AccentText = ui.Hex("#11161c")
-		t.AccentSoft = hslToColor(pal.Hue, clamp01(pSat*0.45, 0.14, 0.36), 0.24)
-		t.OnAccentSoft = hslToColor(pal.Hue, clamp01(pSat*0.55, 0.18, 0.48), 0.86)
+		t.AccentSoft = mixOklch(t.Accent, t.Surface, 0.18)
+		t.OnAccentSoft = mixOklch(t.Text, t.Accent, 0.70)
 		return t
 	}
 
-	lightNeutralSat := clamp01(st.NSat*0.5, 0.02, 0.08)
-	if pal.ID == DefaultPaletteID {
-		t.App = ui.Hex("#f7f7f5")
-		t.Sidebar = ui.Hex("#f1f1ee")
-		t.SurfaceAlt = ui.Hex("#f5f5f3")
-		t.SurfaceHover = ui.Hex("#eaeae6")
-		t.Border = ui.Hex("#d9d9d4")
-		t.BorderSoft = ui.Hex("#e6e6e1")
-	} else {
-		t.App = hslToColor(pal.Hue, lightNeutralSat, 0.968)
-		t.Sidebar = hslToColor(pal.Hue, lightNeutralSat, 0.942)
-		t.SurfaceAlt = hslToColor(pal.Hue, lightNeutralSat, 0.955)
-		t.SurfaceHover = hslToColor(pal.Hue, lightNeutralSat, 0.91)
-		t.Border = hslToColor(pal.Hue, 0.08, 0.85)
-		t.BorderSoft = hslToColor(pal.Hue, 0.07, 0.90)
-	}
+	tint := clamp01(st.NSat*0.24, 0.008, 0.03)
+	t.App = mixOklch(seedColor, ui.Hex("#f7f7f5"), tint)
+	t.Sidebar = mixOklch(seedColor, ui.Hex("#f1f1ee"), clamp01(tint*1.1, 0, 0.035))
 	t.Surface = ui.Hex("#ffffff")
+	t.SurfaceAlt = mixOklch(seedColor, ui.Hex("#f5f5f3"), tint)
+	t.SurfaceHover = mixOklch(seedColor, ui.Hex("#eaeae6"), clamp01(tint*1.1, 0, 0.035))
 	t.PillActive = ui.Hex("#ffffff")
-	accentL := 0.36
-	t.Accent = hslToColor(pal.Hue, pSat, accentL)
-	t.AccentText = ui.Hex("#ffffff")
-	for srgbContrast(t.AccentText, t.Accent) < 4.5 && accentL > 0.20 {
-		accentL -= 0.01
-		t.Accent = hslToColor(pal.Hue, pSat, accentL)
-	}
+	t.Border = mixOklch(seedColor, ui.Hex("#d9d9d4"), clamp01(tint*1.8, 0, 0.06))
+	t.BorderSoft = mixOklch(seedColor, ui.Hex("#e6e6e1"), clamp01(tint*1.4, 0, 0.045))
+	t.Accent = paletteAccent(seed, false, st, t.AccentText)
 	t.Focus = t.Accent
-	t.AccentSoft = hslToColor(pal.Hue, clamp01(pSat*0.46, 0.14, 0.42), 0.91)
-	t.OnAccentSoft = hslToColor(pal.Hue, clamp01(pSat*0.8, 0.25, 0.65), 0.22)
+	t.AccentSoft = mixOklch(t.Accent, t.Surface, 0.12)
+	t.OnAccentSoft = mixOklch(t.Accent, t.Text, 0.55)
 	return t
 }
 

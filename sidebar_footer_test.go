@@ -99,7 +99,7 @@ func TestQuickAddAddSubscriptionOpensTheDialog(t *testing.T) {
 	if !w.addDialog.open {
 		t.Fatal("choosing Add Subscription… did not open the dialog")
 	}
-	if _, ok := tt.AccessByRole(ui.RoleDialog, "Add subscription"); !ok {
+	if _, ok := tt.AccessByRole(ui.RoleDialog, addDialogCopyIn("en").title); !ok {
 		t.Fatal("the dialog panel is not in the frame")
 	}
 	if w.addDialog.groupID != "" {

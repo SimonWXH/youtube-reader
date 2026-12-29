@@ -22,17 +22,17 @@ import (
 const (
 	// addDialogWidth is the panel's width. At the minimum window width of 960
 	// pt it leaves 270 pt clear on each side.
-	addDialogWidth float32 = 420
-	// addDialogPadding is the panel's inner margin on all four sides.
-	addDialogPadding float32 = 20
+	addDialogWidth float32 = 460
+	// addDialogPadding is the panel's inner margin on all four sides; the
+	// compact sheet lays out its own head, body and footer.
+	addDialogPadding float32 = 0
 	// addDialogFieldHeight is the height of the link field and of the group
 	// picker's trigger.
-	addDialogFieldHeight float32 = 28
+	addDialogFieldHeight float32 = 30
 	// addDialogInputPadding is the field's horizontal text inset.
-	addDialogInputPadding float32 = 8
-	// addDialogGroupFieldHeight is the inline new-group name field: 26 pt, the
-	// height the board agrees inline fields have.
-	addDialogGroupFieldHeight float32 = 26
+	addDialogInputPadding float32 = 9
+	// addDialogGroupFieldHeight is the inline new-group name field.
+	addDialogGroupFieldHeight float32 = 30
 	// addDialogHelperLine is the height of one line of helper or error copy.
 	addDialogHelperLine float32 = 14
 	// addDialogCardHeight is the resolved channel card's height: a 32 pt
@@ -321,12 +321,12 @@ type addDialogCopy struct {
 func addDialogCopyIn(locale string) addDialogCopy {
 	if strings.HasPrefix(strings.ToLower(locale), "zh") {
 		return addDialogCopy{
-			title:               "新增订阅",
-			fieldLabel:          "频道链接或 ID",
+			title:               "新增 YouTube 订阅",
+			fieldLabel:          "频道链接或 @Handle",
 			fieldHint:           "粘贴频道链接、@handle 或频道 ID。",
-			fieldPlaceholder:    "youtube.com/@handle",
-			groupLabelAdd:       "添加到分组",
-			groupLabelMove:      "移动到分组",
+			fieldPlaceholder:    "https://youtube.com/@...",
+			groupLabelAdd:       "指定分组",
+			groupLabelMove:      "指定分组",
 			ungrouped:           "未分组",
 			newGroupItem:        "新建分组…",
 			newGroupValue:       "新建分组",
@@ -359,12 +359,12 @@ func addDialogCopyIn(locale string) addDialogCopy {
 		}
 	}
 	return addDialogCopy{
-		title:               "Add subscription",
-		fieldLabel:          "Channel URL or ID",
+		title:               "Add YouTube Channel",
+		fieldLabel:          "Channel URL or @handle",
 		fieldHint:           "Paste a channel link, an @handle, or a channel ID.",
-		fieldPlaceholder:    "youtube.com/@handle",
-		groupLabelAdd:       "Add to group",
-		groupLabelMove:      "Move to group",
+		fieldPlaceholder:    "https://youtube.com/@...",
+		groupLabelAdd:       "Group",
+		groupLabelMove:      "Group",
 		ungrouped:           "Ungrouped",
 		newGroupItem:        "New Group…",
 		newGroupValue:       "New Group",
@@ -747,32 +747,34 @@ func (w *Window) addDialogModal(c *ui.Context, t mui.Tokens) {
 		return
 	}
 	words := addDialogCopyIn(c.Locale())
-	// DialogBase's own open flag stays local: Escape is the panel's to route,
-	// so it closes the group list first and the panel second, and the dialog
-	// closes when the panel says it was dismissed.
 	open := true
 	panel := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		backdrop.Background(t.ModalScrim)
-		// The outline is painted rather than bordered, so that the panel's
-		// height is the board's 272 pt and not 2 pt of border above it. The
-		// minimum restates the board's number: an unexpected long group name
-		// may grow the panel, but no state draws it shorter than the board.
-		_, duplicate := w.addDialogRows()
-		panel.Width(addDialogWidth).Shrink(0).Padding(addDialogPadding).
-			MinHeight(addDialogPanelHeight(a.state, addDialogExtrasHeight(duplicate, a.newGroupMode))).
-			Radius(mui.RadiusWindow).Background(t.Surface).Label(words.title)
+		panel.Width(compactSheetWidth).Shrink(0).
+			Radius(compactSheetRadius).Background(t.App).Clip().Label(words.title)
 		panel.Shadow(0, mui.ElevationModalOffsetY, mui.ElevationModalBlur, mui.ElevationModalSpread, t.ModalShadow)
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Stroke(r, t.Border, mui.RadiusWindow, mui.Hairline)
+			p.Stroke(r, t.Border, compactSheetRadius, mui.Hairline)
 		})
 		panel.Children(func() {
-			w.addDialogBody(c, t, words)
+			w.compactSheetHead(c, t, words.title, func() { w.closeAddDialog(c) })
+			body := ui.Column(c.Key("add-dialog-body")).FillWidth().Padding(compactBodyPad).Gap(compactBodyGap)
+			body.Children(func() {
+				w.addDialogBody(c, t, words)
+			})
+			w.compactSheetFoot(c, t, func() {
+				plan, _ := w.addDialogRows()
+				w.addDialogCancelButton(c, t, words)
+				primary := words.add
+				if addDialogIsMove(plan) {
+					primary = words.move
+				}
+				w.addDialogPrimaryButton(c, t, words, primary, plan.action == addDialogAlreadyThere)
+			})
 		})
 	})
 	// Escape closes the group list first and the panel second, so the nested
-	// popover never takes the panel down with it. The panel's shortcut sits on
-	// the focused element's own chain, which MyGo routes before the overlay on
-	// top.
+	// popover never takes the panel down with it.
 	panel.OnShortcut(0, ui.KeyEscape, func() {
 		if a.pickerOpen {
 			a.pickerOpen = false
@@ -798,57 +800,37 @@ func (w *Window) addDialogRows() (addDialogPlan, bool) {
 	return plan, a.state == addDialogResolved && plan.action != addDialogAdd
 }
 
-// addDialogBody lays the panel's content out in the board's order.
+// addDialogBody lays the panel's content out in the prototype's order.
 func (w *Window) addDialogBody(c *ui.Context, t mui.Tokens, words addDialogCopy) {
 	a := &w.addDialog
 	groups := w.app.Groups
 	plan, duplicate := w.addDialogRows()
 
-	mui.DetailTitle.Apply(ui.Text(c, words.title)).TextColor(t.Text).SingleLine().
-		Height(20).Margin(0, 0, addDialogGapBlock, 0).Role(ui.RoleHeading).Level(2)
-	mui.Secondary.Apply(ui.Text(c, words.fieldLabel)).TextColor(t.Text).SingleLine().
-		Height(16).Margin(0, 0, addDialogGapTight, 0)
+	fieldGroup := ui.Column(c).FillWidth().Gap(compactFieldGap)
+	fieldGroup.Children(func() {
+		compactSheetFieldLabel(c, t, words.fieldLabel)
+		w.addDialogLinkField(c, t, words)
+	})
 
-	w.addDialogLinkField(c, t, words)
-
-	w.addDialogHelper(c, t, words).
-		Margin(0, 0, addDialogGapBlock, 0)
+	if a.state != addDialogInitial {
+		w.addDialogHelper(c, t, words)
+	}
 
 	groupLabelText := words.groupLabelAdd
 	if addDialogIsMove(plan) || plan.action == addDialogAlreadyThere {
 		groupLabelText = words.groupLabelMove
 	}
-	mui.Secondary.Apply(ui.Text(c, groupLabelText)).TextColor(t.Text).SingleLine().
-		Height(16).Margin(0, 0, addDialogGapTight, 0)
-
-	picker := w.addDialogGroupPicker(c, t, words, groups)
-	if a.newGroupMode {
-		picker.Margin(0, 0, addDialogGapTight, 0)
-	} else if duplicate {
-		picker.Margin(0, 0, addDialogGapTight, 0)
-	} else {
-		picker.Margin(0, 0, addDialogGapControl, 0)
-	}
-	if duplicate {
-		w.addDialogDuplicateLine(c, t, words, plan).Margin(0, 0, addDialogGapTight, 0)
-	}
-	if a.newGroupMode {
-		w.addDialogNewGroupField(c, t, words).Margin(0, 0, addDialogGapControl, 0)
-	}
-
-	mui.Helper.Apply(ui.Text(c, words.notifyOff)).TextColor(t.Muted).SingleLine().
-		Height(addDialogHelperLine).Margin(0, 0, addDialogGapBlock, 0)
-
-	footer := ui.Row(c).Key("add-dialog-footer").Height(addDialogControlHeight).FillWidth().
-		Justify(ui.End).AlignItems(ui.Center).Gap(addDialogGapControl)
-	footer.Children(func() {
-		w.addDialogCancelButton(c, t, words)
-		primary := words.add
-		if addDialogIsMove(plan) {
-			primary = words.move
-		}
-		w.addDialogPrimaryButton(c, t, words, primary, plan.action == addDialogAlreadyThere)
+	pickerGroup := ui.Column(c).FillWidth().Gap(compactFieldGap)
+	pickerGroup.Children(func() {
+		compactSheetFieldLabel(c, t, groupLabelText)
+		w.addDialogGroupPicker(c, t, words, groups)
 	})
+	if duplicate {
+		w.addDialogDuplicateLine(c, t, words, plan)
+	}
+	if a.newGroupMode {
+		w.addDialogNewGroupField(c, t, words)
+	}
 }
 
 // addDialogLinkField is the 28 pt link field, with the 2 pt focus ring and a
@@ -862,11 +844,13 @@ func (w *Window) addDialogLinkField(c *ui.Context, t mui.Tokens, words addDialog
 	}
 	field := ui.TextInput(c.Key("add-dialog-input"), &a.input).Height(addDialogFieldHeight).
 		PaddingX(addDialogInputPadding).Radius(mui.RadiusControl).
-		Background(t.Surface).Border(mui.Hairline, border).TextColor(t.Text).
+		Background(t.SurfaceAlt).Border(mui.Hairline, border).TextColor(t.Text).
 		Label(words.fieldLabel).Placeholder(words.fieldPlaceholder).MinWidth(0).
 		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 	mui.Control.Apply(field)
-	field.Margin(0, 0, addDialogGapTight, 0)
+	if field.Focused() && a.state == addDialogInitial {
+		field.Border(mui.Hairline, t.Accent)
+	}
 	if a.focusInput {
 		a.focusInput = false
 		field.Focus()
@@ -992,9 +976,9 @@ func (w *Window) addDialogGroupPicker(c *ui.Context, t mui.Tokens, words addDial
 		// picker showed before, so the picker says so.
 		label = words.newGroupValue
 	}
-	trigger := parts.Trigger.Height(addDialogFieldHeight).FillWidth().Shrink(0).
+	trigger := parts.Trigger.Height(compactSelectH).FillWidth().Shrink(0).
 		PaddingX(addDialogInputPadding).Justify(ui.SpaceBetween).AlignItems(ui.Center).
-		Label(label).Radius(mui.RadiusControl).Background(t.Surface).
+		Label(label).Radius(mui.RadiusControl).Background(t.SurfaceAlt).
 		Border(mui.Hairline, t.Border).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 	trigger.Children(func() {
 		mui.Control.Apply(ui.Text(c, label)).TextColor(t.Text).SingleLine()
@@ -1081,7 +1065,7 @@ func (w *Window) addDialogNewGroupField(c *ui.Context, t mui.Tokens, words addDi
 	box.Children(func() {
 		field := ui.TextInput(c.Key("add-dialog-new-group-name"), &a.newGroupName).
 			Height(addDialogGroupFieldHeight).PaddingX(addDialogInputPadding).Radius(mui.RadiusControl).
-			Background(t.Surface).Border(mui.Hairline, t.Border).TextColor(t.Text).
+			Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).TextColor(t.Text).
 			Label(words.newGroupPlaceholder).Placeholder(words.newGroupPlaceholder).MinWidth(0).
 			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 		mui.Control.Apply(field)
@@ -1182,8 +1166,8 @@ func (w *Window) addDialogActionButton(c *ui.Context, t mui.Tokens, key, label s
 		state = mui.Disabled
 	}
 	face := t.Face(state, primary, false)
-	button := ui.ButtonBase(c).Key(key).Height(addDialogControlHeight).Shrink(0).AlignItems(ui.Center).
-		Padding(0, mui.Space(3)).Radius(mui.RadiusControl).
+	button := ui.ButtonBase(c).Key(key).Height(compactBtnH).Shrink(0).AlignItems(ui.Center).
+		Padding(0, compactBtnPadX).Radius(compactBtnRadius).
 		Background(face.Background).Border(mui.Hairline, face.Border).
 		TextColor(face.Text).Label(label).Cursor(ui.CursorPointer).Transition(mui.Fade).
 		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)

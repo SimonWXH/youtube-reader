@@ -497,7 +497,7 @@ func TestGridFocusScroll(t *testing.T) {
 // TestCardTitleColor keeps the chosen card's title on the accent its selection
 // stroke and halo use, and every unchosen title on the body text colour.
 func TestCardTitleColor(t *testing.T) {
-	accent, text := ui.Hex("#2f6699"), ui.Hex("#1f2023")
+	accent, text := ui.Hex("#4F7A8A"), ui.Hex("#1f2023")
 	tokens := mui.Tokens{Text: text, Accent: accent}
 	if got := cardTitleColor(tokens, true); got != accent {
 		t.Fatalf("chosen card title colour = %v; want the accent %v", got, accent)

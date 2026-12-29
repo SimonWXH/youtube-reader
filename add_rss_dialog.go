@@ -14,11 +14,11 @@ import (
 )
 
 const (
-	addRSSDialogWidth            float32 = 420
-	addRSSDialogPadding          float32 = 20
-	addRSSDialogFieldHeight      float32 = 28
-	addRSSDialogInputPadding     float32 = 8
-	addRSSDialogGroupFieldHeight float32 = 26
+	addRSSDialogWidth            float32 = 460
+	addRSSDialogPadding          float32 = 0
+	addRSSDialogFieldHeight      float32 = 30
+	addRSSDialogInputPadding     float32 = 9
+	addRSSDialogGroupFieldHeight float32 = 30
 	addRSSDialogHelperLine       float32 = 14
 	addRSSDialogCardHeight       float32 = 52
 	addRSSDialogControlHeight    float32 = 28
@@ -80,11 +80,11 @@ type addRSSDialogCopy struct {
 func addRSSDialogCopyIn(locale string) addRSSDialogCopy {
 	if strings.HasPrefix(strings.ToLower(locale), "zh") {
 		return addRSSDialogCopy{
-			title:               "添加 RSS 订阅",
-			fieldLabel:          "订阅源或网站网址",
+			title:               "新增 RSS 订阅源",
+			fieldLabel:          "订阅源或网页地址",
 			fieldHint:           "支持直接输入 RSS/Atom 源地址，或输入网站主页自动探测。",
-			fieldPlaceholder:    "https://example.com/feed.xml 或网站首页",
-			groupLabel:          "分组",
+			fieldPlaceholder:    "https://...",
+			groupLabel:          "指定分组",
 			ungrouped:           "未分组",
 			newGroupItem:        "新建分组…",
 			newGroupValue:       "新分组",
@@ -104,9 +104,9 @@ func addRSSDialogCopyIn(locale string) addRSSDialogCopy {
 	}
 	return addRSSDialogCopy{
 		title:               "Add RSS Feed",
-		fieldLabel:          "Feed or Website URL",
+		fieldLabel:          "Feed or website URL",
 		fieldHint:           "Enter an RSS/Atom/JSON feed URL or a website URL to auto-discover.",
-		fieldPlaceholder:    "https://example.com/feed.xml or website homepage",
+		fieldPlaceholder:    "https://...",
 		groupLabel:          "Group",
 		ungrouped:           "Ungrouped",
 		newGroupItem:        "New Group…",
@@ -340,14 +340,21 @@ func (w *Window) addRSSDialogModal(c *ui.Context, t mui.Tokens) {
 	open := true
 	panel := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		backdrop.Background(t.ModalScrim)
-		panel.Width(addRSSDialogWidth).Shrink(0).Padding(addRSSDialogPadding).
-			Radius(mui.RadiusWindow).Background(t.Surface).Label(words.title)
+		panel.Width(compactSheetWidth).Shrink(0).Radius(compactSheetRadius).Background(t.App).Clip().Label(words.title)
 		panel.Shadow(0, mui.ElevationModalOffsetY, mui.ElevationModalBlur, mui.ElevationModalSpread, t.ModalShadow)
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Stroke(r, t.Border, mui.RadiusWindow, mui.Hairline)
+			p.Stroke(r, t.Border, compactSheetRadius, mui.Hairline)
 		})
 		panel.Children(func() {
-			w.addRSSDialogBody(c, t, words)
+			w.compactSheetHead(c, t, words.title, func() { w.closeAddRSSDialog(c) })
+			body := ui.Column(c.Key("add-rss-dialog-body")).FillWidth().Padding(compactBodyPad).Gap(compactBodyGap)
+			body.Children(func() {
+				w.addRSSDialogBody(c, t, words)
+			})
+			w.compactSheetFoot(c, t, func() {
+				w.addRSSDialogCancelButton(c, t, words)
+				w.addRSSDialogPrimaryButton(c, t, words)
+			})
 		})
 	})
 
@@ -367,34 +374,25 @@ func (w *Window) addRSSDialogModal(c *ui.Context, t mui.Tokens) {
 func (w *Window) addRSSDialogBody(c *ui.Context, t mui.Tokens, words addRSSDialogCopy) {
 	d := &w.addRSSDialog
 
-	mui.DetailTitle.Apply(ui.Text(c, words.title)).TextColor(t.Text).SingleLine().
-		Height(20).Margin(0, 0, addDialogGapBlock, 0).Role(ui.RoleHeading).Level(2)
+	fieldGroup := ui.Column(c).FillWidth().Gap(compactFieldGap)
+	fieldGroup.Children(func() {
+		compactSheetFieldLabel(c, t, words.fieldLabel)
+		w.addRSSDialogLinkField(c, t, words)
+	})
 
-	mui.Secondary.Apply(ui.Text(c, words.fieldLabel)).TextColor(t.Text).SingleLine().
-		Height(16).Margin(0, 0, addDialogGapTight, 0)
-
-	w.addRSSDialogLinkField(c, t, words)
-
-	w.addRSSDialogHelper(c, t, words).
-		Margin(0, 0, addDialogGapBlock, 0)
-
-	mui.Secondary.Apply(ui.Text(c, words.groupLabel)).TextColor(t.Text).SingleLine().
-		Height(16).Margin(0, 0, addDialogGapTight, 0)
-
-	w.addRSSDialogGroupPicker(c, t, words, w.app.RSSGroups).
-		Margin(0, 0, addDialogGapControl, 0)
-
-	if d.newGroupMode {
-		w.addRSSDialogNewGroupField(c, t, words).
-			Margin(0, 0, addDialogGapControl, 0)
+	if d.state != addRSSDialogInitial {
+		w.addRSSDialogHelper(c, t, words)
 	}
 
-	footer := ui.Row(c).Key("add-rss-dialog-footer").Height(addRSSDialogControlHeight).FillWidth().
-		Justify(ui.End).AlignItems(ui.Center).Gap(addDialogGapControl).Margin(addDialogGapControl, 0, 0, 0)
-	footer.Children(func() {
-		w.addRSSDialogCancelButton(c, t, words)
-		w.addRSSDialogPrimaryButton(c, t, words)
+	groupGroup := ui.Column(c).FillWidth().Gap(compactFieldGap)
+	groupGroup.Children(func() {
+		compactSheetFieldLabel(c, t, words.groupLabel)
+		w.addRSSDialogGroupPicker(c, t, words, w.app.RSSGroups)
 	})
+
+	if d.newGroupMode {
+		w.addRSSDialogNewGroupField(c, t, words)
+	}
 }
 
 func (w *Window) addRSSDialogLinkField(c *ui.Context, t mui.Tokens, words addRSSDialogCopy) {
@@ -405,11 +403,13 @@ func (w *Window) addRSSDialogLinkField(c *ui.Context, t mui.Tokens, words addRSS
 	}
 	field := ui.TextInput(c.Key("add-rss-dialog-input"), &d.input).Height(addRSSDialogFieldHeight).
 		PaddingX(addRSSDialogInputPadding).Radius(mui.RadiusControl).
-		Background(t.Surface).Border(mui.Hairline, border).TextColor(t.Text).
+		Background(t.SurfaceAlt).Border(mui.Hairline, border).TextColor(t.Text).
 		Label(words.fieldLabel).Placeholder(words.fieldPlaceholder).MinWidth(0).
 		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 	mui.Control.Apply(field)
-	field.Margin(0, 0, addDialogGapTight, 0)
+	if field.Focused() && d.state == addRSSDialogInitial {
+		field.Border(mui.Hairline, t.Accent)
+	}
 	if d.focusInput {
 		d.focusInput = false
 		field.Focus()
@@ -507,9 +507,9 @@ func (w *Window) addRSSDialogGroupPicker(c *ui.Context, t mui.Tokens, words addR
 		label = words.newGroupValue
 	}
 
-	trigger := parts.Trigger.Height(addRSSDialogFieldHeight).FillWidth().Shrink(0).
+	trigger := parts.Trigger.Height(compactSelectH).FillWidth().Shrink(0).
 		PaddingX(addRSSDialogInputPadding).Justify(ui.SpaceBetween).AlignItems(ui.Center).
-		Label(label).Radius(mui.RadiusControl).Background(t.Surface).
+		Label(label).Radius(mui.RadiusControl).Background(t.SurfaceAlt).
 		Border(mui.Hairline, t.Border).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 
 	trigger.Children(func() {
@@ -589,7 +589,7 @@ func (w *Window) addRSSDialogNewGroupField(c *ui.Context, t mui.Tokens, words ad
 	box.Children(func() {
 		field := ui.TextInput(c.Key("add-rss-dialog-new-group-name"), &d.newGroupName).
 			Height(addRSSDialogGroupFieldHeight).PaddingX(addRSSDialogInputPadding).Radius(mui.RadiusControl).
-			Background(t.Surface).Border(mui.Hairline, t.Border).TextColor(t.Text).
+			Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).TextColor(t.Text).
 			Label(words.newGroupPlaceholder).Placeholder(words.newGroupPlaceholder).MinWidth(0).
 			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 		mui.Control.Apply(field)
@@ -605,8 +605,8 @@ func (w *Window) addRSSDialogNewGroupField(c *ui.Context, t mui.Tokens, words ad
 }
 
 func (w *Window) addRSSDialogCancelButton(c *ui.Context, t mui.Tokens, words addRSSDialogCopy) {
-	btn := ui.ButtonBase(c).Key("add-rss-dialog-cancel").Height(addRSSDialogControlHeight).
-		PaddingX(mui.Space(3)).Radius(mui.RadiusControl).
+	btn := ui.ButtonBase(c).Key("add-rss-dialog-cancel").Height(compactBtnH).
+		PaddingX(compactBtnPadX).Radius(compactBtnRadius).
 		Background(t.Surface).Border(mui.Hairline, t.Border).
 		TextColor(t.Text).Label(words.cancel).
 		Cursor(ui.CursorPointer).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
@@ -624,8 +624,8 @@ func (w *Window) addRSSDialogPrimaryButton(c *ui.Context, t mui.Tokens, words ad
 	disabled := d.state == addRSSDialogResolving
 	label := words.add
 
-	btn := ui.ButtonBase(c).Key("add-rss-dialog-primary").Height(addRSSDialogControlHeight).
-		PaddingX(mui.Space(3)).Radius(mui.RadiusControl).
+	btn := ui.ButtonBase(c).Key("add-rss-dialog-primary").Height(compactBtnH).
+		PaddingX(compactBtnPadX).Radius(compactBtnRadius).
 		Background(t.Accent).TextColor(t.AccentText).Label(label).
 		Cursor(ui.CursorPointer).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 	if disabled {

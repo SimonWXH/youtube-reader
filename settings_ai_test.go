@@ -151,7 +151,7 @@ func TestSettingsAPIPaneIncludesYouTubeKeyBeforeAI(t *testing.T) {
 	if !ok {
 		t.Fatalf("API pane has no YouTube API key field: %v", tt.Texts())
 	}
-	if !tt.HasText("YouTube API") || !tt.HasText("AI") {
+	if !tt.HasText("Data APIs (Local only)") || !tt.HasText("LLM Provider") {
 		t.Fatalf("API pane does not show both sections: %v", tt.Texts())
 	}
 	group, ok := tt.AccessByRole(ui.RoleRadioGroup, "Active AI provider")
@@ -222,7 +222,7 @@ func TestSettingsAPIPaneBilingualCopy(t *testing.T) {
 }
 
 // settingsScrollIntoView wheels the API pane until the named control is fully
-// inside the 520 x 540 window, as a reader scrolling to the model selector does.
+// inside the 740 x 560 settings sheet, as a reader scrolling to the model selector does.
 func settingsScrollIntoView(t *testing.T, tt *ui.Tester, name string, role ui.Role) ui.AccessInfo {
 	t.Helper()
 	var last ui.AccessInfo

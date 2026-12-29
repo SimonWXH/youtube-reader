@@ -601,10 +601,10 @@ func TestReadLaterAddLinkDialogAddsSelectedPage(t *testing.T) {
 
 	w.openAddLinkDialog()
 	tt.Frame()
-	if !tt.HasText("Add Link to Read Later") {
+	if !tt.HasText("Save to Read Later") {
 		t.Fatalf("the add link dialog did not open: %v", tt.Texts())
 	}
-	field, ok := tt.AccessByRole(ui.RoleTextField, "https://example.com/article")
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Article URL")
 	if !ok {
 		t.Fatalf("the link field is missing: %v", tt.AccessAll())
 	}
@@ -617,11 +617,11 @@ func TestReadLaterAddLinkDialogAddsSelectedPage(t *testing.T) {
 	if len(a.ReadLaterItems) != 0 {
 		t.Fatalf("an invalid link was added: %+v", a.ReadLaterItems)
 	}
-	if !tt.HasText("Add Link to Read Later") || !tt.HasText("http") {
+	if !tt.HasText("Save to Read Later") || !tt.HasText("http") {
 		t.Fatalf("the invalid link did not keep the dialog with an http error: %v", tt.Texts())
 	}
 
-	field, ok = tt.AccessByRole(ui.RoleTextField, "https://example.com/article")
+	field, ok = tt.AccessByRole(ui.RoleTextField, "Article URL")
 	if !ok {
 		t.Fatalf("the link field is missing after the error: %v", tt.AccessAll())
 	}
@@ -641,7 +641,7 @@ func TestReadLaterAddLinkDialogAddsSelectedPage(t *testing.T) {
 	if got := a.SelectedReadLaterID; got != a.ReadLaterItems[0].ID {
 		t.Fatalf("selected read later item = %q, want the added %q", got, a.ReadLaterItems[0].ID)
 	}
-	if tt.HasText("Add Link to Read Later") {
+	if tt.HasText("Save to Read Later") {
 		t.Fatal("the add link dialog stayed open after a successful add")
 	}
 }

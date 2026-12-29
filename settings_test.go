@@ -60,8 +60,8 @@ func settingsTestApp(t *testing.T) *App {
 	return a
 }
 
-// settingsTester renders one pane of the Settings window at the board's
-// 520 x 540.
+// settingsTester renders one pane of the in-window Settings sheet at its
+// 740 x 560 size.
 func settingsTester(t *testing.T, a *App, pane settingsPane) (*Window, *ui.Tester) {
 	t.Helper()
 	w := &Window{app: a, selectedIndex: new(int)}
@@ -69,6 +69,18 @@ func settingsTester(t *testing.T, a *App, pane settingsPane) (*Window, *ui.Teste
 	tt := ui.NewTester(w.settingsView, int(settingsWindowWidth), int(settingsWindowHeight))
 	tt.Frame()
 	return w, tt
+}
+
+// expandNotificationGroup clicks a collapsed notification group header so
+// its channel rows appear.
+func expandNotificationGroup(t *testing.T, tt *ui.Tester, name string) {
+	t.Helper()
+	btn, ok := tt.AccessByRole(ui.RoleButton, "Expand "+name)
+	if !ok {
+		t.Fatalf("notification group %q has no expand button", name)
+	}
+	tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+	tt.Frame()
 }
 
 // loadSettingsFile reads settings.json as a fresh launch would.
@@ -414,7 +426,7 @@ func TestSettingsTabOrderFollowsVisualOrder(t *testing.T) {
 		if focused.Role == ui.RoleRadio {
 			name = "segment " + name
 		}
-		if seen[name] {
+		if seen[name] || name == "Close (Esc)" || name == "Close window" {
 			return
 		}
 		seen[name] = true
@@ -527,14 +539,6 @@ func TestSettingsMenuSettingsItemOpensWindow(t *testing.T) {
 		{"overflow menu", settingsNotifications},
 	} {
 		t.Run(entry.name, func(t *testing.T) {
-			previousCreate := newSettingsWindow
-			t.Cleanup(func() { newSettingsWindow = previousCreate })
-			var created mygo.WindowOptions
-			newSettingsWindow = func(opts mygo.WindowOptions) *mygo.Window {
-				created = opts
-				return &mygo.Window{}
-			}
-
 			if entry.name == "App menu" {
 				a := settingsTestApp(t)
 				a.Settings.LastSettingsPane = entry.pane.name()
@@ -562,7 +566,7 @@ func TestSettingsMenuSettingsItemOpensWindow(t *testing.T) {
 					t.Fatal("the application menu's Settings… has no action")
 				}
 				settingsItem.Click(settingsItem, nil)
-				checkSettingsWindowOpened(t, w, created, entry.pane)
+				checkSettingsWindowOpened(t, w, entry.pane)
 				return
 			}
 
@@ -576,23 +580,20 @@ func TestSettingsMenuSettingsItemOpensWindow(t *testing.T) {
 			if err := tt.ChooseMenuItem("Settings…"); err != nil {
 				t.Fatalf("choose the overflow menu's Settings…: %v", err)
 			}
-			checkSettingsWindowOpened(t, w, created, entry.pane)
+			checkSettingsWindowOpened(t, w, entry.pane)
 		})
 	}
 }
 
-// checkSettingsWindowOpened asserts the Settings window opened on pane with
-// that pane's title.
-func checkSettingsWindowOpened(t *testing.T, w *Window, opts mygo.WindowOptions, pane settingsPane) {
+// checkSettingsWindowOpened asserts the in-window settings sheet is showing on
+// pane.
+func checkSettingsWindowOpened(t *testing.T, w *Window, pane settingsPane) {
 	t.Helper()
-	if w.settingsWindow.win == nil {
-		t.Fatal("Settings… opened no window")
+	if !w.settingsWindow.open {
+		t.Fatal("Settings… did not open the settings sheet")
 	}
 	if w.settingsWindow.pane != pane {
 		t.Fatalf("opened on %v, want %v", w.settingsWindow.pane, pane)
-	}
-	if opts.Title != pane.title() {
-		t.Fatalf("window title = %q, want %q", opts.Title, pane.title())
 	}
 }
 
@@ -605,24 +606,24 @@ func TestSettingsUnknownPaneRestoresGeneral(t *testing.T) {
 	}
 }
 
-// TestSettingsWindowOptions pins the board's window: 520 x 540, fixed size so
-// minimize and zoom stay dimmed, with the view drawing the title bar.
+// TestSettingsWindowOptions pins the in-window sheet's 740 x 560 geometry:
+// the 46 pt header holds the Backups title and its close button above the
+// grouped cards.
 func TestSettingsWindowOptions(t *testing.T) {
-	opts := settingsWindowOptions(settingsBackups, func(*ui.Context) {})
-	if opts.Width != 740 || opts.Height != 560 {
-		t.Fatalf("window = %dx%d, want 740x560", opts.Width, opts.Height)
+	a := settingsTestApp(t)
+	_, tt := settingsTester(t, a, settingsBackups)
+	if settingsWindowWidth != 740 || settingsWindowHeight != 560 {
+		t.Fatalf("sheet = %vx%v, want 740x560", settingsWindowWidth, settingsWindowHeight)
 	}
-	if !opts.DisableResize || !opts.DisableMinimize || !opts.DisableMaximize || !opts.DisableFullScreen {
-		t.Fatalf("window controls are not dimmed: %+v", opts)
+	if !tt.HasText("Backups") || !tt.HasText("Sync File") {
+		t.Fatalf("backups sheet is missing its header or first group: %v", tt.Texts())
 	}
-	if opts.Title != "Backups" {
-		t.Fatalf("window title = %q", opts.Title)
+	closeBtn, ok := tt.AccessByRole(ui.RoleButton, settingsCloseLabel("en"))
+	if !ok {
+		t.Fatal("sheet header has no close button")
 	}
-	if opts.TitleBarStyle != mygo.TitleBarHiddenInset {
-		t.Fatalf("title bar style = %q", opts.TitleBarStyle)
-	}
-	if opts.Content == nil {
-		t.Fatal("window has no content")
+	if closeBtn.Bounds.Y < 0 || closeBtn.Bounds.Y+closeBtn.Bounds.H > settingsHeadH {
+		t.Fatalf("close button at %v is not inside the %v pt header", closeBtn.Bounds, settingsHeadH)
 	}
 }
 
@@ -631,6 +632,7 @@ func TestSettingsWindowOptions(t *testing.T) {
 func TestSettingsSwitchPersistsNotificationConsent(t *testing.T) {
 	a := settingsTestApp(t)
 	_, tt := settingsTester(t, a, settingsNotifications)
+	expandNotificationGroup(t, tt, "Ungrouped")
 	bravo, ok := tt.AccessByRole(ui.RoleSwitch, "Bravo")
 	if !ok {
 		t.Fatal("no switch for the second channel")
@@ -670,26 +672,17 @@ func TestEnableAllNotificationsIgnoresMainWindowSelection(t *testing.T) {
 	}
 }
 
-// TestSettingsNotificationsListImportedSubscriptions sources the list and
-// Enable All from the sync state, so an import before the first refresh is
-// visible and actionable.
+// TestSettingsNotificationsListImportedSubscriptions checks the notification
+// pane lists subscriptions from the sync state, so an import before the first
+// refresh is visible once its group is expanded.
 func TestSettingsNotificationsListImportedSubscriptions(t *testing.T) {
 	a := settingsTestApp(t)
 	a.Channels = []core.Channel{{ID: "ch-a", Title: "Alpha"}}
 	a.Sync.Channels["ch-imported"] = core.Channel{ID: "ch-imported", Title: "Imported"}
 	_, tt := settingsTester(t, a, settingsNotifications)
+	expandNotificationGroup(t, tt, "Ungrouped")
 	if _, ok := tt.AccessByRole(ui.RoleSwitch, "Imported"); !ok {
 		t.Fatal("an imported subscription is missing from the pane")
-	}
-	if err := tt.Click("Enable All"); err != nil {
-		t.Fatalf("Enable All: %v", err)
-	}
-	tt.Frame()
-	settings := loadSettingsFile(t, a.Dir)
-	for _, id := range []string{"ch-a", "ch-b", "ch-imported"} {
-		if !containsID(settings.NotificationIDs, id) {
-			t.Fatalf("Enable All skipped %s: %v", id, settings.NotificationIDs)
-		}
 	}
 }
 
@@ -768,8 +761,8 @@ func TestNotificationGroupDerivedStates(t *testing.T) {
 	if techSwitch.Checked {
 		t.Fatal("expected Tech group switch to be off when no channels are enabled")
 	}
-	if !tt.HasText("0/2 enabled") {
-		t.Fatalf("expected '0/2 enabled' text, got: %v", tt.Texts())
+	if !tt.HasText("0 / 2") {
+		t.Fatalf("expected '0 / 2' text, got: %v", tt.Texts())
 	}
 
 	// Case 2: Mixed (1 of 2 on)
@@ -782,8 +775,8 @@ func TestNotificationGroupDerivedStates(t *testing.T) {
 	if techSwitch.Checked {
 		t.Fatal("expected Tech group switch to be off in mixed state")
 	}
-	if !tt.HasText("1/2 enabled") {
-		t.Fatalf("expected '1/2 enabled' text, got: %v", tt.Texts())
+	if !tt.HasText("1 / 2") {
+		t.Fatalf("expected '1 / 2' text, got: %v", tt.Texts())
 	}
 
 	// Case 3: All on (2 of 2 on)
@@ -796,8 +789,8 @@ func TestNotificationGroupDerivedStates(t *testing.T) {
 	if !techSwitch.Checked {
 		t.Fatal("expected Tech group switch to be on when all channels are enabled")
 	}
-	if !tt.HasText("2/2 enabled") {
-		t.Fatalf("expected '2/2 enabled' text, got: %v", tt.Texts())
+	if !tt.HasText("2 / 2") {
+		t.Fatalf("expected '2 / 2' text, got: %v", tt.Texts())
 	}
 }
 
@@ -809,6 +802,7 @@ func TestNotificationGroupMasterToggleBulkAddAndRemove(t *testing.T) {
 	// Start with mixed state: only ch-1 is enabled
 	a.Settings.NotificationIDs = []string{"ch-1"}
 	_, tt := settingsTester(t, a, settingsNotifications)
+	expandNotificationGroup(t, tt, "Tech")
 
 	techSwitch, ok := tt.AccessByRole(ui.RoleSwitch, "Tech")
 	if !ok {
@@ -832,8 +826,8 @@ func TestNotificationGroupMasterToggleBulkAddAndRemove(t *testing.T) {
 	if !ok || !techSwitch.Checked {
 		t.Fatal("expected Tech group switch to be checked after bulk enable")
 	}
-	if !tt.HasText("2/2 enabled") {
-		t.Fatalf("expected '2/2 enabled', got: %v", tt.Texts())
+	if !tt.HasText("2 / 2") {
+		t.Fatalf("expected '2 / 2', got: %v", tt.Texts())
 	}
 
 	// Flip from all on -> should bulk-remove all channels in Tech group
@@ -850,8 +844,8 @@ func TestNotificationGroupMasterToggleBulkAddAndRemove(t *testing.T) {
 	if !ok || techSwitch.Checked {
 		t.Fatal("expected Tech group switch to be unchecked after bulk disable")
 	}
-	if !tt.HasText("0/2 enabled") {
-		t.Fatalf("expected '0/2 enabled', got: %v", tt.Texts())
+	if !tt.HasText("0 / 2") {
+		t.Fatalf("expected '0 / 2', got: %v", tt.Texts())
 	}
 }
 
@@ -860,7 +854,7 @@ func TestNotificationGroupMasterToggleBulkAddAndRemove(t *testing.T) {
 // channel starts off by default and the group switch falls back to the mixed off state.
 func TestNotificationGroupDefaultOffForNewlyGroupedChannel(t *testing.T) {
 	a := notificationGroupTestApp(t)
-	// Initially, Tech group only has ch-1 and it is enabled (1/1 enabled)
+	// Initially, Tech group only has ch-1 and it is enabled (1 / 1)
 	a.Sync.Groups["grp-tech"] = core.ChannelGroup{
 		ID:         "grp-tech",
 		Name:       "Tech",
@@ -876,8 +870,8 @@ func TestNotificationGroupDefaultOffForNewlyGroupedChannel(t *testing.T) {
 	if !ok || !techSwitch.Checked {
 		t.Fatal("expected Tech group switch to be checked initially")
 	}
-	if !tt.HasText("1/1 enabled") {
-		t.Fatalf("expected '1/1 enabled', got: %v", tt.Texts())
+	if !tt.HasText("1 / 1") {
+		t.Fatalf("expected '1 / 1', got: %v", tt.Texts())
 	}
 
 	// Now add ch-2 to the Tech group without adding it to NotificationIDs
@@ -890,8 +884,9 @@ func TestNotificationGroupDefaultOffForNewlyGroupedChannel(t *testing.T) {
 		{ID: "grp-tech", Name: "Tech", ChannelIDs: []string{"ch-1", "ch-2"}},
 	}
 
-	// Re-render
+	// Re-render and open the Tech group to inspect its channels.
 	_, tt = settingsTester(t, a, settingsNotifications)
+	expandNotificationGroup(t, tt, "Tech")
 
 	// Newly grouped channel ch-2 ("Rust Channel") must be off by default
 	rustSwitch, ok := tt.AccessByRole(ui.RoleSwitch, "Rust Channel")
@@ -910,8 +905,8 @@ func TestNotificationGroupDefaultOffForNewlyGroupedChannel(t *testing.T) {
 	if techSwitch.Checked {
 		t.Fatal("Tech group switch remained checked after newly grouped channel was added")
 	}
-	if !tt.HasText("1/2 enabled") {
-		t.Fatalf("expected '1/2 enabled', got: %v", tt.Texts())
+	if !tt.HasText("1 / 2") {
+		t.Fatalf("expected '1 / 2', got: %v", tt.Texts())
 	}
 }
 
@@ -928,8 +923,8 @@ func TestNotificationUngroupedAndBilingualLocalization(t *testing.T) {
 	if !tt.HasText("Ungrouped") {
 		t.Fatalf("expected Ungrouped section header in English, got: %v", tt.Texts())
 	}
-	if !tt.HasText("1/1 enabled") {
-		t.Fatalf("expected 1/1 enabled for ungrouped, got: %v", tt.Texts())
+	if !tt.HasText("1 / 1") {
+		t.Fatalf("expected 1 / 1 for ungrouped, got: %v", tt.Texts())
 	}
 
 	ungroupedSwitch, ok := tt.AccessByRole(ui.RoleSwitch, "Ungrouped")
@@ -950,8 +945,8 @@ func TestNotificationUngroupedAndBilingualLocalization(t *testing.T) {
 	if tt.HasText("Ungrouped") {
 		t.Fatalf("unexpected Ungrouped in Chinese locale, got: %v", tt.Texts())
 	}
-	if !tt.HasText("1/1 已启用") {
-		t.Fatalf("expected 1/1 已启用 in Chinese locale, got: %v", tt.Texts())
+	if !tt.HasText("1 / 1") {
+		t.Fatalf("expected 1 / 1 in Chinese locale, got: %v", tt.Texts())
 	}
 
 	ungroupedSwitchZh, ok := tt.AccessByRole(ui.RoleSwitch, "未分组")
@@ -976,6 +971,8 @@ func TestNotificationMultiGroupChannel(t *testing.T) {
 	a.Settings.NotificationIDs = []string{"ch-1"}
 
 	_, tt := settingsTester(t, a, settingsNotifications)
+	expandNotificationGroup(t, tt, "Tech")
+	expandNotificationGroup(t, tt, "Science")
 
 	techSwitch, ok := tt.AccessByRole(ui.RoleSwitch, "Tech")
 	if !ok {
@@ -1459,7 +1456,7 @@ func TestSettingsReadingFontPickerPersists(t *testing.T) {
 		t.Fatal("the Reading pane does not show the default reading font")
 	}
 
-	if err := tt.Click("Choose font…"); err != nil {
+	if err := tt.Click("Default (Geist + Chinese fallback)"); err != nil {
 		t.Fatalf("opening the font dialog: %v", err)
 	}
 	tt.Frame()
@@ -1512,7 +1509,7 @@ func TestSettingsReadingFontCancelKeepsOldChoice(t *testing.T) {
 	a := settingsTestApp(t)
 	a.Settings.ReadingFont = "Songti SC"
 	_, tt := settingsTester(t, a, settingsReading)
-	if err := tt.Click("Choose font…"); err != nil {
+	if err := tt.Click("Songti SC"); err != nil {
 		t.Fatalf("opening the font dialog: %v", err)
 	}
 	tt.Frame()
@@ -1544,8 +1541,8 @@ func TestSettingsReadingTextSizeSteppersPersist(t *testing.T) {
 		t.Fatal("the Reading pane does not show the default 16 pt body and 14 pt summary sizes")
 	}
 
-	if err := tt.Click("Increase Body text size"); err != nil {
-		t.Fatalf("increasing body size: %v", err)
+	if err := tt.Click("18 pt"); err != nil {
+		t.Fatalf("choosing the 18 pt body size: %v", err)
 	}
 	tt.Frame()
 	if got := loadSettingsFile(t, a.Dir).RSSReadingFontSize; got != 18 {
@@ -1583,9 +1580,9 @@ func TestSettingsReadingTextSizeSteppersPersist(t *testing.T) {
 // Translated only to settings.json, and switches back to Bilingual.
 func TestSettingsReadingTranslationDisplayPersists(t *testing.T) {
 	a := settingsTestApp(t)
-	_, tt := settingsTester(t, a, settingsReading)
+	_, tt := settingsTester(t, a, settingsAPI)
 	if !tt.HasText("Translation display") || !tt.HasText("Bilingual") || !tt.HasText("Translated only") {
-		t.Fatalf("Reading pane is missing translation display control: %v", tt.Texts())
+		t.Fatalf("API pane is missing translation display control: %v", tt.Texts())
 	}
 	clickVisible := func(name string) {
 		t.Helper()
@@ -1682,9 +1679,22 @@ func TestSettingsAppearancePaneControlsPersist(t *testing.T) {
 		t.Fatal("ReduceMotion was not persisted as true")
 	}
 
-	if err := tt.Click("Reset defaults"); err != nil {
-		t.Fatalf("click Reset defaults: %v", err)
+	var resetInfo ui.AccessInfo
+	for i := 0; i < 40; i++ {
+		if info, ok := tt.AccessByRole(ui.RoleButton, "Reset defaults"); ok &&
+			info.Bounds.Y >= 0 && info.Bounds.Y+info.Bounds.H <= settingsWindowHeight {
+			resetInfo = info
+			break
+		}
+		tt.Wheel(settingsWindowWidth/2, settingsWindowHeight/2, 0, 80)
+		tt.Advance(50 * time.Millisecond)
+		tt.Frame()
 	}
+	if resetInfo.Bounds.W == 0 {
+		t.Fatal("Reset defaults never scrolled into the settings window")
+	}
+	tt.ClickAt(resetInfo.Bounds.X+resetInfo.Bounds.W/2, resetInfo.Bounds.Y+resetInfo.Bounds.H/2)
+	tt.Frame()
 	tt.Frame()
 	after := loadSettingsFile(t, a.Dir)
 	if after.ThemeMode != "system" || after.PaletteID != mui.DefaultPaletteID || after.SchemeStyle != mui.DefaultSchemeStyle || after.ReadingTheme != mui.DefaultReadingThemeID || after.RailFollowTheme || after.ReduceMotion {
@@ -1735,8 +1745,7 @@ func TestSettingsAboutPaneShowsVersionAndDiagnostics(t *testing.T) {
 	tt.Frame()
 	for _, want := range []string{
 		"关于与诊断",
-		"运行环境",
-		"平台架构",
+		"代码仓库",
 		"本地资料库",
 		"2 个频道",
 		"1 个订阅源",

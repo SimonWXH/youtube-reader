@@ -26,8 +26,8 @@ const (
 	readLaterHeaderTopResetY  float32 = 12
 	readLaterHeaderPeekZone   float32 = 14
 	readLaterFetchTimeout             = 45 * time.Second
-	readLaterAddLinkWidth     float32 = 420
-	readLaterAddLinkPadding   float32 = 20
+	readLaterAddLinkWidth     float32 = 460
+	readLaterAddLinkPadding   float32 = 0
 	readLaterFetchPlaceholder         = 3
 )
 
@@ -1370,56 +1370,62 @@ func (w *Window) readLaterSourceFilterStrip(c *ui.Context, t mui.Tokens) {
 // addLinkModal is the rail quick add's Add link panel in Read Later.
 func (w *Window) addLinkModal(c *ui.Context, t mui.Tokens) {
 	d := &w.addLinkDialog
-	if !d.open {
-		return
+	if d.open {
+		w.addLinkDialogBody(c, t)
 	}
+	w.settingsModal(c, t)
+}
+
+func (w *Window) addLinkDialogBody(c *ui.Context, t mui.Tokens) {
+	d := &w.addLinkDialog
 	zh := localeIsChinese(c.Locale())
-	title := "Add Link to Read Later"
+	title, label, placeholder, cancelLabel, addLabel := "Save to Read Later", "Article URL", "https://...", "Cancel", "Add"
 	if zh {
-		title = "添加链接到稍后读"
+		title, label, placeholder, cancelLabel, addLabel = "保存到稍后读", "文章网址", "https://...", "取消", "添加"
 	}
 	open := true
 	panel := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		backdrop.Background(t.ModalScrim)
-		panel.Width(readLaterAddLinkWidth).Shrink(0).Padding(readLaterAddLinkPadding).
-			Radius(mui.RadiusWindow).Background(t.Surface).Label(title)
+		panel.Width(compactSheetWidth).Shrink(0).Radius(compactSheetRadius).Background(t.App).Clip().Label(title)
 		panel.Shadow(0, mui.ElevationModalOffsetY, mui.ElevationModalBlur, mui.ElevationModalSpread, t.ModalShadow)
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Stroke(r, t.Border, mui.RadiusWindow, mui.Hairline)
+			p.Stroke(r, t.Border, compactSheetRadius, mui.Hairline)
 		})
 		panel.Children(func() {
-			ui.Column(c).FillWidth().Gap(mui.Space(2.5)).Children(func() {
-				mui.SectionHeader.Apply(ui.Text(c, title)).TextColor(t.Text).SingleLine()
-				placeholder, helper := "https://example.com/article", "The page is fetched when you open it; its title and readable text are saved locally."
-				if zh {
-					placeholder, helper = "https://example.com/article", "打开时抓取正文；标题与可读内容保存在本机。"
-				}
-				field := ui.TextInput(c.Key("add-link-input"), &d.input).Height(28).PaddingX(8).
-					Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
-					TextColor(t.Text).Label(placeholder).Placeholder(placeholder).MinWidth(0).
-					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				mui.Control.Apply(field)
-				if d.focus {
-					d.focus = false
-					field.Focus()
-				}
-				field.OnSubmit(func() { w.submitAddLinkDialog(c) })
-				if d.err != "" {
-					w.settingsHelper(c, t, d.err, true)
-				} else {
-					w.settingsHelper(c, t, helper, false)
-				}
-				ui.Row(c).FillWidth().Justify(ui.End).Gap(mui.Space(2)).Children(func() {
-					cancelLabel, addLabel := "Cancel", "Add"
-					if zh {
-						cancelLabel, addLabel = "取消", "添加"
+			w.compactSheetHead(c, t, title, func() { w.closeAddLinkDialog(c) })
+			body := ui.Column(c.Key("add-link-body")).FillWidth().Padding(compactBodyPad).Gap(compactBodyGap)
+			body.Children(func() {
+				fieldGroup := ui.Column(c).FillWidth().Gap(compactFieldGap)
+				fieldGroup.Children(func() {
+					compactSheetFieldLabel(c, t, label)
+					border := t.Border
+					if d.err != "" {
+						border = t.Danger
 					}
-					w.settingsButton(c, t, "add-link-cancel", cancelLabel, nil, settingsButtonSecondary, false, "", func() {
-						w.closeAddLinkDialog(c)
-					})
-					w.settingsButton(c, t, "add-link-submit", addLabel, nil, settingsButtonSecondary, true, "", func() {
-						w.submitAddLinkDialog(c)
-					})
+					field := ui.TextInput(c.Key("add-link-input"), &d.input).Height(compactInputH).PaddingX(compactInputPadX).
+						Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, border).
+						TextColor(t.Text).Label(label).Placeholder(placeholder).MinWidth(0).
+						FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+					mui.Control.Apply(field)
+					if field.Focused() && d.err == "" {
+						field.Border(mui.Hairline, t.Accent)
+					}
+					if d.focus {
+						d.focus = false
+						field.Focus()
+					}
+					field.OnSubmit(func() { w.submitAddLinkDialog(c) })
+				})
+				if d.err != "" {
+					ui.Text(c, d.err).FontSize(11.5).TextColor(t.Danger).Wrap()
+				}
+			})
+			w.compactSheetFoot(c, t, func() {
+				w.settingsCompactButton(c, t, "add-link-cancel", cancelLabel, nil, settingsButtonSecondary, true, func() {
+					w.closeAddLinkDialog(c)
+				})
+				w.settingsCompactButton(c, t, "add-link-submit", addLabel, nil, settingsButtonPrimary, true, func() {
+					w.submitAddLinkDialog(c)
 				})
 			})
 		})

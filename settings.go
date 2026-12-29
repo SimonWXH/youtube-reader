@@ -15,7 +15,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
-	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
@@ -36,14 +35,10 @@ func appManifestVersion() string {
 	return "dev"
 }
 
-// The Settings window takes its geometry from the agreed design (board A4,
-// 4.6, and the gap table's row E): a separate 520 x 540 window with a 52 pt
-// title bar that macOS's window controls sit in, a 40 pt pane toolbar under
-// it, and a scrollable form body of a 140 pt label column beside a control
-// column. The board draws 460 pt tall, before the General pane carried a
-// language row; the 80 pt more show that row and every row under it without
-// scrolling. Minimize and zoom stay in the title bar, dimmed, because the
-// window's size is fixed; only the close button acts.
+// Settings is an in-window 740 x 560 sheet (radius 12) over a blurred scrim:
+// a 186 pt icon sidebar with embedded traffic lights beside a main column
+// with a 46 pt header and scrollable grouped-card panes. settingsView draws
+// the sheet and settingsModal mounts it over the active workspace.
 //
 // The fixed lengths below are the board's own measurements, named once. Every
 // colour, radius, spacing step, focus ring, and transition comes from the T0
@@ -164,9 +159,9 @@ func settingsPaneFromName(name string) settingsPane {
 	return settingsGeneral
 }
 
-// settingsWindow is the standalone Settings window's view state. MyGo owns the
-// native window; this keeps the pane and the field state that belongs to the
-// window rather than to the model.
+// settingsWindow is the in-window settings sheet's view state: which pane is
+// shown, the field state that belongs to the sheet rather than the model, and
+// the open/close animation progress.
 type settingsWindow struct {
 	win *mygo.Window
 	// pane is the pane shown, restored from the last session on open.
@@ -194,6 +189,21 @@ type settingsWindow struct {
 	aiModels      map[core.AIProviderID]aiModelState
 	aiKeyFocused  map[core.AIProviderID]bool
 	aiModelTimers map[core.AIProviderID]*time.Timer
+	// overlay animation state: open marks the in-window settings sheet visible,
+	// closing is its exit animation, and progress runs 0..1.
+	open            bool
+	closing         bool
+	animating       bool
+	animFrom        float32
+	animProgress    float32
+	animStart       time.Time
+	paneAnimStart   time.Time
+	paneAnimPending bool
+	// notifExpanded remembers which notification groups are expanded in this
+	// session; every group starts collapsed.
+	notifExpanded map[string]bool
+	// focusClose moves keyboard focus to the close button after opening.
+	focusClose bool
 }
 
 // aiModelState is one provider's model catalog as the Settings window shows
@@ -485,46 +495,46 @@ func settingsCopy(locale string) settingsWords {
 			summaryTextSize:      "总结字号",
 			translationTextSize:  "翻译字号",
 			translationDisplay:   "翻译显示偏好", translationDisplayBilingual: "双语显示", translationDisplayOnly: "仅显示译文",
-			translationDisplayHelper: "工具栏里的翻译开关点亮时按此偏好显示，熄灭时显示原文。",
-			firefoxExtSection:        "Firefox 稍后读扩展",
-			firefoxExtBadge:          "v" + firefoxExtensionVersion + " · 已签名",
-			firefoxExtSummary:        "安装包已随应用内嵌，脱离源码目录也能一键定位到已签名的 .xpi 文件。",
-			firefoxExtStep1:          "1. 点击下方「在 Finder 中定位」，找到已签名的 .xpi 安装包。",
-			firefoxExtStep2:          "2. 把 .xpi 文件拖入标准 Firefox 窗口（或在 about:addons 齿轮菜单选择「从文件安装附加组件」）。",
-			firefoxExtStep3:          "3. 安装后点击工具栏图标，即可把当前网页保存到稍后读。",
-			firefoxExtReveal:         "在 Finder 中定位",
-			firefoxExtCopyPath:       "复制路径",
-			firefoxExtCheckReceiver:  "检测本机接收端",
-			firefoxExtPathCopied:     "已复制扩展路径",
-			firefoxExtRevealFailed:   "定位扩展失败：",
-			firefoxExtHealthChecking: "正在检测本机接收端…",
-			firefoxExtHealthOK:       "接收端运行正常（127.0.0.1:17832）",
-			firefoxExtHealthErrFmt:   "接收端未响应：%s",
-			appearanceThemeMode:      "主题模式",
-			appearanceSystem:         "跟随系统",
-			appearanceLight:          "浅色",
-			appearanceDark:           "深色",
-			appearancePalette:        "色板",
-			appearanceStyle:          "色彩风格",
-			appearanceReadingTheme:   "阅读主题",
-			appearanceRail:           "导航轨",
-			appearanceRailFollow:     "跟随主题色板",
-			appearanceRailHelper:     "开启后，左侧窄导航轨采用所选色板与风格。",
-			appearanceMotion:         "动效",
-			appearanceReduceMotion:   "减少动效",
+			translationDisplayHelper:     "工具栏里的翻译开关点亮时按此偏好显示，熄灭时显示原文。",
+			firefoxExtSection:            "Firefox 稍后读扩展",
+			firefoxExtBadge:              "v" + firefoxExtensionVersion + " · 已签名",
+			firefoxExtSummary:            "安装包已随应用内嵌，脱离源码目录也能一键定位到已签名的 .xpi 文件。",
+			firefoxExtStep1:              "1. 点击下方「在 Finder 中定位」，找到已签名的 .xpi 安装包。",
+			firefoxExtStep2:              "2. 把 .xpi 文件拖入标准 Firefox 窗口（或在 about:addons 齿轮菜单选择「从文件安装附加组件」）。",
+			firefoxExtStep3:              "3. 安装后点击工具栏图标，即可把当前网页保存到稍后读。",
+			firefoxExtReveal:             "在 Finder 中定位",
+			firefoxExtCopyPath:           "复制路径",
+			firefoxExtCheckReceiver:      "检测本机接收端",
+			firefoxExtPathCopied:         "已复制扩展路径",
+			firefoxExtRevealFailed:       "定位扩展失败：",
+			firefoxExtHealthChecking:     "正在检测本机接收端…",
+			firefoxExtHealthOK:           "接收端运行正常（127.0.0.1:17832）",
+			firefoxExtHealthErrFmt:       "接收端未响应：%s",
+			appearanceThemeMode:          "主题模式",
+			appearanceSystem:             "跟随系统",
+			appearanceLight:              "浅色",
+			appearanceDark:               "深色",
+			appearancePalette:            "色板",
+			appearanceStyle:              "色彩风格",
+			appearanceReadingTheme:       "阅读主题",
+			appearanceRail:               "导航轨",
+			appearanceRailFollow:         "跟随主题色板",
+			appearanceRailHelper:         "开启后，左侧窄导航轨采用所选色板与风格。",
+			appearanceMotion:             "动效",
+			appearanceReduceMotion:       "减少动效",
 			appearanceReduceMotionHelper: "瞬时切换位移与滑动过渡，仅保留柔和颜色变化。",
-			appearanceLocalHelper:    "外观偏好仅保存在这台 Mac 上，不会同步。",
-			appearanceReset:          "恢复默认",
-			aboutTagline:             "克制、本地优先的个人订阅阅读器。",
-			aboutRuntime:             "运行环境",
-			aboutPlatform:            "平台架构",
-			aboutLibrary:             "本地资料库",
-			aboutLibraryChannelOne:   "1 个频道",
-			aboutLibraryChannelsFmt:  "%d 个频道",
-			aboutLibraryFeedOne:      "1 个订阅源",
-			aboutLibraryFeedsFmt:     "%d 个订阅源",
-			aboutLibraryReadLaterOne: "1 篇稍后读",
-			aboutLibraryReadLaterFmt: "%d 篇稍后读",
+			appearanceLocalHelper:        "外观偏好仅保存在这台 Mac 上，不会同步。",
+			appearanceReset:              "恢复默认",
+			aboutTagline:                 "克制、本地优先的个人订阅阅读器。",
+			aboutRuntime:                 "运行环境",
+			aboutPlatform:                "平台架构",
+			aboutLibrary:                 "本地资料库",
+			aboutLibraryChannelOne:       "1 个频道",
+			aboutLibraryChannelsFmt:      "%d 个频道",
+			aboutLibraryFeedOne:          "1 个订阅源",
+			aboutLibraryFeedsFmt:         "%d 个订阅源",
+			aboutLibraryReadLaterOne:     "1 篇稍后读",
+			aboutLibraryReadLaterFmt:     "%d 篇稍后读",
 		}
 	}
 	return settingsWords{
@@ -573,46 +583,46 @@ func settingsCopy(locale string) settingsWords {
 		summaryTextSize:      "Summary size",
 		translationTextSize:  "Translation size",
 		translationDisplay:   "Translation display", translationDisplayBilingual: "Bilingual", translationDisplayOnly: "Translated only",
-		translationDisplayHelper: "When the toolbar translate icon is on, articles follow this preference; when off, they show the original text.",
-		firefoxExtSection:        "Firefox Read Later Extension",
-		firefoxExtBadge:          "v" + firefoxExtensionVersion + " · Mozilla signed",
-		firefoxExtSummary:        "The signed .xpi package is bundled inside folio, so you can reveal it even outside the source repo.",
-		firefoxExtStep1:          "1. Click Reveal in Finder below to locate the signed .xpi package.",
-		firefoxExtStep2:          "2. Drag the .xpi into a standard Firefox window (or use about:addons → gear → Install Add-on From File).",
-		firefoxExtStep3:          "3. Click the toolbar icon to send the current page straight to Read Later.",
-		firefoxExtReveal:         "Reveal in Finder",
-		firefoxExtCopyPath:       "Copy path",
-		firefoxExtCheckReceiver:  "Check receiver",
-		firefoxExtPathCopied:     "Extension path copied",
-		firefoxExtRevealFailed:   "Could not reveal extension: ",
-		firefoxExtHealthChecking: "Checking local receiver…",
-		firefoxExtHealthOK:       "Receiver ready (127.0.0.1:17832)",
-		firefoxExtHealthErrFmt:   "Receiver unavailable: %s",
-		appearanceThemeMode:      "Theme mode",
-		appearanceSystem:         "System",
-		appearanceLight:          "Light",
-		appearanceDark:           "Dark",
-		appearancePalette:        "Palette",
-		appearanceStyle:          "Color style",
-		appearanceReadingTheme:   "Reading theme",
-		appearanceRail:           "Navigation rail",
-		appearanceRailFollow:     "Follow theme palette",
-		appearanceRailHelper:     "Uses the selected palette and style on the left navigation rail.",
-		appearanceMotion:         "Motion",
-		appearanceReduceMotion:   "Reduce motion",
+		translationDisplayHelper:     "When the toolbar translate icon is on, articles follow this preference; when off, they show the original text.",
+		firefoxExtSection:            "Firefox Read Later Extension",
+		firefoxExtBadge:              "v" + firefoxExtensionVersion + " · Mozilla signed",
+		firefoxExtSummary:            "The signed .xpi package is bundled inside folio, so you can reveal it even outside the source repo.",
+		firefoxExtStep1:              "1. Click Reveal in Finder below to locate the signed .xpi package.",
+		firefoxExtStep2:              "2. Drag the .xpi into a standard Firefox window (or use about:addons → gear → Install Add-on From File).",
+		firefoxExtStep3:              "3. Click the toolbar icon to send the current page straight to Read Later.",
+		firefoxExtReveal:             "Reveal in Finder",
+		firefoxExtCopyPath:           "Copy path",
+		firefoxExtCheckReceiver:      "Check receiver",
+		firefoxExtPathCopied:         "Extension path copied",
+		firefoxExtRevealFailed:       "Could not reveal extension: ",
+		firefoxExtHealthChecking:     "Checking local receiver…",
+		firefoxExtHealthOK:           "Receiver ready (127.0.0.1:17832)",
+		firefoxExtHealthErrFmt:       "Receiver unavailable: %s",
+		appearanceThemeMode:          "Theme mode",
+		appearanceSystem:             "System",
+		appearanceLight:              "Light",
+		appearanceDark:               "Dark",
+		appearancePalette:            "Palette",
+		appearanceStyle:              "Color style",
+		appearanceReadingTheme:       "Reading theme",
+		appearanceRail:               "Navigation rail",
+		appearanceRailFollow:         "Follow theme palette",
+		appearanceRailHelper:         "Uses the selected palette and style on the left navigation rail.",
+		appearanceMotion:             "Motion",
+		appearanceReduceMotion:       "Reduce motion",
 		appearanceReduceMotionHelper: "Snaps spatial movement and sliding transitions while keeping color fades gentle.",
-		appearanceLocalHelper:    "Stored on this Mac only. Never synced.",
-		appearanceReset:          "Reset defaults",
-		aboutTagline:             "A calm, local-first personal subscription reader.",
-		aboutRuntime:             "Runtime",
-		aboutPlatform:            "Platform",
-		aboutLibrary:             "Local library",
-		aboutLibraryChannelOne:   "1 channel",
-		aboutLibraryChannelsFmt:  "%d channels",
-		aboutLibraryFeedOne:      "1 feed",
-		aboutLibraryFeedsFmt:     "%d feeds",
-		aboutLibraryReadLaterOne: "1 Read Later item",
-		aboutLibraryReadLaterFmt: "%d Read Later items",
+		appearanceLocalHelper:        "Stored on this Mac only. Never synced.",
+		appearanceReset:              "Reset defaults",
+		aboutTagline:                 "A calm, local-first personal subscription reader.",
+		aboutRuntime:                 "Runtime",
+		aboutPlatform:                "Platform",
+		aboutLibrary:                 "Local library",
+		aboutLibraryChannelOne:       "1 channel",
+		aboutLibraryChannelsFmt:      "%d channels",
+		aboutLibraryFeedOne:          "1 feed",
+		aboutLibraryFeedsFmt:         "%d feeds",
+		aboutLibraryReadLaterOne:     "1 Read Later item",
+		aboutLibraryReadLaterFmt:     "%d Read Later items",
 	}
 }
 
@@ -633,74 +643,95 @@ var (
 	setLanguage = mygo.App.SetLocale
 )
 
-// settingsWindowOptions is the board's settings window: 520 x 540 and fixed,
-// which is why minimize and zoom stay in the title bar dimmed and only the
-// close button acts. MyGo draws the controls over the view, so the view draws
-// the 52 pt title bar itself.
-func settingsWindowOptions(pane settingsPane, view func(*ui.Context)) mygo.WindowOptions {
-	return mygo.WindowOptions{
-		Title:             pane.titleIn(effectiveLocale()),
-		Width:             int(settingsWindowWidth),
-		Height:            int(settingsWindowHeight),
-		DisableResize:     true,
-		DisableMinimize:   true,
-		DisableMaximize:   true,
-		DisableFullScreen: true,
-		TitleBarStyle:     mygo.TitleBarHiddenInset,
-		Content:           ui.View(view),
+// settingsReduceMotion reports whether reduced motion is on for the sheet.
+func (w *Window) settingsReduceMotion(c *ui.Context) bool {
+	if c != nil {
+		return w.effectiveReduceMotion(c)
 	}
+	return w.app.settingsSnapshot().ReduceMotion
 }
 
-// newSettingsWindow creates the standalone window. Tests replace it to watch
-// which window the entry points ask for.
-var newSettingsWindow = mygo.NewWindow
-
-// openSettingsWindow shows the Settings window, creating it on first use and
-// restoring the pane shown last time. It runs on the main thread: from the App
-// menu's Settings…, the overflow menu, and the empty state's button.
+// openSettingsWindow shows the in-window 740 x 560 settings sheet, restoring
+// the pane shown last time. It runs from the App menu's Settings..., the
+// overflow menu, the rail and the empty state's button.
 func (w *Window) openSettingsWindow() {
-	if win := w.settingsWindow.win; win != nil && !win.IsDestroyed() {
-		win.Show()
-		win.Focus()
+	sw := &w.settingsWindow
+	if sw.open && !sw.closing {
+		w.frameInvalidate()
 		return
 	}
-	// A closed window's state is gone: a new one starts from the pane shown
-	// last time, which the close saved.
 	pane := settingsPaneFromName(w.app.settingsSnapshot().LastSettingsPane)
-	w.settingsWindow = settingsWindow{pane: pane}
-	win := newSettingsWindow(settingsWindowOptions(pane, w.settingsView))
-	if win == nil {
+	from := sw.animProgress
+	if !sw.closing {
+		from = 0
+		*sw = settingsWindow{}
+		sw.notifExpanded = map[string]bool{}
+	}
+	sw.pane = pane
+	sw.open = true
+	sw.closing = false
+	sw.animating = true
+	sw.animFrom = from
+	sw.animProgress = from
+	sw.animStart = time.Time{}
+	sw.focusClose = true
+	w.prefetchAIModels()
+	w.frameInvalidate()
+}
+
+// closeSettingsWindow starts the 160 ms exit or finishes at once under Reduce
+// Motion, then clears the session state.
+func (w *Window) closeSettingsWindow() {
+	sw := &w.settingsWindow
+	if !sw.open || sw.closing {
 		return
 	}
-	w.settingsWindow.win = win
-	w.prefetchAIModels()
-	win.OnClosed(func() {
-		// A window that is no longer the current one was already replaced.
-		if w.settingsWindow.win != win {
-			return
-		}
-		w.stopAIModelTimers()
-		w.settingsWindow = settingsWindow{}
-	})
+	if !sw.animating {
+		sw.animProgress = 1
+	}
+	if !w.settingsReduceMotion(w.frame) {
+		sw.closing = true
+		sw.animating = true
+		sw.animFrom = sw.animProgress
+		sw.animStart = time.Time{}
+		w.frameInvalidate()
+		return
+	}
+	w.finishCloseSettingsWindow()
 }
 
-func (w *Window) closeSettingsWindow() {
-	if win := w.settingsWindow.win; win != nil {
-		win.Close()
+func (w *Window) finishCloseSettingsWindow() {
+	sw := &w.settingsWindow
+	sw.open = false
+	sw.closing = false
+	sw.animating = false
+	sw.animProgress = 0
+	sw.animFrom = 0
+	sw.animStart = time.Time{}
+	sw.paneAnimPending = false
+	sw.paneAnimStart = time.Time{}
+	sw.focusClose = false
+	sw.fontPickerOpen = false
+	sw.notifExpanded = nil
+	w.stopAIModelTimers()
+	w.frameInvalidate()
+}
+
+func (w *Window) frameInvalidate() {
+	if w.frame != nil {
+		w.frame.Invalidate()
 	}
 }
 
-// setSettingsPane switches panes from the window's pane toolbar and keeps the
-// choice for the next open.
+// setSettingsPane switches panes and keeps the choice for the next open.
 func (w *Window) setSettingsPane(pane settingsPane) {
 	if w.settingsWindow.pane == pane {
 		return
 	}
 	w.settingsWindow.pane = pane
-	if win := w.settingsWindow.win; win != nil {
-		win.SetTitle(pane.titleIn(effectiveLocale()))
-		win.Invalidate()
-	}
+	w.settingsWindow.paneAnimPending = true
+	w.settingsWindow.paneAnimStart = time.Time{}
+	w.settingsWindow.focusNav = true
 	w.saveSettings(func(s *core.Settings) bool {
 		if s.LastSettingsPane == pane.name() {
 			return false
@@ -708,14 +739,13 @@ func (w *Window) setSettingsPane(pane settingsPane) {
 		s.LastSettingsPane = pane.name()
 		return true
 	})
+	w.frameInvalidate()
 }
 
-// refreshSettingsWindow repaints an open Settings window after a change made
+// refreshSettingsWindow repaints an open Settings sheet after a change made
 // outside it, as a picker, an export, or a refused notification.
 func (w *Window) refreshSettingsWindow() {
-	if win := w.settingsWindow.win; win != nil {
-		win.Invalidate()
-	}
+	w.frameInvalidate()
 }
 
 // prefetchAIModels starts a model fetch for every provider that has a key, as
@@ -830,9 +860,10 @@ func aiModelErrorText(err error) string {
 	return text
 }
 
-// saveSettings applies a change made in the Settings window. Both windows
-// show several of the same values, so both repaint when one changed, and the
-// menu bar item follows because the setup and paused states read settings.
+// saveSettings applies a change made in the settings sheet. The main window
+// and the sheet share several of the same values, so both repaint when one
+// changed, and the menu bar item follows because the setup and paused states
+// read settings.
 func (w *Window) saveSettings(fn func(*core.Settings) bool) {
 	changed, _ := w.app.updateSettings(fn)
 	w.settingsChanged()
@@ -862,26 +893,9 @@ func (w *Window) invalidateMainWindow() {
 }
 
 // settingsView draws the window's content. It is also what the tests render,
-func settingsPaneSymbol(p settingsPane) string {
-	switch p {
-	case settingsAppearance:
-		return "paintpalette"
-	case settingsAPI:
-		return "key"
-	case settingsReading:
-		return "textformat"
-	case settingsBackups:
-		return "externaldrive"
-	case settingsNotifications:
-		return "bell"
-	case settingsAbout:
-		return "info.circle"
-	default:
-		return "slider.horizontal.3"
-	}
-}
-
-// so it never touches the native window.
+// settingsView draws the in-window sheet's 740 x 560 content: a 186 pt icon
+// sidebar with embedded traffic lights, and a main column with a 46 pt header
+// and the active pane's grouped cards.
 func (w *Window) settingsView(c *ui.Context) {
 	t := c.Theme()
 	settings := w.app.settingsSnapshot()
@@ -900,68 +914,86 @@ func (w *Window) settingsView(c *ui.Context) {
 	c.OnWindowShortcut(0, ui.KeyEscape, w.closeSettingsWindow)
 	locale := c.Locale()
 	zh := localeIsChinese(locale)
+	sw := &w.settingsWindow
 	ui.Themed(c, &themed).Fill().Background(tokens.App).Children(func() {
 		ui.Row(c.Key("settings-sheet")).Fill().Background(tokens.App).AlignItems(ui.Stretch).Children(func() {
-			// Left 186pt navigation sidebar matching .set-sidebar
+			// Left 186 pt icon navigation sidebar with embedded traffic lights.
 			sidebar := ui.Column(c.Key("settings-sidebar")).Width(settingsSidebarWidth).Shrink(0).FillHeight().
-				Background(tokens.Sidebar).Padding(12, 10).Gap(3)
+				Background(tokens.Sidebar).Padding(settingsSidebarPadV, settingsSidebarPadH).Gap(settingsNavGap)
 			sidebar.Draw(func(p *ui.Painter, r ui.Rect) {
 				p.Fill(ui.Rect{X: r.X + r.W - mui.Hairline, Y: r.Y, W: mui.Hairline, H: r.H}, tokens.Border, 0)
 			})
 			sidebar.Children(func() {
-				// Top clearance row for macOS traffic lights + Settings title
-				ui.Row(c.Key("settings-tl-row")).Height(28).FillWidth().Shrink(0).
-					Padding(2, 4, 12, 4).AlignItems(ui.Center).Justify(ui.End).DragWindow().
-					Children(func() {
-						label := "Settings"
+				ui.Row(c.Key("settings-tl-row")).FillWidth().Shrink(0).Padding(2, 2, 10, 2).
+					AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+					ui.Row(c.Key("settings-tl-dots")).AlignItems(ui.Center).Gap(8).Children(func() {
+						closeDotLabel := "Close window"
 						if zh {
-							label = "设置"
+							closeDotLabel = "关闭窗口"
 						}
-						ui.Text(c, label).FontSize(11).FontWeight(int(mui.Semibold)).TextColor(tokens.Muted).SingleLine()
+						closeDot := ui.ButtonBase(c.Key("settings-tl-close")).Size(12, 12).Radius(6).
+							Background(ui.Hex("#ff5f57")).Cursor(ui.CursorPointer).
+							Label(closeDotLabel).Shrink(0)
+						closeDot.Draw(func(p *ui.Painter, r ui.Rect) {
+							if closeDot.Hovered() || closeDot.Pressed() {
+								cx, cy := r.X+r.W/2, r.Y+r.H/2
+								ink := ui.RGBA(90, 26, 18, 0.75)
+								p.Fill(ui.Rect{X: cx - 3, Y: cy - 0.6, W: 6, H: 1.2}, ink, 0.6)
+								p.Fill(ui.Rect{X: cx - 0.6, Y: cy - 3, W: 1.2, H: 6}, ink, 0.6)
+							}
+						})
+						if closeDot.Clicked() {
+							w.closeSettingsWindow()
+						}
+						ui.Box(c).Size(12, 12).Radius(6).Background(ui.Hex("#febc2e")).Shrink(0)
+						ui.Box(c).Size(12, 12).Radius(6).Background(ui.Hex("#28c840")).Shrink(0)
 					})
-				// 7 navigation items matching .set-nav-btn
-				nav := ui.Column(c.Key("settings-panes")).FillWidth().Gap(3).
+					label := "Settings"
+					if zh {
+						label = "设置"
+					}
+					ui.Text(c, label).FontSize(11).FontWeight(int(mui.Semibold)).TextColor(tokens.Muted).SingleLine()
+				})
+				// Seven icon tabs matching .set-nav-btn.
+				nav := ui.Column(c.Key("settings-panes")).FillWidth().Gap(settingsNavGap).
 					Role(ui.RoleTabList).Label(settingsCopy(locale).settingsPanes).FocusGroup(ui.Vertical)
 				nav.OnShortcut(0, ui.KeyDown, func() {
-					next := (int(w.settingsWindow.pane) + 1) % len(settingsPaneNames)
+					next := (int(sw.pane) + 1) % len(settingsPaneNames)
 					w.setSettingsPane(settingsPane(next))
-					w.settingsWindow.focusNav = true
+					sw.focusNav = true
 					c.Invalidate()
 				})
 				nav.OnShortcut(0, ui.KeyUp, func() {
-					prev := (int(w.settingsWindow.pane) - 1 + len(settingsPaneNames)) % len(settingsPaneNames)
+					prev := (int(sw.pane) - 1 + len(settingsPaneNames)) % len(settingsPaneNames)
 					w.setSettingsPane(settingsPane(prev))
-					w.settingsWindow.focusNav = true
+					sw.focusNav = true
 					c.Invalidate()
 				})
 				nav.Children(func() {
 					for i := range settingsPaneNames {
 						p := settingsPane(i)
-						active := p == w.settingsWindow.pane
+						active := p == sw.pane
 						name := p.titleIn(locale)
 						btn := ui.ButtonBase(c).Key("settings-nav-"+p.name()).
-							Height(30).FillWidth().Padding(0, 10).Radius(7).
+							Height(settingsNavHeight).FillWidth().Padding(0, 10).Radius(settingsNavRadius).
 							Cursor(ui.CursorPointer).Role(ui.RoleTab).AccessSelected(active).Label(name).
-							FocusRingColor(tokens.Focus).FocusRingOffset(mui.FocusRingGap)
+							FocusRingColor(tokens.Focus).FocusRingOffset(mui.FocusRingGap).Transition(mui.Fade)
+						iconColor, textColor := tokens.Muted, tokens.Muted
 						if active {
+							btn.Background(tokens.PillActive).Border(mui.Hairline, tokens.BorderSoft)
+							iconColor, textColor = tokens.Accent, tokens.Text
 							btn.AutoFocus()
-							if w.settingsWindow.focusNav {
+							if sw.focusNav {
 								btn.Focus()
-								w.settingsWindow.focusNav = false
+								sw.focusNav = false
 							}
-							btn.Background(tokens.Surface).Border(mui.Hairline, tokens.BorderSoft)
 						} else if btn.Hovered() {
 							btn.Background(tokens.SurfaceHover)
+							textColor = tokens.Text
 						}
 						btn.Children(func() {
 							ui.Row(c).Fill().AlignItems(ui.Center).Gap(8).Children(func() {
-								iconColor := tokens.Muted
-								textColor := tokens.Muted
-								if active {
-									iconColor = tokens.Accent
-									textColor = tokens.Text
-								}
-								sfsymbols.Symbol(c, settingsPaneSymbol(p)).Size(15).Color(iconColor).Element.Role(ui.RoleNone)
+								ui.Icon(c, settingsPaneIcon(p)).Size(settingsNavIcon, settingsNavIcon).TextColor(iconColor).Role(ui.RoleNone)
 								ui.Text(c, name).FontSize(12.5).FontWeight(int(mui.Medium)).TextColor(textColor).SingleLine()
 							})
 						})
@@ -971,21 +1003,43 @@ func (w *Window) settingsView(c *ui.Context) {
 					}
 				})
 			})
-			// Right main column matching .set-main
+			// Right main column: 46 pt pane header with title and close x.
 			ui.Column(c.Key("settings-main")).Grow(1).MinWidth(0).FillHeight().Background(tokens.App).Children(func() {
-				// 46pt header matching .set-head
 				head := ui.Row(c.Key("settings-head")).Height(settingsHeadH).Shrink(0).FillWidth().
-					Padding(0, 18).AlignItems(ui.Center).Background(tokens.App).DragWindow()
+					Padding(0, settingsHeadPadH).AlignItems(ui.Center).Justify(ui.SpaceBetween).Background(tokens.App)
 				head.Draw(func(p *ui.Painter, r ui.Rect) {
 					p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, tokens.BorderSoft, 0)
 				})
 				head.Children(func() {
-					ui.Text(c, w.settingsWindow.pane.titleIn(locale)).FontSize(14).FontWeight(int(mui.Semibold)).TextColor(tokens.Text).SingleLine()
-					ui.Spacer(c)
+					ui.Text(c, sw.pane.titleIn(locale)).FontSize(14).FontWeight(int(mui.Semibold)).TextColor(tokens.Text).SingleLine()
+					closeBtn := ui.ButtonBase(c.Key("settings-close")).Width(settingsCloseBtn).Height(settingsCloseBtn).
+						Center().Radius(mui.RadiusControl).Cursor(ui.CursorPointer).
+						Label(settingsCloseLabel(locale)).FocusRingColor(tokens.Focus).FocusRingOffset(mui.FocusRingGap).Transition(mui.Fade)
+					if closeBtn.Hovered() {
+						closeBtn.Background(tokens.SurfaceHover)
+					}
+					closeBtn.Children(func() {
+						ui.Icon(c, mui.IconClose).Size(16, 16).TextColor(tokens.Muted).Role(ui.RoleNone)
+					})
+					if sw.focusClose {
+						sw.focusClose = false
+						closeBtn.Focus()
+					}
+					if closeBtn.Clicked() {
+						w.closeSettingsWindow()
+					}
 				})
+				paneElapsed, paneAnimating := w.settingsPaneAnimElapsed(c)
 				ui.Scroll(c.Key("settings-scroll")).Grow(1).MinHeight(0).Children(func() {
-					ui.Column(c).FillWidth().Padding(16, 20, 24, 20).Gap(16).Children(func() {
-						switch w.settingsWindow.pane {
+					content := ui.Column(c).FillWidth().
+						Padding(settingsScrollPadVTop, settingsScrollPadHSide, settingsScrollPadHBottom, settingsScrollPadHSide).
+						Gap(settingsGroupGap)
+					if sw.open && paneAnimating && !w.effectiveReduceMotion(c) {
+						content.Translate(0, mui.Lerp(6, 0, mui.EaseProgress(mui.EaseSpatialDecel, paneElapsed)))
+						content.Opacity(mui.Lerp(0, 1, paneElapsed))
+					}
+					content.Children(func() {
+						switch sw.pane {
 						case settingsAppearance:
 							w.appearancePane(c, tokens, settings)
 						case settingsBackups:
@@ -1009,94 +1063,6 @@ func (w *Window) settingsView(c *ui.Context) {
 	})
 }
 
-// settingsTitleBar draws the 52 pt bar under the window controls: the active
-// pane's name, centred on the window, on the app surface. It drags the window
-// as the system title bar it replaces does.
-func (w *Window) settingsTitleBar(c *ui.Context, t mui.Tokens) {
-	bar := ui.Row(c).Height(settingsTitleBarH).Shrink(0).FillWidth().Background(t.App).DragWindow()
-	bar.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
-	})
-	bar.Children(func() {
-		ui.Box(c).Grow(1)
-		mui.ToolbarTitle.Apply(ui.Text(c, w.settingsWindow.pane.titleIn(c.Locale()))).TextColor(t.Text).SingleLine()
-		ui.Box(c).Grow(1)
-	})
-}
-
-// settingsPaneBar draws the pane toolbar: the one segmented control that
-// switches panes. It is not customisable and always shows the active pane.
-func (w *Window) settingsPaneBar(c *ui.Context, t mui.Tokens) {
-	bar := ui.Row(c).Height(settingsPaneBarH).Shrink(0).FillWidth().AlignItems(ui.Center).Padding(0, settingsPaneInset).Background(t.App)
-	bar.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
-	})
-	bar.Children(func() {
-		selected := int(w.settingsWindow.pane)
-		parts := ui.SegmentedBase(c.Key("settings-panes"), &selected, len(settingsPaneNames))
-		// The pane toolbar takes the keyboard as the window opens, as the
-		// first control of a settings window does: Tab starts at the top of
-		// the visual order and the arrows switch panes straight away.
-		track := parts.Track.Height(settingsControlH).Shrink(0).Padding(settingsSegmentInset).Gap(settingsSegmentGap).
-			Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
-			AlignItems(ui.Center).Label(settingsCopy(c.Locale()).settingsPanes)
-		track.Children(func() {
-			for i := range settingsPaneNames {
-				name := settingsPane(i).titleIn(c.Locale())
-				segment := parts.Segment(i).Height(settingsSegmentH).Padding(0, settingsSegmentPadX).
-					Radius(settingsSegmentRadius).Center().FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				if i == int(w.settingsWindow.pane) {
-					segment.AutoFocus()
-					segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
-					segment.Children(func() {
-						mui.Secondary.Apply(ui.Text(c, name)).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
-					})
-					continue
-				}
-				segment.Background(t.SurfaceAlt)
-				segment.Children(func() {
-					mui.Secondary.Apply(ui.Text(c, name)).TextColor(t.Muted).SingleLine()
-				})
-			}
-		})
-		if track.Changed() {
-			w.setSettingsPane(settingsPane(selected))
-		}
-	})
-}
-
-// settingsRow is one label-and-control row of a form: the 140 pt label column,
-// its first line on the control's centre, and the control column beside it.
-// The control column holds the row's control and, under it, its helpers.
-func (w *Window) settingsRow(c *ui.Context, t mui.Tokens, label string, control func()) {
-	ui.Row(c).AlignItems(ui.Start).Gap(mui.Space(3)).Children(func() {
-		ui.Box(c).Width(settingsLabelColumn).Shrink(0).Height(settingsControlH).AlignItems(ui.Start).Justify(ui.Center).Children(func() {
-			mui.Control.Apply(ui.Text(c, label)).TextColor(t.Text).SingleLine()
-		})
-		ui.Column(c).Grow(1).MinWidth(0).Gap(mui.Space(1)).Children(control)
-	})
-}
-
-// settingsHelper is the 11 pt line under a control; in Danger it is the
-// field's validation message.
-func (w *Window) settingsHelper(c *ui.Context, t mui.Tokens, text string, isError bool) {
-	color := t.Muted
-	if isError {
-		color = t.Danger
-	}
-	mui.Helper.Apply(ui.Text(c, text)).TextColor(color).MaxLines(2).Wrap()
-}
-
-// settingsSectionHeader titles a group inside a pane.
-func (w *Window) settingsSectionHeader(c *ui.Context, t mui.Tokens, text string) {
-	mui.SectionHeader.Apply(ui.Text(c, text)).TextColor(t.Text).SingleLine()
-}
-
-// settingsDivider is the 1 pt rule between groups, as wide as the form.
-func (w *Window) settingsDivider(c *ui.Context, t mui.Tokens) {
-	ui.Box(c).Height(mui.Hairline).FillWidth().Background(t.BorderSoft).MarginY(mui.Space(1))
-}
-
 // readingFontChoices lists the installed system families offered in the
 // Reading pane. Tests replace it so the picker's search and selection do not
 // depend on the fonts installed on the test machine.
@@ -1116,152 +1082,121 @@ func fontDisplayLabel(selected string, words settingsWords) string {
 // touches the sync file.
 func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 	words := settingsCopy(c.Locale())
+	zh := localeIsChinese(c.Locale())
 	selected := strings.TrimSpace(settings.ReadingFont)
 	label := fontDisplayLabel(selected, words)
 	family := mui.ReadingFontFamily(selected)
-
-	w.settingsRow(c, t, words.readingFont, func() {
-		trigger := ui.ButtonBase(c.Key("settings-font-select")).Width(settingsFontTriggerWidth).Height(settingsControlH).
-			PaddingX(mui.Space(2)).Justify(ui.SpaceBetween).AlignItems(ui.Center).Label(label).
-			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
-			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Cursor(ui.CursorPointer)
-		trigger.Children(func() {
-			mui.Control.Apply(ui.Text(c, label)).TextColor(t.Text).SingleLine().Shrink(1)
-			ui.Icon(c, mui.IconChevronDown).Size(12, 12).TextColor(t.Muted)
-		})
-		trigger.Draw(func(p *ui.Painter, r ui.Rect) {
-			if face, ok := buttonPressFace(trigger, t); ok {
-				p.Fill(ui.Rect{X: r.X - 1, Y: r.Y - 1, W: r.W + 2, H: r.H + 2}, face, mui.RadiusControl)
-			}
-		})
-		if trigger.Clicked() {
-			w.openFontPicker(selected)
-		}
-		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			w.settingsButton(c, t, "settings-font-choose", words.readingFontChoose, nil, settingsButtonSecondary, true, "", func() {
-				w.openFontPicker(selected)
-			})
-			w.settingsButton(c, t, "settings-font-reset", words.readingFontReset, nil, settingsButtonSecondary, selected != "", "", func() {
-				w.saveSettings(func(s *core.Settings) bool {
-					if s.ReadingFont == "" {
-						return false
-					}
-					s.ReadingFont = ""
-					return true
-				})
-			})
-		})
-		w.settingsHelper(c, t, words.readingFontHelper, false)
-	})
-
-	w.settingsDivider(c, t)
-	w.settingsSectionHeader(c, t, words.textSizes)
 	bodySize := int(mui.NormalizeArticleSize(settings.RSSReadingFontSize))
-	w.settingsRow(c, t, words.bodyTextSize, func() {
-		w.settingsFontSizeStepper(c, t, "settings-body-font-size", words.bodyTextSize, bodySize,
-			int(mui.ArticleSizes[0]), int(mui.ArticleSizes[len(mui.ArticleSizes)-1]), 2, func(next int) {
-				w.saveSettings(func(s *core.Settings) bool {
-					value := float32(next)
-					if s.RSSReadingFontSize == value {
-						return false
-					}
-					s.RSSReadingFontSize = value
-					return true
-				})
-			})
-	})
 	summarySize := normalizedAISummaryFontSize(settings.AISummaryFontSize)
-	w.settingsRow(c, t, words.summaryTextSize, func() {
-		w.settingsFontSizeStepper(c, t, "settings-summary-font-size", words.summaryTextSize, summarySize,
-			minAISummaryFontSize, maxAISummaryFontSize, 1, func(next int) {
-				w.saveSettings(func(s *core.Settings) bool {
-					value := float32(next)
-					if s.AISummaryFontSize == value {
-						return false
-					}
-					s.AISummaryFontSize = value
-					return true
-				})
-			})
-	})
 	translationSize := normalizedAITranslationFontSize(settings.AITranslationFontSize)
-	w.settingsRow(c, t, words.translationTextSize, func() {
-		w.settingsFontSizeStepper(c, t, "settings-translation-font-size", words.translationTextSize, translationSize,
-			minAITranslationFontSize, maxAITranslationFontSize, 1, func(next int) {
-				w.saveSettings(func(s *core.Settings) bool {
-					value := float32(next)
-					if s.AITranslationFontSize == value {
-						return false
-					}
-					s.AITranslationFontSize = value
-					return true
-				})
-			})
-	})
-
-	w.settingsDivider(c, t)
-	ui.Column(c).Key("settings-font-preview").FillWidth().Border(mui.Hairline, t.BorderSoft).
-		Radius(mui.RadiusNotice).Background(t.Surface).Padding(mui.Space(3)).Gap(mui.Space(1)).Children(func() {
-		mui.Secondary.Apply(ui.Text(c, words.readingFontPreview)).FontWeight(int(mui.Semibold)).TextColor(t.Muted).SingleLine()
-		preview := mui.TextStyle{Family: family, Size: 13, LineHeight: 21, Weight: mui.Regular}
-		preview.Apply(ui.Text(c, words.readingFontSample)).TextColor(t.Text).Wrap().FillWidth()
-	})
-	w.settingsHelper(c, t, words.readingFontNote, false)
-
-	w.settingsDivider(c, t)
-	modes := []string{core.TranslationDisplayBilingual, core.TranslationDisplayTranslatedOnly}
-	modeLabels := []string{words.translationDisplayBilingual, words.translationDisplayOnly}
-	modeSelected := 0
-	if settings.AI.TranslationOnly() {
-		modeSelected = 1
+	stepperDesc := "11–24 pt stepper"
+	if zh {
+		stepperDesc = "11–24 pt 数值步进"
 	}
-	w.settingsRow(c, t, words.translationDisplay, func() {
-		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			parts := ui.SegmentedBase(c.Key("settings-translation-display"), &modeSelected, len(modes))
-			track := parts.Track.Height(settingsControlH).Shrink(0).Padding(settingsSegmentInset).Gap(settingsSegmentGap).
+
+	w.settingsGroupCard(c, t, "reading-typography", groupTitleText(zh, "Article Typography", "RSS 与稍后读正文排版"), func() {
+		w.settingsRowItem(c, t, "settings-row-reading-theme", false, words.appearanceReadingTheme, "", func() {
+			w.settingsReadingTheme(c, t, settings)
+		})
+
+		w.settingsRowItem(c, t, "settings-row-reading-font", false, words.readingFont, words.readingFontHelper, func() {
+			trigger := ui.ButtonBase(c.Key("settings-font-select")).Width(200).Height(compactSelectH).
+				PaddingX(compactInputPadX).Justify(ui.SpaceBetween).AlignItems(ui.Center).Label(label).
 				Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
-				AlignItems(ui.Center).Label(words.translationDisplay)
-			track.Children(func() {
-				for i, modeLabel := range modeLabels {
-					segment := parts.Segment(i).Height(settingsSegmentH).Padding(0, settingsSegmentPadX).
-						Radius(settingsSegmentRadius).Center().FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-					if i == modeSelected {
-						segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
-						segment.Children(func() {
-							mui.Secondary.Apply(ui.Text(c, modeLabel)).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
-						})
-						continue
-					}
-					segment.Background(t.SurfaceAlt)
-					segment.Children(func() {
-						mui.Secondary.Apply(ui.Text(c, modeLabel)).TextColor(t.Muted).SingleLine()
-					})
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Cursor(ui.CursorPointer).Transition(mui.Fade)
+			trigger.Children(func() {
+				ui.Text(c, label).FontSize(12.5).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine().Shrink(1)
+				ui.Icon(c, mui.IconChevronDown).Size(12, 12).TextColor(t.Muted).Role(ui.RoleNone)
+			})
+			trigger.Draw(func(p *ui.Painter, r ui.Rect) {
+				if face, ok := buttonPressFace(trigger, t); ok {
+					p.Fill(ui.Rect{X: r.X - 1, Y: r.Y - 1, W: r.W + 2, H: r.H + 2}, face, mui.RadiusControl)
 				}
 			})
-			if track.Changed() && modeSelected >= 0 && modeSelected < len(modes) {
-				next := modes[modeSelected]
-				w.saveSettings(func(s *core.Settings) bool {
-					if s.AI.TranslationDisplay == next {
-						return false
-					}
-					s.AI.TranslationDisplay = next
-					return true
-				})
-				w.invalidateMainWindow()
+			if trigger.Clicked() {
+				w.openFontPicker(selected)
+			}
+			if selected != "" {
+				w.settingsCompactButton(c, t, "settings-font-reset", "Reset", nil, settingsButtonSecondary, true, func() {
+					w.saveSettings(func(s *core.Settings) bool {
+						if s.ReadingFont == "" {
+							return false
+						}
+						s.ReadingFont = ""
+						return true
+					})
+				}).Label(words.readingFontReset)
 			}
 		})
-		w.settingsHelper(c, t, words.translationDisplayHelper, false)
+
+		sizeChoices := make([]settingsChoice, 0, len(mui.ArticleSizes))
+		for _, size := range mui.ArticleSizes {
+			sizeChoices = append(sizeChoices, settingsChoice{value: fmt.Sprintf("%d", int(size)), label: fmt.Sprintf("%d pt", int(size))})
+		}
+		w.settingsRowItem(c, t, "settings-row-body-size", false, words.bodyTextSize, groupTitleText(zh, "5 steps, 14–22 pt", "五档，14–22 pt"), func() {
+			w.settingsSegmentedControl(c, t, "settings-body-font-size", words.bodyTextSize, sizeChoices,
+				fmt.Sprintf("%d", bodySize), func(next string) {
+					var value int
+					if _, err := fmt.Sscanf(next, "%d", &value); err != nil {
+						return
+					}
+					w.saveSettings(func(s *core.Settings) bool {
+						nextSize := float32(value)
+						if s.RSSReadingFontSize == nextSize {
+							return false
+						}
+						s.RSSReadingFontSize = nextSize
+						return true
+					})
+				})
+		})
+
+		w.settingsRowItem(c, t, "settings-row-summary-size", false, words.summaryTextSize, stepperDesc, func() {
+			w.settingsSizeStepper(c, t, "settings-summary-font-size", words.summaryTextSize, summarySize,
+				minAISummaryFontSize, maxAISummaryFontSize, func(next int) {
+					w.saveSettings(func(s *core.Settings) bool {
+						value := float32(next)
+						if s.AISummaryFontSize == value {
+							return false
+						}
+						s.AISummaryFontSize = value
+						return true
+					})
+				})
+		})
+
+		w.settingsRowItem(c, t, "settings-row-translation-size", true, words.translationTextSize, stepperDesc, func() {
+			w.settingsSizeStepper(c, t, "settings-translation-font-size", words.translationTextSize, translationSize,
+				minAITranslationFontSize, maxAITranslationFontSize, func(next int) {
+					w.saveSettings(func(s *core.Settings) bool {
+						value := float32(next)
+						if s.AITranslationFontSize == value {
+							return false
+						}
+						s.AITranslationFontSize = value
+						return true
+					})
+				})
+		})
 	})
 
-	w.settingsDivider(c, t)
-	w.settingsSectionHeader(c, t, words.firefoxExtSection)
-	w.firefoxExtensionCard(c, t, words)
+	// Reading preview card in the active reading theme and body size.
+	theme := mui.ReadingThemeByID(settings.ReadingTheme)
+	preview := ui.Column(c.Key("settings-font-preview")).FillWidth().Shrink(0).
+		Padding(16, 18).Gap(6).Radius(10).Background(theme.Bg).Border(mui.Hairline, theme.Border)
+	preview.Children(func() {
+		style := mui.TextStyle{Family: family, Size: float32(bodySize), LineHeight: float32(bodySize) * 1.62, Weight: mui.Regular}
+		style.Apply(ui.Text(c, words.readingFontSample)).TextColor(theme.Fg).Wrap().FillWidth()
+	})
+
+	w.settingsGroupCard(c, t, "reading-firefox", words.firefoxExtSection, func() {
+		w.firefoxExtensionCard(c, t, words)
+	})
 }
 
 func (w *Window) firefoxExtensionCard(c *ui.Context, t mui.Tokens, words settingsWords) {
 	card := ui.Column(c.Key("settings-firefox-ext-card")).FillWidth().
-		Padding(mui.Space(3)).Gap(mui.Space(2)).
-		Radius(mui.RadiusNotice).Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
+		Padding(settingsRowPadV, settingsRowPadH).Gap(10)
 	card.Children(func() {
 		ui.Row(c).FillWidth().Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
 			mui.Control.Apply(ui.Text(c, firefoxExtensionFileName)).TextColor(t.Text).SingleLine().Shrink(1)
@@ -1441,48 +1376,87 @@ func (w *Window) fontPickerDialog(c *ui.Context, t mui.Tokens) {
 // pane draws it. Every API credential lives in the API pane.
 func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 	words := settingsCopy(c.Locale())
+	zh := localeIsChinese(c.Locale())
 	language := chosenLanguage()
+	refreshDesc := "Dispatched per active workspace"
+	languageDesc := "Follows system by default"
+	if zh {
+		refreshDesc = "按当前工作区分发后台同步"
+		languageDesc = "默认跟随系统，切换即时生效"
+	}
+	if settings.RefreshMinutes <= 0 {
+		refreshDesc = words.refreshManualHelper
+	}
 
-	w.settingsRow(c, t, words.refreshInterval, func() {
-		selected := refreshChoiceLabelIn(c.Locale(), settings.RefreshMinutes)
-		popup := w.settingsPopup(c, t, "settings-refresh-interval", settingsPopupWidth, refreshChoicesForIn(c.Locale(), settings.RefreshMinutes), &selected)
-		if popup.Changed() {
-			minutes := refreshChoiceMinutesIn(c.Locale(), selected)
-			changed := false
-			w.saveSettings(func(s *core.Settings) bool {
-				if s.RefreshMinutes == minutes {
-					return false
+	w.settingsGroupCard(c, t, "general-refresh", groupTitleText(zh, "Refresh & Sync", "刷新与同步"), func() {
+		selectedRefresh := refreshChoiceLabelIn(c.Locale(), settings.RefreshMinutes)
+		w.settingsRowItem(c, t, "settings-row-refresh", false, words.refreshInterval, refreshDesc, func() {
+			w.settingsInlineSelect(c, t, "settings-refresh-interval", settingsPopupWidth,
+				refreshChoicesForIn(c.Locale(), settings.RefreshMinutes), &selectedRefresh, func(choice string) {
+					minutes := refreshChoiceMinutesIn(c.Locale(), choice)
+					changed := false
+					w.saveSettings(func(s *core.Settings) bool {
+						if s.RefreshMinutes == minutes {
+							return false
+						}
+						s.RefreshMinutes = minutes
+						changed = true
+						return true
+					})
+					if !changed {
+						return
+					}
+					// An installed helper schedules the interval its login item was written with.
+					switch {
+					case !helperInstalled():
+					case minutes <= 0:
+						if err := uninstallHelper(); err != nil {
+							w.toast(c, words.helperPrefix+err.Error(), true)
+						}
+						w.refreshSettingsWindow()
+					default:
+						if err := installHelper(minutes); err != nil {
+							w.toast(c, words.helperPrefix+err.Error(), true)
+						}
+					}
+				})
+		})
+
+		selectedLanguage := languageChoiceLabel(language)
+		w.settingsRowItem(c, t, "settings-row-language", true, words.language, languageDesc, func() {
+			w.settingsInlineSelect(c, t, "settings-language", settingsPopupWidth, languageChoices(), &selectedLanguage, func(choice string) {
+				if tag := languageChoiceLocale(choice); tag != language {
+					setLanguage(tag)
 				}
-				s.RefreshMinutes = minutes
-				changed = true
-				return true
 			})
-			if changed {
-				// An installed helper schedules the interval its login item was
-				// written with. Manual has no background helper at all.
-				switch {
-				case !helperInstalled():
-				case minutes <= 0:
-					if err := uninstallHelper(); err != nil {
-						w.toast(c, words.helperPrefix+err.Error(), true)
-					}
-					w.refreshSettingsWindow()
-				default:
-					if err := installHelper(minutes); err != nil {
-						w.toast(c, words.helperPrefix+err.Error(), true)
-					}
-				}
-			}
-		}
-		if settings.RefreshMinutes <= 0 {
-			w.settingsHelper(c, t, words.refreshManualHelper, false)
-		}
+		})
 	})
 
+	columns := settings.MaxGridColumns
+	if columns < minMaxGridColumns || columns > maxMaxGridColumns {
+		columns = defaultMaxGridColumns
+	}
 	showShorts := settings.ShowShorts
-	w.settingsRow(c, t, words.showShorts, func() {
-		ui.Row(c).Height(settingsControlH).AlignItems(ui.Center).Children(func() {
-			if w.settingsSwitch(c, t, "settings-show-shorts", &showShorts, words.showShorts).Changed() {
+	shortsDesc := "Hidden by default for long-form focus"
+	columnsDesc := fmt.Sprintf("Range %d–%d, currently %d cols", minMaxGridColumns, maxMaxGridColumns, columns)
+	if zh {
+		shortsDesc = "默认隐藏以保持长视频阅读节奏"
+		columnsDesc = fmt.Sprintf("范围 %d–%d 列，当前 %d 列", minMaxGridColumns, maxMaxGridColumns, columns)
+	}
+	w.settingsGroupCard(c, t, "general-grid", groupTitleText(zh, "Video Grid", "视频网格"), func() {
+		w.settingsRowItem(c, t, "settings-row-grid-columns", false, words.gridColumns, columnsDesc, func() {
+			w.settingsStepper(c, t, "settings-grid-columns", columns, minMaxGridColumns, maxMaxGridColumns, func(next int) {
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.MaxGridColumns == next {
+						return false
+					}
+					s.MaxGridColumns = next
+					return true
+				})
+			})
+		})
+		w.settingsRowItem(c, t, "settings-row-show-shorts", true, words.showShorts, shortsDesc, func() {
+			if w.settingsCompactSwitch(c, t, "settings-show-shorts", &showShorts, words.showShorts).Changed() {
 				w.saveSettings(func(s *core.Settings) bool {
 					if s.ShowShorts == showShorts {
 						return false
@@ -1494,87 +1468,64 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 		})
 	})
 
-	columns := settings.MaxGridColumns
-	if columns < minMaxGridColumns || columns > maxMaxGridColumns {
-		columns = defaultMaxGridColumns
-	}
-	w.settingsRow(c, t, words.gridColumns, func() {
-		ui.Row(c).Height(settingsControlH).AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
-			w.settingsStepper(c, t, "settings-grid-columns", columns, minMaxGridColumns, maxMaxGridColumns, func(next int) {
-				w.saveSettings(func(s *core.Settings) bool {
-					if s.MaxGridColumns == next {
-						return false
-					}
-					s.MaxGridColumns = next
-					return true
-				})
-			})
-			w.settingsHelper(c, t, fmt.Sprintf(words.gridColumnsHelper, minMaxGridColumns, maxMaxGridColumns), false)
-		})
-	})
-
-	w.settingsRow(c, t, words.language, func() {
-		selected := languageChoiceLabel(language)
-		popup := w.settingsPopup(c, t, "settings-language", settingsPopupWidth, languageChoices(), &selected)
-		if popup.Changed() {
-			if tag := languageChoiceLocale(selected); tag != language {
-				setLanguage(tag)
-			}
-		}
-		w.settingsHelper(c, t, words.languageHelper, false)
-	})
-
-	w.settingsDivider(c, t)
-
-	w.settingsSectionHeader(c, t, words.backgroundHelper)
 	installed := helperInstalled()
+	helperText := words.helperChooseInterval
 	switch {
 	case settings.RefreshMinutes > 0:
-		mui.Secondary.Apply(ui.Text(c, words.helperWhileInterval)).
-			TextColor(t.Muted).MaxLines(2).Wrap()
+		helperText = words.helperWhileInterval
 	case installed:
-		mui.Secondary.Apply(ui.Text(c, words.helperInstalledManual)).
-			TextColor(t.Muted).MaxLines(2).Wrap()
-	default:
-		mui.Secondary.Apply(ui.Text(c, words.helperChooseInterval)).
-			TextColor(t.Muted).MaxLines(2).Wrap()
+		helperText = words.helperInstalledManual
 	}
-	if installed || settings.RefreshMinutes > 0 {
-		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			label := words.installHelper
-			if installed {
-				label = words.uninstallHelper
-			}
-			w.settingsButton(c, t, "settings-helper", label, nil, settingsButtonSecondary, true, "", func() {
-				var err error
-				if installed {
-					err = uninstallHelper()
-				} else {
-					err = installHelper(settings.RefreshMinutes)
-				}
-				if err != nil {
-					w.toast(c, "Helper: "+err.Error(), true)
-					return
-				}
-				w.refreshSettingsWindow()
-				w.invalidateMainWindow()
-			})
-			status := words.helperNotInstalled
-			if installed {
-				status = words.helperInstalled
-			}
-			w.settingsHelper(c, t, status, false)
-		})
+	helperState := words.helperNotInstalled
+	if installed {
+		helperState = words.helperInstalled
 	}
-
-	w.settingsRow(c, t, words.subscriptions, func() {
-		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			w.settingsButton(c, t, "settings-import-opml", words.importOPML, nil, settingsButtonSecondary, true, "", func() {
-				w.importOPML(c)
+	w.settingsGroupCard(c, t, "general-helper", groupTitleText(zh, "Background Helper", words.backgroundHelper), func() {
+		w.settingsRowNode(c, t, "settings-row-helper", installed || settings.RefreshMinutes > 0, func() {
+			ui.Column(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).Gap(8).Children(func() {
+				ui.Text(c, helperText).FontSize(settingsRowDescSize).TextColor(t.Muted).Wrap()
+				if installed || settings.RefreshMinutes > 0 {
+					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+						label := words.installHelper
+						if installed {
+							label = words.uninstallHelper
+						}
+						w.settingsCompactButton(c, t, "settings-helper", label, nil, settingsButtonSecondary, true, func() {
+							var err error
+							if installed {
+								err = uninstallHelper()
+							} else {
+								err = installHelper(settings.RefreshMinutes)
+							}
+							if err != nil {
+								w.toast(c, "Helper: "+err.Error(), true)
+								return
+							}
+							w.refreshSettingsWindow()
+							w.invalidateMainWindow()
+						})
+						ui.Text(c, helperState).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
+					})
+				}
 			})
-			w.settingsHelper(c, t, words.subscriptionsHelper, false)
 		})
 	})
+
+	w.settingsGroupCard(c, t, "general-opml", groupTitleText(zh, "OPML", "订阅导入与导出"), func() {
+		w.settingsRowItem(c, t, "settings-row-opml", true, words.subscriptions, words.subscriptionsHelper, func() {
+			w.settingsCompactButton(c, t, "settings-import-opml", words.importOPML, nil, settingsButtonSecondary, true, func() {
+				w.importOPML(c)
+			})
+		})
+	})
+}
+
+// groupTitleText picks the Chinese copy when the reader's language is Chinese.
+func groupTitleText(zh bool, en, zhText string) string {
+	if zh {
+		return zhText
+	}
+	return en
 }
 
 func normalizedThemeMode(mode string) string {
@@ -1656,76 +1607,6 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 		{value: "light", label: words.appearanceLight},
 		{value: "dark", label: words.appearanceDark},
 	}
-	w.settingsRow(c, t, words.appearanceThemeMode, func() {
-		w.settingsSegmented(c, t, "settings-theme-mode", words.appearanceThemeMode, themeChoices, themeMode, func(next string) {
-			w.saveSettings(func(s *core.Settings) bool {
-				if s.ThemeMode == next {
-					return false
-				}
-				s.ThemeMode = next
-				return true
-			})
-		})
-	})
-
-	activePalette := normalizedPaletteID(settings.PaletteID)
-	w.settingsRow(c, t, words.appearancePalette, func() {
-		ui.Column(c).FillWidth().Gap(mui.Space(2)).Children(func() {
-			for rowStart := 0; rowStart < len(mui.PresetPalettes); rowStart += 4 {
-				end := rowStart + 4
-				if end > len(mui.PresetPalettes) {
-					end = len(mui.PresetPalettes)
-				}
-				ui.Row(c).FillWidth().Gap(mui.Space(2)).Children(func() {
-					for _, pal := range mui.PresetPalettes[rowStart:end] {
-						pal := pal
-						name := pal.NameEn
-						if zh {
-							name = pal.NameZh
-						}
-						selected := pal.ID == activePalette
-						bg, border, ink, bw := t.Surface, t.Border, t.Text, mui.Hairline
-						if selected {
-							bg, border, ink, bw = t.AccentSoft, t.Accent, t.OnAccentSoft, 1.5
-						}
-						btn := ui.ButtonBase(c.Key("settings-palette-"+pal.ID)).
-							Grow(1).MinWidth(0).Height(32).Padding(0, mui.Space(2)).Gap(mui.Space(2)).
-							Radius(mui.RadiusControl).Background(bg).Border(bw, border).TextColor(ink).
-							AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).
-							Role(ui.RoleRadio).AccessSelected(selected).Label(name).Tooltip(name).
-							FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-						btn.Children(func() {
-							ui.Box(c).Size(14, 14).Shrink(0).Radius(7).
-								Background(ui.Hex(pal.Hex)).Border(mui.Hairline, t.BorderSoft)
-							labelText := ui.Text(c, name)
-							if selected {
-								mui.Secondary.Apply(labelText).FontWeight(int(mui.Semibold)).TextColor(ink).SingleLine()
-							} else {
-								mui.Secondary.Apply(labelText).TextColor(ink).SingleLine()
-							}
-						})
-						btn.Draw(func(p *ui.Painter, r ui.Rect) {
-							if !selected {
-								if face, ok := buttonPressFace(btn, t); ok {
-									p.Fill(ui.Rect{X: r.X - 1, Y: r.Y - 1, W: r.W + 2, H: r.H + 2}, face, mui.RadiusControl)
-								}
-							}
-						})
-						if btn.Clicked() {
-							w.saveSettings(func(s *core.Settings) bool {
-								if s.PaletteID == pal.ID {
-									return false
-								}
-								s.PaletteID = pal.ID
-								return true
-							})
-						}
-					}
-				})
-			}
-		})
-	})
-
 	activeStyle := normalizedSchemeStyleID(settings.SchemeStyle)
 	styleChoices := make([]settingsChoice, 0, len(mui.SchemeStyles))
 	for _, st := range mui.SchemeStyles {
@@ -1735,79 +1616,99 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 		}
 		styleChoices = append(styleChoices, settingsChoice{value: st.ID, label: label})
 	}
-	w.settingsRow(c, t, words.appearanceStyle, func() {
-		w.settingsSegmented(c, t, "settings-scheme-style", words.appearanceStyle, styleChoices, activeStyle, func(next string) {
-			w.saveSettings(func(s *core.Settings) bool {
-				if s.SchemeStyle == next {
-					return false
-				}
-				s.SchemeStyle = next
-				return true
+	activePalette := normalizedPaletteID(settings.PaletteID)
+
+	w.settingsGroupCard(c, t, "appearance-theme", groupTitleText(zh, "Mode & Theme", "外观模式与强调色"), func() {
+		w.settingsRowItem(c, t, "settings-row-theme", false, words.appearanceThemeMode, "", func() {
+			w.settingsSegmented(c, t, "settings-theme-mode", words.appearanceThemeMode, themeChoices, themeMode, func(next string) {
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.ThemeMode == next {
+						return false
+					}
+					s.ThemeMode = next
+					return true
+				})
 			})
 		})
-	})
 
-	activeReadingTheme := normalizedReadingThemeID(settings.ReadingTheme)
-	ui.Row(c).AlignItems(ui.Center).Gap(mui.Space(3)).Children(func() {
-		ui.Box(c).Width(settingsLabelColumn).Shrink(0).AlignItems(ui.Start).Justify(ui.Center).Children(func() {
-			mui.Control.Apply(ui.Text(c, words.appearanceReadingTheme)).TextColor(t.Text).SingleLine()
+		styleDesc := "Adjusts accent and neutral surface chroma"
+		if zh {
+			styleDesc = "调整强调色与中性表面的饱和度倾向"
+		}
+		w.settingsRowItem(c, t, "settings-row-style", false, words.appearanceStyle, styleDesc, func() {
+			w.settingsSegmented(c, t, "settings-scheme-style", words.appearanceStyle, styleChoices, activeStyle, func(next string) {
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.SchemeStyle == next {
+						return false
+					}
+					s.SchemeStyle = next
+					return true
+				})
+			})
 		})
-		ui.Row(c).Grow(1).MinWidth(0).Gap(mui.Space(2)).Children(func() {
-			for _, rt := range mui.ReadingThemes {
-				rt := rt
-				name := rt.NameEn
-				if zh {
-					name = rt.NameZh
-				}
-				selected := rt.ID == activeReadingTheme
-				bg, border, ink, bw := t.Surface, t.Border, t.Text, mui.Hairline
-				if selected {
-					bg, border, ink, bw = t.AccentSoft, t.Accent, t.OnAccentSoft, 1.5
-				}
-				btn := ui.ButtonBase(c.Key("settings-reading-theme-"+rt.ID)).
-					Grow(1).MinWidth(0).Height(34).Padding(0, mui.Space(2)).Gap(mui.Space(2)).
-					Radius(mui.RadiusControl).Background(bg).Border(bw, border).TextColor(ink).
-					AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).
-					Role(ui.RoleRadio).AccessSelected(selected).Label(name).Tooltip(name).
-					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				btn.Children(func() {
-					ui.Box(c).Size(24, 18).Shrink(0).Radius(mui.RadiusCheck).
-						Background(rt.Bg).Border(mui.Hairline, rt.Border).Center().Children(func() {
-						mui.Helper.Apply(ui.Text(c, "Aa")).TextColor(rt.Fg).SingleLine()
-					})
-					labelText := ui.Text(c, name)
-					if selected {
-						mui.Secondary.Apply(labelText).FontWeight(int(mui.Semibold)).TextColor(ink).SingleLine()
-					} else {
-						mui.Secondary.Apply(labelText).TextColor(ink).SingleLine()
+
+		// 4-column palette tile grid (.pal-tile) inset in the card.
+		w.settingsRowNode(c, t, "settings-row-palette", true, func() {
+			ui.Column(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).Gap(8).Children(func() {
+				ui.Text(c, words.appearancePalette).FontSize(settingsRowTitleSize).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
+				for rowStart := 0; rowStart < len(mui.PresetPalettes); rowStart += 4 {
+					end := rowStart + 4
+					if end > len(mui.PresetPalettes) {
+						end = len(mui.PresetPalettes)
 					}
-				})
-				btn.Draw(func(p *ui.Painter, r ui.Rect) {
-					if !selected {
-						if face, ok := buttonPressFace(btn, t); ok {
-							p.Fill(ui.Rect{X: r.X - 1, Y: r.Y - 1, W: r.W + 2, H: r.H + 2}, face, mui.RadiusControl)
+					ui.Row(c).FillWidth().Gap(8).Children(func() {
+						for _, pal := range mui.PresetPalettes[rowStart:end] {
+							pal := pal
+							name := pal.NameEn
+							if zh {
+								name = pal.NameZh
+							}
+							selected := pal.ID == activePalette
+							bg, border, ink, bw := t.SurfaceAlt, t.BorderSoft, t.Text, mui.Hairline
+							if selected {
+								bg, border, ink, bw = t.AccentSoft, t.Accent, t.OnAccentSoft, 1.5
+							}
+							btn := ui.ButtonBase(c.Key("settings-palette-"+pal.ID)).
+								Grow(1).MinWidth(0).Height(settingsPaletteTileH).Padding(8, 6).Gap(6).
+								Radius(8).Background(bg).Border(bw, border).TextColor(ink).
+								AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
+								Role(ui.RoleRadio).AccessSelected(selected).Label(name).Tooltip(name).
+								FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Transition(mui.Fade)
+							btn.Children(func() {
+								ui.Box(c).Size(settingsPaletteDot, settingsPaletteDot).Shrink(0).Radius(settingsPaletteDot/2).
+									Background(ui.Hex(pal.Hex)).Border(mui.Hairline, t.BorderSoft)
+								labelText := ui.Text(c, name)
+								if selected {
+									mui.Secondary.Apply(labelText).FontWeight(int(mui.Semibold)).TextColor(ink).SingleLine()
+								} else {
+									mui.Secondary.Apply(labelText).TextColor(ink).SingleLine()
+								}
+							})
+							if btn.Clicked() {
+								w.saveSettings(func(s *core.Settings) bool {
+									if s.PaletteID == pal.ID {
+										return false
+									}
+									s.PaletteID = pal.ID
+									return true
+								})
+							}
 						}
-					}
-				})
-				if btn.Clicked() {
-					w.saveSettings(func(s *core.Settings) bool {
-						if s.ReadingTheme == rt.ID {
-							return false
-						}
-						s.ReadingTheme = rt.ID
-						return true
 					})
 				}
-			}
+			})
+		})
+
+		w.settingsRowItem(c, t, "settings-row-reading-theme", true, words.appearanceReadingTheme, "", func() {
+			w.settingsReadingTheme(c, t, settings)
 		})
 	})
-
-	w.settingsDivider(c, t)
 
 	railFollow := settings.RailFollowTheme
-	w.settingsRow(c, t, words.appearanceRail, func() {
-		ui.Row(c).Height(settingsControlH).AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
-			if w.settingsSwitch(c, t, "settings-rail-follow-theme", &railFollow, words.appearanceRailFollow).Changed() {
+	reduceMotion := settings.ReduceMotion
+	w.settingsGroupCard(c, t, "appearance-motion", groupTitleText(zh, "Rail & Motion", "导航轨与动效"), func() {
+		w.settingsRowItem(c, t, "settings-row-rail-follow", false, words.appearanceRail, words.appearanceRailHelper, func() {
+			if w.settingsCompactSwitch(c, t, "settings-rail-follow-theme", &railFollow, words.appearanceRailFollow).Changed() {
 				w.saveSettings(func(s *core.Settings) bool {
 					if s.RailFollowTheme == railFollow {
 						return false
@@ -1816,15 +1717,9 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 					return true
 				})
 			}
-			mui.Control.Apply(ui.Text(c, words.appearanceRailFollow)).TextColor(t.Text).SingleLine()
 		})
-		w.settingsHelper(c, t, words.appearanceRailHelper, false)
-	})
-
-	reduceMotion := settings.ReduceMotion
-	w.settingsRow(c, t, words.appearanceMotion, func() {
-		ui.Row(c).Height(settingsControlH).AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
-			if w.settingsSwitch(c, t, "settings-reduce-motion", &reduceMotion, words.appearanceReduceMotion).Changed() {
+		w.settingsRowItem(c, t, "settings-row-reduce-motion", true, words.appearanceMotion, words.appearanceReduceMotionHelper, func() {
+			if w.settingsCompactSwitch(c, t, "settings-reduce-motion", &reduceMotion, words.appearanceReduceMotion).Changed() {
 				w.saveSettings(func(s *core.Settings) bool {
 					if s.ReduceMotion == reduceMotion {
 						return false
@@ -1833,15 +1728,12 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 					return true
 				})
 			}
-			mui.Control.Apply(ui.Text(c, words.appearanceReduceMotion)).TextColor(t.Text).SingleLine()
 		})
-		w.settingsHelper(c, t, words.appearanceReduceMotionHelper, false)
 	})
 
-	w.settingsDivider(c, t)
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(mui.Space(2)).Children(func() {
-		w.settingsHelper(c, t, words.appearanceLocalHelper, false)
-		w.settingsButton(c, t, "settings-appearance-reset", words.appearanceReset, nil, settingsButtonSecondary, !appearanceIsDefault(settings), "", func() {
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
+		ui.Text(c, words.appearanceLocalHelper).FontSize(11.5).TextColor(t.Muted).Wrap().Grow(1)
+		w.settingsCompactButton(c, t, "settings-appearance-reset", words.appearanceReset, nil, settingsButtonSecondary, !appearanceIsDefault(settings), func() {
 			w.saveSettings(func(s *core.Settings) bool {
 				if appearanceIsDefault(*s) {
 					return false
@@ -1869,44 +1761,45 @@ func aboutCountLabel(n int, one, manyFmt string) string {
 // counts, and the live diagnostics section (memory metrics and sanitized log).
 func (w *Window) aboutPane(c *ui.Context, t mui.Tokens, _ core.Settings) {
 	words := settingsCopy(c.Locale())
+	zh := localeIsChinese(c.Locale())
 	version := appManifestVersion()
-
-	ui.Column(c).FillWidth().Gap(mui.Space(1)).Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
-			mui.SectionHeader.Apply(ui.Text(c, "folio")).FontSize(18).TextColor(t.Text).SingleLine()
-			ui.Row(c).Height(22).Padding(0, mui.Space(2)).Radius(mui.RadiusControl).
-				Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center).Children(func() {
-				mui.Metadata.Apply(ui.Text(c, "v"+version)).TextColor(t.Muted).SingleLine()
-			})
-		})
-		mui.Secondary.Apply(ui.Text(c, words.aboutTagline)).TextColor(t.Muted).MaxLines(2).Wrap()
-	})
-
-	metaRow := func(label string, value func()) {
-		ui.Row(c).FillWidth().Height(22).AlignItems(ui.Center).Gap(mui.Space(3)).Children(func() {
-			ui.Box(c).Width(settingsLabelColumn).Shrink(0).AlignItems(ui.Start).Children(func() {
-				mui.Control.Apply(ui.Text(c, label)).TextColor(t.Text).SingleLine()
-			})
-			ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Children(value)
-		})
+	repoLabel := "Repository"
+	if zh {
+		repoLabel = "代码仓库"
 	}
-	ui.Column(c).FillWidth().Gap(mui.Space(1)).Children(func() {
-		metaRow(words.aboutRuntime, func() {
-			mui.Secondary.Apply(ui.Text(c, runtime.Version())).TextColor(t.Muted).SingleLine()
+
+	w.settingsGroupCard(c, t, "about-version", groupTitleText(zh, "Version & Repository", "版本与项目"), func() {
+		w.settingsRowItem(c, t, "about-row-folio", false, "folio for macOS",
+			fmt.Sprintf("v%s (Go %s · %s/%s)", version, runtime.Version(), runtime.GOOS, runtime.GOARCH), func() {
+				if img := mui.FolioIcon(); img != nil {
+					ui.Image(c, img).Size(32, 32).Radius(8)
+				}
+			})
+		w.settingsRowItem(c, t, "about-row-repo", false, repoLabel, "github.com/SimonWXH/youtube-reader", func() {
+			copyLabel := "Copy"
+			if zh {
+				copyLabel = "复制链接"
+			}
+			w.settingsCompactButton(c, t, "about-copy-repo", copyLabel, mui.IconCopy, settingsButtonSecondary, true, func() {
+				c.WriteClipboardThen("https://github.com/SimonWXH/youtube-reader", func(err error) {
+					if err != nil {
+						w.toast(c, "Copy failed: "+err.Error(), true)
+						return
+					}
+					w.toast(c, copyLabel, false)
+				})
+			}).Label(copyLabel + " repository URL")
 		})
-		metaRow(words.aboutPlatform, func() {
-			mui.Secondary.Apply(ui.Text(c, runtime.GOOS+"/"+runtime.GOARCH)).TextColor(t.Muted).SingleLine()
-		})
-		metaRow(words.aboutLibrary, func() {
-			ui.Row(c).Gap(mui.Space(4)).AlignItems(ui.Center).Children(func() {
-				mui.Secondary.Apply(ui.Text(c, aboutCountLabel(len(w.app.Channels), words.aboutLibraryChannelOne, words.aboutLibraryChannelsFmt))).TextColor(t.Muted).SingleLine()
-				mui.Secondary.Apply(ui.Text(c, aboutCountLabel(len(w.app.RSSFeeds), words.aboutLibraryFeedOne, words.aboutLibraryFeedsFmt))).TextColor(t.Muted).SingleLine()
-				mui.Secondary.Apply(ui.Text(c, aboutCountLabel(len(w.app.ReadLaterItems), words.aboutLibraryReadLaterOne, words.aboutLibraryReadLaterFmt))).TextColor(t.Muted).SingleLine()
+		w.settingsRowItem(c, t, "about-row-library", true, words.aboutLibrary, words.aboutTagline, func() {
+			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, aboutCountLabel(len(w.app.Channels), words.aboutLibraryChannelOne, words.aboutLibraryChannelsFmt)).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
+				ui.Text(c, aboutCountLabel(len(w.app.RSSFeeds), words.aboutLibraryFeedOne, words.aboutLibraryFeedsFmt)).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
+				ui.Text(c, aboutCountLabel(len(w.app.ReadLaterItems), words.aboutLibraryReadLaterOne, words.aboutLibraryReadLaterFmt)).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
 			})
 		})
 	})
 
-	w.diagnosticsSection(c, t)
+	w.aboutDiagnostics(c, t)
 }
 
 // apiPane holds every API credential the app asks for: the YouTube Data API
@@ -1915,194 +1808,213 @@ func (w *Window) aboutPane(c *ui.Context, t mui.Tokens, _ core.Settings) {
 // sync file.
 func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 	words := settingsCopy(c.Locale())
+	zh := localeIsChinese(c.Locale())
 	apiKey := strings.TrimSpace(settings.APIKey)
 	invalidKey := false
-	w.settingsSectionHeader(c, t, "YouTube API")
-	w.settingsRow(c, t, words.apiKey, func() {
-		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			field := ui.TextInput(c.Key("settings-api-key"), &apiKey).Width(settingsAPIKeyWidth).Height(settingsControlH).
-				PaddingX(mui.Space(2)).Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
-				TextColor(t.Text).Label(words.apiKey).Tooltip(words.apiKeyTooltip).
-				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-			mui.Control.Apply(field)
-			if !w.settingsWindow.revealAPIKey {
-				field.Password()
-			}
-			// The board validates on blur: while the field has the focus the
-			// message stays neutral, and a stored key that is wrong shows its
-			// message as soon as the pane opens. An empty key stays neutral.
-			invalidKey = !field.Focused() && apiKey != "" && !validAPIKey(apiKey)
-			if field.Changed() {
-				key := strings.TrimSpace(apiKey)
-				w.saveSettings(func(s *core.Settings) bool {
-					if s.APIKey == key {
-						return false
+
+	w.settingsGroupCard(c, t, "api-youtube", groupTitleText(zh, "Data APIs (Local only)", "数据源接口（仅存本机）"), func() {
+		w.settingsRowStacked(c, t, "settings-row-youtube-key", true, groupTitleText(zh, "YouTube Data API Key", "YouTube Data API 密钥"), nil, words.apiKeyHelper, func() {
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					field := ui.TextInput(c.Key("settings-api-key"), &apiKey).Grow(1).MinWidth(0).Height(compactInputH).
+						PaddingX(compactInputPadX).Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+						TextColor(t.Text).Label(words.apiKey).Tooltip(words.apiKeyTooltip).
+						FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+					mui.Control.Apply(field)
+					if !w.settingsWindow.revealAPIKey {
+						field.Password()
 					}
-					s.APIKey = key
-					return true
-				})
-			}
-			revealLabel := words.revealAPIKey
-			revealGlyph := settingsIconEye
-			if w.settingsWindow.revealAPIKey {
-				revealLabel = words.hideAPIKey
-				revealGlyph = settingsIconEyeOff
-			}
-			w.settingsButton(c, t, "settings-reveal-key", "", revealGlyph, settingsButtonSecondary, true, revealLabel, func() {
-				w.settingsWindow.revealAPIKey = !w.settingsWindow.revealAPIKey
-				w.refreshSettingsWindow()
-			})
-			clearLabel := "Clear"
-			clearedMsg := "API key cleared."
-			if localeIsChinese(c.Locale()) {
-				clearLabel = "清除"
-				clearedMsg = "已清除 API 密钥。"
-			}
-			w.holdConfirmButton(c, t, "settings-clear-key", clearLabel, apiKey != "", func() {
-				w.saveSettings(func(s *core.Settings) bool {
-					if s.APIKey == "" {
-						return false
+					// Validate on blur: while the field has focus the message stays
+					// neutral, and a stored invalid key reports as soon as the pane opens.
+					invalidKey = !field.Focused() && apiKey != "" && !validAPIKey(apiKey)
+					if field.Focused() {
+						field.Border(mui.Hairline, t.Accent)
 					}
-					s.APIKey = ""
-					return true
+					if field.Changed() {
+						key := strings.TrimSpace(apiKey)
+						w.saveSettings(func(s *core.Settings) bool {
+							if s.APIKey == key {
+								return false
+							}
+							s.APIKey = key
+							return true
+						})
+					}
+					revealLabel := words.revealAPIKey
+					revealGlyph := settingsIconEye
+					if w.settingsWindow.revealAPIKey {
+						revealLabel = words.hideAPIKey
+						revealGlyph = settingsIconEyeOff
+					}
+					w.settingsCompactIconButton(c, t, "settings-reveal-key", revealGlyph, revealLabel, func() {
+						w.settingsWindow.revealAPIKey = !w.settingsWindow.revealAPIKey
+						w.refreshSettingsWindow()
+					})
+					clearLabel, clearedMsg, verifyLabel, validMsg := "Clear", "API key cleared.", "Verify", "API key format looks valid."
+					if zh {
+						clearLabel, clearedMsg, verifyLabel, validMsg = "清除", "已清除 API 密钥。", "校验", "API 密钥格式有效。"
+					}
+					w.holdConfirmButton(c, t, "settings-clear-key", clearLabel, apiKey != "", func() {
+						w.saveSettings(func(s *core.Settings) bool {
+							if s.APIKey == "" {
+								return false
+							}
+							s.APIKey = ""
+							return true
+						})
+						w.toast(c, clearedMsg, false)
+						w.refreshSettingsWindow()
+					})
+					w.settingsCompactButton(c, t, "settings-verify-key", verifyLabel, nil, settingsButtonSecondary, true, func() {
+						if validAPIKey(strings.TrimSpace(apiKey)) {
+							w.toast(c, validMsg, false)
+							return
+						}
+						w.toast(c, words.invalidAPIKey, true)
+					})
 				})
-				w.toast(c, clearedMsg, false)
-				w.refreshSettingsWindow()
+				if invalidKey {
+					ui.Text(c, words.invalidAPIKey).FontSize(settingsRowDescSize).TextColor(t.Danger).Wrap()
+				}
 			})
 		})
-		if invalidKey {
-			w.settingsHelper(c, t, words.invalidAPIKey, true)
-			return
-		}
-		w.settingsHelper(c, t, words.apiKeyHelper, false)
 	})
 
-	w.settingsDivider(c, t)
-
-	w.settingsSectionHeader(c, t, "AI")
 	active := settings.AI.ActiveProvider()
 	providers := []core.AIProviderID{core.AIProviderOpenCodeGo, core.AIProviderDeepSeek}
 	selected := 0
 	if active == core.AIProviderDeepSeek {
 		selected = 1
 	}
-
-	w.settingsRow(c, t, words.aiProvider, func() {
-		parts := ui.SegmentedBase(c.Key("settings-ai-provider"), &selected, len(providers))
-		track := parts.Track.Height(settingsControlH).Shrink(0).Padding(settingsSegmentInset).Gap(settingsSegmentGap).
-			Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
-			AlignItems(ui.Center).Label(words.aiProvider)
-		track.Children(func() {
-			for i, provider := range providers {
-				name := core.AIProviderName(provider)
-				segment := parts.Segment(i).Height(settingsSegmentH).Padding(0, settingsSegmentPadX).
-					Radius(settingsSegmentRadius).Center().FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				if i == selected {
-					segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
-					segment.Children(func() {
-						mui.Secondary.Apply(ui.Text(c, name)).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
-					})
-					continue
-				}
-				segment.Background(t.SurfaceAlt)
-				segment.Children(func() {
-					mui.Secondary.Apply(ui.Text(c, name)).TextColor(t.Muted).SingleLine()
-				})
-			}
-		})
-		if track.Changed() {
-			next := providers[selected]
-			w.saveSettings(func(s *core.Settings) bool {
-				if s.AI.Provider == string(next) {
-					return false
-				}
-				s.AI.Provider = string(next)
-				return true
-			})
-		}
-		w.settingsHelper(c, t, words.aiProviderHelper, false)
-	})
-
-	w.settingsDivider(c, t)
-
-	for _, provider := range providers {
-		provider := provider
-		keyPtr := &settings.AI.OpenCodeGoAPIKey
-		if provider == core.AIProviderDeepSeek {
-			keyPtr = &settings.AI.DeepSeekAPIKey
-		}
-		key := *keyPtr
-		activeNow := provider == active
-		w.settingsRow(c, t, core.AIProviderName(provider), func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
-				field := ui.TextInput(c.Key("settings-ai-key:"+string(provider)), &key).
-					Width(settingsAIKeyWidth).Height(settingsControlH).PaddingX(mui.Space(2)).
-					Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
-					TextColor(t.Text).Label(core.AIProviderName(provider) + " " + words.apiKey).
-					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				mui.Control.Apply(field)
-				if !w.settingsWindow.revealAIKeys[provider] {
-					field.Password()
-				}
-				focused := field.Focused()
-				w.aiModelMu.Lock()
-				if w.settingsWindow.aiKeyFocused == nil {
-					w.settingsWindow.aiKeyFocused = map[core.AIProviderID]bool{}
-				}
-				wasFocused := w.settingsWindow.aiKeyFocused[provider]
-				w.settingsWindow.aiKeyFocused[provider] = focused
-				w.aiModelMu.Unlock()
-				if field.Changed() {
-					trimmed := strings.TrimSpace(key)
-					w.saveSettings(func(s *core.Settings) bool {
-						target := &s.AI.OpenCodeGoAPIKey
-						if provider == core.AIProviderDeepSeek {
-							target = &s.AI.DeepSeekAPIKey
+	w.settingsGroupCard(c, t, "api-llm", groupTitleText(zh, "LLM Provider", "LLM 大模型接口"), func() {
+		w.settingsRowNode(c, t, "settings-row-ai-provider", false, func() {
+			ui.Column(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).Gap(8).Children(func() {
+				ui.Text(c, words.aiProvider).FontSize(settingsRowTitleSize).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
+				parts := ui.SegmentedBase(c.Key("settings-ai-provider"), &selected, len(providers))
+				track := parts.Track.Height(32).FillWidth().Padding(2).Gap(2).
+					Radius(8).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
+					AlignItems(ui.Center).Label(words.aiProvider)
+				track.Children(func() {
+					for i, provider := range providers {
+						name := core.AIProviderName(provider)
+						segment := parts.Segment(i).Grow(1).Height(26).Padding(0, 11).Radius(6).Center().
+							FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Transition(mui.Fade)
+						if i == selected {
+							segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
+							segment.Children(func() {
+								ui.Text(c, name).FontSize(12.5).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
+							})
+							continue
 						}
-						if strings.TrimSpace(*target) == trimmed {
+						color := t.Muted
+						if segment.Hovered() {
+							color = t.Text
+						}
+						segment.Background(t.SurfaceAlt)
+						segment.Children(func() {
+							ui.Text(c, name).FontSize(12.5).FontWeight(int(mui.Medium)).TextColor(color).SingleLine()
+						})
+					}
+				})
+				if track.Changed() {
+					next := providers[selected]
+					w.saveSettings(func(s *core.Settings) bool {
+						if s.AI.Provider == string(next) {
 							return false
 						}
-						*target = trimmed
+						s.AI.Provider = string(next)
 						return true
 					})
-					w.scheduleAIModelFetch(provider, trimmed)
-				} else if wasFocused && !focused {
-					// Leaving the field asks for the list at once rather than
-					// after the typing debounce.
-					w.startAIModelFetch(provider, key, false)
 				}
-				revealed := w.settingsWindow.revealAIKeys[provider]
-				revealLabel, revealGlyph := words.revealAIKey, settingsIconEye
-				if revealed {
-					revealLabel, revealGlyph = words.hideAIKey, settingsIconEyeOff
-				}
-				keyID := string(provider)
-				accessibleReveal := revealLabel + " · " + core.AIProviderName(provider)
-				w.settingsButton(c, t, "settings-ai-reveal:"+keyID, "", revealGlyph, settingsButtonSecondary, true, accessibleReveal, func() {
-					if w.settingsWindow.revealAIKeys == nil {
-						w.settingsWindow.revealAIKeys = map[core.AIProviderID]bool{}
-					}
-					w.settingsWindow.revealAIKeys[provider] = !revealed
-					w.refreshSettingsWindow()
-				})
-				if activeNow {
-					ui.Row(c).Height(20).Padding(0, mui.Space(2)).Radius(mui.RadiusCheck).Shrink(0).
-						AlignItems(ui.Center).Background(t.AccentSoft).Children(func() {
-						mui.Helper.Apply(ui.Text(c, words.aiActiveBadge)).TextColor(t.Accent).SingleLine()
-					})
-				}
+				ui.Text(c, words.aiProviderHelper).FontSize(settingsRowDescSize).TextColor(t.Muted).Wrap()
 			})
-			trimmedKey := strings.TrimSpace(key)
-			if trimmedKey == "" {
-				w.settingsHelper(c, t, words.aiKeyMissing, false)
-			} else {
-				w.settingsHelper(c, t, words.aiKeyHelper, false)
-			}
-			w.settingsAIModelRow(c, t, words, settings.AI, provider, trimmedKey)
 		})
-	}
 
-	w.settingsDivider(c, t)
+		for pi, provider := range providers {
+			provider := provider
+			lastProvider := pi == len(providers)-1
+			keyPtr := &settings.AI.OpenCodeGoAPIKey
+			if provider == core.AIProviderDeepSeek {
+				keyPtr = &settings.AI.DeepSeekAPIKey
+			}
+			key := *keyPtr
+			activeNow := provider == active
+			w.settingsRowStacked(c, t, "settings-row-ai-"+string(provider), lastProvider,
+				core.AIProviderName(provider), func() {
+					if activeNow {
+						ui.Row(c).Height(20).Padding(0, 6).Radius(mui.RadiusCheck).Shrink(0).
+							AlignItems(ui.Center).Background(t.AccentSoft).Children(func() {
+							ui.Text(c, words.aiActiveBadge).FontSize(11).TextColor(t.Accent).SingleLine()
+						})
+					}
+				}, func() string {
+					if strings.TrimSpace(key) == "" {
+						return words.aiKeyMissing
+					}
+					return words.aiKeyHelper
+				}(), func() {
+					ui.Column(c).FillWidth().Gap(8).Children(func() {
+						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+							field := ui.TextInput(c.Key("settings-ai-key:"+string(provider)), &key).
+								Grow(1).MinWidth(0).Height(compactInputH).PaddingX(compactInputPadX).
+								Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+								TextColor(t.Text).Label(core.AIProviderName(provider) + " " + words.apiKey).
+								FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+							mui.Control.Apply(field)
+							if !w.settingsWindow.revealAIKeys[provider] {
+								field.Password()
+							}
+							if field.Focused() {
+								field.Border(mui.Hairline, t.Accent)
+							}
+							focused := field.Focused()
+							w.aiModelMu.Lock()
+							if w.settingsWindow.aiKeyFocused == nil {
+								w.settingsWindow.aiKeyFocused = map[core.AIProviderID]bool{}
+							}
+							wasFocused := w.settingsWindow.aiKeyFocused[provider]
+							w.settingsWindow.aiKeyFocused[provider] = focused
+							w.aiModelMu.Unlock()
+							if field.Changed() {
+								trimmed := strings.TrimSpace(key)
+								w.saveSettings(func(s *core.Settings) bool {
+									target := &s.AI.OpenCodeGoAPIKey
+									if provider == core.AIProviderDeepSeek {
+										target = &s.AI.DeepSeekAPIKey
+									}
+									if strings.TrimSpace(*target) == trimmed {
+										return false
+									}
+									*target = trimmed
+									return true
+								})
+								w.scheduleAIModelFetch(provider, trimmed)
+							} else if wasFocused && !focused {
+								// Leaving the field asks for the list at once rather than
+								// after the typing debounce.
+								w.startAIModelFetch(provider, key, false)
+							}
+							revealed := w.settingsWindow.revealAIKeys[provider]
+							revealLabel, revealGlyph := words.revealAIKey, settingsIconEye
+							if revealed {
+								revealLabel, revealGlyph = words.hideAIKey, settingsIconEyeOff
+							}
+							keyID := string(provider)
+							accessibleReveal := revealLabel + " · " + core.AIProviderName(provider)
+							w.settingsCompactIconButton(c, t, "settings-ai-reveal:"+keyID, revealGlyph, accessibleReveal, func() {
+								if w.settingsWindow.revealAIKeys == nil {
+									w.settingsWindow.revealAIKeys = map[core.AIProviderID]bool{}
+								}
+								w.settingsWindow.revealAIKeys[provider] = !revealed
+								w.refreshSettingsWindow()
+							})
+						})
+						w.settingsAIModelRow(c, t, words, settings.AI, provider, strings.TrimSpace(key))
+					})
+				})
+		}
+	})
+
 	w.settingsTranslationSection(c, t, settings, words)
 }
 
@@ -2182,12 +2094,6 @@ func (w *Window) settingsAIModelRow(c *ui.Context, t mui.Tokens, words settingsW
 // settings and are never copied to the sync file.
 func (w *Window) settingsTranslationSection(c *ui.Context, t mui.Tokens, settings core.Settings, words settingsWords) {
 	zh := localeIsChinese(c.Locale())
-	sectionTitle := "Translation"
-	if zh {
-		sectionTitle = "AI 翻译"
-	}
-	w.settingsSectionHeader(c, t, sectionTitle)
-
 	promptLabel := "Translation prompt"
 	if zh {
 		promptLabel = "翻译提示词"
@@ -2196,89 +2102,112 @@ func (w *Window) settingsTranslationSection(c *ui.Context, t mui.Tokens, setting
 	if prompt == "" {
 		prompt = core.DefaultTranslationPrompt
 	}
-	w.settingsRow(c, t, promptLabel, func() {
-		area := ui.TextArea(c.Key("settings-ai-translation-prompt"), &prompt).
-			FillWidth().Height(152).Padding(mui.Space(1.5), mui.Space(2)).
-			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
-			TextColor(t.Text).FontSize(12).Lines(4, 10).Label(promptLabel).
-			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-		if area.Changed() {
-			value := strings.TrimSpace(prompt)
-			if value == strings.TrimSpace(core.DefaultTranslationPrompt) {
-				value = ""
-			}
-			w.saveSettings(func(s *core.Settings) bool {
-				if strings.TrimSpace(s.AI.TranslationPrompt) == value {
-					return false
-				}
-				s.AI.TranslationPrompt = value
-				return true
-			})
-		}
-		helper := "Used for every translation. Leave empty for the built-in prompt; changing it starts fresh translations."
-		if zh {
-			helper = "用于所有 AI 翻译。留空或保持默认时使用内置的科技文章提示词；修改后按新提示词重新翻译并缓存。"
-		}
-		w.settingsHelper(c, t, helper, false)
-		resetLabel := "Reset to Default"
-		if zh {
-			resetLabel = "恢复默认提示词"
-		}
-		ui.Row(c).AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
-			w.settingsButton(c, t, "settings-ai-prompt-reset", resetLabel, nil, settingsButtonSecondary, strings.TrimSpace(settings.AI.TranslationPrompt) != "", "", func() {
-				w.saveSettings(func(s *core.Settings) bool {
-					if s.AI.TranslationPrompt == "" {
-						return false
-					}
-					s.AI.TranslationPrompt = ""
-					return true
-				})
-				w.refreshSettingsWindow()
-				w.invalidateMainWindow()
-			})
-		})
-	})
-
-	titleOn := settings.AI.AutoTranslateTitlesOn()
 	titleLabel := "Auto-translate titles"
 	titleHelper := "Translates the newest unread titles in the list (at most the 25 most recent) and the open article's title."
 	if zh {
 		titleLabel = "自动翻译标题"
 		titleHelper = "自动翻译列表中最近的未读标题（最多 25 篇）和当前打开文章的标题。"
 	}
-	w.settingsRow(c, t, titleLabel, func() {
-		sw := ui.Switch(c.Key("settings-ai-auto-titles"), &titleOn).
-			Label(titleLabel).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-		if sw.Changed() {
-			value := titleOn
-			w.saveSettings(func(s *core.Settings) bool {
-				s.AI.AutoTranslateTitles = &value
-				return true
-			})
-			w.invalidateMainWindow()
-		}
-		w.settingsHelper(c, t, titleHelper, false)
-	})
-
-	bodyOn := settings.AI.AutoTranslateBodyOn()
 	bodyLabel := "Translate on open"
 	bodyHelper := "Fetches paragraphs into the local cache when an article opens; cached paragraphs are reused across articles."
 	if zh {
 		bodyLabel = "打开文章后翻译正文"
 		bodyHelper = "打开文章后逐段翻译并保存在本机；其他文章里重复出现的段落直接使用缓存。"
 	}
-	w.settingsRow(c, t, bodyLabel, func() {
-		sw := ui.Switch(c.Key("settings-ai-auto-body"), &bodyOn).
-			Label(bodyLabel).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-		if sw.Changed() {
-			value := bodyOn
-			w.saveSettings(func(s *core.Settings) bool {
-				s.AI.AutoTranslateBody = &value
-				return true
+	modes := []settingsChoice{
+		{value: core.TranslationDisplayBilingual, label: words.translationDisplayBilingual},
+		{value: core.TranslationDisplayTranslatedOnly, label: words.translationDisplayOnly},
+	}
+	displayMode := core.TranslationDisplayBilingual
+	if settings.AI.TranslationOnly() {
+		displayMode = core.TranslationDisplayTranslatedOnly
+	}
+	titleOn := settings.AI.AutoTranslateTitlesOn()
+	bodyOn := settings.AI.AutoTranslateBodyOn()
+
+	w.settingsGroupCard(c, t, "api-summary-translation", groupTitleText(zh, "AI Summary & Translation", "AI 总结与翻译"), func() {
+		w.settingsRowItem(c, t, "settings-row-translation-display", false, words.translationDisplay, words.translationDisplayHelper, func() {
+			w.settingsSegmentedControl(c, t, "settings-translation-display", words.translationDisplay, modes, displayMode, func(next string) {
+				w.saveSettings(func(s *core.Settings) bool {
+					if s.AI.TranslationDisplay == next {
+						return false
+					}
+					s.AI.TranslationDisplay = next
+					return true
+				})
+				w.invalidateMainWindow()
 			})
-			w.invalidateMainWindow()
-		}
-		w.settingsHelper(c, t, bodyHelper, false)
+		})
+
+		w.settingsRowStacked(c, t, "settings-row-translation-prompt", false, promptLabel, nil, func() string {
+			if zh {
+				return "用于所有 AI 翻译。留空或保持默认时使用内置的科技文章提示词；修改后按新提示词重新翻译并缓存。"
+			}
+			return "Used for every translation. Leave empty for the built-in prompt; changing it starts fresh translations."
+		}(), func() {
+			ui.Column(c).FillWidth().Gap(6).Children(func() {
+				area := ui.TextArea(c.Key("settings-ai-translation-prompt"), &prompt).
+					FillWidth().Height(96).Padding(6, 9).
+					Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+					TextColor(t.Text).FontSize(12).Lines(3, 8).Label(promptLabel).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				if area.Focused() {
+					area.Border(mui.Hairline, t.Accent)
+				}
+				if area.Changed() {
+					value := strings.TrimSpace(prompt)
+					if value == strings.TrimSpace(core.DefaultTranslationPrompt) {
+						value = ""
+					}
+					w.saveSettings(func(s *core.Settings) bool {
+						if strings.TrimSpace(s.AI.TranslationPrompt) == value {
+							return false
+						}
+						s.AI.TranslationPrompt = value
+						return true
+					})
+				}
+				resetLabel := "Reset to Default"
+				if zh {
+					resetLabel = "恢复默认提示词"
+				}
+				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					w.settingsCompactButton(c, t, "settings-ai-prompt-reset", resetLabel, nil, settingsButtonSecondary, strings.TrimSpace(settings.AI.TranslationPrompt) != "", func() {
+						w.saveSettings(func(s *core.Settings) bool {
+							if s.AI.TranslationPrompt == "" {
+								return false
+							}
+							s.AI.TranslationPrompt = ""
+							return true
+						})
+						w.refreshSettingsWindow()
+						w.invalidateMainWindow()
+					})
+				})
+			})
+		})
+
+		w.settingsRowItem(c, t, "settings-row-auto-titles", false, titleLabel, titleHelper, func() {
+			if w.settingsCompactSwitch(c, t, "settings-ai-auto-titles", &titleOn, titleLabel).Changed() {
+				value := titleOn
+				w.saveSettings(func(s *core.Settings) bool {
+					s.AI.AutoTranslateTitles = &value
+					return true
+				})
+				w.invalidateMainWindow()
+			}
+		})
+
+		w.settingsRowItem(c, t, "settings-row-auto-body", true, bodyLabel, bodyHelper, func() {
+			if w.settingsCompactSwitch(c, t, "settings-ai-auto-body", &bodyOn, bodyLabel).Changed() {
+				value := bodyOn
+				w.saveSettings(func(s *core.Settings) bool {
+					s.AI.AutoTranslateBody = &value
+					return true
+				})
+				w.invalidateMainWindow()
+			}
+		})
 	})
 }
 
@@ -2286,90 +2215,102 @@ func (w *Window) settingsTranslationSection(c *ui.Context, t mui.Tokens, setting
 // shared sync file, and the pane's one destructive action.
 func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 	words := settingsCopy(c.Locale())
+	zh := localeIsChinese(c.Locale())
 	backupPath := settings.BackupPath
-	w.settingsRow(c, t, words.backupFile, func() {
-		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			w.settingsPathField(c, t, "settings-backup-path", words.backupFile, &backupPath)
-			w.settingsButton(c, t, "settings-choose-backup", words.choose, nil, settingsButtonSecondary, true, words.chooseBackupFile, func() {
-				path, ok := w.chooseSavePath(words.favoritesBackup, backupPath, words.favoritesBackup, "json")
-				if !ok {
-					return
-				}
-				w.saveSettings(func(s *core.Settings) bool {
-					if s.BackupPath == path {
-						return false
-					}
-					s.BackupPath = path
-					return true
-				})
-				w.refreshSettingsWindow()
-			})
-		})
-		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			w.settingsButton(c, t, "settings-export-favorites", words.exportFavorites, nil, settingsButtonSecondary, true, "", func() {
-				w.exportFavorites(c)
-			}).Grow(1)
-			w.settingsButton(c, t, "settings-import-favorites", words.restoreFavorites, nil, settingsButtonSecondary, true, "", func() {
-				w.restoreFavorites(c)
-			}).Grow(1)
-		})
-		lastExport := words.lastExportNever
-		if at := core.RelativeDateIn(c.Locale(), settings.LastFavoritesExport, time.Now()); at != "" {
-			prefix := "Last export: "
-			if localeIsChinese(c.Locale()) {
-				prefix = "上次导出："
-			}
-			lastExport = prefix + at
-		}
-		mui.Secondary.Apply(ui.Text(c, lastExport)).TextColor(t.Muted).SingleLine()
-	})
-
-	w.settingsDivider(c, t)
-
 	syncPath := settings.SyncPath
-	w.settingsRow(c, t, words.syncFile, func() {
-		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			w.settingsPathField(c, t, "settings-sync-path", words.syncFile, &syncPath)
-			w.settingsButton(c, t, "settings-choose-sync", words.choose, nil, settingsButtonSecondary, true, words.chooseSyncFile, func() {
-				path, ok := w.chooseSavePath(words.syncFile, syncPath, words.syncFile, "json")
-				if !ok {
-					return
-				}
-				w.saveSettings(func(s *core.Settings) bool {
-					if s.SyncPath == path {
-						return false
-					}
-					s.SyncPath = path
-					return true
+
+	w.settingsGroupCard(c, t, "backups-sync", groupTitleText(zh, "Sync File", "同步文件"), func() {
+		w.settingsRowStacked(c, t, "settings-row-sync-path", true, words.syncFile, nil, words.syncHelper, func() {
+			ui.Column(c).FillWidth().Gap(8).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					w.settingsPathField(c, t, "settings-sync-path", words.syncFile, &syncPath)
+					w.settingsCompactButton(c, t, "settings-choose-sync", words.choose, nil, settingsButtonSecondary, true, func() {
+						path, ok := w.chooseSavePath(words.syncFile, syncPath, words.syncFile, "json")
+						if !ok {
+							return
+						}
+						w.saveSettings(func(s *core.Settings) bool {
+							if s.SyncPath == path {
+								return false
+							}
+							s.SyncPath = path
+							return true
+						})
+						w.refreshSettingsWindow()
+					}).Label(words.chooseSyncFile)
 				})
-				w.refreshSettingsWindow()
+				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					w.settingsCompactButton(c, t, "settings-force-takeover", words.forceTakeOver, nil, settingsButtonSecondary, true, func() {
+						if w.app.Lock != nil {
+							w.app.Lock.Release()
+						}
+						lock, err := core.AcquireLock(localLockDir())
+						if err != nil {
+							w.toast(c, words.takeOverFailed+err.Error(), true)
+							return
+						}
+						w.app.Lock = lock
+						w.toast(c, words.syncTakenOver, false)
+					})
+				})
 			})
 		})
-		w.settingsHelper(c, t, words.syncHelper, false)
-		w.settingsButton(c, t, "settings-force-takeover", words.forceTakeOver, nil, settingsButtonSecondary, true, "", func() {
-			if w.app.Lock != nil {
-				w.app.Lock.Release()
-			}
-			lock, err := core.AcquireLock(localLockDir())
-			if err != nil {
-				w.toast(c, words.takeOverFailed+err.Error(), true)
-				return
-			}
-			w.app.Lock = lock
-			w.toast(c, words.syncTakenOver, false)
-		}).AlignSelf(ui.Start)
 	})
 
-	// The destructive action sits 24 pt below the rest of the form.
-	ui.Box(c).Height(mui.Space(3))
-	w.settingsDivider(c, t)
-	w.settingsRow(c, t, "", func() {
-		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			w.settingsButton(c, t, "settings-erase-favorites", words.eraseFavorites, nil, settingsButtonDanger, len(w.app.Sync.Favorites) > 0, "", func() {
-				w.confirmEraseFavorites(c)
+	lastExport := words.lastExportNever
+	if at := core.RelativeDateIn(c.Locale(), settings.LastFavoritesExport, time.Now()); at != "" {
+		prefix := "Last export: "
+		if zh {
+			prefix = "上次导出："
+		}
+		lastExport = prefix + at
+	}
+	exportDesc := "Excludes API keys and WeRead Cookie"
+	if zh {
+		exportDesc = "不包含 API Key 与微信读书 Cookie"
+	}
+	w.settingsGroupCard(c, t, "backups-favorites", groupTitleText(zh, "Export Favorites Backup", "导出收藏备份"), func() {
+		w.settingsRowStacked(c, t, "settings-row-backup-path", true, words.backupFile, nil, exportDesc, func() {
+			ui.Column(c).FillWidth().Gap(8).Children(func() {
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					w.settingsPathField(c, t, "settings-backup-path", words.backupFile, &backupPath)
+					w.settingsCompactButton(c, t, "settings-choose-backup", words.choose, nil, settingsButtonSecondary, true, func() {
+						path, ok := w.chooseSavePath(words.favoritesBackup, backupPath, words.favoritesBackup, "json")
+						if !ok {
+							return
+						}
+						w.saveSettings(func(s *core.Settings) bool {
+							if s.BackupPath == path {
+								return false
+							}
+							s.BackupPath = path
+							return true
+						})
+						w.refreshSettingsWindow()
+					}).Label(words.chooseBackupFile)
+				})
+				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					w.settingsCompactButton(c, t, "settings-export-favorites", words.exportFavorites, nil, settingsButtonSecondary, true, func() {
+						w.exportFavorites(c)
+					})
+					w.settingsCompactButton(c, t, "settings-import-favorites", words.restoreFavorites, nil, settingsButtonSecondary, true, func() {
+						w.restoreFavorites(c)
+					})
+				})
+				ui.Text(c, lastExport).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
 			})
 		})
-		w.settingsHelper(c, t, words.eraseHelper, false)
+	})
+
+	w.settingsGroupCard(c, t, "backups-erase", groupTitleText(zh, "Erase Local Favorites", "清空本地收藏"), func() {
+		w.settingsRowNode(c, t, "settings-row-erase", true, func() {
+			ui.Row(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
+				ui.Text(c, words.eraseHelper).FontSize(settingsRowDescSize).TextColor(t.Muted).Wrap().Grow(1)
+				w.settingsCompactButton(c, t, "settings-erase-favorites", words.eraseFavorites, nil, settingsButtonDanger, len(w.app.Sync.Favorites) > 0, func() {
+					w.confirmEraseFavorites(c)
+				})
+			})
+		})
 	})
 }
 
@@ -2377,40 +2318,29 @@ func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings
 // sidebar with derived per-group batch toggles, and the permission state when
 // macOS refused the app's notifications.
 func (w *Window) notificationsPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
+	zh := localeIsChinese(c.Locale())
 	if settings.NotificationPermissionDenied {
 		w.notificationsDeniedBanner(c, t)
 	}
-	mui.Secondary.Apply(ui.Text(c, notificationsDescription(c.Locale()))).
-		TextColor(t.Muted).MaxLines(3).Wrap()
+	description := "Turn on notifications per channel for new uploads. Groups start collapsed with all switches off; alerts stay on this Mac."
+	if zh {
+		description = "开启频道的通知，在其发布新视频时收到提醒。默认按分组折叠且全部关闭，通知仅在此 Mac 上生效。"
+	}
+	ui.Text(c, description).FontSize(12).TextColor(t.Muted).Wrap().FillWidth().Margin(0, 2, 2, 2)
 
 	groups := w.notificationGroups()
 	totalChannels := 0
 	for _, grp := range groups {
 		totalChannels += len(grp.Channels)
 	}
-
-	channels := w.app.channelSnapshot()
-
-	w.settingsRow(c, t, "", func() {
-		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			w.settingsButton(c, t, "settings-enable-all", enableAllLabel(c.Locale()), nil, settingsButtonSecondary, len(channels) > 0, "", func() {
-				if !w.app.EnableAllNotifications() {
-					return
-				}
-				w.toast(c, notificationsToastEnabled(c.Locale()), false)
-				w.invalidateMainWindow()
-				w.refreshSettingsWindow()
-			})
-			w.settingsHelper(c, t, notificationsHelperText(c.Locale()), false)
-		})
-	})
-
 	if totalChannels == 0 {
-		mui.Secondary.Apply(ui.Text(c, notificationsEmptyText(c.Locale()))).TextColor(t.Muted).SingleLine()
+		ui.Text(c, notificationsEmptyText(c.Locale())).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
 		return
 	}
-
-	ui.Column(c).FillWidth().Gap(mui.Space(3)).Children(func() {
+	if w.settingsWindow.notifExpanded == nil {
+		w.settingsWindow.notifExpanded = map[string]bool{}
+	}
+	ui.Column(c).FillWidth().Gap(10).Children(func() {
 		for _, grp := range groups {
 			w.notificationGroupCard(c, t, settings, grp)
 		}
@@ -2520,6 +2450,7 @@ func (w *Window) notificationGroups() []notificationGroup {
 // notificationGroupCard renders one group card with a master switch and summary
 // header over its channel rows.
 func (w *Window) notificationGroupCard(c *ui.Context, t mui.Tokens, settings core.Settings, grp notificationGroup) {
+	zh := localeIsChinese(c.Locale())
 	total := len(grp.Channels)
 	enabledCount := 0
 	targetIDs := make([]string, 0, total)
@@ -2535,23 +2466,48 @@ func (w *Window) notificationGroupCard(c *ui.Context, t mui.Tokens, settings cor
 	if grp.IsUngrouped {
 		groupTitle = ungroupedHeader(c.Locale())
 	}
-	summary := notificationsGroupSummary(c.Locale(), enabledCount, total)
+	summary := fmt.Sprintf("%d / %d", enabledCount, total)
+	expanded := w.settingsWindow.notifExpanded[grp.ID]
 	switchKey := "settings-notify-group-" + grp.ID
 
 	card := ui.Column(c.Key("settings-notify-card-"+grp.ID)).
-		FillWidth().
-		Border(mui.Hairline, t.BorderSoft).
-		Radius(mui.RadiusNotice).
-		Background(t.Surface).
-		Clip()
+		FillWidth().Border(mui.Hairline, t.BorderSoft).Radius(settingsGroupRadius).
+		Background(t.Surface).Clip()
 
 	card.Children(func() {
-		// Group card header
-		ui.Row(c).Height(36).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).
-			Padding(0, mui.Space(3)).Background(t.SurfaceAlt).Children(func() {
-			mui.SectionHeader.Apply(ui.Text(c, groupTitle)).TextColor(t.Text).SingleLine().Grow(1)
-			mui.Metadata.Apply(ui.Text(c, summary)).TextColor(t.Muted).SingleLine()
-			sw := w.settingsSwitch(c, t, switchKey, &groupSwitchOn, groupTitle)
+		head := ui.Row(c.Key("settings-notify-head-"+grp.ID)).Height(settingsNotifHeadH).FillWidth().
+			AlignItems(ui.Center).Gap(8).Padding(0, 14).Background(t.SurfaceAlt)
+		head.Children(func() {
+			toggleLabel := "Expand " + groupTitle
+			if expanded {
+				toggleLabel = "Collapse " + groupTitle
+			}
+			if zh {
+				if expanded {
+					toggleLabel = "收起 " + groupTitle
+				} else {
+					toggleLabel = "展开 " + groupTitle
+				}
+			}
+			toggle := ui.ButtonBase(c.Key("settings-notify-toggle-" + grp.ID)).Grow(1).MinWidth(0).Height(settingsNotifHeadH).
+				AlignItems(ui.Center).Gap(8).Background(ui.Transparent).Cursor(ui.CursorPointer).
+				Label(toggleLabel).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			toggle.Children(func() {
+				chev := ui.Icon(c, mui.IconChevronDown).Size(14, 14).TextColor(t.Muted).Role(ui.RoleNone)
+				if !expanded {
+					chev.Rotate(-90)
+				}
+				ui.Text(c, groupTitle).FontSize(12.5).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine().Grow(1)
+				ui.Text(c, summary).FontSize(11.5).TextColor(t.Muted).SingleLine()
+			})
+			if toggle.Clicked() {
+				if w.settingsWindow.notifExpanded == nil {
+					w.settingsWindow.notifExpanded = map[string]bool{}
+				}
+				w.settingsWindow.notifExpanded[grp.ID] = !expanded
+				c.Invalidate()
+			}
+			sw := w.settingsCompactSwitch(c, t, switchKey, &groupSwitchOn, groupTitle)
 			if total == 0 {
 				sw.Disabled(true)
 			}
@@ -2567,46 +2523,49 @@ func (w *Window) notificationGroupCard(c *ui.Context, t mui.Tokens, settings cor
 			}
 		})
 
-		if total == 0 {
-			ui.Box(c).Height(mui.Hairline).FillWidth().Background(t.BorderSoft)
-			ui.Row(c).Height(30).FillWidth().AlignItems(ui.Center).Padding(0, mui.Space(3)).Children(func() {
-				emptyLabel := "No channels in this group"
-				if strings.HasPrefix(strings.ToLower(c.Locale()), "zh") {
-					emptyLabel = "该分组暂无频道"
-				}
-				mui.Secondary.Apply(ui.Text(c, emptyLabel)).TextColor(t.Muted).SingleLine()
-			})
+		if !expanded {
 			return
 		}
-
-		ui.Box(c).Height(mui.Hairline).FillWidth().Background(t.BorderSoft)
-
-		// Channel rows
-		for i, channel := range grp.Channels {
-			if i > 0 {
-				ui.Box(c).Height(mui.Hairline).FillWidth().Background(t.BorderSoft)
-			}
-			channel := channel
-			title := channel.Title
-			if title == "" {
-				title = channel.ID
-			}
-			enabled := containsID(settings.NotificationIDs, channel.ID)
-			channelSwitchKey := fmt.Sprintf("settings-notify-%s-%s", grp.ID, channel.ID)
-
-			ui.Row(c).Height(mui.SidebarChannelRowHeight).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).
-				Padding(0, mui.Space(3)).Children(func() {
-				mui.ChannelAvatar(c, t, channel.AvatarURL, title, mui.SidebarChannelAvatar)
-				mui.Control.Apply(ui.Text(c, title)).TextColor(t.Text).SingleLine().Grow(1)
-				if w.settingsSwitch(c, t, channelSwitchKey, &enabled, title).Changed() {
-					id := channel.ID
-					w.saveSettings(func(s *core.Settings) bool {
-						s.NotificationIDs = toggleID(s.NotificationIDs, id, enabled)
-						return true
-					})
+		body := ui.Column(c.Key("settings-notify-body-" + grp.ID)).FillWidth()
+		body.Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
+		})
+		body.Children(func() {
+			if total == 0 {
+				emptyLabel := "No channels in this group"
+				if zh {
+					emptyLabel = "该分组暂无频道"
 				}
-			})
-		}
+				ui.Row(c).Height(32).FillWidth().AlignItems(ui.Center).Padding(0, 14).Children(func() {
+					ui.Text(c, emptyLabel).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
+				})
+				return
+			}
+			for i, channel := range grp.Channels {
+				if i > 0 {
+					ui.Box(c).Height(mui.Hairline).FillWidth().Background(t.BorderSoft)
+				}
+				channel := channel
+				title := channel.Title
+				if title == "" {
+					title = channel.ID
+				}
+				enabled := containsID(settings.NotificationIDs, channel.ID)
+				channelSwitchKey := fmt.Sprintf("settings-notify-%s-%s", grp.ID, channel.ID)
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).
+					Padding(settingsNotifRowPadV, 14).Children(func() {
+					mui.ChannelAvatar(c, t, channel.AvatarURL, title, mui.SidebarChannelAvatar)
+					ui.Text(c, title).FontSize(13).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine().Grow(1)
+					if w.settingsCompactSwitch(c, t, channelSwitchKey, &enabled, title).Changed() {
+						id := channel.ID
+						w.saveSettings(func(s *core.Settings) bool {
+							s.NotificationIDs = toggleID(s.NotificationIDs, id, enabled)
+							return true
+						})
+					}
+				})
+			}
+		})
 	})
 }
 
@@ -2885,6 +2844,7 @@ type settingsButtonKind int
 const (
 	settingsButtonSecondary settingsButtonKind = iota
 	settingsButtonDanger
+	settingsButtonPrimary
 )
 
 // settingsButton is the board's 28 pt button: 13 pt label, a 6 pt radius, a

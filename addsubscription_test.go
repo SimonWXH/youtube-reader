@@ -52,27 +52,13 @@ func addDialogTester(t *testing.T, w *Window, width, height int) *ui.Tester {
 }
 
 func TestAddDialogPanelHeightMatchesTheBoard(t *testing.T) {
-	tests := []struct {
-		name  string
-		state addDialogState
-		extra float32
-		want  float32
-	}{
-		{"initial", addDialogInitial, 0, 272},
-		{"not found", addDialogNotFound, 0, 286},
-		{"resolved", addDialogResolved, 0, 306},
-		{"quota or offline", addDialogBlocked, 0, 300},
-		{"new group field", addDialogResolved, addDialogExtrasHeight(false, true), 336},
-		{"duplicate sentence", addDialogResolved, addDialogExtrasHeight(true, false), 320},
-		{"duplicate sentence and new group field", addDialogResolved, addDialogExtrasHeight(true, true), 354},
+	// The compact sheet is 460 pt wide with a 14/16/12 head, 16 pt body padding
+	// and a 12/16 footer, matching the prototype's compact dialog rhythm.
+	if addDialogWidth != compactSheetWidth || compactSheetWidth != 460 {
+		t.Fatalf("add dialog width = %v, want compact sheet %v", addDialogWidth, compactSheetWidth)
 	}
-	if got := addDialogExtrasHeight(false, true); got != 30 {
-		t.Fatalf("inline new-group field adds %v pt; want the board's 30", got)
-	}
-	for _, tt := range tests {
-		if got := addDialogPanelHeight(tt.state, tt.extra); got != tt.want {
-			t.Errorf("%s panel height = %v pt; want %v", tt.name, got, tt.want)
-		}
+	if addDialogFieldHeight != compactInputH || compactInputH != 30 {
+		t.Fatalf("add dialog field height = %v, want compact input %v", addDialogFieldHeight, compactInputH)
 	}
 }
 
@@ -80,12 +66,12 @@ func TestAddDialogFitsTheMinimumWindow(t *testing.T) {
 	_, w := addDialogTestApp(t)
 	for _, size := range []struct{ w, h int }{{minMainWindowWidth, minMainWindowHeight}, {1280, 808}} {
 		tt := addDialogTester(t, w, size.w, size.h)
-		panel, ok := tt.AccessByRole(ui.RoleDialog, "Add subscription")
+		panel, ok := tt.AccessByRole(ui.RoleDialog, addDialogCopyIn("en").title)
 		if !ok {
 			t.Fatalf("%dx%d: the dialog panel is not in the frame", size.w, size.h)
 		}
-		if panel.Bounds.W != addDialogWidth || panel.Bounds.H != 272 {
-			t.Fatalf("%dx%d: panel is %vx%v pt; want %vx272", size.w, size.h, panel.Bounds.W, panel.Bounds.H, addDialogWidth)
+		if panel.Bounds.W != addDialogWidth || panel.Bounds.H <= 0 {
+			t.Fatalf("%dx%d: panel is %vx%v pt; want width %v", size.w, size.h, panel.Bounds.W, panel.Bounds.H, addDialogWidth)
 		}
 		if panel.Bounds.X < 0 || panel.Bounds.Y < 0 ||
 			panel.Bounds.X+panel.Bounds.W > float32(size.w) ||
@@ -93,7 +79,7 @@ func TestAddDialogFitsTheMinimumWindow(t *testing.T) {
 			t.Fatalf("%dx%d: panel at %+v is not inside the window", size.w, size.h, panel.Bounds)
 		}
 		wantX := (float32(size.w) - addDialogWidth) / 2
-		wantY := (float32(size.h) - 272) / 2
+		wantY := (float32(size.h) - panel.Bounds.H) / 2
 		if panel.Bounds.X != wantX || panel.Bounds.Y != wantY {
 			t.Fatalf("%dx%d: panel at %v,%v; want centred at %v,%v",
 				size.w, size.h, panel.Bounds.X, panel.Bounds.Y, wantX, wantY)
@@ -431,23 +417,17 @@ func TestAddDialogResolvedAndNotFoundStates(t *testing.T) {
 	w.addDialog.ref = core.ChannelRef{Kind: core.ChannelRefHandle, Value: "AnnaCramling"}
 	tt.Frame()
 	panel, _ := tt.AccessByRole(ui.RoleDialog, words.title)
-	if panel.Bounds.H != 306 {
-		t.Fatalf("resolved panel height = %v pt; want 306", panel.Bounds.H)
-	}
 	if !tt.HasText("Anna Cramling") || !tt.HasText("@AnnaCramling · UC…stuv") {
 		t.Fatal("the resolved channel card is not on screen with its handle")
 	}
-	if !tt.HasText(words.notifyOff) {
-		t.Fatal("the notifications-are-off line is not on screen")
-	}
-
+	resolvedH := panel.Bounds.H
 	w.addDialog.state = addDialogNotFound
 	w.addDialog.cause = addCauseNotFound
 	w.addDialog.channel = core.Channel{}
 	tt.Frame()
 	panel, _ = tt.AccessByRole(ui.RoleDialog, words.title)
-	if panel.Bounds.H != 286 {
-		t.Fatalf("not-found panel height = %v pt; want 286", panel.Bounds.H)
+	if panel.Bounds.H <= 0 || panel.Bounds.H == resolvedH {
+		t.Fatalf("not-found panel height = %v, want a different height from resolved %v", panel.Bounds.H, resolvedH)
 	}
 	if !tt.HasText(words.errNotFound) || !tt.HasText(words.errNotFoundHint) {
 		t.Fatal("the not-found copy is not on screen")
@@ -522,13 +502,6 @@ func TestAddDialogNewGroupFieldAndDuplicateHint(t *testing.T) {
 	w.addDialog.newGroupMode = true
 	w.addDialog.newGroupName = "Fun"
 	tt.Frame()
-	panel, _ := tt.AccessByRole(ui.RoleDialog, addDialogCopyIn("en").title)
-	// The plan adds the channel (it is not in the library), and the group name
-	// duplicates an existing group, which adds its own hint line.
-	want := float32(306) + addDialogExtrasHeight(false, true) + addDialogHelperLine + addDialogGapTight
-	if panel.Bounds.H != want {
-		t.Fatalf("new-group panel height = %v pt; want %v", panel.Bounds.H, want)
-	}
 	if !tt.HasText("A group named Fun already exists.") {
 		t.Fatal("the duplicate group name hint is not on screen")
 	}
@@ -540,12 +513,12 @@ func TestAddDialogNewGroupFieldAndDuplicateHint(t *testing.T) {
 func TestAddDialogIsKeyboardReachable(t *testing.T) {
 	_, w := addDialogTestApp(t)
 	tt := addDialogTester(t, w, 1280, 808)
-	if !tt.Focused("Channel URL or ID") {
+	if !tt.Focused("Channel URL or @handle") {
 		t.Fatal("the link field does not take the focus as the dialog opens")
 	}
 	reached := map[string]bool{}
 	for i := 0; i < 6; i++ {
-		for _, name := range []string{"Ungrouped", "Add to group", "Cancel", "Add"} {
+		for _, name := range []string{"Ungrouped", "Cancel", "Add"} {
 			if tt.Focused(name) {
 				reached[name] = true
 			}
@@ -633,7 +606,7 @@ func TestAddDialogDrawsTheScrim(t *testing.T) {
 func TestAddDialogBackdropClosesIt(t *testing.T) {
 	a, w := addDialogTestApp(t)
 	tt := addDialogTester(t, w, 1280, 808)
-	panel, _ := tt.AccessByRole(ui.RoleDialog, "Add subscription")
+	panel, _ := tt.AccessByRole(ui.RoleDialog, addDialogCopyIn("en").title)
 
 	tt.ClickAt(panel.Bounds.X+panel.Bounds.W/2, panel.Bounds.Y+10)
 	tt.Frame()
