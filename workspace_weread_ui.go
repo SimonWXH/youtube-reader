@@ -976,6 +976,18 @@ func (w *Window) wereadSidebarPulseHeatmap(c *ui.Context, t mui.Tokens, zh bool,
 				c.AnimationFrame()
 			}
 			grid := ui.Box(c.Key("weread-sidebar-pulse-grid")).Width(gridW).Height(gridH)
+			px, py, hasPtr := grid.PointerPosition()
+			hoverWk, hoverDw := -1, -1
+			if hasPtr && !reduceMotion {
+				step := cell + gap
+				if px >= 0 && py >= 0 && step > 0 {
+					wk := int(px / step)
+					dw := int(py / step)
+					if wk >= 0 && wk < weeks && dw >= 0 && dw < daysPerWeek {
+						hoverWk, hoverDw = wk, dw
+					}
+				}
+			}
 			grid.Draw(func(p *ui.Painter, box ui.Rect) {
 				for wk := 0; wk < weeks; wk++ {
 					scale := float32(1)
@@ -985,6 +997,9 @@ func (w *Window) wereadSidebarPulseHeatmap(c *ui.Context, t mui.Tokens, zh bool,
 					s := cell * scale
 					pad := (cell - s) * 0.5
 					for dw := 0; dw < daysPerWeek; dw++ {
+						if wk == hoverWk && dw == hoverDw {
+							continue
+						}
 						lv := levels[wk*daysPerWeek+dw]
 						if lv < 0 {
 							continue
@@ -996,6 +1011,21 @@ func (w *Window) wereadSidebarPulseHeatmap(c *ui.Context, t mui.Tokens, zh bool,
 							H: s,
 						}
 						p.Fill(r, ramp[lv], 2*scale)
+					}
+				}
+				if hoverWk >= 0 && hoverDw >= 0 {
+					lv := levels[hoverWk*daysPerWeek+hoverDw]
+					if lv >= 0 {
+						hs := cell * 1.35
+						hpad := (cell - hs) * 0.5
+						hr := ui.Rect{
+							X: box.X + float32(hoverWk)*(cell+gap) + hpad,
+							Y: box.Y + float32(hoverDw)*(cell+gap) + hpad,
+							W: hs,
+							H: hs,
+						}
+						p.Fill(hr, ramp[lv], 2*1.35)
+						p.Stroke(hr, t.Text, 2*1.35, 1)
 					}
 				}
 			})
