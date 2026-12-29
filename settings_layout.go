@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/plugins/glass"
@@ -305,9 +306,39 @@ func darken(c ui.Color, amount float32) ui.Color {
 	return ui.RGBA(mix(c.R), mix(c.G), mix(c.B), float32(c.A)/255)
 }
 
+type segThumbState struct {
+	init   bool
+	fromX  float32
+	fromW  float32
+	toX    float32
+	toW    float32
+	curX   float32
+	curW   float32
+	selIdx int
+	start  time.Time
+}
+
+var (
+	segThumbMu     sync.Mutex
+	segThumbStates = map[string]*segThumbState{}
+)
+
+const segThumbDuration = 240 * time.Millisecond
+
+func segThumbFor(key string) *segThumbState {
+	segThumbMu.Lock()
+	defer segThumbMu.Unlock()
+	st, ok := segThumbStates[key]
+	if !ok {
+		st = &segThumbState{}
+		segThumbStates[key] = st
+	}
+	return st
+}
+
 // settingsSegmentedControl renders the prototype's .wr-seg: a SurfaceAlt
-// track with 2 pt padding, a 1 pt BorderSoft border and a raised white active
-// segment.
+// track with 2 pt padding, a 1 pt BorderSoft border and a 240ms sliding
+// white active thumb.
 func (w *Window) settingsSegmentedControl(c *ui.Context, t mui.Tokens, key, label string, options []settingsChoice, selectedValue string, onSelect func(string)) {
 	selected := 0
 	for i, opt := range options {
@@ -320,26 +351,66 @@ func (w *Window) settingsSegmentedControl(c *ui.Context, t mui.Tokens, key, labe
 	track := parts.Track.Height(28).Shrink(0).Padding(2).Gap(2).
 		Radius(8).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
 		AlignItems(ui.Center).Label(label)
+	var segEls []ui.Element
 	track.Children(func() {
+		segEls = make([]ui.Element, len(options))
 		for i, opt := range options {
 			segment := parts.Segment(i).Height(22).Padding(0, 11).Radius(6).Center().
 				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Transition(mui.Fade)
-			if i == selected {
-				segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
-				segment.Children(func() {
-					ui.Text(c, opt.label).FontSize(12).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
-				})
-				continue
-			}
+			segEls[i] = segment
 			iconColor := t.Muted
-			if segment.Hovered() {
+			if i == selected || segment.Hovered() {
 				iconColor = t.Text
 			}
-			segment.Background(t.SurfaceAlt)
+			segment.Background(ui.Transparent)
 			segment.Children(func() {
 				ui.Text(c, opt.label).FontSize(12).FontWeight(int(mui.Medium)).TextColor(iconColor).SingleLine()
 			})
 		}
+	})
+	st := segThumbFor(key)
+	reduce := w.effectiveReduceMotion(c)
+	track.Draw(func(p *ui.Painter, box ui.Rect) {
+		if selected < 0 || selected >= len(segEls) {
+			return
+		}
+		target := segEls[selected].LayoutBounds()
+		if target.W <= 0 {
+			return
+		}
+		relX := target.X - box.X
+		now := c.Now()
+		if !st.init || reduce {
+			st.init = true
+			st.selIdx = selected
+			st.fromX, st.fromW = relX, target.W
+			st.toX, st.toW = relX, target.W
+			st.curX, st.curW = relX, target.W
+			st.start = time.Time{}
+		} else if st.selIdx != selected {
+			st.fromX, st.fromW = st.curX, st.curW
+			st.toX, st.toW = relX, target.W
+			st.selIdx = selected
+			st.start = now
+		} else if st.start.IsZero() {
+			st.toX, st.toW = relX, target.W
+			st.curX, st.curW = relX, target.W
+		}
+		if !st.start.IsZero() {
+			elapsed := now.Sub(st.start)
+			if elapsed >= segThumbDuration {
+				st.curX, st.curW = st.toX, st.toW
+				st.start = time.Time{}
+			} else {
+				prog := float32(elapsed) / float32(segThumbDuration)
+				st.curX = mui.Lerp(st.fromX, st.toX, mui.EaseProgress(mui.EaseJelly, prog))
+				st.curW = mui.Lerp(st.fromW, st.toW, mui.EaseProgress(mui.EaseDrawer, prog))
+				c.AnimationFrame()
+			}
+		}
+		thumb := ui.Rect{X: box.X + st.curX, Y: box.Y + 2, W: st.curW, H: box.H - 4}
+		p.Fill(thumb, t.Surface, 6)
+		p.Stroke(thumb, t.BorderSoft, 6, mui.Hairline)
 	})
 	if track.Changed() && selected >= 0 && selected < len(options) && onSelect != nil {
 		onSelect(options[selected].value)
