@@ -137,6 +137,8 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 				// command palette, so a folded sidebar comes back first.
 				if active == WorkspaceVideos {
 					w.setSidebarHidden(false)
+					w.openCommandPalette()
+					return
 				}
 				w.focusSearch = true
 			},

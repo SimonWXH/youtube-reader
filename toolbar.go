@@ -199,6 +199,7 @@ func (w *Window) shell(c *ui.Context) {
 				w.handleDroppedFiles(c, tokens, files)
 			}
 		})
+		w.drawThemeRevealOverlay(c, root)
 	})
 }
 

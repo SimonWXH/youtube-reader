@@ -121,12 +121,35 @@ type windowMotionState struct {
 	ringStart  map[string]time.Time
 	shakeStart map[string]time.Time
 	copyStart  map[string]time.Time
-	nums       map[string]int
-	numStart   map[string]time.Time
-	numRising  map[string]bool
-	spinStart  map[string]time.Time
-	progressAt time.Time
-	progressOn bool
+	nums          map[string]int
+	numStart      map[string]time.Time
+	numRising     map[string]bool
+	spinStart     map[string]time.Time
+	progressAt    time.Time
+	progressOn    bool
+	themeReveal   themeRevealState
+	collapses     map[string]*collapseTrack
+	sbSeen        bool
+	sbLastHidden  bool
+	sbToggleStart time.Time
+	sbOpening     bool
+}
+
+type themeRevealState struct {
+	active  bool
+	start   time.Time
+	prevBg  ui.Color
+	accent  ui.Color
+	originX float32
+	originY float32
+	winW    float32
+	winH    float32
+}
+
+type collapseTrack struct {
+	start  time.Time
+	onDone func()
+	fired  bool
 }
 
 type expandMotionTrack struct {
@@ -154,6 +177,7 @@ func (w *Window) motionState() *windowMotionState {
 			numStart:   map[string]time.Time{},
 			numRising:  map[string]bool{},
 			spinStart:  map[string]time.Time{},
+			collapses:  map[string]*collapseTrack{},
 		}
 		windowMotionStates[w] = st
 	}
@@ -460,6 +484,252 @@ func (w *Window) checkStrokeProgress(c *ui.Context, key string, copiedUntil time
 	}
 	c.AnimationFrame()
 	return mui.CheckStrokeProgress(elapsed, false)
+}
+
+// startThemeReveal begins the 420ms radial wipe from (ox, oy) showing the new
+// theme emerging over prevBg. Reduce Motion switches immediately.
+func (w *Window) startThemeReveal(c *ui.Context, prevBg, accent ui.Color, ox, oy float32) {
+	if c == nil || w.effectiveReduceMotion(c) {
+		st := w.motionState()
+		st.themeReveal.active = false
+		return
+	}
+	st := w.motionState()
+	st.themeReveal = themeRevealState{
+		active:  true,
+		start:   c.Now(),
+		prevBg:  prevBg,
+		accent:  accent,
+		originX: ox,
+		originY: oy,
+	}
+	c.AnimationFrame()
+}
+
+// drawThemeRevealPath paints the active radial reveal mask onto el's DrawOver
+// using window-relative coordinates so multiple layers (main window + modal
+// panels) share the exact same seamless expanding circle.
+func (w *Window) drawThemeRevealPath(c *ui.Context, el ui.Element) {
+	st := w.motionState()
+	if !st.themeReveal.active {
+		return
+	}
+	tr := st.themeReveal
+	elapsed := c.Now().Sub(tr.start)
+	if w.effectiveReduceMotion(c) || elapsed >= mui.MotionThemeReveal {
+		st.themeReveal.active = false
+		return
+	}
+	c.AnimationFrame()
+	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		winW, winH := r.X+r.W, r.Y+r.H
+		if st.themeReveal.winW > 0 && st.themeReveal.winH > 0 {
+			winW, winH = st.themeReveal.winW, st.themeReveal.winH
+		}
+		ox, oy := tr.originX, tr.originY
+		if ox <= 0 && oy <= 0 {
+			ox, oy = winW/2, winH/2
+		}
+		radius, raw, active := mui.ThemeRevealRadius(elapsed, ox, oy, winW, winH, false)
+		if !active {
+			return
+		}
+		var mask ui.Path
+		mask.MoveTo(r.X, r.Y).LineTo(r.X+r.W, r.Y).LineTo(r.X+r.W, r.Y+r.H).LineTo(r.X, r.Y+r.H).Close()
+		if radius > 0 {
+			mask.Circle(ox, oy, radius)
+		}
+		mask.FillRule(ui.EvenOdd)
+		p.FillPath(&mask, tr.prevBg.Alpha(0.92*(1-raw*0.25)))
+		if radius > 1 {
+			var ring ui.Path
+			ring.Circle(ox, oy, radius)
+			p.StrokePath(&ring, 2, tr.accent.Alpha(0.38*(1-raw)))
+		}
+	})
+}
+
+// drawThemeRevealOverlay paints the old theme outside the expanding circle on
+// a top-most ui.Overlay pass-through layer above the main window, with a subtle
+// accent ring along the edge. Modal panels call drawThemeRevealPath directly so
+// the circle also sweeps cleanly over the modal surface itself.
+func (w *Window) drawThemeRevealOverlay(c *ui.Context, _ ui.Element) {
+	st := w.motionState()
+	if !st.themeReveal.active {
+		return
+	}
+	tr := st.themeReveal
+	elapsed := c.Now().Sub(tr.start)
+	if w.effectiveReduceMotion(c) || elapsed >= mui.MotionThemeReveal {
+		st.themeReveal.active = false
+		return
+	}
+	c.AnimationFrame()
+	ui.Overlay(c, func() {
+		overlay := ui.Box(c.Key("theme-reveal-overlay")).Absolute().Fill().
+			HitTest(func(_, _ float32, _ ui.Rect) bool { return false })
+		if b := overlay.Bounds(); b.W > 0 && b.H > 0 {
+			st.themeReveal.winW = b.W
+			st.themeReveal.winH = b.H
+		}
+		w.drawThemeRevealPath(c, overlay)
+	})
+}
+
+// startCollapse queues a collapseAndRun animation for key before executing
+// onDone (remove/unsubscribe/mark-read). Re-triggering an active key is a no-op.
+func (w *Window) startCollapse(c *ui.Context, key string, onDone func()) {
+	st := w.motionState()
+	if st.collapses == nil {
+		st.collapses = map[string]*collapseTrack{}
+	}
+	if _, exists := st.collapses[key]; exists {
+		return
+	}
+	now := time.Now()
+	if c != nil {
+		now = c.Now()
+		c.AnimationFrame()
+	}
+	st.collapses[key] = &collapseTrack{
+		start:  now,
+		onDone: onDone,
+	}
+}
+
+// isCollapsing reports whether key is currently animating a collapseAndRun exit.
+func (w *Window) isCollapsing(key string) bool {
+	st := w.motionState()
+	_, ok := st.collapses[key]
+	return ok
+}
+
+// applyCollapse applies collapseAndRun scale/opacity/height to el while key is
+// collapsing, firing onDone once the animation completes.
+func (w *Window) applyCollapse(c *ui.Context, key string, el ui.Element, baseHeight float32) bool {
+	st := w.motionState()
+	tr, ok := st.collapses[key]
+	if !ok {
+		return false
+	}
+	elapsed := c.Now().Sub(tr.start)
+	scale, opacity, heightFrac, done := mui.CollapseMotion(elapsed, w.effectiveReduceMotion(c))
+	if done {
+		delete(st.collapses, key)
+		if !tr.fired && tr.onDone != nil {
+			tr.fired = true
+			tr.onDone()
+		}
+		return true
+	}
+	el.Opacity(opacity)
+	if scale < 1 {
+		el.Scale(scale, scale)
+	}
+	if baseHeight > 0 && heightFrac < 1 {
+		el.Height(baseHeight * heightFrac).Clip()
+	}
+	c.AnimationFrame()
+	return false
+}
+
+// sidebarToggleMotion returns the animated width fraction and opacity for the
+// main sidebar (220ms EaseDrawer width, 140ms linear opacity).
+func (w *Window) sidebarToggleMotion(c *ui.Context, hidden bool) (widthFrac, opacity float32, anim bool) {
+	st := w.motionState()
+	if !st.sbSeen {
+		st.sbSeen = true
+		st.sbLastHidden = hidden
+		if hidden {
+			return 0, 0, false
+		}
+		return 1, 1, false
+	}
+	if st.sbLastHidden != hidden {
+		st.sbLastHidden = hidden
+		st.sbOpening = !hidden
+		st.sbToggleStart = c.Now()
+	}
+	if st.sbToggleStart.IsZero() {
+		if hidden {
+			return 0, 0, false
+		}
+		return 1, 1, false
+	}
+	elapsed := c.Now().Sub(st.sbToggleStart)
+	wf, op, animating := mui.SidebarToggleMotion(elapsed, st.sbOpening, w.effectiveReduceMotion(c))
+	if animating {
+		c.AnimationFrame()
+	}
+	return wf, op, animating
+}
+
+// copySwapIcon renders the prototype's .copy-swap-host: the old icon blurs out
+// and shrinks to 0.62x while the checkmark blurs in from 0.7x and draws its
+// stroke over 60ms delay + 320ms ease-out.
+func (w *Window) copySwapIcon(c *ui.Context, key string, oldIcon *ui.SVG, oldColor, checkColor ui.Color, size float32, copied bool) {
+	st := w.motionState()
+	start, hasStart := st.copyStart[key]
+	if copied && !hasStart {
+		start = c.Now()
+		st.copyStart[key] = start
+		hasStart = true
+	}
+	if !copied && !hasStart {
+		ui.Icon(c, oldIcon).Size(size, size).TextColor(oldColor).Role(ui.RoleNone)
+		return
+	}
+	elapsed := c.Now().Sub(start)
+	if !copied {
+		delete(st.copyStart, key)
+		ui.Icon(c, oldIcon).Size(size, size).TextColor(oldColor).Role(ui.RoleNone)
+		return
+	}
+	reduce := w.effectiveReduceMotion(c)
+	oldScale, oldOp, oldBlur, checkScale, checkOp, checkBlur, stroke := mui.CopySwapMotion(elapsed, reduce)
+	if !reduce && elapsed < mui.MotionCopySwap+mui.MotionCheckDelay+mui.MotionCheckDraw {
+		c.AnimationFrame()
+	}
+	ui.Box(c.Key("copy-swap:"+key)).Size(size, size).Center().Children(func() {
+		if oldOp > 0.01 {
+			oldEl := ui.Box(c.Key("copy-old:"+key)).Absolute().Size(size, size).Center().
+				Opacity(oldOp).Scale(oldScale, oldScale)
+			if oldBlur > 0.05 && !reduce {
+				oldEl.Blur(oldBlur)
+			}
+			oldEl.Children(func() {
+				ui.Icon(c, oldIcon).Size(size, size).TextColor(oldColor).Role(ui.RoleNone)
+			})
+		}
+		if checkOp > 0.01 {
+			checkEl := ui.Box(c.Key("copy-check:"+key)).Absolute().Size(size, size).
+				Opacity(checkOp).Scale(checkScale, checkScale)
+			if checkBlur > 0.05 && !reduce {
+				checkEl.Blur(checkBlur)
+			}
+			checkEl.Draw(func(p *ui.Painter, r ui.Rect) {
+				if stroke <= 0 {
+					return
+				}
+				// Checkmark path (20,6)→(9,17)→(4,12) scaled from 24x24 viewBox.
+				pts := [3][2]float32{
+					{r.X + r.W*(4.0/24.0), r.Y + r.H*(12.0/24.0)},
+					{r.X + r.W*(9.0/24.0), r.Y + r.H*(17.0/24.0)},
+					{r.X + r.W*(20.0/24.0), r.Y + r.H*(6.0/24.0)},
+				}
+				seg1 := float32(0.35)
+				if stroke <= seg1 {
+					q := stroke / seg1
+					cur := [2]float32{pts[0][0] + (pts[1][0]-pts[0][0])*q, pts[0][1] + (pts[1][1]-pts[0][1])*q}
+					p.StrokePolyline([][2]float32{pts[0], cur}, max(1.5, size*0.14), checkColor)
+					return
+				}
+				q := (stroke - seg1) / (1 - seg1)
+				cur := [2]float32{pts[1][0] + (pts[2][0]-pts[1][0])*q, pts[1][1] + (pts[2][1]-pts[1][1])*q}
+				p.StrokePolyline([][2]float32{pts[0], pts[1], cur}, max(1.5, size*0.14), checkColor)
+			})
+		}
+	})
 }
 
 func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
@@ -932,11 +1202,16 @@ func (w *Window) renderChannelRow(c *ui.Context, t mui.Tokens, nav *sidebarNav, 
 	}
 	var row ui.Element
 	var unsubBtn ui.Element
+	w.noteNumRoll(c, "ch-count:"+ch.ID, count)
+	cntDY, cntOp, cntRoll := w.numRollMotion(c, "ch-count:"+ch.ID)
 	slot.Children(func() {
 		row = nav.row(c, t, mui.SidebarRow{
 			Key: rowKey, Label: ch.Title, Channel: true, Avatar: ch.AvatarURL,
-			Count:    fmt.Sprintf("%d", count),
-			Selected: w.app.Selected == "channel:"+ch.ID,
+			Count:        fmt.Sprintf("%d", count),
+			CountRoll:    cntRoll,
+			CountDY:      cntDY,
+			CountOpacity: cntOp,
+			Selected:     w.app.Selected == "channel:"+ch.ID,
 			OnClick: func() {
 				if w.renamingGroupID != "" {
 					w.commitRenameGroup(w.renamingGroupID, w.renamingGroupName)
@@ -992,6 +1267,7 @@ func (w *Window) renderChannelRow(c *ui.Context, t mui.Tokens, nav *sidebarNav, 
 	if rowFocused {
 		slot.ZIndex(1)
 	}
+	w.applyCollapse(c, "ch-row:"+ch.ID, slot, mui.SidebarChannelRowHeight+2)
 	return rowFocused
 }
 
@@ -1013,17 +1289,20 @@ func (w *Window) confirmUnsubscribeChannel(c *ui.Context, ch core.Channel) {
 	if err != nil || result.Button != 1 {
 		return
 	}
-	if err := w.app.UnsubscribeChannel(ch.ID); err != nil {
-		msg := "Unsubscribe failed: " + err.Error()
-		if localeIsChinese(c.Locale()) {
-			msg = "取消订阅失败：" + err.Error()
+	locale := c.Locale()
+	w.startCollapse(c, "ch-row:"+ch.ID, func() {
+		if err := w.app.UnsubscribeChannel(ch.ID); err != nil {
+			msg := "Unsubscribe failed: " + err.Error()
+			if localeIsChinese(locale) {
+				msg = "取消订阅失败：" + err.Error()
+			}
+			w.toast(nil, msg, true)
+			return
 		}
-		w.toast(c, msg, true)
-		return
-	}
+		w.invalidateMainWindow()
+		w.refreshSettingsWindow()
+	})
 	c.Invalidate()
-	w.invalidateMainWindow()
-	w.refreshSettingsWindow()
 }
 
 // sidebarNav keeps the sidebar's keyboard order for one frame. Rows register

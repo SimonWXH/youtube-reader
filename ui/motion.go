@@ -24,10 +24,22 @@ const (
 	MotionErrShake      = 320 * time.Millisecond
 	MotionNumRoll       = 240 * time.Millisecond
 	MotionRingConfirm   = 400 * time.Millisecond
-	MotionAIPanelIn     = 240 * time.Millisecond
-	MotionDotPulse      = 900 * time.Millisecond
-	MotionCaretBlink    = 720 * time.Millisecond
-	MotionTokFade       = 110 * time.Millisecond
+	MotionAIPanelIn         = 240 * time.Millisecond
+	MotionDotPulse          = 900 * time.Millisecond
+	MotionCaretBlink        = 720 * time.Millisecond
+	MotionTokFade           = 110 * time.Millisecond
+	MotionThemeReveal       = 420 * time.Millisecond
+	MotionCollapseFade      = 150 * time.Millisecond
+	MotionCollapseScale     = 180 * time.Millisecond
+	MotionCollapseShutDelay = 68 * time.Millisecond
+	MotionCollapseShut      = 200 * time.Millisecond
+	MotionCollapseTotal     = 350 * time.Millisecond
+	MotionCollapseReduce    = 110 * time.Millisecond
+	MotionCopySwap          = 180 * time.Millisecond
+	MotionCopyFade          = 150 * time.Millisecond
+	MotionCopyReset         = 1400 * time.Millisecond
+	MotionSidebarToggle     = 220 * time.Millisecond
+	MotionSidebarOpacity    = 140 * time.Millisecond
 )
 
 // WsEnter offsets and fade the incoming workspace: translateY 6px→0 over
@@ -327,4 +339,115 @@ func ModalSheetMotion(p float32, opening bool, reduce bool) (scale, dy, opacity 
 	}
 	q := EaseProgress(EaseExit, p)
 	return Lerp(0.95, 1, q), Lerp(8, 0, q), Lerp(0, 1, p)
+}
+
+// ThemeRevealRadius returns the expanding circle radius from (originX, originY)
+// to the farthest corner of a w×h surface over 420ms ease-out.
+func ThemeRevealRadius(elapsed time.Duration, originX, originY, w, h float32, reduce bool) (radius float32, progress float32, active bool) {
+	dx := max(originX, w-originX)
+	dy := max(originY, h-originY)
+	endR := float32(math.Hypot(float64(dx), float64(dy)))
+	if reduce || elapsed >= MotionThemeReveal {
+		return endR, 1, false
+	}
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	raw := float32(elapsed) / float32(MotionThemeReveal)
+	p := EaseProgress(Ease, raw)
+	return p * endR, raw, true
+}
+
+// CollapseMotion implements collapseAndRun: fade opacity 1→0 over 150ms linear,
+// scale 1→0.96 over 180ms EaseExit, then collapse height 1→0 over 200ms
+// EaseSpatialDecel starting at 68ms. Under Reduce Motion it fades opacity over
+// 110ms linear without scaling or height collapse.
+func CollapseMotion(elapsed time.Duration, reduce bool) (scale, opacity, heightFrac float32, done bool) {
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	if reduce {
+		if elapsed >= MotionCollapseReduce {
+			return 1, 0, 1, true
+		}
+		return 1, 1 - float32(elapsed)/float32(MotionCollapseReduce), 1, false
+	}
+	if elapsed >= MotionCollapseTotal {
+		return 0.96, 0, 0, true
+	}
+	fadeP := float32(elapsed) / float32(MotionCollapseFade)
+	if fadeP > 1 {
+		fadeP = 1
+	}
+	opacity = 1 - fadeP
+
+	scaleP := float32(elapsed) / float32(MotionCollapseScale)
+	if scaleP > 1 {
+		scaleP = 1
+	}
+	scale = Lerp(1, 0.96, EaseProgress(EaseExit, scaleP))
+
+	heightFrac = 1
+	if elapsed > MotionCollapseShutDelay {
+		shutP := float32(elapsed-MotionCollapseShutDelay) / float32(MotionCollapseShut)
+		if shutP > 1 {
+			shutP = 1
+		}
+		heightFrac = 1 - EaseProgress(EaseSpatialDecel, shutP)
+	}
+	return scale, opacity, heightFrac, false
+}
+
+// CopySwapMotion returns the blurred icon swap and checkmark draw states for
+// .copy-swap-host. Old icon blurs out (0→3px) and scales 1→0.62 while the check
+// blurs in (3→0px), scales 0.7→1, and draws its stroke over 60ms delay + 320ms.
+func CopySwapMotion(elapsed time.Duration, reduce bool) (oldScale, oldOp, oldBlur, checkScale, checkOp, checkBlur, checkStroke float32) {
+	if reduce || elapsed >= MotionCopySwap+MotionCheckDelay+MotionCheckDraw {
+		return 0.62, 0, 3, 1, 1, 0, 1
+	}
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	fadeP := float32(elapsed) / float32(MotionCopyFade)
+	if fadeP > 1 {
+		fadeP = 1
+	}
+	swapP := float32(elapsed) / float32(MotionCopySwap)
+	if swapP > 1 {
+		swapP = 1
+	}
+	jellyP := EaseProgress(EaseJelly, swapP)
+	easeP := EaseProgress(Ease, swapP)
+	oldScale = Lerp(1, 0.62, jellyP)
+	oldOp = 1 - fadeP
+	oldBlur = Lerp(0, 3, easeP)
+	checkScale = Lerp(0.7, 1, jellyP)
+	checkOp = fadeP
+	checkBlur = Lerp(3, 0, easeP)
+	checkStroke = CheckStrokeProgress(elapsed, false)
+	return oldScale, oldOp, oldBlur, checkScale, checkOp, checkBlur, checkStroke
+}
+
+// SidebarToggleMotion interpolates sidebar width over 220ms EaseDrawer and
+// opacity over 140ms linear. Under Reduce Motion it jumps to the target.
+func SidebarToggleMotion(elapsed time.Duration, opening, reduce bool) (widthFrac, opacity float32, animating bool) {
+	target := float32(0)
+	if opening {
+		target = 1
+	}
+	if reduce || elapsed >= MotionSidebarToggle {
+		return target, target, false
+	}
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	wP := EaseProgress(EaseDrawer, float32(elapsed)/float32(MotionSidebarToggle))
+	oP := float32(elapsed) / float32(MotionSidebarOpacity)
+	if oP > 1 {
+		oP = 1
+	}
+	if opening {
+		return wP, oP, true
+	}
+	return 1 - wP, 1 - oP, true
 }

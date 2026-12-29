@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
+	mui "github.com/simon/youtube-reader/ui"
 )
 
 func TestChannelContextMenuPresenceAndBilingualLabels(t *testing.T) {
@@ -304,6 +305,9 @@ func TestChannelUnsubscribeCascadeAndPreservesFavorites(t *testing.T) {
 	if err := tt.ChooseMenuItem("Unsubscribe"); err != nil {
 		t.Fatalf("choose Unsubscribe: %v", err)
 	}
+	// Let the 350ms collapseAndRun exit finish before asserting removal.
+	tt.Advance(mui.MotionCollapseTotal)
+	tt.Frame()
 
 	// 1. Channel removed from Sync.Channels
 	if _, ok := a.Sync.Channels["ch-1"]; ok {
@@ -483,6 +487,9 @@ func TestChannelUnsubscribePreservesSelectedVideoIfFavorited(t *testing.T) {
 	if err := tt.ChooseMenuItem("Unsubscribe"); err != nil {
 		t.Fatalf("choose Unsubscribe: %v", err)
 	}
+	// Let the 350ms collapseAndRun exit finish before asserting removal.
+	tt.Advance(mui.MotionCollapseTotal)
+	tt.Frame()
 
 	// Channel destination degraded to all, but the favorited video remains selected
 	if a.Selected != "all" {
@@ -789,6 +796,8 @@ func TestChannelHoverShowsUnsubscribeAfter450ms(t *testing.T) {
 				return mygo.MessageResult{Button: 1}, nil
 			}
 			tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+			tt.Frame()
+			tt.Advance(mui.MotionCollapseTotal)
 			tt.Frame()
 			if !strings.Contains(gotOpts.Title, tc.title) {
 				t.Fatalf("dialog title = %q, want channel %q", gotOpts.Title, tc.title)

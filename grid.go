@@ -187,6 +187,13 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 	offsetY := videoCardEntranceOffsetY(elapsed, index)
 	card := ui.Column(c).Height(m.Height).Margin(-gridCellInset).Radius(mui.RadiusCard).Background(t.App).Clip().Transition(mui.Fade)
 	hovered := card.Hovered()
+	// PressedInside reads the cell's press without marking the card clickable,
+	// so GridView continues to own click selection across the whole card.
+	pressed := card.PressedInside()
+	if !w.effectiveReduceMotion(c) && pressed {
+		card.Scale(0.985, 0.985)
+	}
+	w.applyCollapse(c, "vid-card:"+v.ID, card, m.Height)
 	if hovered {
 		card.Background(t.SurfaceHover)
 	}

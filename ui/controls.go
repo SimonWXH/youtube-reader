@@ -63,6 +63,9 @@ type SidebarRow struct {
 	Key            string
 	Label          string
 	Count          string
+	CountRoll      bool
+	CountDY        float32
+	CountOpacity   float32
 	Symbol         string // SF Symbol name for the leading navigation glyph
 	Channel        bool   // show a channel avatar instead of a glyph
 	Feed           bool   // show a subscription feed's rounded-square icon instead of a glyph
@@ -346,7 +349,10 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 			}
 		}
 		if r.Count != "" {
-			Metadata.Apply(ui.Text(c, r.Count)).TextColor(countColor).SingleLine()
+			cnt := Metadata.Apply(ui.Text(c, r.Count)).TextColor(countColor).SingleLine()
+			if r.CountRoll {
+				cnt.Translate(0, r.CountDY).Opacity(r.CountOpacity)
+			}
 		}
 	})
 	el.Draw(func(p *ui.Painter, box ui.Rect) {

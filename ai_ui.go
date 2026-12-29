@@ -619,29 +619,7 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 					Cursor(ui.CursorPointer).Transition(mui.Fade)
 				copyBtn.Children(func() {
 					ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Children(func() {
-						if justCopied {
-							progress := w.checkStrokeProgress(c, cardKey, w.ai.aaCopiedUntil)
-							check := ui.Box(c.Key("ai-summary-copy-check")).Size(13, 13)
-							check.Draw(func(p *ui.Painter, r ui.Rect) {
-								if progress <= 0 {
-									return
-								}
-								// Checkmark path (2.5,6.8)→(5.4,9.6)→(10.5,3.6) drawn progressively.
-								pts := [3][2]float32{{r.X + 2.5, r.Y + 6.8}, {r.X + 5.4, r.Y + 9.6}, {r.X + 10.5, r.Y + 3.6}}
-								seg1 := float32(0.42)
-								if progress <= seg1 {
-									q := progress / seg1
-									cur := [2]float32{pts[0][0] + (pts[1][0]-pts[0][0])*q, pts[0][1] + (pts[1][1]-pts[0][1])*q}
-									p.StrokePolyline([][2]float32{pts[0], cur}, 1.6, t.Success)
-									return
-								}
-								q := (progress - seg1) / (1 - seg1)
-								cur := [2]float32{pts[1][0] + (pts[2][0]-pts[1][0])*q, pts[1][1] + (pts[2][1]-pts[1][1])*q}
-								p.StrokePolyline([][2]float32{pts[0], pts[1], cur}, 1.6, t.Success)
-							})
-						} else {
-							sfsymbols.Symbol(c, "doc.on.doc").Size(10).Color(rt.Muted).Element.Role(ui.RoleNone)
-						}
+						w.copySwapIcon(c, cardKey, mui.IconCopy, rt.Muted, t.Success, 12, justCopied)
 						mui.Helper.Apply(ui.Text(c, copyText)).TextColor(rt.Muted).SingleLine()
 					})
 				})
