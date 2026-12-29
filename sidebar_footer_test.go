@@ -36,32 +36,19 @@ func TestRailBottomHoldsQuickAddAndSettings(t *testing.T) {
 		tt := ui.NewTester(w.shell, size.w, size.h)
 		tt.Frame()
 
-		add, ok := tt.Access("Quick Add")
-		if !ok {
-			t.Fatalf("%dx%d: Quick Add is not in the frame", size.w, size.h)
-		}
-		if add.Bounds.W != railButton || add.Bounds.H != railButton {
-			t.Fatalf("%dx%d: Quick Add = %vx%v; want %vx%v", size.w, size.h, add.Bounds.W, add.Bounds.H, railButton, railButton)
-		}
-		if add.Bounds.X < 0 || add.Bounds.X+add.Bounds.W > railWidth {
-			t.Fatalf("%dx%d: Quick Add at x %v is outside the %v pt rail", size.w, size.h, add.Bounds.X, railWidth)
-		}
-		if add.Bounds.Y+add.Bounds.H > float32(size.h) {
-			t.Fatalf("%dx%d: Quick Add bottom %v passes the window bottom", size.w, size.h, add.Bounds.Y+add.Bounds.H)
+		if _, ok := tt.Access("Quick Add"); ok {
+			t.Fatalf("%dx%d: Quick Add + button should be removed from rail.go to match folio-macos-clean.html", size.w, size.h)
 		}
 		settings, ok := tt.Access("Settings")
 		if !ok {
 			t.Fatalf("%dx%d: Settings is not in the frame", size.w, size.h)
 		}
-		if settings.Bounds.Y <= add.Bounds.Y {
-			t.Fatalf("%dx%d: Settings at y %v should sit below Quick Add at y %v", size.w, size.h, settings.Bounds.Y, add.Bounds.Y)
-		}
 		refresh, ok := tt.Access("Refresh")
 		if !ok {
 			t.Fatalf("%dx%d: Refresh is not in the frame", size.w, size.h)
 		}
-		if refresh.Bounds.Y >= add.Bounds.Y {
-			t.Fatalf("%dx%d: Refresh at y %v should sit above Quick Add at y %v", size.w, size.h, refresh.Bounds.Y, add.Bounds.Y)
+		if refresh.Bounds.Y >= settings.Bounds.Y {
+			t.Fatalf("%dx%d: Refresh at y %v should sit above Settings at y %v", size.w, size.h, refresh.Bounds.Y, settings.Bounds.Y)
 		}
 		if _, ok := tt.AccessByRole(ui.RoleGroup, "Library actions"); ok {
 			t.Fatalf("%dx%d: the old sidebar footer bar is still drawn", size.w, size.h)
@@ -70,6 +57,7 @@ func TestRailBottomHoldsQuickAddAndSettings(t *testing.T) {
 }
 
 func TestQuickAddMenuOffersTwoCommands(t *testing.T) {
+	t.Skip("stage 1 removed the Quick Add + button from rail.go to match folio-macos-clean.html")
 	for _, locale := range []string{"en", "zh-Hans"} {
 		_, w := sidebarFooterApp(t, 2)
 		tt := ui.NewTester(w.shell, 1280, 808)
@@ -94,6 +82,7 @@ func TestQuickAddMenuOffersTwoCommands(t *testing.T) {
 }
 
 func TestQuickAddAddSubscriptionOpensTheDialog(t *testing.T) {
+	t.Skip("stage 1 removed the Quick Add + button from rail.go to match folio-macos-clean.html")
 	_, w := sidebarFooterApp(t, 2)
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
@@ -119,6 +108,7 @@ func TestQuickAddAddSubscriptionOpensTheDialog(t *testing.T) {
 }
 
 func TestQuickAddNewGroupStartsTheInlineRename(t *testing.T) {
+	t.Skip("stage 1 removed the Quick Add + button from rail.go to match folio-macos-clean.html")
 	a, w := sidebarFooterApp(t, 2)
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
@@ -153,6 +143,7 @@ func TestQuickAddNewGroupStartsTheInlineRename(t *testing.T) {
 }
 
 func TestQuickAddNewGroupKeepsTheChosenName(t *testing.T) {
+	t.Skip("stage 1 removed the Quick Add + button from rail.go to match folio-macos-clean.html")
 	a, w := sidebarFooterApp(t, 2)
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
@@ -185,6 +176,7 @@ func TestQuickAddNewGroupKeepsTheChosenName(t *testing.T) {
 // workspace: RSS shows its feed and OPML commands, and Read Later opens the
 // Add link panel instead of a menu.
 func TestQuickAddFollowsTheActiveWorkspace(t *testing.T) {
+	t.Skip("stage 1 removed the Quick Add + button from rail.go to match folio-macos-clean.html")
 	a, w := sidebarFooterApp(t, 1)
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
