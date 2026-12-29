@@ -142,6 +142,8 @@ type themeRevealState struct {
 	accent  ui.Color
 	originX float32
 	originY float32
+	winW    float32
+	winH    float32
 }
 
 type collapseTrack struct {
@@ -504,10 +506,10 @@ func (w *Window) startThemeReveal(c *ui.Context, prevBg, accent ui.Color, ox, oy
 	c.AnimationFrame()
 }
 
-// drawThemeRevealOverlay paints the old theme outside the expanding circle on
-// a top-most pass-through overlay covering the entire window (including modals),
-// with a subtle accent ring along the wipe edge.
-func (w *Window) drawThemeRevealOverlay(c *ui.Context, _ ui.Element) {
+// drawThemeRevealPath paints the active radial reveal mask onto el's DrawOver
+// using window-relative coordinates so multiple layers (main window + modal
+// panels) share the exact same seamless expanding circle.
+func (w *Window) drawThemeRevealPath(c *ui.Context, el ui.Element) {
 	st := w.motionState()
 	if !st.themeReveal.active {
 		return
@@ -519,14 +521,16 @@ func (w *Window) drawThemeRevealOverlay(c *ui.Context, _ ui.Element) {
 		return
 	}
 	c.AnimationFrame()
-	overlay := ui.Box(c.Key("theme-reveal-overlay")).Absolute().Fill().ZIndex(999).
-		HitTest(func(_, _ float32, _ ui.Rect) bool { return false })
-	overlay.DrawOver(func(p *ui.Painter, r ui.Rect) {
+	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		winW, winH := r.X+r.W, r.Y+r.H
+		if st.themeReveal.winW > 0 && st.themeReveal.winH > 0 {
+			winW, winH = st.themeReveal.winW, st.themeReveal.winH
+		}
 		ox, oy := tr.originX, tr.originY
 		if ox <= 0 && oy <= 0 {
-			ox, oy = r.X+r.W/2, r.Y+r.H/2
+			ox, oy = winW/2, winH/2
 		}
-		radius, raw, active := mui.ThemeRevealRadius(elapsed, ox-r.X, oy-r.Y, r.W, r.H, false)
+		radius, raw, active := mui.ThemeRevealRadius(elapsed, ox, oy, winW, winH, false)
 		if !active {
 			return
 		}
@@ -542,6 +546,33 @@ func (w *Window) drawThemeRevealOverlay(c *ui.Context, _ ui.Element) {
 			ring.Circle(ox, oy, radius)
 			p.StrokePath(&ring, 2, tr.accent.Alpha(0.38*(1-raw)))
 		}
+	})
+}
+
+// drawThemeRevealOverlay paints the old theme outside the expanding circle on
+// a top-most ui.Overlay pass-through layer above the main window, with a subtle
+// accent ring along the edge. Modal panels call drawThemeRevealPath directly so
+// the circle also sweeps cleanly over the modal surface itself.
+func (w *Window) drawThemeRevealOverlay(c *ui.Context, _ ui.Element) {
+	st := w.motionState()
+	if !st.themeReveal.active {
+		return
+	}
+	tr := st.themeReveal
+	elapsed := c.Now().Sub(tr.start)
+	if w.effectiveReduceMotion(c) || elapsed >= mui.MotionThemeReveal {
+		st.themeReveal.active = false
+		return
+	}
+	c.AnimationFrame()
+	ui.Overlay(c, func() {
+		overlay := ui.Box(c.Key("theme-reveal-overlay")).Absolute().Fill().
+			HitTest(func(_, _ float32, _ ui.Rect) bool { return false })
+		if b := overlay.Bounds(); b.W > 0 && b.H > 0 {
+			st.themeReveal.winW = b.W
+			st.themeReveal.winH = b.H
+		}
+		w.drawThemeRevealPath(c, overlay)
 	})
 }
 

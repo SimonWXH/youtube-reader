@@ -655,6 +655,11 @@ func (w *Window) settingsModal(c *ui.Context, t mui.Tokens) {
 		}
 		panel.Children(func() {
 			w.settingsView(c)
+			if w.motionState().themeReveal.active {
+				reveal := ui.Box(c.Key("settings-theme-reveal")).Absolute().Fill().ZIndex(999).
+					HitTest(func(_, _ float32, _ ui.Rect) bool { return false })
+				w.drawThemeRevealPath(c, reveal)
+			}
 		})
 	})
 	sheet.OnShortcut(0, ui.KeyEscape, func() {
