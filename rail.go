@@ -18,10 +18,17 @@ const railTooltipWarmup = 600 * time.Millisecond
 // railAnimState holds the per-window sliding indicator position and tooltip
 // warmup timestamps without altering the Window struct in main.go.
 type railAnimState struct {
-	hoveredID     string
-	hoverStart    time.Time
-	lastHoverTime time.Time
+	hoveredID      string
+	hoverStart     time.Time
+	lastHoverTime  time.Time
+	indicatorInit  bool
+	indicatorIndex float32
+	indicatorFrom  float32
+	indicatorTo    float32
+	indicatorStart time.Time
 }
+
+const railSlideDuration = 220 * time.Millisecond
 
 var (
 	railAnimMu     sync.Mutex
@@ -139,6 +146,45 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 		tabs := ui.Column(c.Key("rail-workspaces")).Shrink(0).AlignItems(ui.Center).
 			Role(ui.RoleTabList).Label("Workspaces")
 		anim := w.railAnim()
+		activeIdx := 0
+		for i, id := range order {
+			if id == active {
+				activeIdx = i
+				break
+			}
+		}
+		targetIdx := float32(activeIdx)
+		now := c.Now()
+		if !anim.indicatorInit || w.effectiveReduceMotion(c) {
+			anim.indicatorInit = true
+			anim.indicatorIndex = targetIdx
+			anim.indicatorFrom = targetIdx
+			anim.indicatorTo = targetIdx
+			anim.indicatorStart = time.Time{}
+		} else if anim.indicatorTo != targetIdx {
+			anim.indicatorFrom = anim.indicatorIndex
+			anim.indicatorTo = targetIdx
+			anim.indicatorStart = now
+		}
+		if !anim.indicatorStart.IsZero() {
+			p := float32(now.Sub(anim.indicatorStart)) / float32(railSlideDuration)
+			if p >= 1 {
+				anim.indicatorIndex = anim.indicatorTo
+				anim.indicatorStart = time.Time{}
+			} else {
+				anim.indicatorIndex = mui.Lerp(anim.indicatorFrom, anim.indicatorTo, mui.EaseProgress(mui.Ease, p))
+				c.AnimationFrame()
+			}
+		}
+		stepY := railButton + mui.Space(1.25)
+		tabs.Draw(func(p *ui.Painter, r ui.Rect) {
+			y := r.Y + anim.indicatorIndex*stepY
+			pill := ui.Rect{X: r.X, Y: y, W: railButton, H: railButton}
+			p.Fill(pill, t.PillActive, mui.RadiusPill)
+			p.Stroke(pill, t.BorderSoft, mui.RadiusPill, mui.Hairline)
+			bar := ui.Rect{X: pill.X - 7, Y: pill.Y + 7, W: 2.5, H: pill.H - 14}
+			p.Fill(bar, t.Accent, 1.25)
+		})
 		type pendingRailTip struct {
 			slot  ui.Element
 			title string
@@ -191,13 +237,6 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 					slot.Scale(0.93, 0.93)
 				}
 				slot.Draw(func(p *ui.Painter, r ui.Rect) {
-					if selected {
-						p.Fill(r, t.PillActive, mui.RadiusPill)
-						p.Stroke(r, t.BorderSoft, mui.RadiusPill, mui.Hairline)
-						// Leading 2.5pt vertical indicator bar.
-						bar := ui.Rect{X: r.X - 7, Y: r.Y + 7, W: 2.5, H: r.H - 14}
-						p.Fill(bar, t.Accent, 1.25)
-					}
 					switch {
 					case slot.Pressed():
 						p.Stroke(r, t.Accent, mui.RadiusPill, 1)
