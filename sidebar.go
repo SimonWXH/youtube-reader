@@ -845,7 +845,11 @@ func (w *Window) groupSection(c *ui.Context, t mui.Tokens, g core.ChannelGroup, 
 				})
 				if row.Dragging() {
 					drag.alive = true
-					row.Opacity(0.4)
+					block.Radius(mui.RadiusNotice).
+						Background(t.Surface.Alpha(0.96)).
+						Border(1, t.Accent.Alpha(0.55)).
+						Shadow(0, 8, 22, 0, ui.RGBA(0, 0, 0, 0.14)).
+						ZIndex(10)
 				}
 				if _, missed := row.DragMissed(); missed {
 					drag.missed = true

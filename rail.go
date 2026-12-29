@@ -187,12 +187,22 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 				}
 
 				iconColor := t.WorkspaceIconColor(meta.Icon, selected)
+				if slot.Pressed() && !w.effectiveReduceMotion(c) {
+					slot.Scale(0.93, 0.93)
+				}
 				slot.Draw(func(p *ui.Painter, r ui.Rect) {
+					if selected {
+						p.Fill(r, t.PillActive, mui.RadiusPill)
+						p.Stroke(r, t.BorderSoft, mui.RadiusPill, mui.Hairline)
+						// Leading 2.5pt vertical indicator bar.
+						bar := ui.Rect{X: r.X - 7, Y: r.Y + 7, W: 2.5, H: r.H - 14}
+						p.Fill(bar, t.Accent, 1.25)
+					}
 					switch {
 					case slot.Pressed():
-						p.Stroke(r, t.Accent, mui.RadiusControl, 1)
-					case slot.Hovered():
-						p.Stroke(r, t.WorkspaceDockHoverOutline, mui.RadiusControl, 1)
+						p.Stroke(r, t.Accent, mui.RadiusPill, 1)
+					case slot.Hovered() && !selected:
+						p.Stroke(r, t.WorkspaceDockHoverOutline, mui.RadiusPill, 1)
 					}
 					if over && dragged.ID != "" && dragged.ID != id {
 						lineY := r.Y
@@ -256,7 +266,6 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 		ui.Spacer(c)
 
 		w.railRefreshButton(c, t, zh)
-		w.railQuickAddButton(c, t, zh)
 		w.railSettingsButton(c, t, zh)
 		ui.Column(c).Height(mui.Space(2)).Shrink(0)
 	})
@@ -301,6 +310,9 @@ func (w *Window) railIconButton(c *ui.Context, t mui.Tokens, spec railIconSpec) 
 		}
 		sfsymbols.Symbol(c, spec.glyph).Size(railGlyph).Color(face).Element.Role(ui.RoleNone)
 	})
+	if !spec.disabled && btn.Pressed() && !w.effectiveReduceMotion(c) {
+		btn.Scale(0.93, 0.93)
+	}
 	btn.Draw(func(p *ui.Painter, r ui.Rect) {
 		if spec.disabled {
 			return

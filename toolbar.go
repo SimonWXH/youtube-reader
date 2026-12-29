@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
@@ -223,6 +222,9 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 		// arrows move between them.
 		ui.Row(c).Fill().Padding(0, mui.Space(3.5), 0, leading).AlignItems(ui.Center).Gap(mui.Space(2)).
 			Role(ui.RoleToolbar).Label("Toolbar").FocusGroup(ui.Horizontal).Children(func() {
+			if img := mui.FolioIcon(); img != nil {
+				ui.Image(c, img).Key("toolbar-brand-icon").Size(16, 16).Radius(4).Shrink(0)
+			}
 			mui.ToolbarTitle.Apply(ui.Text(c.Key("toolbar-brand"), "folio")).TextColor(t.Text).SingleLine().Shrink(0)
 			w.sidebarToggle(c, t)
 			ui.Spacer(c)
@@ -235,7 +237,7 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 			cmdPill.Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(mui.Space(1.5)).Children(func() {
-					sfsymbols.Symbol(c, "magnifyingglass").Size(12).Color(t.Muted).Element.Role(ui.RoleNone)
+					ui.Icon(c, mui.IconSearch).Size(12, 12).TextColor(t.Muted).Role(ui.RoleNone)
 					ui.Text(c, words.cmdPlaceholder).FontSize(11.5).TextColor(t.Muted).SingleLine()
 					ui.Row(c.Key("toolbar-cmd-kbd")).Padding(0, 4).Radius(3).
 						Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
@@ -260,8 +262,8 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 						if w.offline {
 							color = t.Faint
 						}
-						sfsymbols.Symbol(c, "checkmark.circle").Size(toolbarGlyph).
-							Color(color).Element.Role(ui.RoleNone)
+						ui.Icon(c, mui.IconDoneAll).Size(toolbarGlyph, toolbarGlyph).
+							TextColor(color).Role(ui.RoleNone)
 					},
 					onClick: func() { w.toolbarMarkAllRead() },
 				})
@@ -277,13 +279,13 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 					on:      unreadOn,
 					content: func() {
 						color := t.Muted
-						sym := "line.3.horizontal.decrease.circle"
+						ic := mui.IconFilterAll
 						if unreadOn {
 							color = t.Accent
-							sym = "line.3.horizontal.decrease.circle.fill"
+							ic = mui.IconFilterUnread
 						}
-						sfsymbols.Symbol(c, sym).Size(toolbarGlyph).
-							Color(color).Element.Role(ui.RoleNone)
+						ui.Icon(c, ic).Size(toolbarGlyph, toolbarGlyph).
+							TextColor(color).Role(ui.RoleNone)
 					},
 					onClick: func() { w.toolbarToggleUnreadFilter() },
 				})
@@ -429,8 +431,8 @@ func (w *Window) sidebarToggle(c *ui.Context, t mui.Tokens) {
 			if w.sidebarHidden {
 				color = t.Accent
 			}
-			sfsymbols.Symbol(c, toolbarSymbolSidebar).Size(toolbarGlyph).
-				Color(color).Element.Role(ui.RoleNone)
+			ui.Icon(c, mui.IconSidebar).Size(toolbarGlyph, toolbarGlyph).
+				TextColor(color).Role(ui.RoleNone)
 		},
 		onClick: func() { w.setSidebarHidden(!w.sidebarHidden) },
 	})
@@ -445,8 +447,8 @@ func (w *Window) overflowControl(c *ui.Context, t mui.Tokens) {
 		label:   words.more,
 		tooltip: words.more,
 		content: func() {
-			sfsymbols.Symbol(c, toolbarSymbolMore).Size(toolbarGlyph).
-				Color(t.Muted).Element.Role(ui.RoleNone)
+			ui.Icon(c, mui.IconMore).Size(toolbarGlyph, toolbarGlyph).
+				TextColor(t.Muted).Role(ui.RoleNone)
 		},
 	})
 	el.PopoverMenuButton(func(m *ui.Menu) { w.overflowMenuIn(c.Locale(), m) },
