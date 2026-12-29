@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -49,6 +50,47 @@ func (w *Window) wereadContentScroll() *ui.ScrollState {
 	return &st.ContentScroll
 }
 
+type wereadTabAnimState struct {
+	seen  bool
+	key   string
+	start time.Time
+}
+
+var (
+	wereadTabAnimMu     sync.Mutex
+	wereadTabAnimStates = map[*Window]*wereadTabAnimState{}
+)
+
+func (w *Window) wereadTabEnterMotion(c *ui.Context, key string) (float32, float32, bool) {
+	wereadTabAnimMu.Lock()
+	st, ok := wereadTabAnimStates[w]
+	if !ok {
+		st = &wereadTabAnimState{}
+		wereadTabAnimStates[w] = st
+	}
+	wereadTabAnimMu.Unlock()
+	now := c.Now()
+	if !st.seen {
+		st.seen = true
+		st.key = key
+		return 0, 1, false
+	}
+	if st.key != key {
+		st.key = key
+		st.start = now
+	}
+	if w.effectiveReduceMotion(c) || st.start.IsZero() {
+		return 0, 1, false
+	}
+	elapsed := now.Sub(st.start)
+	if elapsed >= mui.MotionWsEnter {
+		return 0, 1, false
+	}
+	dy, op := mui.WsEnterMotion(elapsed, false)
+	c.AnimationFrame()
+	return dy, op, true
+}
+
 func wereadTabKey(tab string) string {
 	switch tab {
 	case "review", "shelf", "stats", "today":
@@ -74,7 +116,7 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 			ui.Row(c.Key("weread-wrap-row")).FillWidth().Justify(ui.Center).Children(func() {
 				tab := wereadTabKey(w.app.WereadTab)
 				wrap := ui.Column(c.Key("weread-wrap")).Width(inner).MinWidth(0).Gap(16)
-				if dy, op, animating := w.workspaceEnterMotion(c, "weread-tab:"+tab); animating {
+				if dy, op, animating := w.wereadTabEnterMotion(c, tab); animating {
 					wrap.Translate(0, dy).Opacity(op)
 				}
 				wrap.Children(func() {
