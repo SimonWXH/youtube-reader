@@ -307,6 +307,8 @@ func TestWorkspaceDockIconsRender(t *testing.T) {
 			for _, active := range dockIcons {
 				w.selectWorkspace(active.id)
 				tt.Frame()
+				tt.Advance(railSlideDuration + 20*time.Millisecond)
+				tt.Frame()
 				img := tt.Image()
 				if img == nil {
 					t.Fatal("no frame rendered")
