@@ -625,6 +625,7 @@ func (w *Window) applyAddResolve(seq int, channel core.Channel, err error) {
 	default:
 		a.state, a.cause = addDialogInvalid, addCauseNetwork
 	}
+	w.startErrShake(nil, "add-dialog")
 	w.invalidateMainWindow()
 }
 
@@ -848,6 +849,9 @@ func (w *Window) addDialogLinkField(c *ui.Context, t mui.Tokens, words addDialog
 		Label(words.fieldLabel).Placeholder(words.fieldPlaceholder).MinWidth(0).
 		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 	mui.Control.Apply(field)
+	if dx := w.errShakeX(c, "add-dialog"); dx != 0 {
+		field.Translate(dx, 0)
+	}
 	if field.Focused() && a.state == addDialogInitial {
 		field.Border(mui.Hairline, t.Accent)
 	}
@@ -1069,6 +1073,9 @@ func (w *Window) addDialogNewGroupField(c *ui.Context, t mui.Tokens, words addDi
 			Label(words.newGroupPlaceholder).Placeholder(words.newGroupPlaceholder).MinWidth(0).
 			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 		mui.Control.Apply(field)
+	if dx := w.errShakeX(c, "add-dialog"); dx != 0 {
+		field.Translate(dx, 0)
+	}
 		if a.focusNewGroup {
 			a.focusNewGroup = false
 			field.Focus()
