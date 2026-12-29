@@ -145,14 +145,20 @@ enum class FolioKeyframe(val cssName: String, val baseDurationMs: Int) {
 }
 
 /** Asymmetric exit tween for modal sheets. */
-fun <T> folioSheetExitSpec() = tween<T>(
-    durationMillis = FolioSheetExitDurationMs,
+fun <T> folioSheetExitSpec(
+    motionScale: Float = FolioMotionScaleNormal,
+    reduceMotion: Boolean = false,
+) = tween<T>(
+    durationMillis = folioScaledDurationMs(FolioSheetExitDurationMs, motionScale, reduceMotion),
     easing = FolioAcceleratedExitEasing,
 )
 
 /** Asymmetric exit tween for pushed pages. */
-fun <T> folioPageExitSpec() = tween<T>(
-    durationMillis = FolioPageExitDurationMs,
+fun <T> folioPageExitSpec(
+    motionScale: Float = FolioMotionScaleNormal,
+    reduceMotion: Boolean = false,
+) = tween<T>(
+    durationMillis = folioScaledDurationMs(FolioPageExitDurationMs, motionScale, reduceMotion),
     easing = FolioAcceleratedExitEasing,
 )
 
@@ -197,19 +203,21 @@ fun Modifier.pressFeedback(
 @Composable
 fun Modifier.errorShake(trigger: Int): Modifier {
     val reduceMotion = LocalReduceMotion.current
+    val motionScale = LocalMotionScale.current
     val offsetX = remember { Animatable(0f) }
-    LaunchedEffect(trigger, reduceMotion) {
+    LaunchedEffect(trigger, reduceMotion, motionScale) {
         if (trigger > 0 && !reduceMotion) {
+            val dur = folioScaledDurationMs(FolioErrorShakeDurationMs, motionScale, reduceMotion)
             offsetX.snapTo(0f)
             offsetX.animateTo(
                 targetValue = 0f,
                 animationSpec = keyframes {
-                    durationMillis = FolioErrorShakeDurationMs
-                    -10f at 48
-                    10f at 112
-                    -7f at 176
-                    7f at 240
-                    0f at FolioErrorShakeDurationMs
+                    durationMillis = dur
+                    -10f at (dur * 0.15f).toInt()
+                    10f at (dur * 0.35f).toInt()
+                    -7f at (dur * 0.55f).toInt()
+                    7f at (dur * 0.75f).toInt()
+                    0f at dur
                 },
             )
         }
@@ -259,18 +267,15 @@ fun CollapseAnimatedVisibility(
     content: @Composable AnimatedVisibilityScope.() -> Unit,
 ) {
     val reduceMotion = LocalReduceMotion.current
-    val enter = fadeIn(
-        tween(
-            durationMillis = if (reduceMotion) FolioReduceMotionFadeDurationMs else FolioCollapseDurationMs,
-            easing = LinearEasing,
-        ),
-    )
+    val motionScale = LocalMotionScale.current
+    val dur = folioScaledDurationMs(FolioCollapseDurationMs, motionScale, reduceMotion)
+    val enter = fadeIn(tween(durationMillis = dur, easing = LinearEasing))
     val exit = if (reduceMotion) {
         fadeOut(tween(FolioReduceMotionFadeDurationMs, easing = LinearEasing))
     } else {
-        fadeOut(tween(FolioCollapseDurationMs, easing = LinearEasing)) +
+        fadeOut(tween(dur, easing = LinearEasing)) +
             shrinkVertically(
-                animationSpec = tween(FolioCollapseDurationMs, easing = FolioAcceleratedExitEasing),
+                animationSpec = tween(dur, easing = FolioAcceleratedExitEasing),
                 shrinkTowards = Alignment.Top,
             )
     }

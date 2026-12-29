@@ -1127,7 +1127,36 @@ fun AppRoot(
         )
     }
 
-    if (detailOpen) {
+    val detailReduceMotion = LocalReduceMotion.current
+    val detailMotionScale = LocalMotionScale.current
+    androidx.compose.animation.AnimatedVisibility(
+        visible = detailOpen,
+        enter = androidx.compose.animation.fadeIn(
+            androidx.compose.animation.core.tween(
+                durationMillis = com.simon.youtubereader.ui.folioScaledDurationMs(
+                    com.simon.youtubereader.ui.FolioPageInDurationMs,
+                    detailMotionScale,
+                    detailReduceMotion,
+                ),
+            ),
+        ) + androidx.compose.animation.slideInHorizontally(
+            initialOffsetX = { fullWidth -> if (detailReduceMotion) 0 else fullWidth / 4 },
+            animationSpec = androidx.compose.animation.core.tween(
+                durationMillis = com.simon.youtubereader.ui.folioScaledDurationMs(
+                    com.simon.youtubereader.ui.FolioPageInDurationMs,
+                    detailMotionScale,
+                    detailReduceMotion,
+                ),
+                easing = com.simon.youtubereader.ui.FolioSpatialDecelEasing,
+            ),
+        ),
+        exit = androidx.compose.animation.fadeOut(
+            com.simon.youtubereader.ui.folioPageExitSpec(detailMotionScale, detailReduceMotion),
+        ) + androidx.compose.animation.slideOutHorizontally(
+            targetOffsetX = { fullWidth -> if (detailReduceMotion) 0 else fullWidth / 4 },
+            animationSpec = com.simon.youtubereader.ui.folioPageExitSpec(detailMotionScale, detailReduceMotion),
+        ),
+    ) {
         var backProgress by remember { mutableFloatStateOf(0f) }
         PredictiveBackHandler(enabled = true) { progress ->
             try {

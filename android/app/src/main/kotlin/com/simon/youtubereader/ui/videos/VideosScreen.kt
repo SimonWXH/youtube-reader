@@ -371,7 +371,7 @@ fun VideosScreen(
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
 
-            if (scopeChipLabel != null) {
+            com.simon.youtubereader.ui.CollapseAnimatedVisibility(visible = scopeChipLabel != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -383,7 +383,7 @@ fun VideosScreen(
                         onClick = { onSelectDestination(VIDEO_DEST_ALL) },
                         label = {
                             Text(
-                                scopeChipLabel,
+                                scopeChipLabel.orEmpty(),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -466,6 +466,13 @@ fun VideosScreen(
                                         body = stringResource(R.string.empty_favorites_body),
                                         primaryLabel = stringResource(R.string.sheet_channels_groups),
                                         onPrimary = { sheetOpen = true },
+                                    )
+                                    page == TAB_UNWATCHED -> StatePane(
+                                        icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
+                                        title = stringResource(R.string.empty_filtered_videos_title),
+                                        body = stringResource(R.string.empty_filtered_videos_body),
+                                        primaryLabel = stringResource(R.string.clear_filters),
+                                        onPrimary = { onUnreadOnlyChange(false) },
                                     )
                                     state.videoDestinationEmpty && emptyState == VideoEmptyState.ChannelHistory -> QuietChannelEmpty(
                                         history = channelHistory(selectedChannelId.orEmpty()),
