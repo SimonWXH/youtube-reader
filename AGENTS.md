@@ -48,6 +48,10 @@
 
 设计参考设计稿：docs/design/folio-clean-prototypes/。
 
+- macOS UI 以 docs/design/folio-clean-prototypes/folio-macos-clean.html 为唯一真相源；实现与验收必须逐页逐控件对照该原型，不得用单测绿灯或旧规范代替。
+- 视觉验收截图必须逐张做 MD5 去重校验，出现重复图片直接判失败；禁止只截启动图或少量画面代替逐页并排对照。
+- 动效验收必须用 1–2 秒短录屏 + 0%/50%/100% 三连关键帧 + Reduce Motion 开关双测，不能只看终态静态截图。
+
 ## 端到端测试流程
 
 - 单测与静态检查是门槛：macOS 侧 `make test`，Android 侧 `lint testDebugUnitTest assembleDebug`；具体命令见 `youtube-reader-build-and-run` 技能。
