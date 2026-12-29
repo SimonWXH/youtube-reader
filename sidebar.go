@@ -505,8 +505,9 @@ func (w *Window) startThemeReveal(c *ui.Context, prevBg, accent ui.Color, ox, oy
 }
 
 // drawThemeRevealOverlay paints the old theme outside the expanding circle on
-// the root shell element, with a subtle accent ring along the wipe edge.
-func (w *Window) drawThemeRevealOverlay(c *ui.Context, el ui.Element) {
+// a top-most pass-through overlay covering the entire window (including modals),
+// with a subtle accent ring along the wipe edge.
+func (w *Window) drawThemeRevealOverlay(c *ui.Context, _ ui.Element) {
 	st := w.motionState()
 	if !st.themeReveal.active {
 		return
@@ -518,7 +519,9 @@ func (w *Window) drawThemeRevealOverlay(c *ui.Context, el ui.Element) {
 		return
 	}
 	c.AnimationFrame()
-	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+	overlay := ui.Box(c.Key("theme-reveal-overlay")).Absolute().Fill().ZIndex(999).
+		HitTest(func(_, _ float32, _ ui.Rect) bool { return false })
+	overlay.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		ox, oy := tr.originX, tr.originY
 		if ox <= 0 && oy <= 0 {
 			ox, oy = r.X+r.W/2, r.Y+r.H/2
