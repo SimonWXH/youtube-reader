@@ -590,11 +590,23 @@ func SummarizeArticleStream(ctx context.Context, client *AIClient, store *Store,
 	if excerpted {
 		user += "\n\n注意：以上材料只是全文摘录，未覆盖全文；请勿暗示已阅读省略部分，并在摘要末尾标注「" + summaryExcerptNotice + "」。"
 	}
+	sysPrompt := strings.TrimSpace(settings.SummaryPrompt)
+	if sysPrompt == "" {
+		sysPrompt = summaryInstruction
+	}
+	switch settings.EffectiveSummaryLength() {
+	case SummaryLengthShort:
+		sysPrompt += "\n\n摘要篇幅要求：精简（仅保留最核心的 2–3 条要点）。"
+	case SummaryLengthDetailed:
+		sysPrompt += "\n\n摘要篇幅要求：详细（完整梳理关键论据、数字、对比基准与细节）。"
+	default:
+		sysPrompt += "\n\n摘要篇幅要求：适中（均衡概括核心结论与关键要点）。"
+	}
 	temperature := 0.3
 	req := AIChatRequest{
 		Model: settings.ModelFor(settings.ActiveProvider()),
 		Messages: []AIMessage{
-			{Role: "system", Content: summaryInstruction},
+			{Role: "system", Content: sysPrompt},
 			{Role: "user", Content: user},
 		},
 		Temperature: &temperature,

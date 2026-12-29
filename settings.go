@@ -1088,7 +1088,6 @@ func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings
 	family := mui.ReadingFontFamily(selected)
 	bodySize := int(mui.NormalizeArticleSize(settings.RSSReadingFontSize))
 	summarySize := normalizedAISummaryFontSize(settings.AISummaryFontSize)
-	translationSize := normalizedAITranslationFontSize(settings.AITranslationFontSize)
 	stepperDesc := "11–24 pt stepper"
 	if zh {
 		stepperDesc = "11–24 pt 数值步进"
@@ -1151,28 +1150,15 @@ func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings
 				})
 		})
 
-		w.settingsRowItem(c, t, "settings-row-summary-size", false, words.summaryTextSize, stepperDesc, func() {
-			w.settingsSizeStepper(c, t, "settings-summary-font-size", words.summaryTextSize, summarySize,
+		w.settingsRowItem(c, t, "settings-row-ai-panel-size", true, zhText(zh, "AI 总结与翻译字号", "AI panel font size"), stepperDesc, func() {
+			w.settingsSizeStepper(c, t, "settings-ai-panel-font-size", zhText(zh, "AI 总结与翻译字号", "AI panel font size"), summarySize,
 				minAISummaryFontSize, maxAISummaryFontSize, func(next int) {
 					w.saveSettings(func(s *core.Settings) bool {
 						value := float32(next)
-						if s.AISummaryFontSize == value {
+						if s.AISummaryFontSize == value && s.AITranslationFontSize == value {
 							return false
 						}
 						s.AISummaryFontSize = value
-						return true
-					})
-				})
-		})
-
-		w.settingsRowItem(c, t, "settings-row-translation-size", true, words.translationTextSize, stepperDesc, func() {
-			w.settingsSizeStepper(c, t, "settings-translation-font-size", words.translationTextSize, translationSize,
-				minAITranslationFontSize, maxAITranslationFontSize, func(next int) {
-					w.saveSettings(func(s *core.Settings) bool {
-						value := float32(next)
-						if s.AITranslationFontSize == value {
-							return false
-						}
 						s.AITranslationFontSize = value
 						return true
 					})
@@ -1189,7 +1175,7 @@ func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings
 		style.Apply(ui.Text(c, words.readingFontSample)).TextColor(theme.Fg).Wrap().FillWidth()
 	})
 
-	w.settingsGroupCard(c, t, "reading-firefox", words.firefoxExtSection, func() {
+	w.settingsGroupCard(c, t, "reading-extensions", groupTitleText(zh, "Extensions", "扩展"), func() {
 		w.firefoxExtensionCard(c, t, words)
 	})
 }
@@ -1445,14 +1431,27 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 	}
 	w.settingsGroupCard(c, t, "general-grid", groupTitleText(zh, "Video Grid", "视频网格"), func() {
 		w.settingsRowItem(c, t, "settings-row-grid-columns", false, words.gridColumns, columnsDesc, func() {
-			w.settingsStepper(c, t, "settings-grid-columns", columns, minMaxGridColumns, maxMaxGridColumns, func(next int) {
-				w.saveSettings(func(s *core.Settings) bool {
-					if s.MaxGridColumns == next {
-						return false
+			sliderVal := float64(columns)
+			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+				sl := ui.Slider(c.Key("settings-grid-columns"), &sliderVal, float64(minMaxGridColumns), float64(maxMaxGridColumns)).
+					Width(120).Step(1).Label(words.gridColumns).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				if sl.Changed() {
+					next := int(sliderVal + 0.5)
+					if next < minMaxGridColumns {
+						next = minMaxGridColumns
+					} else if next > maxMaxGridColumns {
+						next = maxMaxGridColumns
 					}
-					s.MaxGridColumns = next
-					return true
-				})
+					w.saveSettings(func(s *core.Settings) bool {
+						if s.MaxGridColumns == next {
+							return false
+						}
+						s.MaxGridColumns = next
+						return true
+					})
+				}
+				mui.MonospacePath.Apply(ui.Text(c, fmt.Sprintf("%d", columns))).Width(20).FontSize(12).TextColor(t.Text).SingleLine()
 			})
 		})
 		w.settingsRowItem(c, t, "settings-row-show-shorts", true, words.showShorts, shortsDesc, func() {
@@ -1468,6 +1467,20 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 		})
 	})
 
+	w.settingsGroupCard(c, t, "general-opml", groupTitleText(zh, "OPML", "订阅导入与导出"), func() {
+		w.settingsRowItem(c, t, "settings-row-opml", true, words.subscriptions, words.subscriptionsHelper, func() {
+			ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
+				w.settingsCompactButton(c, t, "settings-import-opml", words.importOPML, nil, settingsButtonSecondary, true, func() {
+					w.importOPML(c)
+				})
+				exportLabel := zhText(zh, "导出…", "Export…")
+				w.settingsCompactButton(c, t, "settings-export-opml", exportLabel, nil, settingsButtonSecondary, true, func() {
+					w.exportRSSOPML(c)
+				})
+			})
+		})
+	})
+
 	installed := helperInstalled()
 	helperText := words.helperChooseInterval
 	switch {
@@ -1480,9 +1493,10 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 	if installed {
 		helperState = words.helperInstalled
 	}
-	w.settingsGroupCard(c, t, "general-helper", groupTitleText(zh, "Background Helper", words.backgroundHelper), func() {
-		w.settingsRowNode(c, t, "settings-row-helper", installed || settings.RefreshMinutes > 0, func() {
+	w.settingsGroupCard(c, t, "general-extensions", groupTitleText(zh, "Extensions", "扩展"), func() {
+		w.settingsRowNode(c, t, "settings-row-helper", true, func() {
 			ui.Column(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).Gap(8).Children(func() {
+				ui.Text(c, words.backgroundHelper).FontSize(settingsRowTitleSize).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
 				ui.Text(c, helperText).FontSize(settingsRowDescSize).TextColor(t.Muted).Wrap()
 				if installed || settings.RefreshMinutes > 0 {
 					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
@@ -1507,14 +1521,6 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 						ui.Text(c, helperState).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
 					})
 				}
-			})
-		})
-	})
-
-	w.settingsGroupCard(c, t, "general-opml", groupTitleText(zh, "OPML", "订阅导入与导出"), func() {
-		w.settingsRowItem(c, t, "settings-row-opml", true, words.subscriptions, words.subscriptionsHelper, func() {
-			w.settingsCompactButton(c, t, "settings-import-opml", words.importOPML, nil, settingsButtonSecondary, true, func() {
-				w.importOPML(c)
 			})
 		})
 	})
@@ -1635,15 +1641,28 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 		if zh {
 			styleDesc = "调整强调色与中性表面的饱和度倾向"
 		}
+		selectedStyleLabel := ""
+		for _, ch := range styleChoices {
+			if ch.value == activeStyle {
+				selectedStyleLabel = ch.label
+				break
+			}
+		}
 		w.settingsRowItem(c, t, "settings-row-style", false, words.appearanceStyle, styleDesc, func() {
-			w.settingsSegmented(c, t, "settings-scheme-style", words.appearanceStyle, styleChoices, activeStyle, func(next string) {
-				w.saveSettings(func(s *core.Settings) bool {
-					if s.SchemeStyle == next {
-						return false
+			w.settingsInlineSelect(c, t, "settings-scheme-style", settingsPopupWidth, styleChoices, &selectedStyleLabel, func(choice string) {
+				for _, ch := range styleChoices {
+					if ch.value == choice || ch.label == choice {
+						next := ch.value
+						w.saveSettings(func(s *core.Settings) bool {
+							if s.SchemeStyle == next {
+								return false
+							}
+							s.SchemeStyle = next
+							return true
+						})
+						return
 					}
-					s.SchemeStyle = next
-					return true
-				})
+				}
 			})
 		})
 
@@ -1698,10 +1717,6 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 				}
 			})
 		})
-
-		w.settingsRowItem(c, t, "settings-row-reading-theme", true, words.appearanceReadingTheme, "", func() {
-			w.settingsReadingTheme(c, t, settings)
-		})
 	})
 
 	railFollow := settings.RailFollowTheme
@@ -1728,6 +1743,12 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 					return true
 				})
 			}
+		})
+	})
+
+	w.settingsGroupCard(c, t, "appearance-extensions", groupTitleText(zh, "Extensions", "扩展"), func() {
+		w.settingsRowItem(c, t, "settings-row-reading-theme", true, words.appearanceReadingTheme, "", func() {
+			w.settingsReadingTheme(c, t, settings)
 		})
 	})
 
@@ -1760,7 +1781,6 @@ func aboutCountLabel(n int, one, manyFmt string) string {
 // aboutPane presents the app identity, version, runtime details, safe local
 // counts, and the live diagnostics section (memory metrics and sanitized log).
 func (w *Window) aboutPane(c *ui.Context, t mui.Tokens, _ core.Settings) {
-	words := settingsCopy(c.Locale())
 	zh := localeIsChinese(c.Locale())
 	version := appManifestVersion()
 	repoLabel := "Repository"
@@ -1770,12 +1790,12 @@ func (w *Window) aboutPane(c *ui.Context, t mui.Tokens, _ core.Settings) {
 
 	w.settingsGroupCard(c, t, "about-version", groupTitleText(zh, "Version & Repository", "版本与项目"), func() {
 		w.settingsRowItem(c, t, "about-row-folio", false, "folio for macOS",
-			fmt.Sprintf("v%s (Go %s · %s/%s)", version, runtime.Version(), runtime.GOOS, runtime.GOARCH), func() {
+			fmt.Sprintf("v%s (Go %s · MyGo)", version, runtime.Version()), func() {
 				if img := mui.FolioIcon(); img != nil {
 					ui.Image(c, img).Size(32, 32).Radius(8)
 				}
 			})
-		w.settingsRowItem(c, t, "about-row-repo", false, repoLabel, "github.com/SimonWXH/youtube-reader", func() {
+		w.settingsRowItem(c, t, "about-row-repo", true, repoLabel, "github.com/SimonWXH/youtube-reader", func() {
 			copyLabel := "Copy"
 			if zh {
 				copyLabel = "复制链接"
@@ -1789,13 +1809,6 @@ func (w *Window) aboutPane(c *ui.Context, t mui.Tokens, _ core.Settings) {
 					w.toast(c, copyLabel, false)
 				})
 			}).Label(copyLabel + " repository URL")
-		})
-		w.settingsRowItem(c, t, "about-row-library", true, words.aboutLibrary, words.aboutTagline, func() {
-			ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, aboutCountLabel(len(w.app.Channels), words.aboutLibraryChannelOne, words.aboutLibraryChannelsFmt)).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
-				ui.Text(c, aboutCountLabel(len(w.app.RSSFeeds), words.aboutLibraryFeedOne, words.aboutLibraryFeedsFmt)).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
-				ui.Text(c, aboutCountLabel(len(w.app.ReadLaterItems), words.aboutLibraryReadLaterOne, words.aboutLibraryReadLaterFmt)).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
-			})
 		})
 	})
 
@@ -1881,15 +1894,46 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 	})
 
 	active := settings.AI.ActiveProvider()
-	providers := []core.AIProviderID{core.AIProviderOpenCodeGo, core.AIProviderDeepSeek}
+	providers := []core.AIProviderID{
+		core.AIProviderOpenCodeGo,
+		core.AIProviderDeepSeek,
+		core.AIProviderOpenAI,
+		core.AIProviderGemini,
+	}
 	selected := 0
-	if active == core.AIProviderDeepSeek {
-		selected = 1
+	for i, p := range providers {
+		if p == active {
+			selected = i
+			break
+		}
+	}
+	aiKeyTarget := func(s *core.Settings, provider core.AIProviderID) *string {
+		switch provider {
+		case core.AIProviderDeepSeek:
+			return &s.AI.DeepSeekAPIKey
+		case core.AIProviderOpenAI:
+			return &s.AI.OpenAIAPIKey
+		case core.AIProviderGemini:
+			return &s.AI.GeminiAPIKey
+		default:
+			return &s.AI.OpenCodeGoAPIKey
+		}
+	}
+	aiModelTarget := func(s *core.Settings, provider core.AIProviderID) *string {
+		switch provider {
+		case core.AIProviderDeepSeek:
+			return &s.AI.DeepSeekModel
+		case core.AIProviderOpenAI:
+			return &s.AI.OpenAIModel
+		case core.AIProviderGemini:
+			return &s.AI.GeminiModel
+		default:
+			return &s.AI.OpenCodeGoModel
+		}
 	}
 	w.settingsGroupCard(c, t, "api-llm", groupTitleText(zh, "LLM Provider", "LLM 大模型接口"), func() {
-		w.settingsRowNode(c, t, "settings-row-ai-provider", false, func() {
-			ui.Column(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).Gap(8).Children(func() {
-				ui.Text(c, words.aiProvider).FontSize(settingsRowTitleSize).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
+		w.settingsRowNode(c, t, "settings-row-ai-provider", true, func() {
+			ui.Column(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).Gap(10).Children(func() {
 				parts := ui.SegmentedBase(c.Key("settings-ai-provider"), &selected, len(providers))
 				track := parts.Track.Height(32).FillWidth().Padding(2).Gap(2).
 					Radius(8).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
@@ -1897,12 +1941,12 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 				track.Children(func() {
 					for i, provider := range providers {
 						name := core.AIProviderName(provider)
-						segment := parts.Segment(i).Grow(1).Height(26).Padding(0, 11).Radius(6).Center().
+						segment := parts.Segment(i).Grow(1).Height(26).Padding(0, 8).Radius(6).Center().
 							FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Transition(mui.Fade)
 						if i == selected {
 							segment.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
 							segment.Children(func() {
-								ui.Text(c, name).FontSize(12.5).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
+								ui.Text(c, name).FontSize(12).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
 							})
 							continue
 						}
@@ -1912,7 +1956,7 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 						}
 						segment.Background(t.SurfaceAlt)
 						segment.Children(func() {
-							ui.Text(c, name).FontSize(12.5).FontWeight(int(mui.Medium)).TextColor(color).SingleLine()
+							ui.Text(c, name).FontSize(12).FontWeight(int(mui.Medium)).TextColor(color).SingleLine()
 						})
 					}
 				})
@@ -1926,93 +1970,131 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 						return true
 					})
 				}
-				ui.Text(c, words.aiProviderHelper).FontSize(settingsRowDescSize).TextColor(t.Muted).Wrap()
-			})
-		})
 
-		for pi, provider := range providers {
-			provider := provider
-			lastProvider := pi == len(providers)-1
-			keyPtr := &settings.AI.OpenCodeGoAPIKey
-			if provider == core.AIProviderDeepSeek {
-				keyPtr = &settings.AI.DeepSeekAPIKey
-			}
-			key := *keyPtr
-			activeNow := provider == active
-			w.settingsRowStacked(c, t, "settings-row-ai-"+string(provider), lastProvider,
-				core.AIProviderName(provider), func() {
-					if activeNow {
-						ui.Row(c).Height(20).Padding(0, 6).Radius(mui.RadiusCheck).Shrink(0).
-							AlignItems(ui.Center).Background(t.AccentSoft).Children(func() {
-							ui.Text(c, words.aiActiveBadge).FontSize(11).TextColor(t.Accent).SingleLine()
-						})
-					}
-				}, func() string {
-					if strings.TrimSpace(key) == "" {
-						return words.aiKeyMissing
-					}
-					return words.aiKeyHelper
-				}(), func() {
-					ui.Column(c).FillWidth().Gap(8).Children(func() {
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-							field := ui.TextInput(c.Key("settings-ai-key:"+string(provider)), &key).
-								Grow(1).MinWidth(0).Height(compactInputH).PaddingX(compactInputPadX).
-								Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
-								TextColor(t.Text).Label(core.AIProviderName(provider) + " " + words.apiKey).
-								FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-							mui.Control.Apply(field)
-							if !w.settingsWindow.revealAIKeys[provider] {
-								field.Password()
-							}
-							if field.Focused() {
-								field.Border(mui.Hairline, t.Accent)
-							}
-							focused := field.Focused()
-							w.aiModelMu.Lock()
-							if w.settingsWindow.aiKeyFocused == nil {
-								w.settingsWindow.aiKeyFocused = map[core.AIProviderID]bool{}
-							}
-							wasFocused := w.settingsWindow.aiKeyFocused[provider]
-							w.settingsWindow.aiKeyFocused[provider] = focused
-							w.aiModelMu.Unlock()
-							if field.Changed() {
-								trimmed := strings.TrimSpace(key)
-								w.saveSettings(func(s *core.Settings) bool {
-									target := &s.AI.OpenCodeGoAPIKey
-									if provider == core.AIProviderDeepSeek {
-										target = &s.AI.DeepSeekAPIKey
-									}
-									if strings.TrimSpace(*target) == trimmed {
-										return false
-									}
-									*target = trimmed
-									return true
-								})
-								w.scheduleAIModelFetch(provider, trimmed)
-							} else if wasFocused && !focused {
-								// Leaving the field asks for the list at once rather than
-								// after the typing debounce.
-								w.startAIModelFetch(provider, key, false)
-							}
-							revealed := w.settingsWindow.revealAIKeys[provider]
-							revealLabel, revealGlyph := words.revealAIKey, settingsIconEye
-							if revealed {
-								revealLabel, revealGlyph = words.hideAIKey, settingsIconEyeOff
-							}
-							keyID := string(provider)
-							accessibleReveal := revealLabel + " · " + core.AIProviderName(provider)
-							w.settingsCompactIconButton(c, t, "settings-ai-reveal:"+keyID, revealGlyph, accessibleReveal, func() {
-								if w.settingsWindow.revealAIKeys == nil {
-									w.settingsWindow.revealAIKeys = map[core.AIProviderID]bool{}
+				baseURL := settings.AI.CustomBaseURL
+				modelVal := settings.AI.ModelFor(active)
+				ui.Row(c).FillWidth().Gap(8).Children(func() {
+					ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+						ui.Text(c, "Base URL").FontSize(11.5).TextColor(t.Muted).SingleLine()
+						urlField := ui.TextInput(c.Key("settings-ai-base-url"), &baseURL).
+							FillWidth().Height(compactInputH).PaddingX(compactInputPadX).
+							Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+							TextColor(t.Text).Placeholder(core.DefaultAIBaseURL(active)).Label("Base URL").
+							FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+						mui.MonospacePath.Apply(urlField).FontSize(12)
+						if urlField.Focused() {
+							urlField.Border(mui.Hairline, t.Accent)
+						}
+						if urlField.Changed() {
+							trimmed := strings.TrimSpace(baseURL)
+							w.saveSettings(func(s *core.Settings) bool {
+								if strings.TrimSpace(s.AI.CustomBaseURL) == trimmed {
+									return false
 								}
-								w.settingsWindow.revealAIKeys[provider] = !revealed
-								w.refreshSettingsWindow()
+								s.AI.CustomBaseURL = trimmed
+								return true
 							})
-						})
-						w.settingsAIModelRow(c, t, words, settings.AI, provider, strings.TrimSpace(key))
+						}
+					})
+					ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+						modelLabel := zhText(zh, "模型名", "Model")
+						ui.Text(c, modelLabel).FontSize(11.5).TextColor(t.Muted).SingleLine()
+						modelField := ui.TextInput(c.Key("settings-ai-model-input:"+string(active)), &modelVal).
+							FillWidth().Height(compactInputH).PaddingX(compactInputPadX).
+							Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+							TextColor(t.Text).Placeholder(core.DefaultAIModel(active)).Label(modelLabel).
+							FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+						mui.MonospacePath.Apply(modelField).FontSize(12)
+						if modelField.Focused() {
+							modelField.Border(mui.Hairline, t.Accent)
+						}
+						if modelField.Changed() {
+							trimmed := strings.TrimSpace(modelVal)
+							w.saveSettings(func(s *core.Settings) bool {
+								target := aiModelTarget(s, active)
+								if strings.TrimSpace(*target) == trimmed {
+									return false
+								}
+								*target = trimmed
+								return true
+							})
+						}
 					})
 				})
-		}
+
+				key := *aiKeyTarget(&settings, active)
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					field := ui.TextInput(c.Key("settings-ai-key:"+string(active)), &key).
+						Grow(1).MinWidth(0).Height(compactInputH).PaddingX(compactInputPadX).
+						Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+						TextColor(t.Text).Label(core.AIProviderName(active) + " " + words.apiKey).
+						FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+					mui.Control.Apply(field)
+					if !w.settingsWindow.revealAIKeys[active] {
+						field.Password()
+					}
+					if field.Focused() {
+						field.Border(mui.Hairline, t.Accent)
+					}
+					focused := field.Focused()
+					w.aiModelMu.Lock()
+					if w.settingsWindow.aiKeyFocused == nil {
+						w.settingsWindow.aiKeyFocused = map[core.AIProviderID]bool{}
+					}
+					wasFocused := w.settingsWindow.aiKeyFocused[active]
+					w.settingsWindow.aiKeyFocused[active] = focused
+					w.aiModelMu.Unlock()
+					if field.Changed() {
+						trimmed := strings.TrimSpace(key)
+						w.saveSettings(func(s *core.Settings) bool {
+							target := aiKeyTarget(s, active)
+							if strings.TrimSpace(*target) == trimmed {
+								return false
+							}
+							*target = trimmed
+							return true
+						})
+						w.scheduleAIModelFetch(active, trimmed)
+					} else if wasFocused && !focused {
+						w.startAIModelFetch(active, key, false)
+					}
+					revealed := w.settingsWindow.revealAIKeys[active]
+					revealLabel, revealGlyph := words.revealAIKey, settingsIconEye
+					if revealed {
+						revealLabel, revealGlyph = words.hideAIKey, settingsIconEyeOff
+					}
+					keyID := string(active)
+					w.settingsCompactIconButton(c, t, "settings-ai-reveal:"+keyID, revealGlyph, revealLabel+" · "+core.AIProviderName(active), func() {
+						if w.settingsWindow.revealAIKeys == nil {
+							w.settingsWindow.revealAIKeys = map[core.AIProviderID]bool{}
+						}
+						w.settingsWindow.revealAIKeys[active] = !revealed
+						w.refreshSettingsWindow()
+					})
+					clearLabel, testLabel, fetchLabel := zhText(zh, "清除", "Clear"), zhText(zh, "测试", "Test"), zhText(zh, "拉取模型", "Fetch")
+					w.holdConfirmButton(c, t, "settings-ai-clear:"+keyID, clearLabel, strings.TrimSpace(key) != "", func() {
+						w.saveSettings(func(s *core.Settings) bool {
+							target := aiKeyTarget(s, active)
+							if *target == "" {
+								return false
+							}
+							*target = ""
+							return true
+						})
+						w.toast(c, zhText(zh, "已清除 API 密钥。", "API key cleared."), false)
+						w.refreshSettingsWindow()
+					})
+					w.settingsCompactButton(c, t, "settings-ai-test:"+keyID, testLabel, nil, settingsButtonSecondary, strings.TrimSpace(key) != "", func() {
+						w.startAIModelFetch(active, strings.TrimSpace(key), true)
+						w.toast(c, zhText(zh, "已发起连接测试", "Connection test started"), false)
+					})
+					w.settingsCompactButton(c, t, "settings-ai-fetch:"+keyID, fetchLabel, nil, settingsButtonSecondary, strings.TrimSpace(key) != "", func() {
+						w.startAIModelFetch(active, strings.TrimSpace(key), true)
+					})
+				})
+				w.settingsAIModelRow(c, t, words, settings.AI, active, strings.TrimSpace(key))
+			})
+		})
 	})
 
 	w.settingsTranslationSection(c, t, settings, words)
@@ -2125,8 +2207,69 @@ func (w *Window) settingsTranslationSection(c *ui.Context, t mui.Tokens, setting
 	titleOn := settings.AI.AutoTranslateTitlesOn()
 	bodyOn := settings.AI.AutoTranslateBodyOn()
 
+	summaryOn := settings.AI.SummaryEnabledOn()
+	summaryLen := settings.AI.EffectiveSummaryLength()
+	summaryPrompt := settings.AI.SummaryPrompt
+	sumLenChoices := []settingsChoice{
+		{value: core.SummaryLengthShort, label: zhText(zh, "精简", "Short")},
+		{value: core.SummaryLengthMedium, label: zhText(zh, "适中", "Medium")},
+		{value: core.SummaryLengthDetailed, label: zhText(zh, "详细", "Detailed")},
+	}
+
 	w.settingsGroupCard(c, t, "api-summary-translation", groupTitleText(zh, "AI Summary & Translation", "AI 总结与翻译"), func() {
-		w.settingsRowItem(c, t, "settings-row-translation-display", false, words.translationDisplay, words.translationDisplayHelper, func() {
+		w.settingsRowItem(c, t, "settings-row-ai-summary-enabled", false,
+			zhText(zh, "启用 AI 总结", "Enable AI Summary"),
+			zhText(zh, "为 RSS 长文与稍后读文章生成要点摘要", "Generate structured takeaways for RSS & Read Later"),
+			func() {
+				if w.settingsCompactSwitch(c, t, "settings-ai-summary-enabled", &summaryOn, zhText(zh, "启用 AI 总结", "Enable AI Summary")).Changed() {
+					value := summaryOn
+					w.saveSettings(func(s *core.Settings) bool {
+						s.AI.SummaryEnabled = &value
+						return true
+					})
+					w.invalidateMainWindow()
+				}
+			})
+
+		w.settingsRowItem(c, t, "settings-row-ai-summary-length", false,
+			zhText(zh, "摘要篇幅", "Summary length"), "",
+			func() {
+				w.settingsSegmentedControl(c, t, "settings-ai-summary-length", zhText(zh, "摘要篇幅", "Summary length"), sumLenChoices, summaryLen, func(next string) {
+					w.saveSettings(func(s *core.Settings) bool {
+						if s.AI.SummaryLength == next {
+							return false
+						}
+						s.AI.SummaryLength = next
+						return true
+					})
+				})
+			})
+
+		w.settingsRowStacked(c, t, "settings-row-ai-summary-prompt", false,
+			zhText(zh, "自定义总结提示词", "Summary prompt"), nil,
+			zhText(zh, "留空时使用内置总结提示词。", "Leave empty to use the built-in summary prompt."),
+			func() {
+				area := ui.TextArea(c.Key("settings-ai-summary-prompt"), &summaryPrompt).
+					FillWidth().Height(84).Padding(6, 9).
+					Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+					TextColor(t.Text).FontSize(12).Lines(3, 8).Label(zhText(zh, "自定义总结提示词", "Summary prompt")).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				if area.Focused() {
+					area.Border(mui.Hairline, t.Accent)
+				}
+				if area.Changed() {
+					value := strings.TrimSpace(summaryPrompt)
+					w.saveSettings(func(s *core.Settings) bool {
+						if strings.TrimSpace(s.AI.SummaryPrompt) == value {
+							return false
+						}
+						s.AI.SummaryPrompt = value
+						return true
+					})
+				}
+			})
+
+		w.settingsRowItem(c, t, "settings-row-translation-display", true, words.translationDisplay, words.translationDisplayHelper, func() {
 			w.settingsSegmentedControl(c, t, "settings-translation-display", words.translationDisplay, modes, displayMode, func(next string) {
 				w.saveSettings(func(s *core.Settings) bool {
 					if s.AI.TranslationDisplay == next {
@@ -2138,7 +2281,9 @@ func (w *Window) settingsTranslationSection(c *ui.Context, t mui.Tokens, setting
 				w.invalidateMainWindow()
 			})
 		})
+	})
 
+	w.settingsGroupCard(c, t, "api-extensions", groupTitleText(zh, "Extensions", "扩展"), func() {
 		w.settingsRowStacked(c, t, "settings-row-translation-prompt", false, promptLabel, nil, func() string {
 			if zh {
 				return "用于所有 AI 翻译。留空或保持默认时使用内置的科技文章提示词；修改后按新提示词重新翻译并缓存。"

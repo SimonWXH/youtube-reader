@@ -196,7 +196,7 @@ func (w *Window) ensureAISummary(c *ui.Context, kind, id, title, body string) {
 		return
 	}
 	cfg := w.aiSettings()
-	if !cfg.Configured(cfg.ActiveProvider()) {
+	if !cfg.SummaryEnabledOn() || !cfg.Configured(cfg.ActiveProvider()) {
 		return
 	}
 	w.startAISummary(kind, id, title, body, hash, false)
@@ -209,7 +209,7 @@ func (w *Window) regenerateAISummary(kind, id, title, body string) {
 		return
 	}
 	cfg := w.aiSettings()
-	if !cfg.Configured(cfg.ActiveProvider()) {
+	if !cfg.SummaryEnabledOn() || !cfg.Configured(cfg.ActiveProvider()) {
 		return
 	}
 	hash := core.AISummaryContentHash(title, body)

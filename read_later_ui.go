@@ -1544,6 +1544,8 @@ func (w *Window) addLinkDialogBody(c *ui.Context, t mui.Tokens) {
 				if d.err != "" {
 					ui.Text(c, d.err).FontSize(11.5).TextColor(t.Danger).Wrap()
 				}
+				hint := zhText(zh, "提示：火狐扩展也可通过 127.0.0.1:17832 直接投递网页。", "Tip: Firefox extension posts directly to 127.0.0.1:17832.")
+				ui.Text(c, hint).FontSize(11.5).TextColor(t.Muted).Wrap()
 			})
 			w.compactSheetFoot(c, t, func() {
 				w.settingsCompactButton(c, t, "add-link-cancel", cancelLabel, nil, settingsButtonSecondary, true, func() {
