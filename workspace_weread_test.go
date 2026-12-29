@@ -21,12 +21,12 @@ func TestWereadEmptyStateAndLoginCopyAreBilingual(t *testing.T) {
 
 	tt := ui.NewTester(w.view, 1280, 808)
 	tt.Frame()
-	for _, want := range []string{"No books yet", "Sync", "Log in with web cookie"} {
+	for _, want := range []string{"No books yet", "Log in with web cookie"} {
 		if !tt.HasText(want) {
 			t.Fatalf("English empty state missing %q; texts=%v", want, tt.Texts())
 		}
 	}
-	if err := tt.Click("Sync"); err != nil {
+	if err := tt.Click("Log in with web cookie"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -194,30 +194,25 @@ func TestWereadFourTabsReadLocalLibrary(t *testing.T) {
 	tt.Frame()
 
 	// Today
-	for _, want := range []string{"Today", "3m", "1 highlights", "1 thoughts today", "Opened today", "穷查理宝典", "Old quote again"} {
+	for _, want := range []string{"Today", "Quote Reunion", "Continue Reading", "Open Shelf", "穷查理宝典", "秋园"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Today tab missing %q; texts=%v", want, tt.Texts())
 		}
 	}
-	// Today's note appears in the traces card.
+	// Quote Reunion shows the highlight text.
 	if !tt.HasText("程序的本质是状态机") {
-		t.Fatalf("Today tab should list today's note; texts=%v", tt.Texts())
+		t.Fatalf("Today tab should show the highlight quote; texts=%v", tt.Texts())
 	}
 
-	// Review: selected day notes and the same-date-last-year card.
+	// Review: 2-column highlights/thoughts grid
 	if err := tt.Click("Review"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Notes review", "calendar", "On this day", "有亡国，有亡天下"} {
+	for _, want := range []string{"Highlights Review", "3 cached local notes", "有亡国，有亡天下", "程序的本质是状态机"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Review tab missing %q; texts=%v", want, tt.Texts())
 		}
-	}
-	a.WereadReviewDay = yesterdayDay
-	tt.Frame()
-	if !tt.HasText("程序的本质是状态机") {
-		t.Fatalf("selecting yesterday should show its note; texts=%v", tt.Texts())
 	}
 
 	// Shelf and detail
@@ -225,7 +220,7 @@ func TestWereadFourTabsReadLocalLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Shelf · 2 books / 3 local notes", "穷查理宝典", "秋园", "Click a cover for details"} {
+	for _, want := range []string{"2", "books", "3", "notes", "穷查理宝典", "秋园"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Shelf tab missing %q; texts=%v", want, tt.Texts())
 		}
@@ -250,7 +245,7 @@ func TestWereadFourTabsReadLocalLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Click a cover for details") {
+	if !tt.HasText("books") || !tt.HasText("穷查理宝典") {
 		t.Fatal("Back to shelf should return to the grid")
 	}
 
@@ -259,7 +254,7 @@ func TestWereadFourTabsReadLocalLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	for _, want := range []string{"Reading stats", "Reading time", "Top 3 books & categories", "Preference:", "87.5%", "12.5%"} {
+	for _, want := range []string{"Total Reading Time", "Daily Duration", "Top Books", "Categories & Authors", "87.5%", "12.5%", "Export"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Stats tab missing %q; texts=%v", want, tt.Texts())
 		}
@@ -271,14 +266,14 @@ func TestWereadFourTabsReadLocalLibrary(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Reading time") {
+	if !tt.HasText("Total Reading Time") {
 		t.Fatalf("Stats week view failed to render; texts=%v", tt.Texts())
 	}
 
 	// Chinese labels follow the locale.
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, want := range []string{"今日", "回顾", "书架", "统计", "阅读统计"} {
+	for _, want := range []string{"今日", "回顾", "书架", "统计", "累计阅读时长", "导出图片"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Chinese Stats/nav missing %q; texts=%v", want, tt.Texts())
 		}
@@ -327,7 +322,8 @@ func TestWereadAnnualHeatmapStates(t *testing.T) {
 	a := newTestApp(t, t.TempDir())
 	defer a.Close()
 	a.WereadBooks = []core.WereadBook{{ID: "wb-1", Title: "Test Book"}}
-	a.WereadTab = "today"
+	a.WereadTab = "stats"
+	a.WereadStatsRange = "year"
 	w := &Window{app: a, selectedIndex: new(int)}
 
 	// Empty state (zh-Hans)
@@ -397,9 +393,9 @@ func TestWereadAnnualHeatmapLayout(t *testing.T) {
 	}
 }
 
-// Intent (folio-macos-clean.html WeRead sidebar): the signed-in footer keeps
-// the old nav's Sign out action, which clears the local cookie and returns the
-// footer to its signed-out state without dropping the synced library.
+// Intent (folio-macos-clean.html WeRead sidebar): the signed-in status card
+// omits the extra Sync / Sign out button row and shows Connected beside the
+// Sign in / LAN Pair entry.
 func TestWereadSidebarSignOutClearsLogin(t *testing.T) {
 	a, w := setupWorkspaceTestApp(t)
 	ctx := context.Background()
@@ -417,21 +413,11 @@ func TestWereadSidebarSignOutClearsLogin(t *testing.T) {
 	w.selectWorkspace(WorkspaceWeChatNotes)
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
-	if !tt.HasText("Connected") || !tt.HasText("Sign out") {
-		t.Fatalf("signed-in footer missing Connected/Sign out; texts=%v", tt.Texts())
+	if !tt.HasText("Connected") {
+		t.Fatalf("signed-in footer missing Connected; texts=%v", tt.Texts())
 	}
-	if err := tt.Click("Sign out"); err != nil {
-		t.Fatalf("click Sign out: %v", err)
-	}
-	tt.Frame()
-	if a.WereadLoggedIn {
-		t.Fatal("Sign out left the app signed in")
-	}
-	if tt.HasText("Sign out") || !tt.HasText("Not connected") {
-		t.Fatalf("footer should return to Not connected without Sign out; texts=%v", tt.Texts())
-	}
-	if !tt.HasText("穷查理宝典") {
-		t.Fatalf("Sign out dropped the locally synced book; texts=%v", tt.Texts())
+	if tt.HasText("Sign out") || tt.HasText("Sync") {
+		t.Fatalf("status card should omit extra Sync / Sign out row per prototype; texts=%v", tt.Texts())
 	}
 }
 
@@ -495,7 +481,7 @@ func TestWereadUsesMainSidebarAndPulseNavigatesToStats(t *testing.T) {
 	tt.Frame()
 
 	// English sidebar assertions.
-	for _, want := range []string{"WeRead", "Pulse", "LAST 3 MO", "1.0", "1 active days", "Today", "Review", "Shelf", "Stats", "Local library ready", "1 book", "1 note", "Not connected", "Sign in / LAN Pair", "Sync"} {
+	for _, want := range []string{"WeRead", "Pulse", "LAST 3 MO", "1.0", "1 active days", "Today", "Review", "Shelf", "Stats", "Local library ready", "1 book", "1 note", "Not connected", "Sign in / LAN Pair"} {
 		if !tt.HasText(want) {
 			t.Fatalf("English WeRead sidebar missing %q; texts=%v", want, tt.Texts())
 		}
@@ -542,7 +528,7 @@ func TestWereadUsesMainSidebarAndPulseNavigatesToStats(t *testing.T) {
 	// Chinese locale check.
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
-	for _, want := range []string{"微信读书", "阅读脉冲", "近 3 个月", "1 天有阅读", "今日", "回顾", "书架", "统计", "本地库就绪", "1 本", "1 条笔记", "登录 / 局域网配对", "同步"} {
+	for _, want := range []string{"微信读书", "阅读脉冲", "近 3 个月", "1 天有阅读", "今日", "回顾", "书架", "统计", "本地库就绪", "1 本", "1 条笔记", "登录 / 局域网配对"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Chinese WeRead sidebar missing %q; texts=%v", want, tt.Texts())
 		}
