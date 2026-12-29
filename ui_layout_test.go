@@ -742,7 +742,7 @@ func TestMinimumHeightLayoutKeepsControlsVisible(t *testing.T) {
 			t.Fatalf("minimum height: sidebar row %q at %v is clipped", name, r)
 		}
 	}
-	for _, label := range []string{"Open on YouTube…", "Copy link", "Favorite"} {
+	for _, label := range []string{"Open on YouTube", "Copy link", "Favorite", "Mark as watched"} {
 		r, ok := tt.Find(label)
 		if !ok {
 			t.Fatalf("minimum height: missing detail action %q: %q", label, tt.Texts())

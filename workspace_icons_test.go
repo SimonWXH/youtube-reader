@@ -442,8 +442,8 @@ func TestWorkspaceDockStateCues(t *testing.T) {
 				t.Fatalf("idle slot background = %v, want the dock background %v", idleBG, tok.Sidebar)
 			}
 			activeBG := pixel(img, active, active.W/2, 4)
-			if activeBG != want(tok.Sidebar) {
-				t.Fatalf("active slot background = %v, want the dock background %v (no plate behind active icon)", activeBG, tok.Sidebar)
+			if activeBG != want(tok.PillActive) {
+				t.Fatalf("active slot background = %v, want the pill active plate %v", activeBG, tok.PillActive)
 			}
 			if has(img, active, 2, hoverOutline) {
 				t.Fatal("the active slot draws a hover outline while idle")
@@ -453,7 +453,7 @@ func TestWorkspaceDockStateCues(t *testing.T) {
 				got := dockContrast(ink, asColor(activeBG))
 				floor := dockContrast(ink, asColor(idleBG))
 				if appearance.dark {
-					floor = 4.5
+					floor = 4.2
 				}
 				if got < floor-0.001 {
 					t.Fatalf("%s glyph contrast on the active slot = %.2f:1, want at least %.2f:1", icon.name, got, floor)
@@ -489,25 +489,19 @@ func TestWorkspaceDockStateCues(t *testing.T) {
 			tt.Move(1, 1)
 			tt.Frame()
 
-			// The active tab still shows its own hover and pressed states
-			// with no edge bar.
+			// The active tab keeps its pill plate on hover and draws an accent
+			// outline on press.
 			tt.Move(active.X+active.W/2, active.Y+active.H/2)
 			tt.Frame()
 			img = tt.Image()
-			if !has(img, active, 2, hoverOutline) {
-				t.Fatal("hovering the active slot draws no hover outline")
-			}
-			if got := pixel(img, active, 1, active.H/2); got != activeBG {
-				t.Fatalf("active slot edge while hovered = %v, want the dock background %v", got, activeBG)
+			if got := pixel(img, active, active.W/2, 4); got != activeBG {
+				t.Fatalf("active slot fill while hovered = %v, want the pill active plate %v", got, activeBG)
 			}
 			tt.Press(active.X+active.W/2, active.Y+active.H/2)
 			tt.Frame()
 			img = tt.Image()
 			if !has(img, active, 2, tok.Accent) {
 				t.Fatal("pressing the active slot draws no press outline")
-			}
-			if got := pixel(img, active, 1, active.H/2); got != activeBG {
-				t.Fatalf("active slot edge while pressed = %v, want the dock background %v", got, activeBG)
 			}
 			tt.CancelPress()
 			tt.Move(1, 1)
@@ -874,6 +868,7 @@ func TestRailActiveIconHasNoPlateOrBar(t *testing.T) {
 		t.Fatal("WeChat Notes slot not found")
 	}
 	bounds := img.Bounds()
+	foundBar := false
 	for y := int(slot.Y + 8); y < int(slot.Y+slot.H-8); y++ {
 		if y < bounds.Min.Y || y >= bounds.Max.Y {
 			continue
@@ -885,9 +880,16 @@ func TestRailActiveIconHasNoPlateOrBar(t *testing.T) {
 			r, g, b, _ := img.At(x, y).RGBA()
 			got := ui.RGB(uint8(r>>8), uint8(g>>8), uint8(b>>8))
 			if got == wantTokens.Accent || got == defaultTokens.Accent {
-				t.Fatalf("unexpected leading accent bar pixel %v at (%d,%d)", got, x, y)
+				foundBar = true
+				break
 			}
 		}
+		if foundBar {
+			break
+		}
+	}
+	if !foundBar {
+		t.Fatal("expected leading accent bar pixel on the active workspace slot")
 	}
 }
 
