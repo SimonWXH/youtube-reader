@@ -178,6 +178,7 @@ func (w *Window) shell(c *ui.Context) {
 		root := ui.Column(c.Key("app-shell")).Fill().Background(tokens.App)
 		root.Children(func() {
 			w.toolbar(c, tokens)
+			w.winProgressBar(c, tokens)
 			ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
 				if !maximized {
 					w.rail(c, railTokens)
@@ -232,7 +233,7 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 			cmdPill := ui.ButtonBase(c).Key("toolbar-cmd-pill").
 				Height(24).Padding(0, 9).Radius(mui.RadiusControl).
 				Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
-				Label(words.cmdPlaceholder).Tooltip(words.cmdPlaceholder+" (⌘K)").
+				Label(words.cmdPlaceholder).Tooltip(words.cmdPlaceholder + " (⌘K)").
 				Cursor(ui.CursorPointer).Transition(mui.Fade).
 				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 			cmdPill.Children(func() {
@@ -292,6 +293,28 @@ func (w *Window) toolbar(c *ui.Context, t mui.Tokens) {
 			}
 			w.overflowControl(c, t)
 		})
+	})
+}
+
+// winProgressBar is the 2 pt indeterminate line under the unified top bar
+// while the active workspace refreshes, matching .win-progress + macProgress.
+func (w *Window) winProgressBar(c *ui.Context, t mui.Tokens) {
+	active := w.app != nil && w.workspaceRefreshRunning(w.activeWorkspaceName())
+	xPercent, opacity, show := w.winProgressMotion(c, active)
+	if !show {
+		return
+	}
+	bar := ui.Box(c.Key("win-progress")).Absolute().Top(toolbarHeight).Left(0).Right(0).
+		Height(2).ZIndex(30).Clip().Opacity(opacity).IgnoreInput(true)
+	bar.Draw(func(p *ui.Painter, r ui.Rect) {
+		if xPercent == 0 && opacity < 1 {
+			// Reduced motion: the static full-width pill at 60%.
+			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H}, t.Accent, 1)
+			return
+		}
+		wPill := r.W * 0.32
+		x := r.X + wPill*(xPercent/100)
+		p.Fill(ui.Rect{X: x, Y: r.Y, W: wPill, H: r.H}, t.Accent, 1)
 	})
 }
 

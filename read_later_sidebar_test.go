@@ -10,8 +10,9 @@ import (
 
 // Test intent (YOR-218): Read Later renders its full collapsible sidebar
 // (matching folio-macos-clean.html) with the five filter rows, exact counts,
-// live list filtering, Save URL header button, footer extension info, and
-// maximize/toggle folding behavior.
+// live list filtering, Save URL header button, and maximize/toggle folding
+// behavior; the footer keeps only the compact status card (Stage 4 removed
+// the extension/maximize debug rows).
 func TestReadLaterSidebarFiltersAndCounts(t *testing.T) {
 	a, w := setupWorkspaceTestApp(t)
 	ctx := context.Background()
@@ -35,7 +36,7 @@ func TestReadLaterSidebarFiltersAndCounts(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 
-	for _, label := range []string{"All Saved", "Starred", "Raindrop", "From RSS", "Manual", "Saved Links", "Save URL", "Maximize reader", "Firefox extension", ":17832"} {
+	for _, label := range []string{"All Saved", "Starred", "Raindrop", "From RSS", "Manual", "Saved Links", "Save URL"} {
 		if !tt.HasText(label) {
 			t.Fatalf("en: missing %q; texts=%v", label, tt.Texts())
 		}
@@ -86,7 +87,7 @@ func TestReadLaterSidebarFiltersAndCounts(t *testing.T) {
 	// Verify Chinese localization.
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
-	for _, label := range []string{"稍后读", "全部保存", "星标", "Raindrop", "来自 RSS", "手动添加", "稍后读列表", "保存链接", "沉浸最大化阅读", "火狐扩展已就绪"} {
+	for _, label := range []string{"稍后读", "全部保存", "星标", "Raindrop", "来自 RSS", "手动添加", "稍后读列表", "保存链接"} {
 		if !tt.HasText(label) {
 			t.Fatalf("zh: missing %q; texts=%v", label, tt.Texts())
 		}

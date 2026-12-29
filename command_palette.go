@@ -3,7 +3,9 @@ package main
 import (
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	mui "github.com/simon/youtube-reader/ui"
@@ -20,6 +22,12 @@ type cmdPaletteState struct {
 	query       string
 	activeIndex int
 	focusInput  bool
+	// Stage 4 in/out clock. Opened/closing timestamps are captured on the
+	// first render of each phase so the Tester's frozen clock stays exact.
+	animating  bool
+	closing    bool
+	phaseStart time.Time
+	phaseFrom  float32
 }
 
 var (
@@ -41,6 +49,9 @@ func (w *Window) cmdPalette() *cmdPaletteState {
 func (w *Window) openCommandPalette() {
 	st := w.cmdPalette()
 	st.open = true
+	st.closing = false
+	st.animating = false
+	st.phaseStart = time.Time{}
 	st.query = ""
 	st.activeIndex = 0
 	st.focusInput = true
@@ -48,10 +59,82 @@ func (w *Window) openCommandPalette() {
 
 func (w *Window) closeCommandPalette() {
 	st := w.cmdPalette()
+	if st.open {
+		st.closing = true
+		st.animating = true
+		st.phaseStart = time.Time{}
+		st.phaseFrom = 1
+	}
 	st.open = false
 	st.query = ""
 	st.activeIndex = 0
 	st.focusInput = false
+}
+
+// scrimMaterial paints the blurred backdrop and dims it in one material pass,
+// matching the mockup's backdrop-filter scrim. Under Reduce Motion or Reduce
+// Transparency the blur is skipped and only the scrim paint remains.
+type scrimMaterial struct {
+	blur       float32
+	scrim      ui.Color
+	reduceMove bool
+	reduceTran bool
+}
+
+func (m scrimMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
+	if m.blur > 0 && !m.reduceMove && !m.reduceTran {
+		glass.Blur{Radius: m.blur}.PaintMaterial(p, box, radii)
+	}
+	p.Fill(box, m.scrim, radii[0])
+}
+
+// advancePaletteOverlay updates the palette's opacity progress for its open
+// (240ms) or close (160ms) phase, waking frames until it reaches its end.
+func (w *Window) advancePaletteOverlay(c *ui.Context, st *cmdPaletteState) float32 {
+	now := c.Now()
+	if !st.animating {
+		return 1
+	}
+	if st.phaseStart.IsZero() {
+		st.phaseStart = now
+	}
+	reduce := w.effectiveReduceMotion(c)
+	p := float32(1)
+	if st.closing {
+		if reduce {
+			p = 0
+			st.animating = false
+			st.closing = false
+		} else {
+			elapsed := now.Sub(st.phaseStart)
+			if elapsed >= mui.MotionModalOut {
+				p = 0
+				st.animating = false
+				st.closing = false
+			} else {
+				p = st.phaseFrom * (1 - float32(elapsed)/float32(mui.MotionModalOut))
+				c.AnimationFrame()
+			}
+		}
+	} else {
+		if reduce {
+			p = 1
+			st.animating = false
+		} else {
+			elapsed := now.Sub(st.phaseStart)
+			if elapsed >= mui.MotionModalIn {
+				p = 1
+				st.animating = false
+			} else {
+				p = st.phaseFrom + (1-st.phaseFrom)*float32(elapsed)/float32(mui.MotionModalIn)
+				if p < 0 {
+					p = 0
+				}
+				c.AnimationFrame()
+			}
+		}
+	}
+	return p
 }
 
 func (w *Window) toggleCommandPalette() {
@@ -117,7 +200,21 @@ func filterCommandPaletteItems(items []cmdItem, query string) []cmdItem {
 
 func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 	st := w.cmdPalette()
-	if !st.open {
+	if !st.open && !st.closing {
+		return
+	}
+	reduce := w.effectiveReduceMotion(c)
+	if st.open && !st.animating && st.phaseStart.IsZero() {
+		// First frame of a fresh opening starts its 240ms entrance.
+		st.animating = !reduce
+		if !reduce {
+			st.phaseStart = c.Now()
+			st.phaseFrom = 0
+		}
+	}
+	p := w.advancePaletteOverlay(c, st)
+	if !st.open && st.closing && p <= 0 && !st.animating {
+		st.closing = false
 		return
 	}
 	locale := c.Locale()
@@ -128,50 +225,63 @@ func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 		st.activeIndex = max(0, len(items)-1)
 	}
 
+	// Modal scrim: blurred and dimmed backdrop with the palette sheet scaled
+	// and faded in on the prototype's L2 modal curve.
 	overlay := ui.Column(c.Key("cmd-palette-overlay")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
-		Background(ui.RGBA(0, 0, 0, 0.24)).AlignItems(ui.Center).
+		AlignItems(ui.Center).
 		Padding(cmdPaletteTopSpace, mui.Space(4), mui.Space(4), mui.Space(4))
-	if overlay.Clicked() {
+	if st.open && overlay.Clicked() {
 		w.closeCommandPalette()
+		c.Invalidate()
 		return
 	}
+	overlay.Material(scrimMaterial{
+		blur:       10 * p,
+		scrim:      t.ModalScrim.Alpha(float32(t.ModalScrim.A) / 255 * p),
+		reduceMove: reduce,
+		reduceTran: c.Preferences().ReduceTransparency,
+	})
 	overlay.Children(func() {
 		sheet := ui.Column(c.Key("cmd-palette-sheet")).Width(cmdPaletteWidth).MaxWidth(cmdPaletteWidth).
 			Background(t.Surface).Radius(mui.RadiusWindow).
-			Border(mui.Hairline, t.Border).
-			Shadow(0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.22)).
-			Clip()
-		sheet.OnShortcut(0, ui.KeyEscape, func() {
-			w.closeCommandPalette()
-			c.Invalidate()
-		})
-		sheet.OnShortcut(0, ui.KeyDown, func() {
-			if len(items) > 0 {
-				st.activeIndex = (st.activeIndex + 1) % len(items)
-				c.Invalidate()
-			}
-		})
-		sheet.OnShortcut(0, ui.KeyUp, func() {
-			if len(items) > 0 {
-				st.activeIndex = (st.activeIndex - 1 + len(items)) % len(items)
-				c.Invalidate()
-			}
-		})
-		sheet.OnShortcut(0, ui.KeyEnter, func() {
-			if len(items) > 0 {
-				chosen := items[st.activeIndex]
+			Border(mui.Hairline, t.Border).Clip()
+		sheet = mui.ApplyShadowSpec(sheet, mui.L2Shadow(t.Dark))
+		if !reduce {
+			scale := 0.95 + 0.05*p
+			sheet.Scale(scale, scale).Translate(0, 8*(1-p)).Opacity(p)
+		}
+		if st.open {
+			sheet.OnShortcut(0, ui.KeyEscape, func() {
 				w.closeCommandPalette()
-				if chosen.run != nil {
-					chosen.run()
-				}
 				c.Invalidate()
-			}
-		})
+			})
+			sheet.OnShortcut(0, ui.KeyDown, func() {
+				if len(items) > 0 {
+					st.activeIndex = (st.activeIndex + 1) % len(items)
+					c.Invalidate()
+				}
+			})
+			sheet.OnShortcut(0, ui.KeyUp, func() {
+				if len(items) > 0 {
+					st.activeIndex = (st.activeIndex - 1 + len(items)) % len(items)
+					c.Invalidate()
+				}
+			})
+			sheet.OnShortcut(0, ui.KeyEnter, func() {
+				if len(items) > 0 {
+					chosen := items[st.activeIndex]
+					w.closeCommandPalette()
+					if chosen.run != nil {
+						chosen.run()
+					}
+					c.Invalidate()
+				}
+			})
+		}
 		sheet.Children(func() {
 			// Input row
 			inputRow := ui.Row(c.Key("cmd-input-row")).FillWidth().
-				Padding(mui.Space(3), mui.Space(3.5)).Gap(mui.Space(2.25)).
-				AlignItems(ui.Center)
+				Padding(12, 14).Gap(9).AlignItems(ui.Center)
 			inputRow.Draw(func(p *ui.Painter, r ui.Rect) {
 				p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 			})
@@ -196,7 +306,7 @@ func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 
 			// Command list
 			list := ui.Scroll(c.Key("cmd-palette-list")).FillWidth().MaxHeight(cmdPaletteMaxListH).
-				Padding(mui.Space(1.5))
+				Padding(6)
 			list.Children(func() {
 				col := ui.Column(c).FillWidth().Gap(2)
 				col.Children(func() {
@@ -217,21 +327,21 @@ func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 						it := it
 						active := i == st.activeIndex
 						row := ui.ButtonBase(c).Key("cmd-item-"+it.id).FillWidth().
-							Padding(mui.Space(2), mui.Space(2.5)).Radius(7).
+							Padding(8, 10).Radius(7).
 							Cursor(ui.CursorPointer)
 						if active {
 							row.Background(t.AccentSoft)
 						}
 						row.Children(func() {
-							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2.5)).Children(func() {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(10).Children(func() {
 								txtColor := t.Text
 								if active {
 									txtColor = t.Accent
 								}
 								ui.Text(c, it.title).FontSize(12.5).TextColor(txtColor).Grow(1).SingleLine()
-								ui.Text(c, it.category).FontSize(10.5).TextColor(t.Faint).SingleLine()
+								mui.Metadata.Apply(ui.Text(c, it.category)).FontSize(10.5).TextColor(t.Faint).SingleLine()
 								if it.shortcut != "" {
-									ui.Text(c, it.shortcut).FontSize(11).TextColor(t.Muted).SingleLine()
+									mui.Metadata.Apply(ui.Text(c, it.shortcut)).FontSize(11).TextColor(t.Muted).SingleLine()
 								}
 							})
 						})

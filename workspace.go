@@ -755,8 +755,8 @@ func (w *Window) rssArticlesArea(c *ui.Context, t mui.Tokens, articles []core.RS
 		w.rssArticleItemRow(c, t, art, isSelected, feeds, false)
 	}).Grow(1).MinHeight(0).Clip().
 		TrackScroll(w.workspaceRSSArticlesScroll()).
-		Padding(mui.Space(2), mui.Space(3), mui.Space(3)+mui.ScrollBottomInset, mui.Space(3)).
-		Gap(mui.Space(1)).
+		Padding(10, 8, 12+7+mui.ScrollBottomInset, 8).
+		Gap(2).
 		Role(ui.RoleList).Label("Articles")
 
 	scroll.OnShortcut(0, ui.KeyDown, func() {
@@ -767,14 +767,20 @@ func (w *Window) rssArticlesArea(c *ui.Context, t mui.Tokens, articles []core.RS
 	})
 }
 
-// rssArticleItemRow renders one NetNewsWire-style article card in the middle column.
+// rssArticleItemRow renders one compact article card in the middle column,
+// matching the prototype's .rss-item: unread dot and feed meta, two-line title,
+// two-line excerpt, reading-time foot with star, and a trailing 68×48 thumb.
 func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArticle, isSelected bool, feeds map[string]core.RSSFeed, reveal bool) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 	row := ui.ButtonBase(c).Key("rss-article:"+art.ID).
-		FillWidth().Padding(mui.Space(2), mui.Space(2.5)).
-		Radius(mui.RadiusControl).Cursor(ui.CursorPointer).
+		FillWidth().Padding(10, 10).
+		Radius(mui.RadiusPill).Cursor(ui.CursorPointer).
 		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 		Transition(mui.Fade).Role(ui.RoleListItem).Label(art.Title)
+	if isSelected {
+		row.Background(t.Surface).Border(mui.Hairline, t.Border).
+			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.05))
+	}
 
 	row.ContextMenu(func(m *ui.Menu) {
 		if !art.Read {
@@ -802,87 +808,92 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 	})
 
 	row.Draw(func(p *ui.Painter, r ui.Rect) {
-		if isSelected {
-			p.Fill(r, t.AccentSoft, mui.RadiusControl)
-		} else if row.Hovered() || row.Pressed() {
-			p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
-		}
-		if !isSelected && !row.Hovered() {
-			p.Fill(ui.Rect{X: r.X + mui.Space(2), Y: r.Y + r.H - mui.Hairline, W: r.W - 2*mui.Space(2), H: mui.Hairline}, t.BorderSoft, 0)
+		if !isSelected && (row.Hovered() || row.Pressed()) {
+			p.Fill(r, t.SurfaceAlt, mui.RadiusPill)
 		}
 	})
 
 	row.Children(func() {
-		ui.Row(c).FillWidth().Gap(mui.Space(2)).AlignItems(ui.Start).Children(func() {
-			// Left indicator column: fixed 12pt wide, holds 6pt accent dot when unread
-			ui.Column(c).Width(12).AlignItems(ui.Center).Padding(4, 0, 0, 0).Children(func() {
-				if !art.Read {
-					ui.Row(c).Key("rss-unread-dot:"+art.ID).
-						Size(6, 6).Radius(mui.RadiusCheck).Background(t.Accent).
-						Label("Unread: " + art.Title)
-				}
-			})
-
+		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
 			feed := feeds[art.FeedID]
 			feedName := feed.DisplayName()
 			if feedName == "" {
 				feedName = art.FeedID
 			}
+			sourceName := feedName
+			if sourceName == "" {
+				sourceName = art.Author
+			}
+			if sourceName == "" {
+				sourceName = "RSS"
+			}
 
-			// Text column: Source+Date, Title, Snippet
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				// Line 1: Source Name (muted gray) + Published Date
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
-					sourceName := feed.DisplayName()
-					if sourceName == "" {
-						sourceName = art.Author
+			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+				// Meta line: unread dot, feed, middot, date.
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					if !art.Read {
+						ui.Row(c).Key("rss-unread-dot:"+art.ID).
+							Size(6, 6).Radius(3).Background(t.Accent).Shrink(0).
+							Label("Unread: " + art.Title).Children(func() {})
 					}
-					if sourceName == "" {
-						sourceName = "RSS"
-					}
-					mui.Metadata.Apply(ui.Text(c, sourceName)).TextColor(t.Muted).SingleLine().Shrink(1)
-					if art.Starred {
-						ui.Row(c).Key("rss-starred-mark:"+art.ID).Shrink(0).AlignItems(ui.Center).
-							Margin(0, 0, 0, mui.Space(1)).
-							Role(ui.RoleImage).Label("Starred: " + art.Title).Children(func() {
-							sfsymbols.Symbol(c, "star.fill").Size(mui.Space(3)).Color(t.Accent).Element.Role(ui.RoleNone)
-						})
-					}
-					ui.Spacer(c)
+					mui.Metadata.Apply(ui.Text(c, sourceName)).FontSize(11).FontWeight(500).TextColor(t.Muted).
+						MaxWidth(140).SingleLine().Shrink(0)
+					ui.Text(c, "·").FontSize(11).TextColor(t.Faint).SingleLine().Shrink(0)
 					now := time.Now()
 					if w.app != nil {
 						now = w.app.clockNow()
 					}
-					dateStr := FormatArticleDate(art.PublishedAt, now)
-					mui.Metadata.Apply(ui.Text(c, dateStr)).TextColor(t.Muted).SingleLine().Shrink(0)
+					mui.Metadata.Apply(ui.Text(c, FormatArticleDate(art.PublishedAt, now))).
+						FontSize(11).TextColor(t.Muted).SingleLine().Shrink(0)
 				})
 
-				// Line 2: Title (Semibold, max 2 lines)
 				titleColor := t.Text
 				if isSelected {
-					titleColor = t.Accent
+					titleColor = t.Text
 				} else if art.Read {
 					titleColor = t.Muted
 				}
-				mui.CardTitle.Apply(ui.Text(c, art.Title)).TextColor(titleColor).MaxLines(2).Wrap()
+				weight := mui.Semibold
+				if art.Read {
+					weight = 400
+				}
+				ui.Text(c, art.Title).FontSize(13).FontWeight(int(weight)).LineHeight(1.38).
+					TextColor(titleColor).MaxLines(2).Wrap()
 				if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
 					if tr := w.aiLookupTranslation(w.aiCurrentPromptHash(), art.Title); tr != "" && tr != art.Title {
 						ui.Text(c, tr).FontSize(11).TextColor(t.Muted).MaxLines(1).Wrap()
 					}
 				}
 
-				// Line 3-4: 2-line plain text snippet
 				snippet := art.Snippet
 				if strings.TrimSpace(snippet) == "" {
 					snippet = core.CleanSnippet(art.ContentHTML, "", 200)
 				}
 				if snippet != "" {
-					snippetColor := t.Muted
+					snippetColor := t.Text.Mix(t.Muted, 0.72)
 					if art.Read {
-						snippetColor = t.Faint
+						snippetColor = t.Muted
 					}
-					mui.Secondary.Apply(ui.Text(c, snippet)).TextColor(snippetColor).MaxLines(2).Wrap()
+					ui.Text(c, snippet).FontSize(12).FontWeight(400).LineHeight(1.46).
+						TextColor(snippetColor).MaxLines(2).Wrap()
 				}
+
+				// Foot line: reading time + star.
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+					mins := rssArticleReadMinutes(art)
+					minutes := fmt.Sprintf("%d min", mins)
+					if zh {
+						minutes = fmt.Sprintf("%d 分钟", mins)
+					}
+					mui.Metadata.Apply(ui.Text(c, minutes)).FontSize(11).TextColor(t.Muted).SingleLine()
+					if art.Starred {
+						ui.Row(c).Key("rss-starred-mark:" + art.ID).Shrink(0).AlignItems(ui.Center).
+							Role(ui.RoleImage).Label("Starred: " + art.Title).Children(func() {
+							sfsymbols.Symbol(c, "star.fill").Size(12).
+								Color(ui.RGBA(216, 158, 24, 255)).Element.Role(ui.RoleNone)
+						})
+					}
+				})
 			})
 
 			// The article picture trails the row, after the text column.

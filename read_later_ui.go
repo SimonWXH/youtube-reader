@@ -160,10 +160,14 @@ func updateReadLaterHeaderPeek(headerHidden, peeking, inside bool, pointerY floa
 
 // addLinkDialogState is the rail quick add's small "Add link" panel.
 type addLinkDialogState struct {
-	open  bool
-	input string
-	focus bool
-	err   string
+	open       bool
+	input      string
+	focus      bool
+	err        string
+	opening    bool
+	openStart  time.Time
+	closing    bool
+	closeStart time.Time
 }
 
 func (w *Window) openAddLinkDialog() {
@@ -175,11 +179,20 @@ func (w *Window) openAddLinkDialog() {
 	d.input = ""
 	d.err = ""
 	d.focus = true
+	d.opening = true
+	d.openStart = time.Time{}
+	d.closing = false
+	d.closeStart = time.Time{}
 }
 
 func (w *Window) closeAddLinkDialog(c *ui.Context) {
-	w.addLinkDialog.open = false
-	w.addLinkDialog.err = ""
+	d := &w.addLinkDialog
+	if d.open && c != nil {
+		d.closing = true
+		d.closeStart = c.Now()
+	}
+	d.open = false
+	d.err = ""
 	if c != nil {
 		c.Invalidate()
 	}
@@ -398,9 +411,9 @@ func (w *Window) readLaterListColumn(c *ui.Context, t mui.Tokens) {
 
 		scroll := ui.Scroll(c.Key("read-later-list-scroll")).Grow(1).MinHeight(0).Clip().
 			TrackScroll(&w.readLater.scroll).
-			Padding(mui.Space(2), mui.Space(2), mui.Space(3)+mui.ScrollBottomInset, mui.Space(2))
+			Padding(10, 8, 12+7+mui.ScrollBottomInset, 8)
 		scroll.Children(func() {
-			ui.Column(c).FillWidth().Gap(mui.Space(1)).Children(func() {
+			ui.Column(c).FillWidth().Gap(2).Children(func() {
 				for _, item := range items {
 					w.readLaterItemRow(c, t, item, promptHash)
 				}
@@ -410,15 +423,36 @@ func (w *Window) readLaterListColumn(c *ui.Context, t mui.Tokens) {
 	})
 }
 
+func readLaterSourceBadge(source core.ReadLaterSource, zh bool) string {
+	switch source {
+	case core.ReadLaterSourceRaindrop:
+		return "Raindrop"
+	case core.ReadLaterSourceRSS:
+		if zh {
+			return "来自 RSS"
+		}
+		return "RSS"
+	default:
+		if zh {
+			return "手动"
+		}
+		return "Manual"
+	}
+}
+
 func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLaterItem, promptHash string) {
 	zh := localeIsChinese(c.Locale())
 	selected := w.app != nil && w.app.SelectedReadLaterID == item.ID
 	row := ui.ButtonBase(c).Key("read-later-item:"+item.ID).
-		FillWidth().Padding(mui.Space(2), mui.Space(2.25)).Radius(mui.RadiusControl).
+		FillWidth().Padding(10, 10).Radius(mui.RadiusPill).
 		Cursor(ui.CursorPointer).
 		Transition(ui.ElementTransition{Height: true, Animation: &ui.Snappy}).
 		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 		Role(ui.RoleListItem).Label(item.Title)
+	if selected {
+		row.Background(t.Surface).Border(mui.Hairline, t.Border).
+			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.05))
+	}
 
 	row.ContextMenu(func(m *ui.Menu) {
 		starLabel := "Star"
@@ -455,10 +489,8 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 	})
 
 	row.Draw(func(p *ui.Painter, r ui.Rect) {
-		if selected {
-			p.Fill(r, t.AccentSoft, mui.RadiusControl)
-		} else if row.Hovered() || row.Pressed() {
-			p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
+		if !selected && (row.Hovered() || row.Pressed()) {
+			p.Fill(r, t.SurfaceAlt, mui.RadiusPill)
 		}
 	})
 
@@ -472,61 +504,82 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 		date = formatArticleDay(time.UnixMilli(item.CreatedAt), now)
 	}
 	translated := w.aiLookupTranslation(promptHash, item.Title)
+	ex := w.readLater.loaded[item.ID]
+	cached := ex != nil && ex.Succeeded()
+	hlCount := 0
+	if w.app != nil {
+		hlCount = len(w.app.ReadLaterHighlightsFor(item.ID))
+	}
+	iconSeed := host
+	if iconSeed == "" {
+		iconSeed = item.Title
+	}
+	iconURL := ""
+	if host != "" {
+		iconURL = "https://" + host + "/favicon.ico"
+	}
+	thumbURL := strings.TrimSpace(item.ThumbnailURL)
+	if thumbURL == "" && ex != nil {
+		thumbURL = strings.TrimSpace(ex.LeadImageURL)
+	}
 
 	row.Children(func() {
-		ui.Row(c).FillWidth().Gap(mui.Space(2)).AlignItems(ui.Start).Children(func() {
-			iconSeed := host
-			if iconSeed == "" {
-				iconSeed = item.Title
-			}
-			iconURL := ""
-			if host != "" {
-				iconURL = "https://" + host + "/favicon.ico"
-			}
-			thumbURL := strings.TrimSpace(item.ThumbnailURL)
-			if thumbURL == "" {
-				if ex := w.readLater.loaded[item.ID]; ex != nil {
-					thumbURL = strings.TrimSpace(ex.LeadImageURL)
-				}
-			}
-			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				titleColor := t.Text
-				if selected {
-					titleColor = t.Accent
-				}
-				ui.Row(c).FillWidth().AlignItems(ui.Start).Gap(mui.Space(1)).Children(func() {
-					mui.CardTitle.Apply(ui.Text(c, item.Title)).TextColor(titleColor).MaxLines(2).Wrap().Grow(1)
-					if item.Starred {
-						sfsymbols.Symbol(c, "star.fill").Size(11).Color(t.Accent).Element.Role(ui.RoleNone)
+		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Start).Children(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
+				// Meta: source badge, host, date.
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+					ui.Row(c).Padding(1, 5).Radius(4).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
+						AlignItems(ui.Center).Shrink(0).Children(func() {
+						ui.Text(c, readLaterSourceBadge(item.Source, zh)).FontSize(10).FontWeight(500).TextColor(t.Muted).SingleLine()
+					})
+					if host != "" {
+						mui.Metadata.Apply(ui.Text(c, host)).FontSize(11).FontWeight(500).TextColor(t.Muted).
+							MaxWidth(120).SingleLine().Shrink(1)
+						ui.Text(c, "·").FontSize(11).TextColor(t.Faint).SingleLine().Shrink(0)
+					}
+					if date != "" {
+						mui.Metadata.Apply(ui.Text(c, date)).FontSize(11).TextColor(t.Muted).SingleLine().Shrink(0)
 					}
 				})
+
+				ui.Text(c, item.Title).FontSize(13).FontWeight(int(mui.Semibold)).LineHeight(1.38).
+					TextColor(t.Text).MaxLines(2).Wrap()
 				if translated != "" && translated != item.Title {
 					ui.Text(c, translated).FontSize(11).TextColor(t.Muted).MaxLines(1).Wrap()
 				}
-				if ex := w.readLater.loaded[item.ID]; ex != nil {
+				if ex != nil {
 					if excerpt := strings.TrimSpace(ex.Dek); excerpt != "" {
-						ui.Text(c, excerpt).FontSize(12).TextColor(t.Muted).MaxLines(2).Wrap()
+						ui.Text(c, excerpt).FontSize(12).LineHeight(1.46).
+							TextColor(t.Text.Mix(t.Muted, 0.72)).MaxLines(2).Wrap()
 					}
 				}
-				ui.Row(c).FillWidth().Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
-					mui.FeedIconSeeded(c, t, iconURL, iconSeed, iconSeed, 14)
-					if host != "" {
-						ui.Row(c).Padding(1, 5).Radius(4).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, host).FontSize(10).FontWeight(500).TextColor(t.Muted).SingleLine()
-						})
+
+				// Foot: cache state, highlights, star.
+				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+					cacheLabel := "Pending"
+					if cached {
+						cacheLabel = "Cached"
 					}
-					if date != "" {
-						mui.Metadata.Apply(ui.Text(c, date)).TextColor(t.Muted).SingleLine().Grow(1)
-					} else {
-						ui.Spacer(c)
-					}
-					if w.app != nil {
-						if hlCount := len(w.app.ReadLaterHighlightsFor(item.ID)); hlCount > 0 {
-							ui.Row(c).Gap(2).Padding(1, 5).Radius(8).Background(readLaterHighlightFill(t)).AlignItems(ui.Center).Children(func() {
-								sfsymbols.Symbol(c, "highlighter").Size(9).Color(t.Text).Element.Role(ui.RoleNone)
-								ui.Text(c, itoa(hlCount)).FontSize(10).FontWeight(600).TextColor(t.Text).SingleLine()
-							})
+					if zh {
+						cacheLabel = "待抓取正文"
+						if cached {
+							cacheLabel = "离线已缓存"
 						}
+					}
+					mui.Metadata.Apply(ui.Text(c, cacheLabel)).FontSize(11).TextColor(t.Muted).SingleLine()
+					if hlCount > 0 {
+						hlLabel := fmt.Sprintf("· %d hl", hlCount)
+						if zh {
+							hlLabel = fmt.Sprintf("· %d 高亮", hlCount)
+						}
+						mui.Metadata.Apply(ui.Text(c, hlLabel)).FontSize(11).TextColor(t.Muted).SingleLine()
+					}
+					if item.Starred {
+						ui.Row(c).Key("read-later-starred-mark:" + item.ID).Shrink(0).AlignItems(ui.Center).
+							Role(ui.RoleImage).Label("Starred: " + item.Title).Children(func() {
+							sfsymbols.Symbol(c, "star.fill").Size(12).
+								Color(ui.RGBA(216, 158, 24, 255)).Element.Role(ui.RoleNone)
+						})
 					}
 				})
 			})
@@ -809,7 +862,13 @@ func (w *Window) readLaterReaderColumn(c *ui.Context, t mui.Tokens, readerWidth 
 		)
 	}
 
-	readerCol := ui.Column(c.Key("read-later-reader")).Fill().Background(t.App)
+	rt := w.currentReadingTheme()
+	readerT := w.readingTokens(t)
+	readerBg := t.App
+	if w.readingThemeExplicit() {
+		readerBg = rt.Bg
+	}
+	readerCol := ui.Column(c.Key("read-later-reader")).Fill().Background(readerBg)
 	if hasBody && w.readLater.headerHidden {
 		_, py, inside := readerCol.PointerPosition()
 		w.readLater.headerPeek = updateReadLaterHeaderPeek(w.readLater.headerHidden, w.readLater.headerPeek, inside, py)
@@ -817,16 +876,22 @@ func (w *Window) readLaterReaderColumn(c *ui.Context, t mui.Tokens, readerWidth 
 		w.readLater.headerPeek = false
 	}
 	showHeader := !hasBody || !w.readLater.headerHidden || w.readLater.headerPeek
+	dy, op, swapping := w.readerSwapMotion(c, "rl:"+item.ID)
+	if swapping {
+		readerCol.Translate(0, dy).Opacity(op)
+	}
 
 	readerCol.Children(func() {
 		if showHeader {
-			w.readLaterReaderHeader(c, t, *item)
+			w.readLaterReaderHeader(c, readerT, *item)
 		}
 		if !hasBody {
-			w.readLaterBodyNotice(c, t, *item)
+			w.readLaterBodyNotice(c, readerT, *item)
+			w.readingAaPopover(c, t, "rl")
 			return
 		}
-		w.readLaterReaderBody(c, t, *item, *ex, readerWidth)
+		w.readLaterReaderBody(c, readerT, *item, *ex, readerWidth)
+		w.readingAaPopover(c, t, "rl")
 	})
 }
 
@@ -852,10 +917,12 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 			if item.Starred {
 				starLabel = words.unstar
 			}
+			starKey := "rl-star:" + item.ID
 			w.rssHeaderAction(c, t, rssHeaderActionSpec{
 				key: "read-later-star", label: starLabel, glyph: starGlyph(item.Starred),
-				color: readLaterStarColor(t, item.Starred),
+				color: readLaterStarColor(t, item.Starred), popKey: starKey,
 				onClick: func() {
+					w.startFavPop(c, starKey)
 					if err := w.app.SetReadLaterStarred(item.ID, !item.Starred); err != nil {
 						w.toast(c, err.Error(), true)
 					}
@@ -951,7 +1018,13 @@ func (w *Window) readLaterBodyNotice(c *ui.Context, t mui.Tokens, item core.Read
 	ui.Column(c.Key("read-later-body-notice:" + item.ID)).Grow(1).MinHeight(0).FillWidth().
 		Justify(ui.Center).AlignItems(ui.Center).Gap(mui.Space(3)).Padding(mui.Space(6)).Children(func() {
 		if msg == "" {
-			ui.Spinner(c).Size(18, 18).TextColor(t.Muted)
+			angle := w.btnSpinAngle(c, "read-later-fetching")
+			ui.Row(c).Size(18, 18).Center().Children(func() {
+				sym := sfsymbols.Symbol(c, "arrow.clockwise").Size(16).Color(t.Muted).Element.Role(ui.RoleNone)
+				if angle != 0 {
+					sym.Rotate(angle)
+				}
+			})
 			label := "Fetching the article…"
 			if zh {
 				label = "正在获取正文…"
@@ -1005,7 +1078,9 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 	if strings.TrimSpace(title) == "" && strings.TrimSpace(ex.Title) != "" {
 		title = ex.Title
 	}
-	w.ensureAISummary(c, aiSourceReadLater, item.ID, title, bodyText)
+	if w.readerSummaryEnabled() {
+		w.ensureAISummary(c, aiSourceReadLater, item.ID, title, bodyText)
+	}
 	w.ensureAIBodyTranslation(c, aiSourceReadLater, item.ID, ex.Blocks)
 	if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
 		w.ensureAITitleTranslations(c, []aiTitleCandidate{{ID: item.ID, Title: item.Title}})
@@ -1036,7 +1111,6 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 					Role(ui.RoleGroup).Label("Article body")
 				scroll.Children(func() {
 					ui.Column(c.Key("read-later-content:" + item.ID)).FillWidth().Gap(scale.BlockGap).Children(func() {
-						w.readingAaPopover(c, t, "rl")
 						host := readLaterHost(item.URL)
 						if host != "" {
 							mui.Metadata.Apply(ui.Text(c, strings.ToUpper(host))).TextColor(t.Muted).SingleLine()
@@ -1069,9 +1143,11 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 							mui.Metadata.Apply(ui.Text(c, strings.Join(metaParts, " · "))).TextColor(t.Muted).Wrap()
 						}
 
-						ui.Column(c).Padding(mui.Space(1), 0, mui.Space(1), 0).Children(func() {
-							w.aiSummaryCard(c, t, aiSourceReadLater, item.ID, title, bodyText)
-						})
+						if w.readerSummaryEnabled() {
+							ui.Column(c).Padding(mui.Space(1), 0, mui.Space(1), 0).Children(func() {
+								w.aiSummaryCard(c, t, aiSourceReadLater, item.ID, title, bodyText)
+							})
+						}
 						w.aiTranslateErrorNotice(c, t, aiSourceReadLater, item.ID)
 
 						for i, block := range ex.Blocks {
@@ -1370,7 +1446,7 @@ func (w *Window) readLaterSourceFilterStrip(c *ui.Context, t mui.Tokens) {
 // addLinkModal is the rail quick add's Add link panel in Read Later.
 func (w *Window) addLinkModal(c *ui.Context, t mui.Tokens) {
 	d := &w.addLinkDialog
-	if d.open {
+	if d.open || d.closing {
 		w.addLinkDialogBody(c, t)
 	}
 	w.settingsModal(c, t)
@@ -1379,23 +1455,72 @@ func (w *Window) addLinkModal(c *ui.Context, t mui.Tokens) {
 func (w *Window) addLinkDialogBody(c *ui.Context, t mui.Tokens) {
 	d := &w.addLinkDialog
 	zh := localeIsChinese(c.Locale())
+	reduce := w.effectiveReduceMotion(c)
+	p := float32(1)
+	if d.closing {
+		elapsed := c.Now().Sub(d.closeStart)
+		if reduce || elapsed >= mui.MotionModalOut {
+			d.closing = false
+			if !d.open {
+				return
+			}
+			p = 1
+		} else {
+			if elapsed < 0 {
+				elapsed = 0
+			}
+			p = 1 - mui.EaseProgress(mui.EaseExit, float32(elapsed)/float32(mui.MotionModalOut))
+			c.AnimationFrame()
+		}
+	} else if d.opening {
+		if d.openStart.IsZero() {
+			d.openStart = c.Now()
+		}
+		if reduce {
+			d.opening = false
+		} else {
+			elapsed := c.Now().Sub(d.openStart)
+			if elapsed >= mui.MotionModalIn {
+				d.opening = false
+			} else {
+				if elapsed < 0 {
+					elapsed = 0
+				}
+				p = mui.EaseProgress(mui.Ease, float32(elapsed)/float32(mui.MotionModalIn))
+				c.AnimationFrame()
+			}
+		}
+	}
 	title, label, placeholder, cancelLabel, addLabel := "Save to Read Later", "Article URL", "https://...", "Cancel", "Add"
 	if zh {
 		title, label, placeholder, cancelLabel, addLabel = "保存到稍后读", "文章网址", "https://...", "取消", "添加"
 	}
+	shakeX := w.errShakeX(c, "add-link")
 	open := true
 	panel := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		backdrop.Background(t.ModalScrim)
+		backdrop.Material(scrimMaterial{
+			blur:       10 * p,
+			scrim:      t.ModalScrim.Alpha(float32(t.ModalScrim.A) / 255 * p),
+			reduceMove: reduce,
+			reduceTran: c.Preferences().ReduceTransparency,
+		})
 		panel.Width(compactSheetWidth).Shrink(0).Radius(compactSheetRadius).Background(t.App).Clip().Label(title)
-		panel.Shadow(0, mui.ElevationModalOffsetY, mui.ElevationModalBlur, mui.ElevationModalSpread, t.ModalShadow)
+		panel = mui.ApplyShadowSpec(panel, mui.L2Shadow(t.Dark))
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.Stroke(r, t.Border, compactSheetRadius, mui.Hairline)
 		})
+		if !reduce && p < 1 {
+			scale := 0.95 + 0.05*p
+			panel.Scale(scale, scale).Translate(0, 8*(1-p)).Opacity(p)
+		}
 		panel.Children(func() {
 			w.compactSheetHead(c, t, title, func() { w.closeAddLinkDialog(c) })
 			body := ui.Column(c.Key("add-link-body")).FillWidth().Padding(compactBodyPad).Gap(compactBodyGap)
 			body.Children(func() {
 				fieldGroup := ui.Column(c).FillWidth().Gap(compactFieldGap)
+				if shakeX != 0 {
+					fieldGroup.Translate(shakeX, 0)
+				}
 				fieldGroup.Children(func() {
 					compactSheetFieldLabel(c, t, label)
 					border := t.Border
@@ -1431,7 +1556,7 @@ func (w *Window) addLinkDialogBody(c *ui.Context, t mui.Tokens) {
 		})
 	})
 	panel.OnShortcut(0, ui.KeyEscape, func() { w.closeAddLinkDialog(c) })
-	if panel.Dismissed() {
+	if panel.Dismissed() || !open {
 		w.closeAddLinkDialog(c)
 	}
 }
@@ -1445,11 +1570,14 @@ func (w *Window) submitAddLinkDialog(c *ui.Context) {
 	if err != nil {
 		d.err = err.Error()
 		if c != nil {
+			w.startErrShake(c, "add-link")
 			c.Invalidate()
 		}
 		return
 	}
 	d.open = false
+	d.opening = false
+	d.closing = false
 	d.err = ""
 	zh := localeIsChinese(frameLocale(c))
 	msg := "Saved to Read Later"

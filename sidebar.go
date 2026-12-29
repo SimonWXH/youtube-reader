@@ -105,6 +105,363 @@ func (w *Window) sidebar(c *ui.Context, t mui.Tokens) {
 	})
 }
 
+// windowMotionState keeps Stage 4's keyframe clocks per window: workspace
+// entrance, reader swaps, sidebar expansion, count rolls, star pops, ring
+// confirms, error shakes, copied checks and the Aa popover. The Tester's
+// clock stands still unless a test advances it, so every helper here reads
+// c.Now() and asks for frames while the motion is still running.
+type windowMotionState struct {
+	wsKey      string
+	wsStart    time.Time
+	wsSeen     bool
+	swapKey    string
+	swapStart  time.Time
+	expand     map[string]*expandMotionTrack
+	starStart  map[string]time.Time
+	ringStart  map[string]time.Time
+	shakeStart map[string]time.Time
+	copyStart  map[string]time.Time
+	nums       map[string]int
+	numStart   map[string]time.Time
+	numRising  map[string]bool
+	spinStart  map[string]time.Time
+	progressAt time.Time
+	progressOn bool
+}
+
+type expandMotionTrack struct {
+	expanded bool
+	start    time.Time
+}
+
+var (
+	windowMotionMu     sync.Mutex
+	windowMotionStates = map[*Window]*windowMotionState{}
+)
+
+func (w *Window) motionState() *windowMotionState {
+	windowMotionMu.Lock()
+	defer windowMotionMu.Unlock()
+	st, ok := windowMotionStates[w]
+	if !ok {
+		st = &windowMotionState{
+			expand:     map[string]*expandMotionTrack{},
+			starStart:  map[string]time.Time{},
+			ringStart:  map[string]time.Time{},
+			shakeStart: map[string]time.Time{},
+			copyStart:  map[string]time.Time{},
+			nums:       map[string]int{},
+			numStart:   map[string]time.Time{},
+			numRising:  map[string]bool{},
+			spinStart:  map[string]time.Time{},
+		}
+		windowMotionStates[w] = st
+	}
+	return st
+}
+
+// workspaceEnterMotion returns the wsEnter/wsFade offset and opacity for the
+// active workspace key. The first workspace rendered in a window is already
+// at rest; switching to another workspace starts the 240ms/180ms entrance.
+func (w *Window) workspaceEnterMotion(c *ui.Context, key string) (float32, float32, bool) {
+	st := w.motionState()
+	now := c.Now()
+	if !st.wsSeen {
+		st.wsSeen = true
+		st.wsKey = key
+		return 0, 1, false
+	}
+	if st.wsKey != key {
+		st.wsKey = key
+		st.wsStart = now
+	}
+	elapsed := now.Sub(st.wsStart)
+	if w.effectiveReduceMotion(c) {
+		return 0, 1, false
+	}
+	if elapsed >= mui.MotionWsEnter {
+		return 0, 1, false
+	}
+	dy, op := mui.WsEnterMotion(elapsed, false)
+	c.AnimationFrame()
+	return dy, op, true
+}
+
+// readerSwapMotion returns the reader-swap-in motion for a new article key.
+// The first article shown in a reader starts at rest; selecting a different
+// article plays the 200ms/160ms entrance.
+func (w *Window) readerSwapMotion(c *ui.Context, key string) (float32, float32, bool) {
+	st := w.motionState()
+	now := c.Now()
+	if st.swapKey == "" {
+		st.swapKey = key
+		return 0, 1, false
+	}
+	if st.swapKey != key {
+		st.swapKey = key
+		st.swapStart = now
+	}
+	if st.swapStart.IsZero() {
+		return 0, 1, false
+	}
+	elapsed := now.Sub(st.swapStart)
+	if w.effectiveReduceMotion(c) || elapsed >= mui.MotionReaderSwapIn {
+		return 0, 1, false
+	}
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	dy, op := mui.ReaderSwapInMotion(elapsed, false)
+	c.AnimationFrame()
+	return dy, op, true
+}
+
+// sideChildInMotion returns sbChildIn's offset and opacity for an expanded
+// sidebar group. Expansion after the first observation animates; collapse
+// drops the track so the next expansion animates afresh.
+func (w *Window) sideChildInMotion(c *ui.Context, key string, expanded bool) (float32, float32, bool) {
+	st := w.motionState()
+	now := c.Now()
+	track := st.expand[key]
+	if !expanded {
+		delete(st.expand, key)
+		return 0, 1, false
+	}
+	if track == nil {
+		st.expand[key] = &expandMotionTrack{expanded: true, start: time.Time{}}
+		return 0, 1, false
+	}
+	if track.start.IsZero() {
+		return 0, 1, false
+	}
+	elapsed := now.Sub(track.start)
+	if w.effectiveReduceMotion(c) {
+		return 0, 1, false
+	}
+	if elapsed >= mui.MotionSbChildIn {
+		return 0, 1, false
+	}
+	dy, op := mui.SbChildInMotion(elapsed, false)
+	c.AnimationFrame()
+	return dy, op, true
+}
+
+// noteSideGroupExpanded starts sbChildIn when a group flips from folded to
+// expanded, and clears the track when folded.
+func (w *Window) noteSideGroupExpanded(c *ui.Context, key string, expanded bool) {
+	st := w.motionState()
+	if !expanded {
+		delete(st.expand, key)
+		return
+	}
+	if _, ok := st.expand[key]; !ok {
+		st.expand[key] = &expandMotionTrack{expanded: true, start: c.Now()}
+	}
+}
+
+// spinAngle tracks a repeating 900ms linear spin for key (the prototype's
+// @keyframes spin) and asks for frames while running.
+func (w *Window) spinAngle(c *ui.Context, key string) float32 {
+	st := w.motionState()
+	start, ok := st.spinStart[key]
+	if !ok || start.IsZero() {
+		start = c.Now()
+		st.spinStart[key] = start
+	}
+	if w.effectiveReduceMotion(c) {
+		return 0
+	}
+	c.AnimationFrame()
+	return mui.SpinAngle(c.Now().Sub(start), false)
+}
+
+// stopSpin clears a spin clock once its control is idle again.
+func (w *Window) stopSpin(key string) {
+	delete(w.motionState().spinStart, key)
+}
+
+// btnSpinAngle tracks the prototype's 720ms button spinner (macBtnSpin).
+func (w *Window) btnSpinAngle(c *ui.Context, key string) float32 {
+	st := w.motionState()
+	start, ok := st.spinStart[key]
+	if !ok || start.IsZero() {
+		start = c.Now()
+		st.spinStart[key] = start
+	}
+	if w.effectiveReduceMotion(c) {
+		return 0
+	}
+	c.AnimationFrame()
+	return mui.BtnSpinAngle(c.Now().Sub(start), false)
+}
+
+// winProgressMotion returns the indeterminate top progress bar's translate
+// percent and opacity, starting its 1150ms cycle when a refresh begins and
+// waking frames while it runs. Reduce Motion holds a full static 60% pill.
+func (w *Window) winProgressMotion(c *ui.Context, active bool) (xPercent, opacity float32, show bool) {
+	st := w.motionState()
+	if !active {
+		st.progressOn = false
+		st.progressAt = time.Time{}
+		return 0, 0, false
+	}
+	if !st.progressOn || st.progressAt.IsZero() {
+		st.progressOn = true
+		st.progressAt = c.Now()
+	}
+	if w.effectiveReduceMotion(c) {
+		return 0, 0.6, true
+	}
+	c.AnimationFrame()
+	x, _ := mui.MacProgressX(c.Now().Sub(st.progressAt), false)
+	return x, 1, true
+}
+
+// startFavPop records an interactive star/favorite press for favPop and its
+// confirm ring.
+func (w *Window) startFavPop(c *ui.Context, key string) {
+	st := w.motionState()
+	now := time.Now()
+	if c != nil {
+		now = c.Now()
+	}
+	st.starStart[key] = now
+	st.ringStart[key] = now
+}
+
+// favPopScale returns the current favPop scale for key and asks for frames
+// while the 280ms pop runs.
+func (w *Window) favPopScale(c *ui.Context, key string) float32 {
+	st := w.motionState()
+	start, ok := st.starStart[key]
+	if !ok || start.IsZero() {
+		return 1
+	}
+	elapsed := c.Now().Sub(start)
+	reduce := w.effectiveReduceMotion(c)
+	if reduce || elapsed >= mui.MotionFavPop {
+		return 1
+	}
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	c.AnimationFrame()
+	return mui.FavPopScale(elapsed, false)
+}
+
+// ringConfirm returns the ring's scale and opacity for key, asking for frames
+// while the 400ms confirmation ring expands.
+func (w *Window) ringConfirmMotion(c *ui.Context, key string) (float32, float32, bool) {
+	st := w.motionState()
+	start, ok := st.ringStart[key]
+	if !ok || start.IsZero() {
+		return 1, 0, false
+	}
+	elapsed := c.Now().Sub(start)
+	if w.effectiveReduceMotion(c) || elapsed >= mui.MotionRingConfirm {
+		return 1, 0, false
+	}
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	c.AnimationFrame()
+	scale, op := mui.RingConfirmMotion(elapsed, false)
+	return scale, op, true
+}
+
+// startErrShake records an invalid-submit shake for key.
+func (w *Window) startErrShake(c *ui.Context, key string) {
+	now := time.Now()
+	if c != nil {
+		now = c.Now()
+	}
+	w.motionState().shakeStart[key] = now
+}
+
+// errShakeX returns errShake's horizontal offset and requests frames while
+// the 320ms shake is running.
+func (w *Window) errShakeX(c *ui.Context, key string) float32 {
+	st := w.motionState()
+	start, ok := st.shakeStart[key]
+	if !ok || start.IsZero() {
+		return 0
+	}
+	elapsed := c.Now().Sub(start)
+	if w.effectiveReduceMotion(c) || elapsed >= mui.MotionErrShake {
+		return 0
+	}
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	c.AnimationFrame()
+	return mui.ErrShakeX(elapsed, false)
+}
+
+// noteNumRoll watches a numeric value per key and starts numRollUp or
+// numRollDown when it changes. The first value seeds the baseline silently.
+func (w *Window) noteNumRoll(c *ui.Context, key string, value int) {
+	st := w.motionState()
+	prev, ok := st.nums[key]
+	if !ok {
+		st.nums[key] = value
+		return
+	}
+	if prev == value {
+		return
+	}
+	st.nums[key] = value
+	st.numRising[key] = value > prev
+	st.numStart[key] = c.Now()
+}
+
+// numRollMotion returns the roll offset and opacity for key, requesting
+// frames while the 240ms roll is running.
+func (w *Window) numRollMotion(c *ui.Context, key string) (float32, float32, bool) {
+	st := w.motionState()
+	start, ok := st.numStart[key]
+	if !ok || start.IsZero() {
+		return 0, 1, false
+	}
+	elapsed := c.Now().Sub(start)
+	if w.effectiveReduceMotion(c) || elapsed >= mui.MotionNumRoll {
+		return 0, 1, false
+	}
+	if elapsed < 0 {
+		elapsed = 0
+	}
+	c.AnimationFrame()
+	dy, op := mui.NumRollMotion(elapsed, st.numRising[key], false)
+	return dy, op, true
+}
+
+// noteCopied records when the summary copy button entered its copied state.
+func (w *Window) noteCopied(key string, at time.Time) {
+	if at.IsZero() {
+		delete(w.motionState().copyStart, key)
+		return
+	}
+	w.motionState().copyStart[key] = at
+}
+
+// checkStrokeProgress returns checkStrokeDraw's progress for key and requests
+// frames while the 320ms check draws.
+func (w *Window) checkStrokeProgress(c *ui.Context, key string, copiedUntil time.Time) float32 {
+	st := w.motionState()
+	start, ok := st.copyStart[key]
+	if !ok || start.IsZero() {
+		return 0
+	}
+	elapsed := c.Now().Sub(start)
+	if w.effectiveReduceMotion(c) {
+		return 1
+	}
+	if elapsed >= mui.MotionCheckDelay+mui.MotionCheckDraw || elapsed < 0 {
+		return 1
+	}
+	c.AnimationFrame()
+	return mui.CheckStrokeProgress(elapsed, false)
+}
+
 func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 	if w.app == nil {
 		return
@@ -170,46 +527,28 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 				ui.Row(c.Key("sidebar-status-title-row")).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Width(6).Height(6).Radius(3).Background(t.Success).Shrink(0)
 					mui.Control.Apply(ui.Text(c, readyText)).FontSize(11.5).FontWeight(500).TextColor(t.Text).SingleLine()
+					ui.Spacer(c)
+					synced := "Synced"
+					if zh {
+						synced = "已同步"
+					}
+					mui.Metadata.Apply(ui.Text(c, synced)).FontSize(10).TextColor(t.Faint).SingleLine().Shrink(0)
 				})
 				mui.Metadata.Apply(ui.Text(c, subText)).FontSize(10.5).TextColor(t.Muted).SingleLine()
 			})
 			pill := ui.Row(c.Key("sidebar-status-count")).
 				Padding(2, mui.Space(1.75)).Radius(999).Background(t.AccentSoft).
 				AlignItems(ui.Center).Shrink(0)
+			countValue := 0
+			fmt.Sscanf(countText, "%d", &countValue)
+			rollKey := "sidebar-status-count:" + string(ws)
+			w.noteNumRoll(c, rollKey, countValue)
+			dy, op, _ := w.numRollMotion(c, rollKey)
 			pill.Children(func() {
-				mui.Metadata.Apply(ui.Text(c, countText)).FontSize(10.5).FontWeight(500).TextColor(t.Accent).SingleLine()
+				mui.Metadata.Apply(ui.Text(c, countText)).FontSize(10.5).FontWeight(500).TextColor(t.Accent).SingleLine().
+					Translate(0, dy).Opacity(op)
 			})
 		})
-		if ws == WorkspaceReadLater {
-			maxLabel := "Maximize reader"
-			extLabel := "Firefox extension"
-			if zh {
-				maxLabel = "沉浸最大化阅读"
-				extLabel = "火狐扩展已就绪"
-			}
-			ext := ui.Column(c.Key("sidebar-status-ext")).FillWidth().
-				Padding(mui.Space(1.5), mui.Space(2.5), mui.Space(1)).Gap(mui.Space(1))
-			ext.Draw(func(p *ui.Painter, box ui.Rect) {
-				p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
-			})
-			ext.Children(func() {
-				ui.Row(c.Key("sidebar-ext-maximize")).FillWidth().AlignItems(ui.Center).Children(func() {
-					mui.Metadata.Apply(ui.Text(c, maxLabel)).FontSize(10.5).TextColor(t.Muted).SingleLine().Grow(1)
-					kbd := ui.Row(c).Padding(1, mui.Space(1.5)).Radius(4).Background(t.SurfaceAlt).
-						Border(mui.Hairline, t.BorderSoft).AlignItems(ui.Center).Shrink(0)
-					kbd.Children(func() {
-						mui.Metadata.Apply(ui.Text(c, "Enter")).FontSize(10).FontWeight(500).TextColor(t.Muted).SingleLine()
-					})
-				})
-				ui.Row(c.Key("sidebar-ext-firefox")).FillWidth().AlignItems(ui.Center).Children(func() {
-					ui.Row(c).Gap(mui.Space(1.25)).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-						ui.Box(c).Width(5).Height(5).Radius(2.5).Background(t.Success).Shrink(0)
-						mui.Metadata.Apply(ui.Text(c, extLabel)).FontSize(10.5).TextColor(t.Muted).SingleLine()
-					})
-					mui.Metadata.Apply(ui.Text(c, ":17832")).FontSize(10).TextColor(t.Muted).SingleLine().Shrink(0)
-				})
-			})
-		}
 	})
 }
 
@@ -578,7 +917,7 @@ func (w *Window) renderChannelRow(c *ui.Context, t mui.Tokens, nav *sidebarNav, 
 				Radius(mui.RadiusControl).
 				Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
 				Cursor(ui.CursorPointer).
-				Label(label+" "+ch.Title).Tooltip(label).
+				Label(label + " " + ch.Title).Tooltip(label).
 				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 			unsubBtn.Children(func() {
 				ink := t.Muted
@@ -765,6 +1104,7 @@ func (w *Window) groupSection(c *ui.Context, t mui.Tokens, g core.ChannelGroup, 
 						w.commitRenameGroup(w.renamingGroupID, w.renamingGroupName)
 					}
 					_ = w.app.SetGroupCollapsed(g.ID, !collapsed)
+					w.noteSideGroupExpanded(c, "videos-group:"+g.ID, collapsed)
 				},
 				OnContextMenu: func(m *ui.Menu) {
 					renameText := renameMenuLabel(c.Locale())
@@ -863,14 +1203,21 @@ func (w *Window) groupSection(c *ui.Context, t mui.Tokens, g core.ChannelGroup, 
 			if collapsed {
 				return
 			}
-			for _, id := range g.ChannelIDs {
-				id := id
-				ch := w.channelByID(id)
-				rowKey := fmt.Sprintf("group:%s:channel:%s", g.ID, id)
-				if w.renderChannelRow(c, t, nav, ch, rowKey, counts.perChannel[id], chDrag) {
-					focused = true
-				}
+			dy, op, animated := w.sideChildInMotion(c, "videos-group:"+g.ID, true)
+			children := ui.Column(c).FillWidth()
+			if animated {
+				children.Translate(0, dy).Opacity(op)
 			}
+			children.Children(func() {
+				for _, id := range g.ChannelIDs {
+					id := id
+					ch := w.channelByID(id)
+					rowKey := fmt.Sprintf("group:%s:channel:%s", g.ID, id)
+					if w.renderChannelRow(c, t, nav, ch, rowKey, counts.perChannel[id], chDrag) {
+						focused = true
+					}
+				}
+			})
 		})
 		if focused {
 			block.ZIndex(1)
