@@ -246,8 +246,8 @@ func TestSidebarStatusFooterBilingualAndWorkspaces(t *testing.T) {
 	}, 260, 120)
 	rlTester.SetLocale("zh-Hans")
 	rlTester.Frame()
-	if !rlTester.HasText("离线阅读") {
-		t.Fatalf("missing Read Later subtitle in footer: %v", rlTester.Texts())
+	if !rlTester.HasText("127.0.0.1:17832") {
+		t.Fatalf("missing Read Later receiver address in footer: %v", rlTester.Texts())
 	}
 }
 

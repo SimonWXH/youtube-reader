@@ -8,7 +8,7 @@ import (
 
 func paletteSearchField(tt *ui.Tester) (ui.AccessInfo, bool) {
 	for _, a := range tt.AccessAll() {
-		if a.Role == ui.RoleTextField && a.Placeholder == "Search or run a command…" {
+		if a.Role == ui.RoleTextField && a.Placeholder == "Search videos, articles, books or commands…" {
 			return a, true
 		}
 	}
@@ -38,14 +38,14 @@ func TestCommandPaletteSearchFocusesAndRunsFilteredCommand(t *testing.T) {
 	if field, _ = paletteSearchField(tt); field.Value != "rss" {
 		t.Fatalf("typed query reached the field as %q, want %q", field.Value, "rss")
 	}
-	if !tt.HasText("Switch to RSS") {
+	if !tt.HasText("Go to RSS") {
 		t.Fatalf("typed query did not keep the RSS command: %q", tt.Texts())
 	}
-	if tt.HasText("Refresh active workspace") {
+	if tt.HasText("Open Settings") {
 		t.Fatalf("typed query did not filter out unrelated commands: %q", tt.Texts())
 	}
 
-	if err := tt.Click("Switch to RSS"); err != nil {
+	if err := tt.Click("Go to RSS"); err != nil {
 		t.Fatalf("click filtered command: %v", err)
 	}
 	tt.Frame()

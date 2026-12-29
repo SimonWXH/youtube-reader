@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +22,35 @@ import (
 
 //go:embed mygo.json
 var embeddedAppManifest []byte
+
+// appBuildRevision reports the short Git revision baked into this build, or
+// "dev" when the binary carries no VCS stamp (for example a plain go run).
+func appBuildRevision() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, setting := range info.Settings {
+			if setting.Key == "vcs.revision" && len(setting.Value) >= 7 {
+				return setting.Value[:7]
+			}
+		}
+	}
+	return "dev"
+}
+
+// appMyGoVersion is the MyGo UI toolkit version linked into this build.
+func appMyGoVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, dep := range info.Deps {
+			if dep.Path == "github.com/egoist/mygo" && dep.Version != "" && dep.Version != "(devel)" {
+				return dep.Version
+			}
+		}
+	}
+	return "v0.10.0"
+}
+
+func appVersionLine() string {
+	return fmt.Sprintf("v%s (commit %s · Go/MyGo %s)", appManifestVersion(), appBuildRevision(), appMyGoVersion())
+}
 
 func appManifestVersion() string {
 	var manifest struct {
@@ -256,7 +285,7 @@ func refreshChoiceLabelIn(locale string, minutes int) string {
 		if minutes <= 0 {
 			return "手动"
 		}
-		return fmt.Sprintf("%d 分钟", minutes)
+		return fmt.Sprintf("每 %d 分钟", minutes)
 	}
 	return refreshChoiceLabel(minutes)
 }
@@ -301,6 +330,9 @@ func refreshChoiceMinutesIn(locale, label string) int {
 			return 0
 		}
 		var minutes int
+		if _, err := fmt.Sscanf(label, "每 %d 分钟", &minutes); err == nil && minutes > 0 {
+			return minutes
+		}
 		if _, err := fmt.Sscanf(label, "%d", &minutes); err == nil && minutes > 0 {
 			return minutes
 		}
@@ -451,16 +483,16 @@ func settingsCopy(locale string) settingsWords {
 	if localeIsChinese(locale) {
 		return settingsWords{
 			apiKey: "API 密钥", apiKeyTooltip: "YouTube Data API v3 密钥", revealAPIKey: "显示 API 密钥", hideAPIKey: "隐藏 API 密钥",
-			invalidAPIKey: "这不是 YouTube Data API 密钥。", apiKeyHelper: "仅保存在这台 Mac 上，不会同步。",
-			refreshInterval: "刷新间隔", refreshManualHelper: "仅在点按「刷新」时刷新。",
-			showShorts: "显示 Shorts", gridColumns: "网格列数", gridColumnsHelper: "%d 到 %d 列",
-			language: "语言", languageHelper: "「跟随系统」使用这台 Mac 的语言；系统语言不是中文或英文时显示英文。",
+			invalidAPIKey: "这不是 YouTube Data API 密钥。", apiKeyHelper: "密钥仅保存在本机 SQLite，不进同步文件与日志。",
+			refreshInterval: "自动刷新间隔", refreshManualHelper: "仅在点按「刷新」时刷新。",
+			showShorts: "显示 Shorts 短视频", gridColumns: "每行显示列数", gridColumnsHelper: "%d 到 %d 列",
+			language: "界面语言", languageHelper: "「跟随系统」使用这台 Mac 的语言；系统语言不是中文或英文时显示英文。",
 			backgroundHelper:      "后台助手",
 			helperWhileInterval:   "应用关闭时仍刷新订阅。会安装一个登录项，可随时移除。",
 			helperInstalledManual: "设置间隔时安装。手动模式不运行后台助手。",
 			helperChooseInterval:  "在上方选择刷新间隔，应用关闭时后台助手会运行。",
 			installHelper:         "安装助手…", uninstallHelper: "卸载助手…", helperInstalled: "已安装", helperNotInstalled: "未安装",
-			subscriptions: "订阅", importOPML: "导入 OPML…", subscriptionsHelper: "频道与分组按 ID 合并。",
+			subscriptions: "导入或导出 OPML 订阅清单", importOPML: "导入…", subscriptionsHelper: "",
 			backupFile: "备份文件", choose: "选择…", chooseBackupFile: "选择备份文件", favoritesBackup: "收藏备份",
 			exportFavorites: "导出收藏…", restoreFavorites: "恢复收藏…",
 			lastExportNever: "上次导出：从未",
@@ -483,7 +515,7 @@ func settingsCopy(locale string) settingsWords {
 			aiModelsNeedKey: "填写 API 密钥后可选模型。",
 			readingFont:     "阅读字体", readingFontDefault: "默认（Geist + 中文回落）",
 			readingFontChoose: "选择字体…", readingFontReset: "恢复默认",
-			readingFontHelper:      "默认用 Geist 显示英文；中文优先霞鹜文楷、更纱黑体，都没装时用系统字体。",
+			readingFontHelper:      "默认用 Geist 显示英文；中文优先霞鹜文楷、更纱黑体，都没装时用系统字体。只影响阅读正文。",
 			readingFontPreview:     "预览",
 			readingFontSample:      "The quiet reader keeps a small, careful shelf of things worth returning to.\n中文会先找霞鹜文楷，再找更纱黑体，最后才用系统自带的字体。",
 			readingFontDialogTitle: "选择阅读字体", readingFontSearch: "搜索字体",
@@ -494,8 +526,8 @@ func settingsCopy(locale string) settingsWords {
 			bodyTextSize:         "正文字号",
 			summaryTextSize:      "总结字号",
 			translationTextSize:  "翻译字号",
-			translationDisplay:   "翻译显示偏好", translationDisplayBilingual: "双语显示", translationDisplayOnly: "仅显示译文",
-			translationDisplayHelper:     "工具栏里的翻译开关点亮时按此偏好显示，熄灭时显示原文。",
+			translationDisplay:   "翻译显示模式", translationDisplayBilingual: "双语对照", translationDisplayOnly: "仅译文",
+			translationDisplayHelper:     "",
 			firefoxExtSection:            "Firefox 稍后读扩展",
 			firefoxExtBadge:              "v" + firefoxExtensionVersion + " · 已签名",
 			firefoxExtSummary:            "安装包已随应用内嵌，脱离源码目录也能一键定位到已签名的 .xpi 文件。",
@@ -510,19 +542,19 @@ func settingsCopy(locale string) settingsWords {
 			firefoxExtHealthChecking:     "正在检测本机接收端…",
 			firefoxExtHealthOK:           "接收端运行正常（127.0.0.1:17832）",
 			firefoxExtHealthErrFmt:       "接收端未响应：%s",
-			appearanceThemeMode:          "主题模式",
+			appearanceThemeMode:          "明暗模式",
 			appearanceSystem:             "跟随系统",
 			appearanceLight:              "浅色",
 			appearanceDark:               "深色",
 			appearancePalette:            "色板",
-			appearanceStyle:              "色彩风格",
+			appearanceStyle:              "方案风格",
 			appearanceReadingTheme:       "阅读主题",
-			appearanceRail:               "导航轨",
+			appearanceRail:               "导航轨选中图标跟随主题色",
 			appearanceRailFollow:         "跟随主题色板",
-			appearanceRailHelper:         "开启后，左侧窄导航轨采用所选色板与风格。",
-			appearanceMotion:             "动效",
+			appearanceRailHelper:         "关闭时保留四个工作区官方品牌色",
+			appearanceMotion:             "减弱动效 (Reduce Motion)",
 			appearanceReduceMotion:       "减少动效",
-			appearanceReduceMotionHelper: "瞬时切换位移与滑动过渡，仅保留柔和颜色变化。",
+			appearanceReduceMotionHelper: "关闭位移、弹性过冲与流式逐字动画",
 			appearanceLocalHelper:        "外观偏好仅保存在这台 Mac 上，不会同步。",
 			appearanceReset:              "恢复默认",
 			aboutTagline:                 "克制、本地优先的个人订阅阅读器。",
@@ -539,7 +571,7 @@ func settingsCopy(locale string) settingsWords {
 	}
 	return settingsWords{
 		apiKey: "API key", apiKeyTooltip: "YouTube Data API v3 key", revealAPIKey: "Reveal API key", hideAPIKey: "Hide API key",
-		invalidAPIKey: "That is not a YouTube Data API key.", apiKeyHelper: "Stored on this Mac only. Never synced.",
+		invalidAPIKey: "That is not a YouTube Data API key.", apiKeyHelper: "Stored locally only. Never synced or logged.",
 		refreshInterval: "Refresh interval", refreshManualHelper: "Refreshes only when you choose Refresh.",
 		showShorts: "Show Shorts", gridColumns: "Grid columns", gridColumnsHelper: "%d to %d columns",
 		language: "Language", languageHelper: "System follows this Mac's language. A system asking for neither language reads English.",
@@ -548,7 +580,7 @@ func settingsCopy(locale string) settingsWords {
 		helperInstalledManual: "Installed while an interval was set. Manual runs no background helper.",
 		helperChooseInterval:  "Choose a refresh interval above to run the helper while the app is closed.",
 		installHelper:         "Install helper…", uninstallHelper: "Uninstall helper…", helperInstalled: "Installed", helperNotInstalled: "Not installed",
-		subscriptions: "Subscriptions", importOPML: "Import OPML…", subscriptionsHelper: "Channels and groups merge by ID.",
+		subscriptions: "Import or export OPML", importOPML: "Import…", subscriptionsHelper: "",
 		backupFile: "Backup file", choose: "Choose…", chooseBackupFile: "Choose backup file", favoritesBackup: "Favorites backup",
 		exportFavorites: "Export favorites…", restoreFavorites: "Restore favorites…",
 		lastExportNever: "Last export: Never",
@@ -598,19 +630,19 @@ func settingsCopy(locale string) settingsWords {
 		firefoxExtHealthChecking:     "Checking local receiver…",
 		firefoxExtHealthOK:           "Receiver ready (127.0.0.1:17832)",
 		firefoxExtHealthErrFmt:       "Receiver unavailable: %s",
-		appearanceThemeMode:          "Theme mode",
+		appearanceThemeMode:          "Appearance",
 		appearanceSystem:             "System",
 		appearanceLight:              "Light",
 		appearanceDark:               "Dark",
 		appearancePalette:            "Palette",
-		appearanceStyle:              "Color style",
+		appearanceStyle:              "Scheme style",
 		appearanceReadingTheme:       "Reading theme",
-		appearanceRail:               "Navigation rail",
+		appearanceRail:               "Rail icon follows theme accent",
 		appearanceRailFollow:         "Follow theme palette",
-		appearanceRailHelper:         "Uses the selected palette and style on the left navigation rail.",
-		appearanceMotion:             "Motion",
+		appearanceRailHelper:         "Off preserves official workspace brand inks",
+		appearanceMotion:             "Reduce Motion",
 		appearanceReduceMotion:       "Reduce motion",
-		appearanceReduceMotionHelper: "Snaps spatial movement and sliding transitions while keeping color fades gentle.",
+		appearanceReduceMotionHelper: "Disables spatial bounce and token streaming",
 		appearanceLocalHelper:        "Stored on this Mac only. Never synced.",
 		appearanceReset:              "Reset defaults",
 		aboutTagline:                 "A calm, local-first personal subscription reader.",
@@ -1175,9 +1207,6 @@ func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings
 		style.Apply(ui.Text(c, words.readingFontSample)).TextColor(theme.Fg).Wrap().FillWidth()
 	})
 
-	w.settingsGroupCard(c, t, "reading-extensions", groupTitleText(zh, "Extensions", "扩展"), func() {
-		w.firefoxExtensionCard(c, t, words)
-	})
 }
 
 func (w *Window) firefoxExtensionCard(c *ui.Context, t mui.Tokens, words settingsWords) {
@@ -1768,29 +1797,6 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 		})
 	})
 
-	w.settingsGroupCard(c, t, "appearance-extensions", groupTitleText(zh, "Extensions", "扩展"), func() {
-		w.settingsRowItem(c, t, "settings-row-reading-theme", true, words.appearanceReadingTheme, "", func() {
-			w.settingsReadingTheme(c, t, settings)
-		})
-	})
-
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
-		ui.Text(c, words.appearanceLocalHelper).FontSize(11.5).TextColor(t.Muted).Wrap().Grow(1)
-		w.settingsCompactButton(c, t, "settings-appearance-reset", words.appearanceReset, nil, settingsButtonSecondary, !appearanceIsDefault(settings), func() {
-			w.saveSettings(func(s *core.Settings) bool {
-				if appearanceIsDefault(*s) {
-					return false
-				}
-				s.ThemeMode = "system"
-				s.PaletteID = mui.DefaultPaletteID
-				s.SchemeStyle = mui.DefaultSchemeStyle
-				s.ReadingTheme = mui.DefaultReadingThemeID
-				s.RailFollowTheme = false
-				s.ReduceMotion = false
-				return true
-			})
-		})
-	})
 }
 
 func aboutCountLabel(n int, one, manyFmt string) string {
@@ -1804,7 +1810,6 @@ func aboutCountLabel(n int, one, manyFmt string) string {
 // counts, and the live diagnostics section (memory metrics and sanitized log).
 func (w *Window) aboutPane(c *ui.Context, t mui.Tokens, _ core.Settings) {
 	zh := localeIsChinese(c.Locale())
-	version := appManifestVersion()
 	repoLabel := "Repository"
 	if zh {
 		repoLabel = "代码仓库"
@@ -1812,7 +1817,7 @@ func (w *Window) aboutPane(c *ui.Context, t mui.Tokens, _ core.Settings) {
 
 	w.settingsGroupCard(c, t, "about-version", groupTitleText(zh, "Version & Repository", "版本与项目"), func() {
 		w.settingsRowItem(c, t, "about-row-folio", false, "folio for macOS",
-			fmt.Sprintf("v%s (Go %s · MyGo)", version, runtime.Version()), func() {
+			appVersionLine(), func() {
 				if img := mui.FolioIcon(); img != nil {
 					ui.Image(c, img).Size(32, 32).Radius(8)
 				}
@@ -1867,7 +1872,7 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 	invalidKey := false
 
 	w.settingsGroupCard(c, t, "api-youtube", groupTitleText(zh, "Data APIs (Local only)", "数据源接口（仅存本机）"), func() {
-		w.settingsRowStacked(c, t, "settings-row-youtube-key", true, groupTitleText(zh, "YouTube Data API Key", "YouTube Data API 密钥"), nil, words.apiKeyHelper, func() {
+		w.settingsRowStacked(c, t, "settings-row-youtube-key", true, "YouTube Data API Key", nil, words.apiKeyHelper, func() {
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 					field := ui.TextInput(c.Key("settings-api-key"), &apiKey).Grow(1).MinWidth(0).Height(compactInputH).
@@ -1940,10 +1945,10 @@ func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 
 	active := settings.AI.ActiveProvider()
 	providers := []core.AIProviderID{
-		core.AIProviderOpenCodeGo,
-		core.AIProviderDeepSeek,
 		core.AIProviderOpenAI,
 		core.AIProviderGemini,
+		core.AIProviderOpenCodeGo,
+		core.AIProviderDeepSeek,
 	}
 	selected := 0
 	for i, p := range providers {
@@ -2299,8 +2304,7 @@ func (w *Window) settingsTranslationSection(c *ui.Context, t mui.Tokens, setting
 			})
 
 		w.settingsRowStacked(c, t, "settings-row-ai-summary-prompt", false,
-			zhText(zh, "自定义总结提示词", "Summary prompt"), nil,
-			zhText(zh, "留空时使用内置总结提示词。", "Leave empty to use the built-in summary prompt."),
+			zhText(zh, "自定义总结提示词", "Summary prompt"), nil, "",
 			func() {
 				area := ui.TextArea(c.Key("settings-ai-summary-prompt"), &summaryPrompt).
 					FillWidth().Height(84).Padding(6, 9).

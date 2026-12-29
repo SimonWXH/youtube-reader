@@ -174,8 +174,8 @@ func TestSettingsWordsAndPanesInBothLanguages(t *testing.T) {
 			t.Errorf("settings words must differ across languages: %q / %q", pair[0], pair[1])
 		}
 	}
-	if zh.apiKey != "API 密钥" || zh.language != "语言" {
-		t.Errorf("Chinese settings words = %q/%q, want API 密钥/语言", zh.apiKey, zh.language)
+	if zh.apiKey != "API 密钥" || zh.language != "界面语言" {
+		t.Errorf("Chinese settings words = %q/%q, want API 密钥/界面语言", zh.apiKey, zh.language)
 	}
 	// Pane titles follow the language; the stored pane names do not change.
 	if got := settingsAppearance.titleIn("zh-Hans"); got != "外观" {
@@ -197,8 +197,8 @@ func TestSettingsWordsAndPanesInBothLanguages(t *testing.T) {
 	if got := refreshChoiceLabelIn("zh-Hans", 0); got != "手动" {
 		t.Errorf("Manual in Chinese = %q, want 手动", got)
 	}
-	if got := refreshChoiceLabelIn("zh-Hans", 15); got != "15 分钟" {
-		t.Errorf("15 min in Chinese = %q, want 15 分钟", got)
+	if got := refreshChoiceLabelIn("zh-Hans", 15); got != "每 15 分钟" {
+		t.Errorf("15 min in Chinese = %q, want 每 15 分钟", got)
 	}
 	if got := refreshChoiceMinutesIn("zh-Hans", "15 分钟"); got != 15 {
 		t.Errorf("15 分钟 parses to %d minutes, want 15", got)

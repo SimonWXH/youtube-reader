@@ -358,24 +358,6 @@ func (w *Window) readLaterListColumn(c *ui.Context, t mui.Tokens) {
 			}
 		})
 
-		strip := ui.Row(c.Key("read-later-search-strip")).Height(44).Shrink(0).FillWidth().
-			Padding(0, mui.Space(3.5)).AlignItems(ui.Center)
-		strip.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
-		})
-		strip.Children(func() {
-			label := "Search Read Later"
-			if zh {
-				label = "搜索标题、网站"
-			}
-			field := ui.SearchField(c.Key("read-later-search"), &w.readLater.search).
-				Grow(1).Height(toolbarControl).FontSize(mui.Control.Size).Label(label)
-			if w.focusSearch {
-				w.focusSearch = false
-				field.Focus()
-			}
-		})
-
 		if len(items) == 0 {
 			msg := "No saved pages yet"
 			hint := "Drop a Raindrop CSV or bookmarks HTML file on the window."

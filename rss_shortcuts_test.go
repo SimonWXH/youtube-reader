@@ -385,9 +385,6 @@ func TestRSSKeyboardMarksRead(t *testing.T) {
 	if art == nil || !art.Read || art.ReadAt == 0 {
 		t.Fatalf("choosing an article left it unread: %+v", art)
 	}
-	if !tt.HasText("2 unread") {
-		t.Fatalf("opening the article should leave 2 unread, texts = %v", tt.Texts())
-	}
 	if _, ok := tt.Find("Unread: Article 00"); ok {
 		t.Fatal("a read article still shows the unread dot")
 	}
@@ -628,17 +625,15 @@ func TestRSSKeyboardOpensTheArticleInBrowser(t *testing.T) {
 }
 
 // TestRSSSingleKeyShortcutsLeaveTypingAlone checks J, K, M and S stay letters
-// while the article search field has the focus: the text arrives, and no
-// article is chosen, marked, or starred behind the field.
+// while a text field has the focus: the text arrives, and no article is chosen,
+// marked, or starred behind the field.
 func TestRSSSingleKeyShortcutsLeaveTypingAlone(t *testing.T) {
-	a, _, tt := rssShortcutFixture(t, 3)
+	a, w, tt := rssShortcutFixture(t, 3)
 
-	if err := tt.Click("Search articles"); err != nil {
-		t.Fatalf("focus the article search field: %v", err)
-	}
+	w.openCommandPalette()
 	tt.Frame()
-	if !tt.Focused("Search articles") {
-		t.Fatal("the article search field did not take the focus")
+	if field, ok := paletteSearchField(tt); !ok || !field.Focused {
+		t.Fatal("the command palette search field did not take the focus")
 	}
 
 	for _, typed := range []struct {
@@ -649,8 +644,8 @@ func TestRSSSingleKeyShortcutsLeaveTypingAlone(t *testing.T) {
 		tt.Frame()
 	}
 
-	if a.Search != "jmsk" {
-		t.Fatalf("search = %q, want the four typed letters", a.Search)
+	if field, ok := paletteSearchField(tt); !ok || field.Value != "jmsk" {
+		t.Fatalf("palette query = %+v, want the four typed letters", field)
 	}
 	if a.SelectedRSSArticleID != "" {
 		t.Fatalf("a letter typed in the search field chose %q", a.SelectedRSSArticleID)

@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
+	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
 )
 
@@ -153,7 +154,7 @@ type cmdItem struct {
 	run      func()
 }
 
-func (w *Window) commandPaletteItems(locale string) []cmdItem {
+func (w *Window) commandPaletteItems(c *ui.Context, locale string) []cmdItem {
 	zh := localeIsChinese(locale)
 	tr := func(z, e string) string {
 		if zh {
@@ -161,23 +162,68 @@ func (w *Window) commandPaletteItems(locale string) []cmdItem {
 		}
 		return e
 	}
-	items := []cmdItem{
-		{id: "ws-videos", title: tr("切换到 视频", "Switch to Videos"), category: tr("工作区", "Workspace"), shortcut: "⌘1", run: func() { w.selectWorkspace(WorkspaceVideos) }},
-		{id: "ws-rss", title: tr("切换到 RSS", "Switch to RSS"), category: tr("工作区", "Workspace"), shortcut: "⌘2", run: func() { w.selectWorkspace(WorkspaceRSS) }},
-		{id: "ws-readlater", title: tr("切换到 稍后读", "Switch to Read Later"), category: tr("工作区", "Workspace"), shortcut: "⌘3", run: func() { w.selectWorkspace(WorkspaceReadLater) }},
-		{id: "ws-weread", title: tr("切换到 微信读书", "Switch to WeRead"), category: tr("工作区", "Workspace"), shortcut: "⌘4", run: func() { w.selectWorkspace(WorkspaceWeChatNotes) }},
-		{id: "act-refresh", title: tr("刷新当前工作区", "Refresh active workspace"), category: tr("操作", "Action"), shortcut: "⌘R", run: func() { w.refreshActiveWorkspace() }},
-		{id: "act-sidebar", title: tr("切换主侧栏", "Toggle sidebar"), category: tr("视图", "View"), shortcut: "⌃⌘S", run: func() { w.setSidebarHidden(!w.sidebarHidden) }},
-		{id: "act-settings", title: tr("打开设置", "Open Settings"), category: tr("应用", "App"), shortcut: "⌘,", run: func() { w.openSettingsWindow() }},
-		{id: "act-add-video", title: tr("添加视频订阅", "Add video subscription"), category: tr("添加", "Add"), run: func() { w.openAddDialog() }},
-		{id: "act-add-rss", title: tr("添加 RSS 订阅源", "Add RSS feed"), category: tr("添加", "Add"), run: func() { w.openAddRSSDialog() }},
-		{id: "act-add-link", title: tr("保存链接到稍后读", "Save link to Read Later"), category: tr("添加", "Add"), run: func() { w.openAddLinkDialog() }},
+	settings := w.app.settingsSnapshot()
+	dark := mui.ResolveThemeDark(settings.ThemeMode, c.Theme().Dark)
+	themeTitle := tr("切换到深色模式", "Switch to Dark mode")
+	if dark {
+		themeTitle = tr("切换到浅色模式", "Switch to Light mode")
 	}
-	if w.activeWorkspaceName() == WorkspaceVideos || w.activeWorkspaceName() == WorkspaceRSS {
-		items = append(items,
-			cmdItem{id: "act-mark-all", title: tr("全部标为已读", "Mark all as read"), category: tr("操作", "Action"), run: func() { w.toolbarMarkAllRead() }},
-			cmdItem{id: "act-unread-toggle", title: tr("切换仅看未读 / 全部", "Toggle unread / all filter"), category: tr("筛选", "Filter"), run: func() { w.toolbarToggleUnreadFilter() }},
-		)
+	items := []cmdItem{
+		{id: "ws-videos", title: tr("切换到 视频 工作区", "Go to Videos"), shortcut: "⌘1", run: func() { w.selectWorkspace(WorkspaceVideos) }},
+		{id: "ws-rss", title: tr("切换到 RSS 工作区", "Go to RSS"), shortcut: "⌘2", run: func() { w.selectWorkspace(WorkspaceRSS) }},
+		{id: "ws-readlater", title: tr("切换到 稍后读 工作区", "Go to Read Later"), shortcut: "⌘3", run: func() { w.selectWorkspace(WorkspaceReadLater) }},
+		{id: "ws-weread", title: tr("切换到 微信读书 工作区", "Go to WeRead"), shortcut: "⌘4", run: func() { w.selectWorkspace(WorkspaceWeChatNotes) }},
+		{id: "act-settings", title: tr("打开设置窗口", "Open Settings"), shortcut: "⌘,", run: func() { w.openSettingsWindow() }},
+		{id: "act-theme", title: themeTitle, category: tr("外观", "Theme"), run: func() {
+			next := "dark"
+			if dark {
+				next = "light"
+			}
+			w.saveSettings(func(s *core.Settings) bool {
+				if normalizedThemeMode(s.ThemeMode) == next {
+					return false
+				}
+				s.ThemeMode = next
+				return true
+			})
+		}},
+	}
+	if w.app != nil {
+		for i, v := range w.app.Videos {
+			if i >= 6 {
+				break
+			}
+			v := v
+			items = append(items, cmdItem{id: "video-" + v.ID, title: v.Title, category: tr("视频", "Video"), run: func() {
+				w.selectWorkspace(WorkspaceVideos)
+				w.app.SelectDestination("all")
+				w.app.SelectedVideoID = v.ID
+				w.invalidateMainWindow()
+			}})
+		}
+		for i, r := range w.app.RSSArticles {
+			if i >= 6 {
+				break
+			}
+			r := r
+			items = append(items, cmdItem{id: "rss-" + r.ID, title: r.Title, category: "RSS", run: func() {
+				w.selectWorkspace(WorkspaceRSS)
+				w.app.SelectDestination("all")
+				w.selectRSSArticle(r.ID)
+			}})
+		}
+		for i, b := range w.app.WereadBooks {
+			if i >= 5 {
+				break
+			}
+			b := b
+			items = append(items, cmdItem{id: "book-" + b.BookID, title: b.Title, category: tr("书籍", "Book"), run: func() {
+				w.selectWorkspace(WorkspaceWeChatNotes)
+				w.app.WereadTab = "shelf"
+				w.app.WereadSelectedBookID = b.BookID
+				w.invalidateMainWindow()
+			}})
+		}
 	}
 	return items
 }
@@ -219,8 +265,11 @@ func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 	}
 	locale := c.Locale()
 	zh := localeIsChinese(locale)
-	allItems := w.commandPaletteItems(locale)
+	allItems := w.commandPaletteItems(c, locale)
 	items := filterCommandPaletteItems(allItems, st.query)
+	if len(items) > 12 {
+		items = items[:12]
+	}
 	if st.activeIndex >= len(items) {
 		st.activeIndex = max(0, len(items)-1)
 	}
@@ -287,9 +336,9 @@ func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 			})
 			inputRow.Children(func() {
 				sfsymbols.Symbol(c, "magnifyingglass").Size(16).Color(t.Muted).Element.Role(ui.RoleNone)
-				placeholder := "Search or run a command…"
+				placeholder := "Search videos, articles, books or commands…"
 				if zh {
-					placeholder = "搜索或运行命令…"
+					placeholder = "搜索视频、RSS 文章、书籍，或输入命令…"
 				}
 				input := ui.TextInput(c.Key("cmd-palette-input"), &st.query).
 					Grow(1).Placeholder(placeholder).FontSize(14).TextColor(t.Text)
@@ -311,9 +360,9 @@ func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 				col := ui.Column(c).FillWidth().Gap(2)
 				col.Children(func() {
 					if len(items) == 0 {
-						empty := "No matching commands"
+						empty := "No matches found"
 						if zh {
-							empty = "没有匹配的命令"
+							empty = "未找到匹配项"
 						}
 						ui.Row(c).FillWidth().Padding(mui.Space(4), mui.Space(3)).AlignItems(ui.Center).Children(func() {
 							ui.Spacer(c)

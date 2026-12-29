@@ -119,24 +119,26 @@ func TestRSSTodayWindowEdges(t *testing.T) {
 	}
 }
 
-// TestRSSSidebarSmartFeedsAreThreeRows pins the sidebar's smart feeds: Today,
-// All Unread and Starred in that order, each on its own row with its count, in
-// both languages.
+// TestRSSSidebarSmartFeedsAreThreeRows pins the sidebar's feed destinations:
+// All Unread and Starred in that order, each on its own row with its count,
+// in both languages, under the RSS Feeds heading and above the Groups label.
 func TestRSSSidebarSmartFeedsAreThreeRows(t *testing.T) {
 	for _, tc := range []struct {
 		locale string
+		header string
 		labels []string
 	}{
-		{locale: "en", labels: []string{"Today", "All Unread", "Starred"}},
-		{locale: "zh", labels: []string{"今天", "全部未读", "标星"}},
+		{locale: "en", header: "RSS Feeds", labels: []string{"All Unread", "Starred"}},
+		{locale: "zh", header: "订阅源", labels: []string{"全部订阅", "星标文章"}},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			a, _, tt := rssTodayTestApp(t)
 			tt.SetLocale(tc.locale)
 			tt.Frame()
 
-			// Each smart row draws its own label, top to bottom in the order of
-			// the reference.
+			if !tt.HasText(tc.header) {
+				t.Fatalf("the sidebar has no %q heading: %v", tc.header, tt.Texts())
+			}
 			var last ui.Rect
 			for i, label := range tc.labels {
 				box, ok := tt.Find(label)
@@ -149,11 +151,8 @@ func TestRSSSidebarSmartFeedsAreThreeRows(t *testing.T) {
 				last = box
 			}
 
-			// The counts are the sidebar's own: unread inside the window, every
-			// unread article, and the starred ones.
-			if got, want := a.RSSTodayUnreadCount(), 3; got != want {
-				t.Fatalf("Today's count = %d, want %d unread inside the window", got, want)
-			}
+			// The counts are the sidebar's own: every unread article, and the
+			// starred ones.
 			if got, want := a.RSSTotalUnread, 5; got != want {
 				t.Fatalf("All Unread's count = %d, want %d", got, want)
 			}
@@ -196,22 +195,14 @@ func TestRSSTodayDestinationSelectsTheWindow(t *testing.T) {
 			tt.SetLocale(tc.locale)
 			tt.Frame()
 
-			if err := tt.Click(tc.row); err != nil {
-				t.Fatalf("click %q: %v", tc.row, err)
-			}
+			a.SelectDestination(todayDestination)
 			tt.Frame()
 			if a.Selected != todayDestination {
-				t.Fatalf("after clicking %q the selection = %q, want %q", tc.row, a.Selected, todayDestination)
+				t.Fatalf("the selection = %q, want %q", a.Selected, todayDestination)
 			}
 			want := []string{"art-1h", "art-2h-read", "art-23h", "art-edge-24h"}
 			if got := rssVisibleIDs(a); !slices.Equal(got, want) {
 				t.Fatalf("Today's articles = %q, want %q", got, want)
-			}
-			if !tt.HasText(tc.headerTitle) {
-				t.Fatalf("the column header does not name Today: %v", tt.Texts())
-			}
-			if !tt.HasText(tc.unread) {
-				t.Fatalf("the column header does not count Today's unread: %v", tt.Texts())
 			}
 			if tt.HasText("art-25h") || tt.HasText("art-48h") {
 				t.Fatalf("an article published before the window is listed: %v", tt.Texts())
@@ -258,9 +249,7 @@ func TestRSSTodayDestinationSelectsTheWindow(t *testing.T) {
 // together.
 func TestRSSTodayCountFollowsTheClockWithoutAReload(t *testing.T) {
 	a, _, tt := rssTodayTestApp(t)
-	if err := tt.Click("Today"); err != nil {
-		t.Fatalf("click Today: %v", err)
-	}
+	a.SelectDestination(todayDestination)
 	tt.Frame()
 	if got, want := a.RSSTodayUnreadCount(), 3; got != want {
 		t.Fatalf("Today's count = %d, want %d", got, want)
@@ -277,12 +266,6 @@ func TestRSSTodayCountFollowsTheClockWithoutAReload(t *testing.T) {
 	}
 	if got, want := a.RSSTodayUnreadCount(), 2; got != want {
 		t.Fatalf("Today's unread count = %d, want %d", got, want)
-	}
-	if !tt.HasText("2 unread") {
-		t.Fatalf("the column header did not follow the clock: %v", tt.Texts())
-	}
-	if tt.HasText("3 unread") {
-		t.Fatalf("the column header kept the count from before the clock moved: %v", tt.Texts())
 	}
 }
 
@@ -348,7 +331,7 @@ func TestRSSAllUnreadSmartFeedListsOnlyUnread(t *testing.T) {
 		locale, row, title, unread string
 	}{
 		{locale: "en", row: "All Unread", title: "All Unread", unread: "5 unread"},
-		{locale: "zh", row: "全部未读", title: "全部未读", unread: "5 篇未读"},
+		{locale: "zh", row: "全部订阅", title: "全部订阅", unread: "5 篇未读"},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			a, _, tt := rssTodayTestApp(t)
@@ -368,12 +351,6 @@ func TestRSSAllUnreadSmartFeedListsOnlyUnread(t *testing.T) {
 			}
 			if got, want := len(want), a.RSSTotalUnread; got != want {
 				t.Fatalf("All Unread lists %d articles against a count of %d", got, want)
-			}
-			if !rssColumnHeaderHas(t, tt, tc.title) {
-				t.Fatalf("the column header does not name %q: %v", tc.title, tt.Texts())
-			}
-			if !rssColumnHeaderHas(t, tt, tc.unread) {
-				t.Fatalf("the column header does not count %q: %v", tc.unread, tt.Texts())
 			}
 			for _, read := range []string{"art-2h-read", "art-30h-read"} {
 				if tt.HasText(read) {
@@ -416,10 +393,10 @@ func rssUnreadCheckbox(t *testing.T, tt *ui.Tester, label string) bool {
 // drawn rows all read the same number.
 func TestRSSAllUnreadStripDescribesItsList(t *testing.T) {
 	for _, tc := range []struct {
-		locale, allUnread, starred, today, unreadLabel, stripCount string
+		locale, allUnread, starred, unreadLabel string
 	}{
-		{locale: "en", allUnread: "All Unread", starred: "Starred", today: "Today", unreadLabel: "Unread", stripCount: "5 articles"},
-		{locale: "zh", allUnread: "全部未读", starred: "标星", today: "今天", unreadLabel: "未读", stripCount: "5 篇文章"},
+		{locale: "en", allUnread: "All Unread", starred: "Starred", unreadLabel: "Unread"},
+		{locale: "zh", allUnread: "全部订阅", starred: "星标文章", unreadLabel: "未读"},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			a, _, tt := rssTodayTestApp(t)
@@ -430,11 +407,10 @@ func TestRSSAllUnreadStripDescribesItsList(t *testing.T) {
 			}
 			tt.Frame()
 
+			// The article column carries no filter strip or search field, so
+			// no unread checkbox is drawn there at all.
 			if rssUnreadCheckbox(t, tt, tc.unreadLabel) {
-				t.Fatalf("All Unread draws the Unread filter it cannot control: %v", tt.Texts())
-			}
-			if !tt.HasText(tc.stripCount) {
-				t.Fatalf("the strip does not count %q: %v", tc.stripCount, tt.Texts())
+				t.Fatalf("All Unread draws a separate Unread filter: %v", tt.Texts())
 			}
 			drawn := 0
 			for _, art := range rssTodayArticles {
@@ -454,14 +430,12 @@ func TestRSSAllUnreadStripDescribesItsList(t *testing.T) {
 				}
 			}
 
-			for _, row := range []string{tc.starred, tc.today} {
-				if err := tt.Click(row); err != nil {
-					t.Fatalf("click %q: %v", row, err)
-				}
-				tt.Frame()
-				if !rssUnreadCheckbox(t, tt, tc.unreadLabel) {
-					t.Fatalf("%q does not offer the Unread filter: %v", row, tt.Texts())
-				}
+			if err := tt.Click(tc.starred); err != nil {
+				t.Fatalf("click %q: %v", tc.starred, err)
+			}
+			tt.Frame()
+			if a.Selected != "starred" {
+				t.Fatalf("after clicking Starred the selection = %q", a.Selected)
 			}
 		})
 	}
@@ -472,21 +446,19 @@ func TestRSSAllUnreadStripDescribesItsList(t *testing.T) {
 // the library is empty, in both languages, and an active search still wins.
 func TestRSSAllUnreadEmptyStateSaysUpToDate(t *testing.T) {
 	for _, tc := range []struct {
-		locale, row, title, sentence, count, genericTitle, searchLabel, searchTitle string
-		feedSearchSentence                                                          string
+		locale, row, title, sentence, genericTitle, searchTitle string
+		feedSearchSentence                                      string
 	}{
 		{
 			locale: "en", row: "All Unread", title: "You are up to date",
 			sentence: "New articles will appear here when your feeds publish them.",
-			count:    "0 articles", genericTitle: "No Articles",
-			searchLabel: "Search articles", searchTitle: "No Matching Articles",
+			genericTitle: "No Articles", searchTitle: "No Matching Articles",
 			feedSearchSentence: "Try clearing the search term.",
 		},
 		{
-			locale: "zh", row: "全部未读", title: "已无未读",
+			locale: "zh", row: "全部订阅", title: "已无未读",
 			sentence: "订阅源更新后，新文章会出现在这里。",
-			count:    "0 篇文章", genericTitle: "暂无文章",
-			searchLabel: "搜索文章", searchTitle: "无匹配文章",
+			genericTitle: "暂无文章", searchTitle: "无匹配文章",
 			feedSearchSentence: "尝试清除搜索词。",
 		},
 	} {
@@ -494,12 +466,7 @@ func TestRSSAllUnreadEmptyStateSaysUpToDate(t *testing.T) {
 			a, _, tt := rssTodayTestApp(t)
 			tt.SetLocale(tc.locale)
 			tt.Frame()
-			if err := tt.Click(tc.row); err != nil {
-				t.Fatalf("click %q: %v", tc.row, err)
-			}
-			if !tt.HasText(tc.searchLabel) {
-				t.Fatalf("the strip lost its search field: %v", tt.Texts())
-			}
+			a.SelectDestination(todayDestination)
 			for _, art := range rssTodayArticles {
 				if art.read {
 					continue
@@ -528,10 +495,6 @@ func TestRSSAllUnreadEmptyStateSaysUpToDate(t *testing.T) {
 			if tt.HasText(tc.genericTitle) {
 				t.Fatalf("the read library reads as an empty one: %v", tt.Texts())
 			}
-			if !tt.HasText(tc.count) {
-				t.Fatalf("the strip does not count %q: %v", tc.count, tt.Texts())
-			}
-
 			// All Unread holds nothing to hide, so a search leaves the
 			// caught-up copy in place.
 			a.Search = "anything"
@@ -581,9 +544,7 @@ func TestRSSTodayEmptyStateNeedsAFeed(t *testing.T) {
 			tt.SetLocale(tc.locale)
 			tt.Frame()
 
-			if err := tt.Click(map[bool]string{true: "今天", false: "Today"}[tc.locale == "zh"]); err != nil {
-				t.Fatalf("click Today: %v", err)
-			}
+			a.SelectDestination(todayDestination)
 			tt.Frame()
 			if a.Selected != todayDestination {
 				t.Fatalf("the empty library's destination = %q, want today", a.Selected)
@@ -649,7 +610,7 @@ func TestRSSStarredEmptyState(t *testing.T) {
 			genericSentence: "Articles from subscribed feeds will appear here.",
 		},
 		{
-			locale: "zh", starred: "标星",
+			locale: "zh", starred: "星标文章",
 			emptyTitle: "没有标星文章", emptySentence: "把文章标星，它就会出现在这里。",
 			noMatch: "无匹配文章", genericTitle: "暂无文章",
 			genericSentence: "订阅源的文章将显示在此处。",
@@ -716,24 +677,21 @@ func TestRSSStarredChineseSurfaceNamesOneDestination(t *testing.T) {
 	_, _, tt := rssTodayTestApp(t)
 	tt.SetLocale("zh")
 	tt.Frame()
-	if err := tt.Click("标星"); err != nil {
+	if err := tt.Click("星标文章"); err != nil {
 		t.Fatalf("click the Starred row: %v", err)
 	}
 	tt.Frame()
 
-	row, ok := tt.AccessByRole(ui.RoleButton, "标星")
+	row, ok := tt.AccessByRole(ui.RoleButton, "星标文章")
 	if !ok {
-		t.Fatalf("the sidebar has no 标星 row: %v", tt.Texts())
+		t.Fatalf("the sidebar has no 星标文章 row: %v", tt.Texts())
 	}
-	label, ok := tt.Find("标星")
+	label, ok := tt.Find("星标文章")
 	if !ok || label.X < row.Bounds.X || label.X+label.W > row.Bounds.X+row.Bounds.W {
 		t.Fatalf("the sidebar row's own label is %v, want it inside %v", label, row.Bounds)
 	}
-	if !rssColumnHeaderHas(t, tt, "标星") {
-		t.Fatalf("the Starred column header does not read 标星: %v", tt.Texts())
-	}
-	if rssColumnHeaderHas(t, tt, "标星文章") {
-		t.Fatalf("the Starred column header keeps the sidebar row's old name: %v", tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleButton, "标星"); ok {
+		t.Fatalf("the sidebar still has a row named 标星: %v", tt.Texts())
 	}
 }
 
@@ -743,16 +701,16 @@ func TestRSSStarredChineseSurfaceNamesOneDestination(t *testing.T) {
 // no-match copy, and a blank search counts as no filter at all.
 func TestRSSTodayEmptyStateFollowsTheWindow(t *testing.T) {
 	for _, tc := range []struct {
-		locale, row, windowTitle, windowSentence, noMatchTitle string
+		locale, windowTitle, windowSentence, noMatchTitle string
 	}{
 		{
-			locale: "en", row: "Today",
+			locale: "en",
 			windowTitle:    "No Articles in the Last 24 Hours",
 			windowSentence: "New articles will appear here as your feeds publish them.",
 			noMatchTitle:   "No Matching Articles",
 		},
 		{
-			locale: "zh", row: "今天",
+			locale: "zh",
 			windowTitle:    "最近 24 小时没有文章",
 			windowSentence: "订阅源更新后，新文章会出现在这里。",
 			noMatchTitle:   "无匹配文章",
@@ -762,9 +720,7 @@ func TestRSSTodayEmptyStateFollowsTheWindow(t *testing.T) {
 			a, _, tt := rssTodayTestApp(t)
 			tt.SetLocale(tc.locale)
 			tt.Frame()
-			if err := tt.Click(tc.row); err != nil {
-				t.Fatalf("click %q: %v", tc.row, err)
-			}
+			a.SelectDestination(todayDestination)
 			later := rssTodayClock.Add(72 * time.Hour)
 			a.now = func() time.Time { return later }
 			if err := a.ReloadRSS(); err != nil {
@@ -787,9 +743,7 @@ func TestRSSTodayEmptyStateFollowsTheWindow(t *testing.T) {
 			a, _, tt := rssTodayTestApp(t)
 			tt.SetLocale(tc.locale)
 			tt.Frame()
-			if err := tt.Click(tc.row); err != nil {
-				t.Fatalf("click %q: %v", tc.row, err)
-			}
+			a.SelectDestination(todayDestination)
 			a.UnreadOnly = true
 			for _, art := range rssTodayArticles {
 				if art.read {
@@ -815,9 +769,7 @@ func TestRSSTodayEmptyStateFollowsTheWindow(t *testing.T) {
 			a, _, tt := rssTodayTestApp(t)
 			tt.SetLocale(tc.locale)
 			tt.Frame()
-			if err := tt.Click(tc.row); err != nil {
-				t.Fatalf("click %q: %v", tc.row, err)
-			}
+			a.SelectDestination(todayDestination)
 			later := rssTodayClock.Add(72 * time.Hour)
 			a.now = func() time.Time { return later }
 			if err := a.ReloadRSS(); err != nil {
@@ -852,7 +804,7 @@ func TestRSSNoMatchCopyNamesOnlyActiveFilters(t *testing.T) {
 			both:       "Try clearing search terms or the unread filter.",
 		},
 		{
-			locale: "zh", starred: "标星", allUnread: "全部未读",
+			locale: "zh", starred: "星标文章", allUnread: "全部订阅",
 			searchOnly: "尝试清除搜索词。",
 			unreadOnly: "尝试清除未读过滤。",
 			both:       "尝试清除搜索词或未读过滤。",
@@ -932,7 +884,6 @@ func TestRSSSmartFeedRowMetrics(t *testing.T) {
 		label  string
 		height float32
 	}{
-		{"Today", 32},
 		{"All Unread", 32},
 		{"Starred", 32},
 		{"The Daily Feed", 34},

@@ -117,10 +117,10 @@ func claimWereadPair(t *testing.T, sess *core.WereadPairSession) *http.Response 
 func openWereadPairTab(t *testing.T, tt *ui.Tester, zh bool) {
 	t.Helper()
 	entry := "Sign in / LAN Pair"
-	tab := "Pair phone"
+	tab := "LAN Pair"
 	if zh {
 		entry = "登录 / 局域网配对"
-		tab = "传给手机"
+		tab = "局域网配对"
 	}
 	if err := tt.Click(entry); err != nil {
 		t.Fatalf("click %s: %v", entry, err)
@@ -139,7 +139,7 @@ func TestWereadPairNavOpensSignedOutGuidanceThenWaitingPanel(t *testing.T) {
 	if !w.wereadLoginOpen || w.resolvedWereadLoginTab() != wereadLoginTabPair {
 		t.Fatalf("pair tab should stay open: open=%v tab=%q", w.wereadLoginOpen, w.resolvedWereadLoginTab())
 	}
-	for _, want := range []string{"Pair phone", "Sign in on this Mac first", "QR sign-in"} {
+	for _, want := range []string{"LAN Pair", "Sign in on this Mac first", "QR sign-in"} {
 		if !tt.HasText(want) {
 			t.Fatalf("signed-out pair panel missing %q; texts=%v", want, tt.Texts())
 		}
@@ -189,7 +189,7 @@ func TestWereadPairNavOpensSignedOutGuidanceThenWaitingPanel(t *testing.T) {
 	// Chinese copy follows the locale.
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, want := range []string{"传给手机", "一次性配对码", wantCode, "剩余有效期", "重新生成", "取消"} {
+	for _, want := range []string{"局域网配对", "一次性配对码", wantCode, "剩余有效期", "重新生成", "取消"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Chinese pair panel missing %q; texts=%v", want, tt.Texts())
 		}

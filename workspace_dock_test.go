@@ -8,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
-	mui "github.com/simon/youtube-reader/ui"
 )
 
 // setupWorkspaceTestApp creates an isolated app with channels and videos for testing.
@@ -151,8 +150,11 @@ func TestWorkspaceSwitchingAndIsolation(t *testing.T) {
 			t.Fatalf("RSS workspace must NOT contain video-only control %q", videoOnly)
 		}
 	}
-	if !tt.HasText("Search articles") {
-		t.Fatalf("RSS workspace lost its own article search: %q", tt.Texts())
+	if tt.HasText("Search articles") {
+		t.Fatalf("RSS article column still draws a search strip: %q", tt.Texts())
+	}
+	if !tt.HasText("All Unread") {
+		t.Fatalf("RSS sidebar lost its All Unread row: %q", tt.Texts())
 	}
 
 	// RSS should have isolated state:
@@ -574,20 +576,18 @@ func TestWorkspaceScrollPositionIsIsolated(t *testing.T) {
 	}
 }
 
-// TestRSSFilterStripFitsItsColumn checks the RSS filter row keeps its search
-// field, Unread check box and article count on one line inside the middle
-// column at the minimum 960 pt window, including the widest sidebar and
-// reader the dividers allow, with the count still visible as text.
-func TestRSSFilterStripFitsItsColumn(t *testing.T) {
+// TestRSSColumnHasNoFilterStrip checks the article column follows the
+// prototype: no article header, filter bar, search field, or unread checkbox,
+// at both design and minimum widths and with the widest list and sidebar.
+func TestRSSColumnHasNoFilterStrip(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		width        int
 		listWidth    float32
 		sidebarWidth float32
-		fullSearch   bool
 	}{
-		{name: "design width", width: 1280, fullSearch: true},
-		{name: "design width, widest list", width: 1280, listWidth: maxRSSListWidth, fullSearch: true},
+		{name: "design width", width: 1280},
+		{name: "design width, widest list", width: 1280, listWidth: maxRSSListWidth},
 		{name: "minimum width", width: 960},
 		{name: "minimum width, widest list and sidebar", width: 960, listWidth: maxRSSListWidth, sidebarWidth: maxSidebarWidth},
 	} {
@@ -602,47 +602,23 @@ func TestRSSFilterStripFitsItsColumn(t *testing.T) {
 			}
 			tt := ui.NewTester(w.shell, tc.width, 808)
 			tt.Frame()
-			// Starred keeps the Unread filter; All Unread forces it and hides it.
 			if err := tt.Click("Starred"); err != nil {
 				t.Fatalf("click Starred: %v", err)
 			}
 			tt.Frame()
-
 			if w.activeWorkspaceName() != WorkspaceRSS {
 				t.Fatalf("active workspace = %q, want %q", w.activeWorkspaceName(), WorkspaceRSS)
 			}
-
-			strip := chromeControl(t, tt, "Article filters").Bounds
-			search, ok := tt.Find("Search articles")
-			if !ok {
-				t.Fatal("no article search field")
+			if _, ok := tt.AccessByRole(ui.RoleGroup, "Article filters"); ok {
+				t.Fatal("the article column still draws the old filter strip")
 			}
-			unread := chromeControl(t, tt, "Unread")
-			count := chromeControl(t, tt, "0 articles").Bounds
-
-			if tc.fullSearch && search.W != searchFieldWidth {
-				t.Fatalf("search is %v wide, want %v with the column's full room", search.W, searchFieldWidth)
+			if _, ok := tt.AccessByRole(ui.RoleGroup, "Article column header"); ok {
+				t.Fatal("the article column still draws the old column header")
 			}
-			if search.W < searchFieldMin || search.W > searchFieldWidth {
-				t.Fatalf("search is %v wide, want %v..%v", search.W, searchFieldMin, searchFieldWidth)
-			}
-			if unread.Role != ui.RoleCheckBox {
-				t.Fatalf("Unread role = %v, want a check box", unread.Role)
-			}
-			if count.W <= toolbarControl {
-				t.Fatalf("article count is %v wide, want visible text", count.W)
-			}
-			for _, box := range []ui.Rect{search, unread.Bounds, count} {
-				if box.X < strip.X || box.X+box.W > strip.X+strip.W ||
-					box.Y < strip.Y || box.Y+box.H > strip.Y+strip.H {
-					t.Fatalf("%v leaves the filter strip %v", box, strip)
+			for _, gone := range []string{"Search articles", "Article filters", "0 unread"} {
+				if tt.HasText(gone) {
+					t.Fatalf("the article column still shows %q: %v", gone, tt.Texts())
 				}
-			}
-			if search.X+search.W > unread.Bounds.X || unread.Bounds.X+unread.Bounds.W > count.X {
-				t.Fatalf("article filters overlap: %v %v %v", search, unread.Bounds, count)
-			}
-			if right := strip.X + strip.W - mui.Space(4); count.X+count.W < right-mui.Space(2) {
-				t.Fatalf("count ends at %v, strip's right inset is %v", count.X+count.W, right)
 			}
 		})
 	}

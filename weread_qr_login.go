@@ -444,14 +444,14 @@ func (w *Window) wereadLoginModal(c *ui.Context, t mui.Tokens) {
 func (w *Window) wereadLoginTabSwitch(c *ui.Context, t mui.Tokens, zh bool, tab string) {
 	selected := 0
 	switch tab {
-	case wereadLoginTabPair:
-		selected = 1
 	case wereadLoginTabManual:
+		selected = 1
+	case wereadLoginTabPair:
 		selected = 2
 	}
-	labels := [3]string{"QR sign-in", "Pair phone", "Manual"}
+	labels := [3]string{"QR Scan", "Manual", "LAN Pair"}
 	if zh {
-		labels = [3]string{"扫码登录", "传给手机", "手动粘贴"}
+		labels = [3]string{"扫码登录", "手动 Cookie", "局域网配对"}
 	}
 	parts := ui.SegmentedBase(c.Key("weread-login-tabs"), &selected, 3)
 	track := parts.Track.FillWidth().Height(30).Padding(2).Gap(2).
@@ -479,9 +479,9 @@ func (w *Window) wereadLoginTabSwitch(c *ui.Context, t mui.Tokens, zh bool, tab 
 		case 0:
 			w.setWereadLoginTab(wereadLoginTabQR)
 		case 1:
-			w.setWereadLoginTab(wereadLoginTabPair)
-		default:
 			w.setWereadLoginTab(wereadLoginTabManual)
+		default:
+			w.setWereadLoginTab(wereadLoginTabPair)
 		}
 	}
 }
@@ -511,7 +511,7 @@ func (w *Window) wereadQRTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 		default:
 			msg := "Embedded login view is unavailable. Open the login window or switch to Manual cookie."
 			if zh {
-				msg = "内嵌扫码视图暂不可用，可点击「独立窗口打开」或切换到「手动粘贴 Cookie」。"
+				msg = "内嵌扫码视图暂不可用，可点击「独立窗口打开」或切换到「手动 Cookie」。"
 			}
 			ui.Column(c).Fill().Center().AlignItems(ui.Center).Gap(mui.Space(2)).Padding(mui.Space(5)).Children(func() {
 				sfsymbols.Symbol(c, "qrcode").Size(28).Color(t.Faint).Element.Role(ui.RoleNone)
@@ -571,12 +571,12 @@ func wereadQRStatusCopy(t mui.Tokens, zh bool, status, errText string) (string, 
 			return errText, t.Danger
 		}
 		if zh {
-			return "登录校验失败，请刷新重试或改用手动粘贴 Cookie。", t.Danger
+			return "登录校验失败，请刷新重试或改用手动 Cookie。", t.Danger
 		}
 		return "Login check failed. Refresh to try again or switch to Manual cookie.", t.Danger
 	case "unavailable":
 		if zh {
-			return "当前环境不支持内嵌 WebView，请改用手动粘贴 Cookie。", t.Warning
+			return "当前环境不支持内嵌 WebView，请改用手动 Cookie。", t.Warning
 		}
 		return "Embedded WebView is unavailable here. Use Manual cookie instead.", t.Warning
 	case "waiting":
