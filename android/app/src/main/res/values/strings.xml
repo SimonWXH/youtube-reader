@@ -536,7 +536,7 @@
     <string name="diag_log_empty">No diagnostic entries yet.</string>
     <string name="diag_log_copy">Copy</string>
     <string name="diag_log_clear">Clear</string>
-    <string name="diag_log_hold_clear">Hold to clear</string>
+    <string name="diag_log_hold_clear">Clear</string>
     <string name="diag_log_copied">Copied sanitized log.</string>
     <string name="diag_log_cleared">Cleared runtime log.</string>
     <string name="offline_banner_message">Offline or sync folder unavailable. Showing cached items.</string>

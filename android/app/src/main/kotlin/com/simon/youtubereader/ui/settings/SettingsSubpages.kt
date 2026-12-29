@@ -1,5 +1,6 @@
 package com.simon.youtubereader.ui.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +62,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -359,12 +362,26 @@ internal fun ReadingSettingsSubpage(
                             selected = selectedFontId.isEmpty(),
                             onClick = { onSelectFont("") },
                         )
-                        importedFonts.forEach { font ->
+                        val groupedFonts = remember(importedFonts) {
+                            importedFonts.groupBy { it.name.trim() }
+                                .entries
+                                .sortedBy { it.key.lowercase() }
+                        }
+                        groupedFonts.forEach { (familyName, variants) ->
+                            val primary = variants.firstOrNull {
+                                it.id.contains("regular", ignoreCase = true)
+                            } ?: variants.first()
+                            val isSelected = variants.any { it.id == selectedFontId }
+                            val supportingText = if (variants.size > 1) {
+                                "${variants.size} weights"
+                            } else {
+                                null
+                            }
                             FontChoiceRow(
-                                label = font.name,
-                                supporting = font.id,
-                                selected = selectedFontId == font.id,
-                                onClick = { onSelectFont(font.id) },
+                                label = familyName,
+                                supporting = supportingText,
+                                selected = isSelected,
+                                onClick = { onSelectFont(primary.id) },
                             )
                         }
                         Spacer(Modifier.height(8.dp))
@@ -856,20 +873,14 @@ internal fun AboutSettingsSubpage(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Surface(
-                        modifier = Modifier.size(60.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "F",
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    }
+                    Image(
+                        painter = painterResource(R.drawable.folio_icon),
+                        contentDescription = "folio",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(18.dp)),
+                    )
                     Text(
                         text = "folio",
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
