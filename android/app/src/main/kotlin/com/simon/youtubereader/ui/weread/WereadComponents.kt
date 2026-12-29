@@ -1,6 +1,12 @@
 package com.simon.youtubereader.ui.weread
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -206,7 +212,7 @@ fun WereadFilterChip(
     )
 }
 
-/** A book cover placeholder that swaps in the network cover once it decodes. */
+/** A book cover placeholder that shows a soft skeleton and fades in the network cover once it decodes. */
 @Composable
 fun WereadCover(
     title: String,
@@ -214,34 +220,67 @@ fun WereadCover(
     modifier: Modifier = Modifier,
     textStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.labelSmall,
 ) {
+    val reduceMotion = LocalReduceMotion.current
     val bitmap by rememberNetworkBitmap(coverUrl, maxDimensionPx = COVER_MAX_IMAGE_DIMENSION_PX)
+    val image = bitmap
+    val loaded = image != null && !image.isRecycled
+    val isLoading = coverUrl.isNotBlank() && !loaded
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
-        val image = bitmap
-        if (image != null && !image.isRecycled) {
-            Image(
-                bitmap = image.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = title.take(18),
-                    style = textStyle,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
+        Crossfade(
+            targetState = loaded,
+            animationSpec = tween(
+                durationMillis = if (reduceMotion) 80 else 260,
+                easing = if (reduceMotion) LinearEasing else FolioEaseOutEasing,
+            ),
+            label = "weread-cover-fade",
+        ) { hasImage ->
+            if (hasImage && image != null && !image.isRecycled) {
+                Image(
+                    bitmap = image.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
+            } else {
+                val skeletonAlpha = if (isLoading && !reduceMotion) {
+                    val pulse = rememberInfiniteTransition(label = "weread-cover-skeleton")
+                    val animated by pulse.animateFloat(
+                        initialValue = 0.45f,
+                        targetValue = 0.9f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(durationMillis = 850, easing = LinearEasing),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                        label = "weread-cover-pulse",
+                    )
+                    animated
+                } else {
+                    1f
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = skeletonAlpha))
+                        .padding(4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = title.take(18),
+                        style = textStyle,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                            alpha = if (isLoading) 0.55f else 1f,
+                        ),
+                    )
+                }
             }
         }
     }

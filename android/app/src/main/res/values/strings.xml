@@ -268,6 +268,10 @@
     <string name="settings_ai_auto_titles_helper">Translates the 25 newest unread articles and the open article title.</string>
     <string name="settings_ai_auto_body">Translate body on open</string>
     <string name="settings_ai_auto_body_helper">Caches per paragraph locally; toggle Original, Bilingual, or Translation.</string>
+    <string name="settings_ai_summary_length">AI summary length</string>
+    <string name="settings_ai_summary_length_short">Short</string>
+    <string name="settings_ai_summary_length_standard">Standard</string>
+    <string name="settings_ai_summary_length_detailed">Detailed</string>
 
     <!-- Read Later -->
     <string name="empty_setup_body_read_later">Choose the folder that holds youtube-reader-sync.json, your shared file for saved pages and highlights.</string>
