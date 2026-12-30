@@ -703,9 +703,12 @@ fun WereadStatsTab(
                 val today = WereadTime.todayDay(effectiveNowMillis)
                 val todayMillis = WereadTime.millisForDay(today)
                 val dayMillis = 86_400_000L
-                val weeks = 26
-                val gap = 3.dp
-                val monthLabels = if (zh) {
+                val weeks = if (range == WereadStats.RANGE_YEAR || range == WereadStats.RANGE_ALL) 52 else 26
+                val gap = if (weeks == 52) 1.5.dp else 3.dp
+                val monthLabels = if (weeks == 52) {
+                    if (zh) listOf("1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月")
+                    else listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+                } else if (zh) {
                     listOf("7月", "8月", "9月", "10月", "11月", "12月")
                 } else {
                     listOf("Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -773,7 +776,11 @@ fun WereadStatsTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (zh) "近 26 周阅读分布" else "Last 26 weeks",
+                        text = if (weeks == 52) {
+                            if (zh) "全年每日阅读分布" else "Full-year activity"
+                        } else {
+                            if (zh) "近 26 周阅读分布" else "Last 26 weeks"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -808,7 +815,7 @@ fun WereadStatsTab(
                 } else {
                     val maxBookSecs = result.topBooks.maxOfOrNull { it.seconds }?.coerceAtLeast(1L) ?: 1L
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        result.topBooks.take(3).forEachIndexed { index, book ->
+                        result.topBooks.take(10).forEachIndexed { index, book ->
                             val matched = booksByTitle[book.title]
                             val ratio = (book.seconds.toFloat() / maxBookSecs.toFloat()).coerceIn(0.08f, 1f)
                             val growX = remember(book.title) { Animatable(if (reduceMotion) 1f else 0f) }

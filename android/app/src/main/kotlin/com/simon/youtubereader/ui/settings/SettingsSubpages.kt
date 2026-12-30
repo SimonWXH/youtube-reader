@@ -256,6 +256,18 @@ internal fun SyncSettingsSubpage(
     deviceId: String,
     onPickFolder: () -> Unit,
 ) {
+    var showSyncStatusSheet by remember { mutableStateOf(false) }
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    if (showSyncStatusSheet) {
+        com.simon.youtubereader.ui.SyncStatusSheet(
+            lastSyncLabel = if (hasPermission) (if (zh) "已就绪" else "Ready") else (if (zh) "未配置" else "Not configured"),
+            channelCount = 0,
+            syncPathLabel = if (hasPermission) stringResource(R.string.sync_folder_selected)
+            else stringResource(R.string.sync_folder_not_selected),
+            onRefreshNow = onPickFolder,
+            onDismiss = { showSyncStatusSheet = false },
+        )
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -293,7 +305,7 @@ internal fun SyncSettingsSubpage(
                         }
                     }
                 }
-                SettingsCardBlock(shape = groupItemShape(1, 2)) {
+                SettingsCardBlock(shape = groupItemShape(1, 2), onClick = { showSyncStatusSheet = true }) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -347,7 +359,7 @@ internal fun SyncSettingsSubpage(
                         }
                     }
                 }
-                SettingsCardBlock(shape = groupItemShape(1, 2)) {
+                SettingsCardBlock(shape = groupItemShape(1, 2), onClick = { showSyncStatusSheet = true }) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

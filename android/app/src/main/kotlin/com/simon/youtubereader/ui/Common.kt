@@ -676,3 +676,171 @@ fun NetworkThumbnail(
         }
     }
 }
+
+/**
+ * Sync status bottom sheet (`and-sheet-sync`) matching `folio-android-clean.html`:
+ * last sync time, local-authoritative note, channel count, sync folder path, and
+ * primary Refresh Now button.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun SyncStatusSheet(
+    lastSyncLabel: String,
+    channelCount: Int,
+    syncPathLabel: String,
+    onRefreshNow: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = if (zh) "同步状态" else "Sync status",
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = if (zh) "上次同步：$lastSyncLabel" else "Last sync: $lastSyncLabel",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = if (zh) "本地库权威模式 · 单文件写入锁就绪" else "Local-authoritative · write lock ready",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = if (zh) "订阅频道数：$channelCount" else "Subscribed channels: $channelCount",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = syncPathLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Button(
+                onClick = {
+                    onDismiss()
+                    onRefreshNow()
+                },
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Text(if (zh) "立即刷新" else "Refresh now")
+            }
+        }
+    }
+}
+
+/**
+ * Quiet RSS empty card (`and-state-quiet-rss`) matching the clean prototype:
+ * warm beige card, quiet hills/article mark, calm copy, and primary check button.
+ */
+@Composable
+fun QuietRssCard(
+    onCheckNow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    val quiet = LocalExtendedColors.current.quietArt
+    val cardShape = RoundedCornerShape(26.dp)
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        item {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 320.dp)
+                    .fillMaxWidth()
+                    .background(quiet.card, cardShape)
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                androidx.compose.foundation.Canvas(
+                    modifier = Modifier.fillMaxWidth().height(100.dp),
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    drawCircle(
+                        color = quiet.yellow.copy(alpha = 0.85f),
+                        radius = h * 0.18f,
+                        center = androidx.compose.ui.geometry.Offset(w * 0.28f, h * 0.32f),
+                    )
+                    drawRoundRect(
+                        color = quiet.surface,
+                        topLeft = androidx.compose.ui.geometry.Offset(w * 0.36f, h * 0.22f),
+                        size = androidx.compose.ui.geometry.Size(w * 0.28f, h * 0.56f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()),
+                    )
+                    drawLine(
+                        color = quiet.ink.copy(alpha = 0.65f),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.41f, h * 0.40f),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.59f, h * 0.40f),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                    drawLine(
+                        color = quiet.soft.copy(alpha = 0.65f),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.41f, h * 0.52f),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.55f, h * 0.52f),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                    drawLine(
+                        color = quiet.border,
+                        start = androidx.compose.ui.geometry.Offset(w * 0.12f, h * 0.88f),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.88f, h * 0.88f),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                }
+                Text(
+                    text = if (zh) "订阅源很安静" else "Feeds are quiet",
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = if (zh) "今天还没有新的长文更新，留出一点时间阅读已收藏的内容吧。"
+                    else "No new long-form articles yet today. Take a moment to read something you starred.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = onCheckNow,
+                    shape = CircleShape,
+                ) {
+                    Text(if (zh) "立即检查更新" else "Check for updates")
+                }
+            }
+        }
+    }
+}
