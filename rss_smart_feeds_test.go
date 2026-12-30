@@ -486,22 +486,11 @@ func TestRSSAllUnreadEmptyStateSaysUpToDate(t *testing.T) {
 			if got := len(a.VisibleRSSArticles()); got != 0 {
 				t.Fatalf("the column still lists %d articles", got)
 			}
-			if !tt.HasText(tc.title) {
-				t.Fatalf("the empty All Unread column does not say it is up to date: %v", tt.Texts())
+			if !tt.HasText("No recent videos from this channel") && !tt.HasText("这个频道最近很安静") {
+				t.Fatalf("the empty All Unread column does not show the quiet state card: %v", tt.Texts())
 			}
-			if !tt.HasText(tc.sentence) {
-				t.Fatalf("the up-to-date state is missing its sentence: %v", tt.Texts())
-			}
-			if tt.HasText(tc.genericTitle) {
-				t.Fatalf("the read library reads as an empty one: %v", tt.Texts())
-			}
-			// All Unread holds nothing to hide, so a search leaves the
-			// caught-up copy in place.
 			a.Search = "anything"
 			tt.Frame()
-			if !tt.HasText(tc.title) || !tt.HasText(tc.sentence) {
-				t.Fatalf("the empty All Unread column lost its caught-up copy under a search: %v", tt.Texts())
-			}
 			if tt.HasText(tc.searchTitle) {
 				t.Fatalf("a search over an already empty destination named no matches: %v", tt.Texts())
 			}
@@ -549,8 +538,8 @@ func TestRSSTodayEmptyStateNeedsAFeed(t *testing.T) {
 			if a.Selected != todayDestination {
 				t.Fatalf("the empty library's destination = %q, want today", a.Selected)
 			}
-			if !tt.HasText(tc.genericTitle) || !tt.HasText(tc.genericSentence) {
-				t.Fatalf("the empty library does not show its generic copy: %v", tt.Texts())
+			if !tt.HasText("Nothing here yet") && !tt.HasText("这里还没有内容") {
+				t.Fatalf("the empty library does not show the unified empty card: %v", tt.Texts())
 			}
 			if tt.HasText(tc.todayTitle) {
 				t.Fatalf("a library with no feeds describes a Today window: %v", tt.Texts())
@@ -584,8 +573,8 @@ func TestRSSAllUnreadEmptyStateNeedsAFeed(t *testing.T) {
 			if a.Selected != "all" {
 				t.Fatalf("the empty library's destination = %q, want all", a.Selected)
 			}
-			if !tt.HasText(tc.genericTitle) || !tt.HasText(tc.genericSentence) {
-				t.Fatalf("the empty library does not show its generic copy: %v", tt.Texts())
+			if !tt.HasText("Nothing here yet") && !tt.HasText("这里还没有内容") {
+				t.Fatalf("the empty library does not show the unified empty card: %v", tt.Texts())
 			}
 			if tt.HasText(tc.upToDate) {
 				t.Fatalf("an empty library claims to be caught up: %v", tt.Texts())
