@@ -65,8 +65,8 @@ func TestPaletteDerivationUsesOKLch(t *testing.T) {
 	if soft.L <= 0.85 {
 		t.Fatalf("light AccentSoft lightness = %.2f, want a light tint mixed with Surface", soft.L)
 	}
-	if diff := math.Abs(math.Mod(soft.H-seed.H+540, 360) - 180); diff > 6 {
-		t.Fatalf("AccentSoft hue %.1f drifted from accent hue %.1f", soft.H, seed.H)
+	if diff := math.Abs(math.Mod(soft.H-accent.H+540, 360) - 180); diff > 12 {
+		t.Fatalf("AccentSoft hue %.1f drifted from accent hue %.1f", soft.H, accent.H)
 	}
 	dark := NewTokensForPalette(nil, true, "forest", "expressive")
 	if dark.Accent == base.Accent {

@@ -106,7 +106,7 @@ func detailCopy(locale string) detailWords {
 			details: "详情", closeDetails: "关闭详情", couldNotLoad: "无法加载此视频",
 			couldNotLoadBody: "该视频可能已被删除，或你的列表已变化。请重试以重新加载。", retry: "重试",
 			description: "描述", more: "更多", showLess: "收起", showFullDescription: "显示完整描述",
-			openOnYouTube: "在 YouTube 上打开…", copyLink: "复制链接", favorite: "收藏", unfavorite: "取消收藏", read: "已读",
+			openOnYouTube: "在 YouTube 上打开…", copyLink: "复制链接", favorite: "收藏", unfavorite: "已收藏", read: "已读",
 			published: "发布时间", duration: "时长", channel: "频道", videoID: "视频 ID",
 			thumbnailUnavailable: "缩略图不可用", loadingThumbnail: "正在加载缩略图",
 			couldNotReload: "无法重新加载视频", stillUnavailable: "该视频仍不可用", couldNotCopy: "无法复制链接", linkCopied: "链接已复制",
@@ -800,7 +800,7 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 	body.Children(func() {
 		w.detailHero(c, t, v, innerWidth)
 
-		mui.DetailTitle.Apply(ui.Text(c, v.Title)).TextColor(t.Text).MaxLines(3).Wrap()
+		mui.DetailTitle.Apply(ui.Text(c, v.Title)).TextColor(t.Text).SingleLine()
 
 		w.detailMeta(c, t, v)
 

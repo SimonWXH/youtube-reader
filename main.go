@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	defaultSidebarWidth float32 = 260
+	defaultSidebarWidth float32 = 252
 	defaultDetailsWidth float32 = 340
 
 	minSidebarWidth float32 = 220
@@ -30,12 +30,12 @@ const (
 	// The RSS workspace's three columns: the article list keeps a stored width
 	// and the reader takes the rest, so the list has room to read in while the
 	// reader still never falls below rssReaderMinWidth.
-	defaultRSSListWidth float32 = 400
+	defaultRSSListWidth float32 = 332
 	minRSSListWidth     float32 = 260
 	maxRSSListWidth     float32 = 480
 	rssReaderMinWidth   float32 = 320
 
-	defaultMaxGridColumns = 5
+	defaultMaxGridColumns = 4
 	minMaxGridColumns     = 2
 	maxMaxGridColumns     = 8
 )
@@ -675,7 +675,78 @@ func (w *Window) content(c *ui.Context, t mui.Tokens) {
 		case mui.PaneEmpty:
 			w.emptyPane(c, t, in)
 		default:
+			if w.offline {
+				w.videosOfflineBanner(c, t)
+			} else if in.Failure != "" {
+				w.videosErrorBanner(c, t, in.Failure)
+			}
 			w.gridArea(c, t)
+		}
+	})
+}
+
+// videosOfflineBanner shows an amber notice above cached videos when offline
+// so users know cached content stays readable (mac-state-offline-videos).
+func (w *Window) videosOfflineBanner(c *ui.Context, t mui.Tokens) {
+	zh := localeIsChinese(c.Locale())
+	bannerText := "Offline — showing cached content."
+	retryLabel := "Retry"
+	if zh {
+		bannerText = "当前离线，正在显示缓存内容。"
+		retryLabel = "重试"
+	}
+	ui.Row(c.Key("videos-offline-banner")).FillWidth().Shrink(0).
+		Margin(mui.Space(3), mui.Space(4), 0, mui.Space(4)).
+		Padding(mui.Space(2), mui.Space(3)).
+		Radius(mui.RadiusNotice).
+		Background(t.WarningSoft).
+		Border(mui.Hairline, t.Warning.Alpha(0.32)).
+		Gap(mui.Space(2.5)).AlignItems(ui.Center).
+		Role(ui.RoleStatus).Children(func() {
+		ui.Box(c).Width(6.5).Height(6.5).Radius(3.25).Background(t.Warning).Shrink(0)
+		mui.Control.Apply(ui.Text(c, bannerText)).FontSize(12).TextColor(t.Warning).Grow(1).SingleLine()
+		btn := ui.ButtonBase(c.Key("videos-offline-retry")).Height(24).Padding(0, mui.Space(2.5)).
+			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Warning.Alpha(0.4)).
+			Cursor(ui.CursorPointer).Label(retryLabel).Disabled(true)
+		btn.Children(func() {
+			mui.Control.Apply(ui.Text(c, retryLabel)).FontSize(11.5).FontWeight(500).TextColor(t.Warning).SingleLine()
+		})
+	})
+}
+
+// videosErrorBanner shows the most recent refresh failure above cached videos
+// so users see sync errors without hiding local content (mac-state-error-videos).
+func (w *Window) videosErrorBanner(c *ui.Context, t mui.Tokens, rawMsg string) {
+	zh := localeIsChinese(c.Locale())
+	msg := rawMsg
+	if len(msg) > 120 {
+		msg = msg[:120] + "…"
+	}
+	bannerText := fmt.Sprintf("Last refresh failed (%s); showing cached content.", msg)
+	retryLabel := "Retry"
+	if zh {
+		bannerText = fmt.Sprintf("上次刷新失败（%s）；已保留现有内容。", msg)
+		retryLabel = "重试"
+	}
+	ui.Row(c.Key("videos-error-banner")).FillWidth().Shrink(0).
+		Margin(mui.Space(3), mui.Space(4), 0, mui.Space(4)).
+		Padding(mui.Space(2), mui.Space(3)).
+		Radius(mui.RadiusNotice).
+		Background(t.DangerSoft).
+		Border(mui.Hairline, t.Danger.Alpha(0.32)).
+		Gap(mui.Space(2.5)).AlignItems(ui.Center).
+		Role(ui.RoleAlert).Children(func() {
+		ui.Box(c).Width(6.5).Height(6.5).Radius(3.25).Background(t.Danger).Shrink(0)
+		mui.Control.Apply(ui.Text(c, bannerText)).FontSize(12).TextColor(t.Danger).Grow(1).SingleLine()
+		btn := ui.ButtonBase(c.Key("videos-error-retry")).Height(24).Padding(0, mui.Space(2.5)).
+			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Danger.Alpha(0.4)).
+			Cursor(ui.CursorPointer).Label(retryLabel).
+			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		btn.Children(func() {
+			mui.Control.Apply(ui.Text(c, retryLabel)).FontSize(11.5).FontWeight(500).TextColor(t.Danger).SingleLine()
+		})
+		if btn.Clicked() {
+			w.refreshActiveWorkspace()
 		}
 	})
 }
@@ -688,7 +759,7 @@ func (w *Window) contentPaneInput() mui.PaneInput {
 	counts := w.sidebarCounts()
 	in := mui.PaneInput{
 		HasAPIKey:         settings.APIKey != "",
-		ChannelCount:      len(w.app.Sync.Channels),
+		ChannelCount:      max(len(w.app.Sync.Channels), len(w.app.Channels)),
 		LibraryVideos:     counts.total,
 		DestinationVideos: w.destinationCount(counts),
 		VisibleVideos:     len(w.app.VisibleVideos()),

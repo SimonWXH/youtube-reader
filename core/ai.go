@@ -371,7 +371,7 @@ func AIProviderName(provider AIProviderID) string {
 	case AIProviderGemini:
 		return "Gemini"
 	default:
-		return "OpenCode Go"
+		return "OpenCodeGo"
 	}
 }
 

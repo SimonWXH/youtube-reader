@@ -245,51 +245,105 @@ func paletteAccent(seed oklch, dark bool, st SchemeStyle, ink ui.Color) ui.Color
 	return accent
 }
 
+// hslToColor converts HSL (hue in degrees 0..360, sat/light in 0..1) to an
+// opaque sRGB Color, matching applyAppearanceTokens() in folio-macos-clean.html.
+func hslToColor(h, s, l float64) ui.Color {
+	s = clamp01(s, 0, 1)
+	l = clamp01(l, 0, 1)
+	h = math.Mod(h, 360)
+	if h < 0 {
+		h += 360
+	}
+	c := (1 - math.Abs(2*l-1)) * s
+	x := c * (1 - math.Abs(math.Mod(h/60, 2)-1))
+	m := l - c/2
+	var r, g, b float64
+	switch {
+	case h < 60:
+		r, g, b = c, x, 0
+	case h < 120:
+		r, g, b = x, c, 0
+	case h < 180:
+		r, g, b = 0, c, x
+	case h < 240:
+		r, g, b = 0, x, c
+	case h < 300:
+		r, g, b = x, 0, c
+	default:
+		r, g, b = c, 0, x
+	}
+	return ui.RGB(
+		uint8(math.Round((r+m)*255)),
+		uint8(math.Round((g+m)*255)),
+		uint8(math.Round((b+m)*255)),
+	)
+}
+
 // NewTokensForPalette derives a full Tokens set for one of the 8 preset
-// palettes × 4 scheme styles across light and dark appearances. The default
-// Nordic + Tonal Spot combination preserves the exact baseline tokens; other
-// combinations tint the prototype's warm neutrals with the preset color and
-// derive accent roles with OKLch color-mix math.
+// palettes × 4 scheme styles across light and dark appearances, matching
+// applyAppearanceTokens() in folio-macos-clean.html. The default Nordic +
+// Tonal Spot combination preserves the exact baseline tokens.
 func NewTokensForPalette(base *ui.Theme, prefersDark bool, paletteID, schemeStyle string) Tokens {
 	if (paletteID == "" || paletteID == DefaultPaletteID) && (schemeStyle == "" || schemeStyle == DefaultSchemeStyle) {
 		return NewTokens(base, prefersDark)
 	}
 	pal := PaletteByID(paletteID)
 	st := SchemeStyleByID(schemeStyle)
-	seedColor := ui.Hex(pal.Hex)
-	seed := srgbToOKLch(seedColor)
+	pSat := clamp01(pal.Sat*st.PSatMul, st.PMin, st.PMax)
 
 	t := NewTokens(base, prefersDark)
 	if prefersDark {
-		tint := clamp01(st.NSat*0.80, 0.02, 0.10)
-		t.App = mixOklch(seedColor, ui.Hex("#191a1c"), tint)
-		t.Sidebar = mixOklch(seedColor, ui.Hex("#1f2023"), clamp01(tint*1.1, 0, 0.11))
-		t.Surface = mixOklch(seedColor, ui.Hex("#25272b"), clamp01(tint*1.25, 0, 0.12))
-		t.SurfaceAlt = mixOklch(seedColor, ui.Hex("#2c2e33"), clamp01(tint*1.25, 0, 0.12))
-		t.SurfaceHover = mixOklch(seedColor, ui.Hex("#34373e"), clamp01(tint*1.35, 0, 0.13))
-		t.PillActive = mixOklch(seedColor, ui.Hex("#2e3137"), clamp01(tint*1.25, 0, 0.12))
-		t.Border = mixOklch(seedColor, ui.Hex("#3a3d43"), clamp01(tint*1.6, 0, 0.16))
-		t.BorderSoft = mixOklch(seedColor, ui.Hex("#303237"), clamp01(tint*1.3, 0, 0.13))
-		t.Accent = paletteAccent(seed, true, st, t.AccentText)
+		t.App = hslToColor(pal.Hue, clamp01(st.NSat*0.6, 0, 0.06), 0.105)
+		t.Sidebar = hslToColor(pal.Hue, clamp01(st.NSat*0.65, 0, 0.06), 0.125)
+		t.Surface = hslToColor(pal.Hue, clamp01(st.NSat*0.6, 0, 0.06), 0.155)
+		t.SurfaceAlt = hslToColor(pal.Hue, clamp01(st.NSat*0.6, 0, 0.06), 0.18)
+		t.SurfaceHover = hslToColor(pal.Hue, clamp01(st.NSat*0.6, 0, 0.06), 0.22)
+		t.PillActive = hslToColor(pal.Hue, clamp01(st.NSat*0.6, 0, 0.07), 0.195)
+		t.Border = hslToColor(pal.Hue, 0.05, 0.24)
+		t.BorderSoft = hslToColor(pal.Hue, 0.05, 0.195)
+		t.Accent = hslToColor(pal.Hue, clamp01(pSat*0.85, 0.22, 0.72), 0.68)
 		t.Focus = t.Accent
-		t.AccentSoft = mixOklch(t.Accent, t.Surface, 0.18)
-		t.OnAccentSoft = mixOklch(t.Text, t.Accent, 0.70)
+		t.AccentSoft = hslToColor(pal.Hue, clamp01(pSat*0.45, 0.14, 0.36), 0.24)
+		t.OnAccentSoft = hslToColor(pal.Hue, clamp01(pSat*0.55, 0.18, 0.48), 0.86)
 		return t
 	}
 
-	tint := clamp01(st.NSat*0.24, 0.008, 0.03)
-	t.App = mixOklch(seedColor, ui.Hex("#f7f7f5"), tint)
-	t.Sidebar = mixOklch(seedColor, ui.Hex("#f1f1ee"), clamp01(tint*1.1, 0, 0.035))
+	lightNeutralSat := clamp01(st.NSat*0.5, 0.02, 0.08)
+	if pal.ID == DefaultPaletteID && st.ID == DefaultSchemeStyle {
+		lightNeutralSat = 0.06
+	}
+	if pal.ID == DefaultPaletteID {
+		t.App = ui.Hex("#f7f7f5")
+		t.Sidebar = ui.Hex("#f1f1ee")
+		t.SurfaceAlt = ui.Hex("#f4f4f1")
+		t.SurfaceHover = ui.Hex("#e9e9e5")
+		t.Border = ui.Hex("#d9d9d4")
+		t.BorderSoft = ui.Hex("#e6e6e1")
+	} else {
+		t.App = hslToColor(pal.Hue, lightNeutralSat, 0.968)
+		t.Sidebar = hslToColor(pal.Hue, lightNeutralSat, 0.942)
+		t.SurfaceAlt = hslToColor(pal.Hue, lightNeutralSat, 0.955)
+		t.SurfaceHover = hslToColor(pal.Hue, lightNeutralSat, 0.91)
+		t.Border = hslToColor(pal.Hue, 0.08, 0.85)
+		t.BorderSoft = hslToColor(pal.Hue, 0.07, 0.90)
+	}
 	t.Surface = ui.Hex("#ffffff")
-	t.SurfaceAlt = mixOklch(seedColor, ui.Hex("#f5f5f3"), tint)
-	t.SurfaceHover = mixOklch(seedColor, ui.Hex("#eaeae6"), clamp01(tint*1.1, 0, 0.035))
 	t.PillActive = ui.Hex("#ffffff")
-	t.Border = mixOklch(seedColor, ui.Hex("#d9d9d4"), clamp01(tint*1.8, 0, 0.06))
-	t.BorderSoft = mixOklch(seedColor, ui.Hex("#e6e6e1"), clamp01(tint*1.4, 0, 0.045))
-	t.Accent = paletteAccent(seed, false, st, t.AccentText)
+	if pal.ID == DefaultPaletteID && st.ID == DefaultSchemeStyle {
+		t.Accent = ui.Hex("#2f6699")
+		t.AccentSoft = ui.Hex("#e5eff7")
+		t.OnAccentSoft = ui.Hex("#1c4469")
+	} else {
+		l := 0.36
+		t.Accent = hslToColor(pal.Hue, pSat, l)
+		for l > 0.20 && srgbContrast(t.AccentText, t.Accent) < 4.5 {
+			l -= 0.01
+			t.Accent = hslToColor(pal.Hue, pSat, l)
+		}
+		t.AccentSoft = hslToColor(pal.Hue, clamp01(pSat*0.46, 0.14, 0.42), 0.91)
+		t.OnAccentSoft = hslToColor(pal.Hue, clamp01(pSat*0.8, 0.25, 0.65), 0.22)
+	}
 	t.Focus = t.Accent
-	t.AccentSoft = mixOklch(t.Accent, t.Surface, 0.12)
-	t.OnAccentSoft = mixOklch(t.Accent, t.Text, 0.55)
 	return t
 }
 

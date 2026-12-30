@@ -186,8 +186,8 @@ func TestSidebarContrastContracts(t *testing.T) {
 			}
 			continue
 		}
-		if tokens.Accent != mui.Hex("#4F7A8A") {
-			t.Fatalf("light Accent = %+v, want prototype #4F7A8A", tokens.Accent)
+		if tokens.Accent != mui.Hex("#2f6699") {
+			t.Fatalf("light Accent = %+v, want rendered prototype #2f6699", tokens.Accent)
 		}
 		if got := contrastRatio(tokens.Accent, tokens.Sidebar); got < 3.9 {
 			t.Fatalf("light Accent on Sidebar = %.2f:1, want at least 3.9:1", got)

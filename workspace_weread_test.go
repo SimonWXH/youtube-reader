@@ -30,13 +30,13 @@ func TestWereadEmptyStateAndLoginCopyAreBilingual(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Log in with web cookie") || !tt.HasText("Web cookie") {
+	if !tt.HasText("Log in with web cookie") || !tt.HasText("Save Cookie") {
 		t.Fatalf("pressing Sync while signed out should open the login panel; texts=%v", tt.Texts())
 	}
 
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, want := range []string{"网页版 Cookie 登录", "网页版 Cookie"} {
+	for _, want := range []string{"网页版 Cookie 登录", "保存 Cookie"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Chinese login panel missing %q; texts=%v", want, tt.Texts())
 		}
@@ -81,7 +81,7 @@ func TestWereadCookieLoginPanelSavesAndShowsSyncedBooks(t *testing.T) {
 	tt.Frame()
 	tt.Type(fakeCookie)
 	tt.Frame()
-	if err := tt.Click("Log in and sync"); err != nil {
+	if err := tt.Click("Save Cookie"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -126,7 +126,7 @@ func TestWereadLoginErrorStaysInPanel(t *testing.T) {
 	tt.Frame()
 	tt.Type("wr_skey=FAKE-BAD")
 	tt.Frame()
-	if err := tt.Click("Log in and sync"); err != nil {
+	if err := tt.Click("Save Cookie"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

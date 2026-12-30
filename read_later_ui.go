@@ -483,10 +483,15 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 		if w.app != nil {
 			now = w.app.clockNow()
 		}
-		date = formatArticleDay(time.UnixMilli(item.CreatedAt), now)
+		date = compactRelativeAge(time.UnixMilli(item.CreatedAt).UTC().Format(time.RFC3339), now)
 	}
 	translated := w.aiLookupTranslation(promptHash, item.Title)
 	ex := w.readLater.loaded[item.ID]
+	if ex == nil && w.app != nil {
+		if loaded, err := w.app.ReadLaterExtraction(item.ID); err == nil && loaded != nil {
+			ex = loaded
+		}
+	}
 	cached := ex != nil && ex.Succeeded()
 	hlCount := 0
 	if w.app != nil {

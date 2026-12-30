@@ -25,8 +25,8 @@ import (
 // its 260-480 range, the room the reader's minimum leaves, and the sidebar
 // yield that room implies.
 func TestRSSListWidthBounds(t *testing.T) {
-	if defaultRSSListWidth != 400 {
-		t.Fatalf("defaultRSSListWidth = %v, want the 400 default", defaultRSSListWidth)
+	if defaultRSSListWidth != 332 {
+		t.Fatalf("defaultRSSListWidth = %v, want the 332 default", defaultRSSListWidth)
 	}
 	for _, tc := range []struct {
 		name string

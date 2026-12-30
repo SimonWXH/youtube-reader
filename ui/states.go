@@ -177,13 +177,13 @@ type EmptyStateCopy struct {
 // "Nothing here yet" / "这里还没有内容" card.
 var (
 	emptyCopyUnifiedEN = EmptyStateCopy{
-		Symbol:   "play.rectangle",
+		Symbol:   "square.grid.2x2",
 		Title:    "Nothing here yet",
 		Sentence: "Add a subscription, save a link, or import an OPML file to start reading.",
 		Action:   "Add content…",
 	}
 	emptyCopyUnifiedZH = EmptyStateCopy{
-		Symbol:   "play.rectangle",
+		Symbol:   "square.grid.2x2",
 		Title:    "这里还没有内容",
 		Sentence: "添加一个订阅源、保存链接或导入 OPML 文件即可开始安静阅读。",
 		Action:   "添加内容…",
@@ -767,9 +767,13 @@ func skeletonCard(c *ui.Context, tokens Tokens, spec SkeletonSpec) ui.Element {
 	})
 	card.Children(func() {
 		ui.Row(c).Height(spec.ThumbHeight).FillWidth().Background(tokens.SurfaceAlt)
-		ui.Column(c).Grow(1).Padding(Space(2)).Gap(Space(1)).Children(func() {
-			skeletonBar(c, tokens, spec.CardWidth-2*Space(2), Space(2))
-			skeletonBar(c, tokens, (spec.CardWidth-2*Space(2))*0.6, Space(2))
+		ui.Row(c).Grow(1).Padding(Space(2)).Gap(Space(2)).AlignItems(ui.Start).Children(func() {
+			ui.Box(c).Width(24).Height(24).Radius(12).Background(tokens.SurfaceAlt).Shrink(0)
+			textW := max(spec.CardWidth-2*Space(2)-32, 24)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(Space(1.5)).Children(func() {
+				skeletonBar(c, tokens, textW, Space(2))
+				skeletonBar(c, tokens, textW*0.6, Space(2))
+			})
 		})
 	})
 	return card

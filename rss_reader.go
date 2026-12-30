@@ -643,7 +643,7 @@ func (w *Window) rssReaderPane(c *ui.Context, t mui.Tokens) {
 // theme so the reader surface, text, rules and controls follow the four
 // prototype reading themes independently of the app appearance.
 func (w *Window) readingThemeExplicit() bool {
-	return w.app != nil && strings.TrimSpace(w.app.settingsSnapshot().ReadingTheme) != ""
+	return w.app != nil
 }
 
 func (w *Window) readingTokens(t mui.Tokens) mui.Tokens {
@@ -735,6 +735,9 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 		relative = rssReaderDate(art.PublishedAt, now)
 	}
 	author := strings.TrimSpace(art.Author)
+	if strings.EqualFold(author, strings.TrimSpace(feedName)) {
+		author = ""
+	}
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 
 	head := ui.Column(c.Key("rss-reader-header")).Shrink(0).FillWidth().
@@ -774,6 +777,61 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 				mui.Metadata.Apply(ui.Text(c, relative)).TextColor(t.Muted).SingleLine().Shrink(0)
 			}
 		})
+		if w.aiConfigured() && !w.aiTranslationOff {
+			trMode := core.TranslationDisplayBilingual
+			if w.app != nil && w.app.settingsSnapshot().AI.TranslationDisplay == core.TranslationDisplayTranslatedOnly {
+				trMode = core.TranslationDisplayTranslatedOnly
+			}
+			modeLabel, onlyLabel := "Bilingual", "Translated"
+			statusText := "Translation on · Bilingual"
+			if zh {
+				modeLabel, onlyLabel = "双语", "译文"
+				if trMode == core.TranslationDisplayTranslatedOnly {
+					statusText = "已开启翻译（仅译文）"
+				} else {
+					statusText = "已开启翻译（双语对照）"
+				}
+			} else if trMode == core.TranslationDisplayTranslatedOnly {
+				statusText = "Translation on · Translated only"
+			}
+			ui.Row(c.Key("rss-inline-translation-bar")).FillWidth().AlignItems(ui.Center).Gap(8).Padding(2, 0, 0, 0).Children(func() {
+				ui.Row(c.Key("rss-inline-tr-seg")).AlignItems(ui.Center).Gap(2).Padding(2).Radius(6).
+					Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Children(func() {
+					for _, opt := range []struct {
+						mode  string
+						label string
+					}{
+						{core.TranslationDisplayBilingual, modeLabel},
+						{core.TranslationDisplayTranslatedOnly, onlyLabel},
+					} {
+						opt := opt
+						active := trMode == opt.mode
+						bg := ui.Transparent
+						fg := t.Muted
+						if active {
+							bg = t.Surface
+							fg = t.Text
+						}
+						b := ui.ButtonBase(c.Key("rss-tr-mode:"+opt.mode)).Height(20).Padding(0, 8).
+							Radius(4).Background(bg).Cursor(ui.CursorPointer).Label(opt.label)
+						b.Children(func() {
+							ui.Text(c, opt.label).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
+						})
+						if b.Clicked() && !active {
+							w.saveSettings(func(s *core.Settings) bool {
+								if s.AI.TranslationDisplay == opt.mode {
+									return false
+								}
+								s.AI.TranslationDisplay = opt.mode
+								return true
+							})
+							w.invalidateMainWindow()
+						}
+					}
+				})
+				mui.Metadata.Apply(ui.Text(c, statusText)).FontSize(11).TextColor(t.Muted).SingleLine()
+			})
+		}
 	})
 }
 
@@ -1292,15 +1350,17 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 					w.rssDegradedNotice(c, t, art)
 				}
 			}
-			if art.HeroImage != "" && !feedView && !rssBlocksHoldImage(blocks, art.HeroImage) {
-				w.rssImageBlock(c, t, art.ID+":hero", core.ArticleBlock{Type: core.BlockImage, URL: art.HeroImage}, w.rssLayout.readerWidth, scale.Body.Size, true)
-			}
 			if len(blocks) > 0 {
 				if showSummary {
 					w.aiSummaryCard(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
 				} else if w.aiConfigured() && w.readerSummaryEnabled() {
 					w.aiSummaryTriggerPill(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
 				}
+			}
+			if art.HeroImage != "" && !feedView && !rssBlocksHoldImage(blocks, art.HeroImage) {
+				w.rssImageBlock(c, t, art.ID+":hero", core.ArticleBlock{Type: core.BlockImage, URL: art.HeroImage}, w.rssLayout.readerWidth, scale.Body.Size, true)
+			}
+			if len(blocks) > 0 {
 				w.aiTranslateErrorNotice(c, t, aiSourceRSS, art.ID)
 			}
 			for i, block := range blocks {

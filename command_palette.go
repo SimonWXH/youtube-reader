@@ -15,7 +15,7 @@ import (
 const (
 	cmdPaletteWidth    float32 = 520
 	cmdPaletteTopSpace float32 = 86
-	cmdPaletteMaxListH float32 = 320
+	cmdPaletteMaxListH float32 = 342
 )
 
 type cmdPaletteState struct {
@@ -173,6 +173,10 @@ func (w *Window) commandPaletteItems(c *ui.Context, locale string) []cmdItem {
 		{id: "ws-rss", title: tr("切换到 RSS 工作区", "Go to RSS"), shortcut: "⌘2", run: func() { w.selectWorkspace(WorkspaceRSS) }},
 		{id: "ws-readlater", title: tr("切换到 稍后读 工作区", "Go to Read Later"), shortcut: "⌘3", run: func() { w.selectWorkspace(WorkspaceReadLater) }},
 		{id: "ws-weread", title: tr("切换到 微信读书 工作区", "Go to WeRead"), shortcut: "⌘4", run: func() { w.selectWorkspace(WorkspaceWeChatNotes) }},
+		{id: "act-add-sub", title: tr("新增 YouTube 订阅", "Add YouTube Channel"), category: tr("视频", "Videos"), run: func() {
+			w.selectWorkspace(WorkspaceVideos)
+			w.openAddDialog()
+		}},
 		{id: "act-settings", title: tr("打开设置窗口", "Open Settings"), shortcut: "⌘,", run: func() { w.openSettingsWindow() }},
 		{id: "act-theme", title: themeTitle, category: tr("外观", "Theme"), run: func() {
 			next := "dark"

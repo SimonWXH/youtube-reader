@@ -200,9 +200,9 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 		}
 		curFont = strings.TrimSpace(snap.ReadingFont)
 	}
-	themeLbl, fontLbl, sizeLbl, assistLbl := "Theme", "Font", "Body size", "Assistant"
+	themeLbl, fontLbl, sizeLbl, assistLbl := "Theme", "Font", "Body size (5 steps)", "Reading assists"
 	if zh {
-		themeLbl, fontLbl, sizeLbl, assistLbl = "阅读主题", "阅读字体", "正文字号", "阅读助手"
+		themeLbl, fontLbl, sizeLbl, assistLbl = "阅读主题", "阅读字体", "正文字号 (macOS 五档)", "阅读辅助"
 	}
 
 	panel := ui.Column(c.Key(keyPrefix+"-aa-popover")).Absolute().Top(48).Right(14).
@@ -344,9 +344,9 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 		// Assistant switches: summary panel and translation.
 		ui.Column(c).FillWidth().Gap(9).Children(func() {
 			mui.Control.Apply(ui.Text(c, assistLbl)).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
-			summaryLabel, transLabel := "Show AI summary", "Translate article"
+			summaryLabel, transLabel := "AI summary panel", "Article translation"
 			if zh {
-				summaryLabel, transLabel = "显示 AI 总结", "翻译正文"
+				summaryLabel, transLabel = "AI 总结面板", "文章翻译"
 			}
 			summaryOn := w.readerSummaryEnabled()
 			summaryRow := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2))
@@ -587,6 +587,15 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 				sfsymbols.Symbol(c, "sparkles").Size(13).Color(rt.AIAccent).Element.Role(ui.RoleNone)
 			})
 			ui.Text(c, tag).FontSize(12.5).FontWeight(600).TextColor(rt.AIAccent).SingleLine()
+			if w.app != nil {
+				lenLabel := aiSummaryLengthLabel(w.app.settingsSnapshot().AI.SummaryLength, zh)
+				if lenLabel != "" {
+					ui.Row(c.Key("ai-summary-length-badge")).Padding(1, 6).Radius(4).
+						Background(rt.AIBadgeBg).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, lenLabel).FontSize(10.5).FontWeight(500).TextColor(rt.AIAccent).SingleLine()
+					})
+				}
+			}
 			if e.loading {
 				ui.Box(c.Key("ai-summary-status-dot")).Width(6).Height(6).Radius(3).
 					Background(rt.AIAccent).Opacity(pulseOpacity)
@@ -725,8 +734,62 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 		default:
 			mui.Helper.Apply(ui.Text(c, failedLabel)).TextColor(rt.Muted).SingleLine()
 		}
+		if e.text != "" && !e.loading && w.app != nil {
+			ai := w.app.settingsSnapshot().AI
+			provider := aiProviderDisplayName(ai.ActiveProvider())
+			model := strings.TrimSpace(ai.ModelFor(ai.ActiveProvider()))
+			hint := "Follows prompt in Settings"
+			if zh {
+				hint = "跟随设置提示词"
+			}
+			metaRight := provider
+			if model != "" {
+				metaRight = provider + " · " + model
+			}
+			ui.Box(c).FillWidth().Height(1).Background(rt.AIDivider)
+			ui.Row(c.Key("ai-summary-footer:"+kind+":"+id)).FillWidth().AlignItems(ui.Center).Children(func() {
+				mui.Metadata.Apply(ui.Text(c, hint)).FontSize(10.5).TextColor(rt.Muted).SingleLine()
+				ui.Spacer(c)
+				mui.Metadata.Apply(ui.Text(c, metaRight)).FontSize(10.5).TextColor(rt.Muted).SingleLine()
+			})
+		}
 	})
 	return card
+}
+
+func aiSummaryLengthLabel(length string, zh bool) string {
+	switch strings.ToLower(strings.TrimSpace(length)) {
+	case "short", "brief", "concise":
+		if zh {
+			return "精简"
+		}
+		return "Brief"
+	case "long", "detailed":
+		if zh {
+			return "详细"
+		}
+		return "Detailed"
+	default:
+		if zh {
+			return "适中"
+		}
+		return "Medium"
+	}
+}
+
+func aiProviderDisplayName(p core.AIProviderID) string {
+	switch p {
+	case core.AIProviderOpenCodeGo:
+		return "OpenCodeGo"
+	case core.AIProviderDeepSeek:
+		return "DeepSeek"
+	case core.AIProviderOpenAI:
+		return "OpenAI"
+	case core.AIProviderGemini:
+		return "Gemini"
+	default:
+		return string(p)
+	}
 }
 
 func itoa(n int) string {

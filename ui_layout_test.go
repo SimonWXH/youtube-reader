@@ -243,8 +243,8 @@ func TestGridCardMetricsDesign(t *testing.T) {
 		columns int
 		width   float32
 	}{
-		{"detail closed", designClosedPane, defaultMaxGridColumns, (designClosedPane - 2*padding - gridScrollbarReserve - 4*gap) / 5},
-		{"detail open", designOpenPane, defaultMaxGridColumns, (designOpenPane - 2*padding - gridScrollbarReserve - 4*gap) / 5},
+		{"detail closed", designClosedPane, defaultMaxGridColumns, (designClosedPane - 2*padding - gridScrollbarReserve - 3*gap) / 4},
+		{"detail open", designOpenPane, defaultMaxGridColumns, (designOpenPane - 2*padding - gridScrollbarReserve - 3*gap) / 4},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -386,8 +386,9 @@ func TestGridFillsPaneAtFourColumns(t *testing.T) {
 	if abs(step-(metrics.Width+8)) > 3 {
 		t.Fatalf("adjacent cards are %v pt apart; want %v", step, metrics.Width+8)
 	}
-	if want := defaultSidebarWidth + splitDividerWidth() + 16; abs(first.X-want) > 1.5 {
-		t.Fatalf("the first card starts at %v; want the grid's 16 pt padding at %v", first.X, want)
+	// The title sits beside the 24 pt channel avatar (4 pt pad + 24 avatar + 8 gap = 36 pt).
+	if want := defaultSidebarWidth + splitDividerWidth() + 16 + 36; abs(first.X-want) > 1.5 {
+		t.Fatalf("the first card title starts at %v; want %v (16 pt padding + 36 pt avatar gutter)", first.X, want)
 	}
 	fourth, ok := tt.Find("Video 3")
 	if !ok {
@@ -399,11 +400,9 @@ func TestGridFillsPaneAtFourColumns(t *testing.T) {
 	if fifth, ok := tt.Find("Video 4"); ok && fifth.Y-first.Y < 100 {
 		t.Fatalf("a fifth card shares the first row at y=%v; the row starts at %v", fifth.Y, first.Y)
 	}
-	// Independent oracle: the label box starts 8 pt inside the card, and
-	// the framework rounds each column to a whole point, so the card's
-	// trailing edge is fourth.X - 8 + step - gap. The grid reserves the
-	// scrollbar's track and clearance after the cards.
-	const textInset float32 = 8
+	// Independent oracle: the title sits 36 pt inside the card (4 pt pad +
+	// 24 pt avatar + 8 pt gap), so the card's trailing edge is fourth.X - 36 + step - 8.
+	const textInset float32 = 36
 	cardRight := fourth.X - textInset + step - 8
 	wantRight := float32(1920) - 16 - gridScrollbarReserve
 	if abs(cardRight-wantRight) > 8 {
@@ -843,7 +842,7 @@ func TestGridScrollbarTrailingEdge(t *testing.T) {
 		t.Fatalf("the first card is missing: %q", tt.Texts())
 	}
 	step := (last.X - first.X) / float32(defaultMaxGridColumns-1)
-	cardRight := last.X + step - 8
+	cardRight := last.X - 36 + step - 8
 	if gap := float32(trackLeft) - cardRight; abs(gap-gridScrollbarGap) > 3 {
 		t.Fatalf("last card ends at %v and the bar starts at %d: gap %v; want %v", cardRight, trackLeft, gap, gridScrollbarGap)
 	}

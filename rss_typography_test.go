@@ -93,7 +93,9 @@ func TestRSSReadingScaleRedrawsTheBody(t *testing.T) {
 	// with its 8 pt edge gap and 48 pt side padding leave a 490 pt column,
 	// under every step's 36 em measure, so the pane caps the column at every
 	// size.
-	column := float32(1280 - 260 - 1 - 400 - 1 - 32 - 2*48)
+	// Comfortable 36 em reading column max width caps 14 pt at 504 pt (14 * 36),
+	// while 16+ pt fill the 566 pt reader column (1280 - 252 - 1 - 332 - 1 - 32 - 2*48).
+	paneCol := float32(1280 - int(defaultSidebarWidth) - 1 - int(defaultRSSListWidth) - 1 - 32 - 2*48)
 	paragraph := func() (height, width float32) {
 		return w.rssReader.blocks[1].H, w.rssReader.blocks[1].W
 	}
@@ -101,8 +103,9 @@ func TestRSSReadingScaleRedrawsTheBody(t *testing.T) {
 	for _, size := range []float32{14, 16, 18, 20, 22} {
 		rssChooseTextSize(t, w, tt, size)
 		height, width := paragraph()
-		if width != column {
-			t.Fatalf("%v pt: paragraph width = %v, want the %v pt column", size, width, column)
+		wantW := min(paneCol, size*36)
+		if width != wantW {
+			t.Fatalf("%v pt: paragraph width = %v, want the %v pt column", size, width, wantW)
 		}
 		if height <= 0 {
 			t.Fatalf("%v pt: paragraph laid out no height", size)
@@ -275,7 +278,7 @@ func TestRSSHeaderKeepsActionsAndMetadataInsideTheReader(t *testing.T) {
 		list    float32
 		reader  float32
 	}{
-		{name: "default window", width: 1280, sidebar: defaultSidebarWidth, list: defaultRSSListWidth, reader: 618},
+		{name: "default window", width: 1280, sidebar: defaultSidebarWidth, list: defaultRSSListWidth, reader: 694},
 		{name: "widest reader", width: 1280, sidebar: minSidebarWidth, list: minRSSListWidth, reader: 798},
 		{name: "band under an inline row", width: 1250, sidebar: maxSidebarWidth, list: maxRSSListWidth, reader: 448},
 		{name: "minimum window", width: 960, sidebar: maxSidebarWidth, list: maxRSSListWidth, reader: rssReaderMinWidth},
@@ -554,13 +557,17 @@ func TestRSSReadingViewFollowsTheAppearance(t *testing.T) {
 
 	dark := mui.NewTokens(nil, true)
 	light := mui.NewTokens(nil, false)
+	// Prototype mac-theme-dark-rss: even inside a dark app shell, the default
+	// reading theme ("soft") keeps its warm paper background (#F4EFE4).
+	softBg := mui.ReadingThemeByID("soft").Bg
 	body := w.rssReader.viewport
 	img := tt.Image()
 	back := img.RGBAAt(int(body.X+4), int(body.Y+body.H/2))
-	if got := (ui.Color{R: back.R, G: back.G, B: back.B, A: 255}); got != dark.App {
-		t.Fatalf("the dark reading page sits on %v, want the dark app background %v (light is %v)",
-			got, dark.App, light.App)
+	if got := (ui.Color{R: back.R, G: back.G, B: back.B, A: 255}); got != softBg {
+		t.Fatalf("the dark reading page sits on %v, want the default soft reading theme %v", got, softBg)
 	}
+	_ = dark
+	_ = light
 	// The prose draws lighter than the page behind it, so it reads on the dark
 	// surface instead of disappearing into it.
 	if len(w.rssReader.blocks) == 0 {

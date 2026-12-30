@@ -523,7 +523,7 @@ func settingsCopy(locale string) settingsWords {
 			readingFontNoMatches: "没有匹配的字体",
 			readingFontNote:      "只影响 RSS 与稍后读的阅读正文；界面与代码字体保持不变。",
 			textSizes:            "字号",
-			bodyTextSize:         "正文字号",
+			bodyTextSize:         "正文字号（五档）",
 			summaryTextSize:      "总结字号",
 			translationTextSize:  "翻译字号",
 			translationDisplay:   "翻译显示模式", translationDisplayBilingual: "双语对照", translationDisplayOnly: "仅译文",
@@ -1164,7 +1164,7 @@ func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings
 		for _, size := range mui.ArticleSizes {
 			sizeChoices = append(sizeChoices, settingsChoice{value: fmt.Sprintf("%d", int(size)), label: fmt.Sprintf("%d pt", int(size))})
 		}
-		w.settingsRowItem(c, t, "settings-row-body-size", false, words.bodyTextSize, groupTitleText(zh, "5 steps, 14–22 pt", "五档，14–22 pt"), func() {
+		w.settingsRowItem(c, t, "settings-row-body-size", false, words.bodyTextSize, "", func() {
 			w.settingsSegmentedControl(c, t, "settings-body-font-size", words.bodyTextSize, sizeChoices,
 				fmt.Sprintf("%d", bodySize), func(next string) {
 					var value int
@@ -2442,6 +2442,12 @@ func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings
 					}).Label(words.chooseSyncFile)
 				})
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					revealLabel := zhText(zh, "在访达中显示", "Reveal in Finder")
+					w.settingsCompactButton(c, t, "settings-sync-reveal", revealLabel, nil, settingsButtonSecondary, strings.TrimSpace(syncPath) != "", func() {
+						if err := firefoxExtensionRevealFunc(syncPath); err != nil {
+							w.toast(c, err.Error(), true)
+						}
+					}).Label(revealLabel)
 					w.settingsCompactButton(c, t, "settings-force-takeover", words.forceTakeOver, nil, settingsButtonSecondary, true, func() {
 						if w.app.Lock != nil {
 							w.app.Lock.Release()

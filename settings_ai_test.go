@@ -26,7 +26,7 @@ func TestSettingsAPIPaneShowsBothProvidersAndSavesKey(t *testing.T) {
 	}
 	_, tt := settingsTester(t, a, settingsAPI)
 
-	if !tt.HasText("OpenCode Go") || !tt.HasText("DeepSeek") || !tt.HasText("OpenAI") || !tt.HasText("Gemini") {
+	if !tt.HasText("OpenCodeGo") || !tt.HasText("DeepSeek") || !tt.HasText("OpenAI") || !tt.HasText("Gemini") {
 		t.Fatalf("AI pane is missing a provider name: %v", tt.Texts())
 	}
 	if _, ok := tt.AccessByRole(ui.RoleTextField, "DeepSeek API key"); !ok {
@@ -102,24 +102,24 @@ func TestSettingsAPIPaneRevealTogglesPasswordMask(t *testing.T) {
 		DeepSeekAPIKey:   "test-deepseek-key-not-real",
 	}
 	_, tt := settingsTester(t, a, settingsAPI)
-	info, ok := tt.AccessByRole(ui.RoleTextField, "OpenCode Go API key")
+	info, ok := tt.AccessByRole(ui.RoleTextField, "OpenCodeGo API key")
 	if !ok {
-		t.Fatalf("field %q missing", "OpenCode Go API key")
+		t.Fatalf("field %q missing", "OpenCodeGo API key")
 	}
 	if !info.Password {
-		t.Fatalf("field %q is not masked before revealing: %+v", "OpenCode Go API key", info)
+		t.Fatalf("field %q is not masked before revealing: %+v", "OpenCodeGo API key", info)
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Reveal AI key · OpenCode Go"); !ok {
-		t.Fatalf("no reveal button for OpenCode Go: %v", tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Reveal AI key · OpenCodeGo"); !ok {
+		t.Fatalf("no reveal button for OpenCodeGo: %v", tt.Texts())
 	}
-	if err := tt.Click("Reveal AI key · OpenCode Go"); err != nil {
-		t.Fatalf("reveal OpenCode Go key: %v", err)
+	if err := tt.Click("Reveal AI key · OpenCodeGo"); err != nil {
+		t.Fatalf("reveal OpenCodeGo key: %v", err)
 	}
 	tt.Frame()
 
-	open, ok := tt.AccessByRole(ui.RoleTextField, "OpenCode Go API key")
+	open, ok := tt.AccessByRole(ui.RoleTextField, "OpenCodeGo API key")
 	if !ok || open.Password {
-		t.Fatalf("OpenCode Go field after reveal: %+v", open)
+		t.Fatalf("OpenCodeGo field after reveal: %+v", open)
 	}
 	if got := a.Settings.AI.OpenCodeGoAPIKey; got != "test-opencode-go-key-not-real" {
 		t.Fatalf("revealing changed the stored key: %q", got)
@@ -151,12 +151,12 @@ func TestSettingsAPIPaneIncludesYouTubeKeyBeforeAI(t *testing.T) {
 	if field.Bounds.Y >= group.Bounds.Y {
 		t.Fatalf("YouTube API key at y=%v is not above the AI section at y=%v", field.Bounds.Y, group.Bounds.Y)
 	}
-	ai, ok := tt.AccessByRole(ui.RoleTextField, "OpenCode Go API key")
+	ai, ok := tt.AccessByRole(ui.RoleTextField, "OpenCodeGo API key")
 	if !ok {
-		t.Fatalf("API pane is missing %q", "OpenCode Go API key")
+		t.Fatalf("API pane is missing %q", "OpenCodeGo API key")
 	}
 	if ai.Bounds.Y <= group.Bounds.Y {
-		t.Fatalf("%q at y=%v is not below the AI provider switch at y=%v", "OpenCode Go API key", ai.Bounds.Y, group.Bounds.Y)
+		t.Fatalf("%q at y=%v is not below the AI provider switch at y=%v", "OpenCodeGo API key", ai.Bounds.Y, group.Bounds.Y)
 	}
 
 	originalAI := a.Settings.AI
@@ -204,7 +204,7 @@ func TestSettingsAPIPaneBilingualCopy(t *testing.T) {
 	}
 	// The pane draws in the test context's English locale; all four provider names
 	// and the missing-key helper appear there.
-	if !tt.HasText("Add an API key to choose a model.") || !tt.HasText("OpenCode Go") || !tt.HasText("DeepSeek") || !tt.HasText("OpenAI") || !tt.HasText("Gemini") {
+	if !tt.HasText("Add an API key to choose a model.") || !tt.HasText("OpenCodeGo") || !tt.HasText("DeepSeek") || !tt.HasText("OpenAI") || !tt.HasText("Gemini") {
 		t.Fatalf("AI pane copy missing: %v", tt.Texts())
 	}
 }
@@ -286,7 +286,7 @@ func TestSettingsAIModelSelectorFetchesAndSavesChoice(t *testing.T) {
 		t.Fatalf("the saved key's selector does not show the fetching state: %v", tt.Texts())
 	}
 
-	clickSettingsControl(t, tt, "OpenCode Go API key", ui.RoleTextField)
+	clickSettingsControl(t, tt, "OpenCodeGo API key", ui.RoleTextField)
 	clickSettingsControl(t, tt, "Base URL", ui.RoleTextField)
 	waitAIModels(t, w, core.AIProviderOpenCodeGo, func(s aiModelState) bool { return s.loaded })
 	tt.Frame()
@@ -353,7 +353,7 @@ func TestSettingsAIModelSelectorErrorRetryAndEmpty(t *testing.T) {
 		t.Fatalf("the fetch error does not redact the key: %v", tt.Texts())
 	}
 
-	clickSettingsControl(t, tt, "Retry · OpenCode Go", ui.RoleButton)
+	clickSettingsControl(t, tt, "Retry · OpenCodeGo", ui.RoleButton)
 	waitAIModels(t, w, core.AIProviderOpenCodeGo, func(s aiModelState) bool { return s.loaded && s.errText == "" })
 	tt.Frame()
 	if attempts != 2 {
