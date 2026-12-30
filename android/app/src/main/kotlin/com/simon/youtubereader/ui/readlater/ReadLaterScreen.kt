@@ -889,66 +889,6 @@ private fun ReadLaterItemCard(
                             softWrap = false,
                         )
                     }
-                    val (sourceContainer, sourceContent) = sourceBadgeColors(item.source)
-                    Surface(
-                        shape = CircleShape,
-                        color = sourceContainer,
-                    ) {
-                        Text(
-                            text = sourceLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = sourceContent,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            maxLines = 1,
-                        )
-                    }
-                    if (cachedOffline) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                        ) {
-                            Icon(
-                                Icons.Filled.CloudDone,
-                                contentDescription = stringResource(R.string.read_later_cached_offline),
-                                modifier = Modifier
-                                    .padding(horizontal = 5.dp, vertical = 2.dp)
-                                    .size(12.dp),
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
-                    }
-                    if (highlightCount > 0) {
-                        val dark = isSystemInDarkTheme()
-                        val hlContainer = if (dark) Color(0xFF3A2F12) else Color(0xFFFFF3D1)
-                        val hlContent = if (dark) Color(0xFFFFE14D) else Color(0xFF7B5200)
-                        Surface(
-                            shape = CircleShape,
-                            color = hlContainer,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    Icons.Filled.EditNote,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(12.dp),
-                                    tint = hlContent,
-                                )
-                                Text(
-                                    text = if (noteCount > 0) {
-                                        pluralStringResource(R.plurals.read_later_notes_count, noteCount, noteCount)
-                                    } else {
-                                        stringResource(R.string.read_later_highlights_count, highlightCount)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = hlContent,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
                 }
                 IconButton(
                     onClick = onToggleStar,
@@ -964,56 +904,6 @@ private fun ReadLaterItemCard(
                         },
                         modifier = Modifier.size(18.dp),
                     )
-                }
-                Box {
-                    IconButton(
-                        onClick = { menuOpen = true },
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.action_more),
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(
-                                        if (item.starred) R.string.read_later_unstar else R.string.action_star,
-                                    ),
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    if (item.starred) Icons.Filled.StarBorder else Icons.Filled.Star,
-                                    null,
-                                )
-                            },
-                            onClick = {
-                                menuOpen = false
-                                onToggleStar()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_show_original)) },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
-                            onClick = {
-                                menuOpen = false
-                                onOpenInBrowser()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.read_later_delete)) },
-                            leadingIcon = { Icon(Icons.Filled.Delete, null) },
-                            onClick = {
-                                menuOpen = false
-                                onDelete()
-                            },
-                        )
-                    }
                 }
             }
 
@@ -1062,6 +952,83 @@ private fun ReadLaterItemCard(
                     feedSeed = host,
                     feedTitle = host,
                 )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val (sourceContainer, sourceContent) = sourceBadgeColors(item.source)
+                Surface(
+                    shape = CircleShape,
+                    color = sourceContainer,
+                ) {
+                    Text(
+                        text = sourceLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = sourceContent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        maxLines = 1,
+                    )
+                }
+                if (cachedOffline) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.CloudDone,
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Text(
+                                text = stringResource(R.string.read_later_cached_offline),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                if (highlightCount > 0) {
+                    val dark = isSystemInDarkTheme()
+                    val hlContainer = if (dark) Color(0xFF3A2F12) else Color(0xFFFFF3D1)
+                    val hlContent = if (dark) Color(0xFFFFE14D) else Color(0xFF7B5200)
+                    Surface(
+                        shape = CircleShape,
+                        color = hlContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.EditNote,
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                                tint = hlContent,
+                            )
+                            Text(
+                                text = if (noteCount > 0) {
+                                    pluralStringResource(R.plurals.read_later_notes_count, noteCount, noteCount)
+                                } else {
+                                    stringResource(R.string.read_later_highlights_count, highlightCount)
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = hlContent,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

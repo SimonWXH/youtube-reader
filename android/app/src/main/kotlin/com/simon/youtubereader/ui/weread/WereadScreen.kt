@@ -270,53 +270,13 @@ fun WereadScreen(
     Column(modifier = modifier.fillMaxSize()) {
         TopAppBar(
             title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.title_weread),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    val badgeText = when {
-                        syncing -> stringResource(R.string.weread_badge_syncing)
-                        snapshot.loggedIn && snapshot.lastSyncedAt > 0L -> stringResource(R.string.weread_badge_synced)
-                        snapshot.loggedIn -> stringResource(R.string.weread_badge_logged_in)
-                        else -> stringResource(R.string.weread_badge_offline)
-                    }
-                    val connected = snapshot.loggedIn
-                    Box(
-                        modifier = Modifier
-                            .height(48.dp)
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button) {
-                                loginError = null
-                                showLogin = true
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        WereadBadge(
-                            text = badgeText,
-                            container = if (connected) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            content = if (connected) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                }
+                Text(
+                    text = stringResource(R.string.title_weread),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
             },
             actions = {
-                IconButton(onClick = { showAppearanceSheet = true }) {
-                    Icon(Icons.Filled.FormatSize, stringResource(R.string.reading_typography))
-                }
-                IconButton(onClick = { showMetricsSheet = true }) {
-                    Icon(Icons.Filled.Tune, stringResource(R.string.weread_metrics_sheet_title))
-                }
                 IconButton(
                     onClick = {
                         if (snapshot.loggedIn || repository.hasSavedCookie()) {
@@ -339,6 +299,8 @@ fun WereadScreen(
                 }
             },
         )
+
+        com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = syncing)
 
         if (showLogin) {
             WereadLoginPanel(
