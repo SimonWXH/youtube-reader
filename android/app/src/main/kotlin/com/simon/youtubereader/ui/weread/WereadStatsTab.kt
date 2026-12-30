@@ -380,7 +380,6 @@ fun WereadStatsTab(
                     listOf(
                         (if (zh) "读完" else "Finished") to (if (zh) "${summary.finished} 本" else "${summary.finished}"),
                         (if (zh) "笔记" else "Notes") to (if (zh) "${summary.notes} 条" else "${summary.notes}"),
-                        (if (zh) "读完率" else "Completion") to "${m.completionRatePercent}%",
                     ),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -481,8 +480,9 @@ fun WereadStatsTab(
                             .padding(2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        listOf(false to "▮", true to "•").forEach { (isDot, lbl) ->
+                        listOf(false, true).forEach { isDot ->
                             val active = scatterMode == isDot
+                            val iconColor = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = if (active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -493,12 +493,32 @@ fun WereadStatsTab(
                                     .clickable { scatterMode = isDot },
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = lbl,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    androidx.compose.foundation.Canvas(modifier = Modifier.size(14.dp)) {
+                                        if (isDot) {
+                                            drawCircle(color = iconColor, radius = 1.6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * 0.22f, size.height * 0.68f))
+                                            drawCircle(color = iconColor, radius = 1.6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * 0.50f, size.height * 0.30f))
+                                            drawCircle(color = iconColor, radius = 1.6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * 0.78f, size.height * 0.52f))
+                                        } else {
+                                            drawRoundRect(
+                                                color = iconColor,
+                                                topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.14f, size.height * 0.52f),
+                                                size = androidx.compose.ui.geometry.Size(size.width * 0.18f, size.height * 0.38f),
+                                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+                                            )
+                                            drawRoundRect(
+                                                color = iconColor,
+                                                topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.41f, size.height * 0.18f),
+                                                size = androidx.compose.ui.geometry.Size(size.width * 0.18f, size.height * 0.72f),
+                                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+                                            )
+                                            drawRoundRect(
+                                                color = iconColor,
+                                                topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.68f, size.height * 0.36f),
+                                                size = androidx.compose.ui.geometry.Size(size.width * 0.18f, size.height * 0.54f),
+                                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

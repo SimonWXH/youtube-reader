@@ -77,6 +77,7 @@ object ArticleTemplate {
         fontCss: String = ArticleFont.defaultCss(),
         scriptNonce: String = "",
         dark: Boolean = false,
+        readingThemeId: String = "",
     ): String {
         val clampedSize = fontSizeSp.coerceIn(MIN_FONT_SIZE_SP, MAX_FONT_SIZE_SP)
         val embedded = embedYouTubeLinks(htmlBody)
@@ -92,7 +93,18 @@ object ArticleTemplate {
             ""
         }
         val scriptTag = if (scriptNonce.isNotBlank()) WebHighlighter.script(scriptNonce) else ""
-        val themeClass = if (dark) "theme-dark" else "theme-light"
+        val effectiveDark = when (readingThemeId) {
+            "night" -> true
+            "soft", "slate", "ink" -> false
+            else -> dark
+        }
+        val themeClass = buildString {
+            append(if (effectiveDark) "theme-dark" else "theme-light")
+            if (readingThemeId in setOf("soft", "slate", "ink", "night")) {
+                append(" rt-")
+                append(readingThemeId)
+            }
+        }
         return """
             <!DOCTYPE html>
             <html dir="auto" lang="en" class="$themeClass">
@@ -265,11 +277,56 @@ object ArticleTemplate {
             --hl-note-bg: #26384c;
             --hl-note-fg: #9cc6f4;
         }
+        html.rt-soft {
+            color-scheme: light;
+            --bg: #F4EFE4;
+            --text: #2B2620;
+            --muted: #6E655A;
+            --accent: #7D5324;
+            --accent-soft: #EAE1CE;
+            --surface-alt: #EAE1CE;
+            --border: #E1D8C5;
+        }
+        html.rt-slate {
+            color-scheme: light;
+            --bg: #EBF0F3;
+            --text: #1E2930;
+            --muted: #586974;
+            --accent: #335C72;
+            --accent-soft: #DFE8EE;
+            --surface-alt: #DFE8EE;
+            --border: #D2DCE2;
+        }
+        html.rt-ink {
+            color-scheme: light;
+            --bg: #FFFFFF;
+            --text: #16181A;
+            --muted: #5F646B;
+            --accent: #2F6699;
+            --accent-soft: #F5F6F8;
+            --surface-alt: #F5F6F8;
+            --border: #E4E7EB;
+        }
+        html.rt-night {
+            color-scheme: dark;
+            --bg: #141619;
+            --text: #DDE1E6;
+            --muted: #98A0AB;
+            --accent: #8FB5C6;
+            --accent-soft: #1C2026;
+            --surface-alt: #1C2026;
+            --border: #2A2F36;
+        }
     """.trimIndent()
 
     /** Opaque WebView backdrop matching the template palette, so no load frame shows the app surface through. */
-    fun backgroundColorArgb(dark: Boolean): Int =
-        if (dark) 0xFF191A1C.toInt() else 0xFFF7F7F5.toInt()
+    fun backgroundColorArgb(dark: Boolean, readingThemeId: String = ""): Int = when (readingThemeId) {
+        "soft" -> 0xFFF4EFE4.toInt()
+        "slate" -> 0xFFEBF0F3.toInt()
+        "ink" -> 0xFFFFFFFF.toInt()
+        "night" -> 0xFF141619.toInt()
+        else -> if (dark) 0xFF191A1C.toInt() else 0xFFF7F7F5.toInt()
+    }
 
     /** Turns sanitized YouTube watch/short links into privacy-enhanced embeds. */
     internal fun embedYouTubeLinks(htmlBody: String): String =

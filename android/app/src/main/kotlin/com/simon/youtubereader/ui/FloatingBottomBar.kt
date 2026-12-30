@@ -427,11 +427,11 @@ fun FloatingBottomBar(
                                         scaleY = dragScale
                                         alpha = dragAlpha
                                     }
-                                    .pressFeedback(interactionSource)
+                                    .pressFeedback(interactionSource, pressedScale = 0.92f)
                                     .clip(CircleShape)
                                     .combinedClickable(
                                         interactionSource = interactionSource,
-                                        indication = ripple(),
+                                        indication = null,
                                         role = Role.Tab,
                                         onClick = { onSelect(tab) },
                                         onDoubleClick = onDoubleTap?.let { handler -> { handler(tab) } },

@@ -117,6 +117,7 @@ import com.simon.youtubereader.data.ReadingAppearanceStore
 import com.simon.youtubereader.data.ReadingFontStore
 import com.simon.youtubereader.data.ReadingThemePreset
 import com.simon.youtubereader.data.TranslationDisplayMode
+import com.simon.youtubereader.ui.FolioReadingThemes
 import com.simon.youtubereader.ui.LocalAppDarkTheme
 import com.simon.youtubereader.ui.NetworkThumbnail
 import com.simon.youtubereader.ui.ReadingAppearanceSheet
@@ -371,6 +372,11 @@ fun ArticleDetailScreen(
         importedFonts.firstOrNull { it.id == selectedFontId }
     }
     var readingTheme by remember { mutableStateOf(appearanceStore.loadTheme()) }
+    val readerThemeTokens = remember(readingTheme) {
+        FolioReadingThemes.firstOrNull { it.id == readingTheme.wire } ?: FolioReadingThemes.first()
+    }
+    val readerBgColor = readerThemeTokens.background
+    val readerFgColor = readerThemeTokens.foreground
     val readingFace = remember(readingFont?.id) { readingFontFamily(readingFont) }
     val scriptNonce = remember(isReadLater) { if (isReadLater) UUID.randomUUID().toString() else "" }
     val scrollState = rememberScrollState()
@@ -501,7 +507,7 @@ fun ArticleDetailScreen(
                 hasSummary = summaryState.summary.isNotBlank(),
             )
         ) return@LaunchedEffect
-        summaryState = summaryState.copy(loading = true, error = "")
+        summaryState = summaryState.copy(loading = true, summary = "", error = "")
         try {
             val outcome = client.summarizeArticle(
                 settings = aiSettings,
@@ -511,6 +517,13 @@ fun ArticleDetailScreen(
                 title = article.title,
                 body = summaryPlainBody,
                 force = force,
+                onDelta = { delta ->
+                    summaryState = summaryState.copy(
+                        loading = true,
+                        summary = summaryState.summary + delta,
+                        error = "",
+                    )
+                },
             )
             summaryState = AiSummaryCardState(loading = false, summary = outcome.record.summary)
         } catch (e: CancellationException) {
@@ -605,6 +618,8 @@ fun ArticleDetailScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = readerBgColor,
+        contentColor = readerFgColor,
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
@@ -615,6 +630,12 @@ fun ArticleDetailScreen(
         },
         topBar = {
             TopAppBar(
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                    containerColor = readerBgColor,
+                    titleContentColor = readerFgColor,
+                    navigationIconContentColor = readerFgColor,
+                    actionIconContentColor = readerFgColor,
+                ),
                 title = {
                     if (aiConfigured) {
                         val modes = listOf(
@@ -1027,6 +1048,7 @@ fun ArticleDetailScreen(
                     fontCss = ArticleFont.css(readingFont),
                     scriptNonce = scriptNonce,
                     dark = darkTheme,
+                    readingThemeId = readingTheme.wire,
                 )
                 val highlightsJson = remember(highlights) { WebHighlighter.encodeHighlightsJson(highlights) }
                 LaunchedEffect(highlightsJson, webViewRef) {
@@ -1042,7 +1064,7 @@ fun ArticleDetailScreen(
                             settings.domStorageEnabled = false
                             settings.loadWithOverviewMode = true
                             settings.useWideViewPort = true
-                            setBackgroundColor(ArticleTemplate.backgroundColorArgb(darkTheme))
+                            setBackgroundColor(ArticleTemplate.backgroundColorArgb(darkTheme, readingTheme.wire))
                             if (scriptNonce.isNotBlank()) {
                                 addJavascriptInterface(
                                     FolioWebBridge(
@@ -1079,7 +1101,7 @@ fun ArticleDetailScreen(
                     },
                     update = { wv ->
                         webViewRef = wv
-                        wv.setBackgroundColor(ArticleTemplate.backgroundColorArgb(darkTheme))
+                        wv.setBackgroundColor(ArticleTemplate.backgroundColorArgb(darkTheme, readingTheme.wire))
                         wv.setTag(R.id.webview_highlights_tag, highlightsJson)
                         val key = html
                         if (wv.tag != key) {

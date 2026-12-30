@@ -150,8 +150,19 @@ fun VideoDetailScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.padding(4.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
+                    Surface(
+                        onClick = onBack,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.padding(start = 12.dp, end = 4.dp).size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                stringResource(R.string.action_back),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 },
                 actions = {
@@ -225,8 +236,8 @@ fun VideoDetailScreen(
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                         ) {
                             Text(
-                                if (view.canMarkRead) stringResource(R.string.action_mark_read)
-                                else stringResource(R.string.action_read_done),
+                                if (view.canMarkRead) stringResource(R.string.action_mark_watched)
+                                else stringResource(R.string.action_watched_done),
                                 maxLines = 1,
                             )
                         }
@@ -259,7 +270,8 @@ fun VideoDetailScreen(
             Spacer(Modifier.height(14.dp))
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -308,23 +320,17 @@ fun VideoDetailScreen(
                 }
             }
             if (video.description.isNotBlank()) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(16.dp))
                 val formattedDescription = formatDescriptionWithLinks(
                     description = video.description,
                     linkColor = MaterialTheme.colorScheme.primary,
                 )
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = formattedDescription,
-                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
+                Text(
+                    text = formattedDescription,
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                )
             }
             Spacer(Modifier.height(24.dp))
         }

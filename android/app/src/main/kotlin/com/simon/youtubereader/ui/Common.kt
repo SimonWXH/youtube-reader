@@ -235,6 +235,83 @@ fun LoadingSkeleton(
     }
 }
 
+/**
+ * Static 2-column × 3-row video card skeleton matching the Videos grid geometry
+ * (no pulse animation per design spec).
+ */
+@Composable
+fun VideoGridLoadingSkeleton(modifier: Modifier = Modifier) {
+    val blockColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        repeat(3) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                repeat(2) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp),
+                        color = cardColor,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                        ),
+                    ) {
+                        Column {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(104.dp)
+                                    .background(blockColor),
+                            )
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.92f)
+                                        .height(12.dp)
+                                        .background(blockColor, RoundedCornerShape(4.dp)),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.65f)
+                                        .height(12.dp)
+                                        .background(blockColor, RoundedCornerShape(4.dp)),
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .background(blockColor, androidx.compose.foundation.shape.CircleShape),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.55f)
+                                            .height(10.dp)
+                                            .background(blockColor, RoundedCornerShape(4.dp)),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** A 6dp unread indicator that never shrinks below the 48dp row's rhythm. */
 @Composable
 fun ReadDot(read: Boolean, modifier: Modifier = Modifier) {

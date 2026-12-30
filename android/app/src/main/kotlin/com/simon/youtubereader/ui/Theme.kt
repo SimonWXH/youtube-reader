@@ -197,10 +197,10 @@ fun YouTubeReaderTheme(
             amoledPureBlack = appearance.amoledPureBlack,
         )
     }
-    val colorScheme = if (useDynamic && darkTheme && appearance.amoledPureBlack) {
-        baseScheme.withAmoledPureBlack()
-    } else {
-        baseScheme
+    val colorScheme = when {
+        useDynamic && darkTheme && appearance.amoledPureBlack -> baseScheme.withAmoledPureBlack()
+        useDynamic && !darkTheme && appearance.amoledPureBlack -> baseScheme.withAmoledPureWhite()
+        else -> baseScheme
     }
     val extended = ExtendedColors(
         quietArt = if (darkTheme) DarkQuietArtColors else LightQuietArtColors,

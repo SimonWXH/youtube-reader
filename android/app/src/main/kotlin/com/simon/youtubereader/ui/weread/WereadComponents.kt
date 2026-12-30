@@ -158,7 +158,7 @@ fun WereadSegmentedTabs(
                         .pressFeedback(interactionSource)
                         .clip(CircleShape)
                         .background(
-                            if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                            if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
                         )
                         .clickable(
                             interactionSource = interactionSource,
@@ -172,7 +172,7 @@ fun WereadSegmentedTabs(
                         text = label,
                         style = MaterialTheme.typography.labelLarge,
                         color = if (selected) {
-                            MaterialTheme.colorScheme.primary
+                            MaterialTheme.colorScheme.onSurface
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },

@@ -279,8 +279,8 @@ fun ReadLaterScreen(
                     shape = CircleShape,
                     label = {
                         Text(
-                            "${stringResource(R.string.filter_all)} ${items.size}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            stringResource(R.string.filter_all),
+                            style = MaterialTheme.typography.labelLarge,
                         )
                     },
                     modifier = Modifier.height(36.dp),
@@ -295,66 +295,60 @@ fun ReadLaterScreen(
                     shape = CircleShape,
                     label = {
                         Text(
-                            "${stringResource(R.string.smart_feed_starred)} $starredCount",
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            stringResource(R.string.read_later_filter_starred),
+                            style = MaterialTheme.typography.labelLarge,
                         )
                     },
                     modifier = Modifier.height(36.dp),
                 )
             }
-            if (raindropCount > 0) {
-                item(key = "rl-filter-raindrop") {
-                    FilterChip(
-                        selected = filter == ReadLaterFilter.RAINDROP,
-                        onClick = {
-                            filter = if (filter == ReadLaterFilter.RAINDROP) ReadLaterFilter.ALL else ReadLaterFilter.RAINDROP
-                        },
-                        shape = CircleShape,
-                        label = {
-                            Text(
-                                "${stringResource(R.string.read_later_source_raindrop)} $raindropCount",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            )
-                        },
-                        modifier = Modifier.height(36.dp),
-                    )
-                }
+            item(key = "rl-filter-raindrop") {
+                FilterChip(
+                    selected = filter == ReadLaterFilter.RAINDROP,
+                    onClick = {
+                        filter = if (filter == ReadLaterFilter.RAINDROP) ReadLaterFilter.ALL else ReadLaterFilter.RAINDROP
+                    },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            stringResource(R.string.read_later_source_raindrop),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    },
+                    modifier = Modifier.height(36.dp),
+                )
             }
-            if (rssCount > 0) {
-                item(key = "rl-filter-rss") {
-                    FilterChip(
-                        selected = filter == ReadLaterFilter.RSS,
-                        onClick = {
-                            filter = if (filter == ReadLaterFilter.RSS) ReadLaterFilter.ALL else ReadLaterFilter.RSS
-                        },
-                        shape = CircleShape,
-                        label = {
-                            Text(
-                                "${stringResource(R.string.read_later_source_rss)} $rssCount",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            )
-                        },
-                        modifier = Modifier.height(36.dp),
-                    )
-                }
+            item(key = "rl-filter-rss") {
+                FilterChip(
+                    selected = filter == ReadLaterFilter.RSS,
+                    onClick = {
+                        filter = if (filter == ReadLaterFilter.RSS) ReadLaterFilter.ALL else ReadLaterFilter.RSS
+                    },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            stringResource(R.string.read_later_source_rss),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    },
+                    modifier = Modifier.height(36.dp),
+                )
             }
-            if (manualCount > 0) {
-                item(key = "rl-filter-manual") {
-                    FilterChip(
-                        selected = filter == ReadLaterFilter.MANUAL,
-                        onClick = {
-                            filter = if (filter == ReadLaterFilter.MANUAL) ReadLaterFilter.ALL else ReadLaterFilter.MANUAL
-                        },
-                        shape = CircleShape,
-                        label = {
-                            Text(
-                                "${stringResource(R.string.read_later_source_manual)} $manualCount",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            )
-                        },
-                        modifier = Modifier.height(36.dp),
-                    )
-                }
+            item(key = "rl-filter-manual") {
+                FilterChip(
+                    selected = filter == ReadLaterFilter.MANUAL,
+                    onClick = {
+                        filter = if (filter == ReadLaterFilter.MANUAL) ReadLaterFilter.ALL else ReadLaterFilter.MANUAL
+                    },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            stringResource(R.string.read_later_source_manual),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    },
+                    modifier = Modifier.height(36.dp),
+                )
             }
             if (highlightedCount > 0) {
                 item(key = "rl-filter-hl") {
@@ -582,27 +576,7 @@ fun ReadLaterScreen(
                                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                         )
                                                     }
-                                                    SwipeToDismissBoxValue.EndToStart -> Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Filled.Star,
-                                                            contentDescription = stringResource(R.string.action_star),
-                                                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
-                                                        Icon(
-                                                            Icons.Filled.Delete,
-                                                            contentDescription = stringResource(R.string.read_later_delete),
-                                                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                                                        )
-                                                        Text(
-                                                            stringResource(R.string.read_later_delete),
-                                                            style = MaterialTheme.typography.labelLarge,
-                                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                                        )
-                                                    }
+                                                    SwipeToDismissBoxValue.EndToStart -> Unit
                                                     SwipeToDismissBoxValue.Settled -> Unit
                                                 }
                                             }
@@ -652,36 +626,82 @@ fun ReadLaterScreen(
     }
 
     pendingDeleteConfirm?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteConfirm = null },
-            title = { Text(stringResource(R.string.read_later_confirm_delete_title)) },
-            text = {
+        ModalBottomSheet(onDismissRequest = { pendingDeleteConfirm = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.size(52.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
                 Text(
-                    stringResource(
-                        R.string.read_later_confirm_delete_body,
-                        target.title.ifBlank { ReadLaterIdentity.hostOf(target.url) },
-                    ),
+                    text = stringResource(R.string.read_later_confirm_delete_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDeleteConfirm = null
-                        performDelete(target)
-                    },
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        stringResource(R.string.read_later_delete),
-                        color = MaterialTheme.colorScheme.error,
+                        text = target.title.ifBlank { ReadLaterIdentity.hostOf(target.url) },
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteConfirm = null }) {
-                    Text(stringResource(R.string.action_cancel))
+                Text(
+                    text = stringResource(R.string.read_later_confirm_delete_undo),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { pendingDeleteConfirm = null },
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                    Button(
+                        onClick = {
+                            pendingDeleteConfirm = null
+                            performDelete(target)
+                        },
+                        shape = CircleShape,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.read_later_delete))
+                    }
                 }
-            },
-        )
+            }
+        }
     }
 
     if (showAddSheet) {

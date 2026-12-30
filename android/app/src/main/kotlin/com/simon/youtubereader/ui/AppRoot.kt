@@ -13,15 +13,20 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -31,7 +36,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -1088,41 +1095,13 @@ fun AppRoot(
     }
 
     pendingBulkMarkRead?.let { target ->
-        val isVideos = target.tab == MainTab.Videos
-        AlertDialog(
-            onDismissRequest = { pendingBulkMarkRead = null },
-            title = {
-                Text(
-                    stringResource(
-                        if (isVideos) R.string.mark_all_videos_read_confirm_title
-                        else R.string.mark_all_articles_read_confirm_title,
-                    ),
-                )
-            },
-            text = {
-                Text(
-                    pluralStringResource(
-                        if (isVideos) R.plurals.mark_all_videos_read_confirm_body
-                        else R.plurals.mark_all_articles_read_confirm_body,
-                        target.ids.size,
-                        target.ids.size,
-                    ),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingBulkMarkRead = null
-                        if (isVideos) markVideosRead(target.ids) else markArticlesRead(target.ids)
-                    },
-                ) {
-                    Text(stringResource(R.string.action_mark_all_read))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingBulkMarkRead = null }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
+        BulkMarkReadSheet(
+            target = target,
+            onDismiss = { pendingBulkMarkRead = null },
+            onConfirm = {
+                val isVideos = target.tab == MainTab.Videos
+                pendingBulkMarkRead = null
+                if (isVideos) markVideosRead(target.ids) else markArticlesRead(target.ids)
             },
         )
     }
@@ -1338,6 +1317,80 @@ fun AppRoot(
                             }
                         },
                     )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BulkMarkReadSheet(
+    target: PendingBulkMarkRead,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val isVideos = target.tab == MainTab.Videos
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        androidx.compose.foundation.layout.Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp),
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+        ) {
+            androidx.compose.material3.Surface(
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(52.dp),
+            ) {
+                Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    androidx.compose.material3.Icon(
+                        Icons.Filled.DoneAll,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+            Text(
+                text = stringResource(
+                    if (isVideos) R.string.mark_all_videos_read_confirm_title
+                    else R.string.mark_all_articles_read_confirm_title,
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+            )
+            Text(
+                text = pluralStringResource(
+                    if (isVideos) R.plurals.mark_all_videos_read_confirm_body
+                    else R.plurals.mark_all_articles_read_confirm_body,
+                    target.ids.size,
+                    target.ids.size,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            Spacer(Modifier.height(4.dp))
+            androidx.compose.foundation.layout.Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+            ) {
+                androidx.compose.material3.OutlinedButton(
+                    onClick = onDismiss,
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+                androidx.compose.material3.Button(
+                    onClick = onConfirm,
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                ) {
+                    Text(stringResource(R.string.action_confirm))
                 }
             }
         }

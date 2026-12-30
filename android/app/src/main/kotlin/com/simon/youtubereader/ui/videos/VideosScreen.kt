@@ -109,6 +109,7 @@ import com.simon.youtubereader.ui.OfflineBanner
 import com.simon.youtubereader.ui.ReadDot
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
+import com.simon.youtubereader.ui.VideoGridLoadingSkeleton
 import com.simon.youtubereader.ui.WorkspaceUiState
 import com.simon.youtubereader.ui.formatDuration
 import com.simon.youtubereader.ui.relativeTime
@@ -232,57 +233,86 @@ fun VideosScreen(
             TopAppBar(
                 title = {
                     if (searchOpen) {
-                        BasicTextField(
-                            value = state.query,
-                            onValueChange = onQueryChange,
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                color = MaterialTheme.colorScheme.onSurface,
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant,
                             ),
-                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            shadowElevation = 1.dp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
-                                .focusRequester(searchFocusRequester),
-                            decorationBox = { innerTextField ->
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.CenterStart,
+                                .padding(end = 12.dp)
+                                .height(44.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(
+                                    onClick = { closeSearch() },
+                                    modifier = Modifier.size(36.dp),
                                 ) {
-                                    if (state.query.isEmpty()) {
-                                        Text(
-                                            stringResource(R.string.search_hint),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(start = 4.dp),
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        stringResource(R.string.action_back),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                BasicTextField(
+                                    value = state.query,
+                                    onValueChange = onQueryChange,
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    ),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .focusRequester(searchFocusRequester),
+                                    decorationBox = { innerTextField ->
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentAlignment = Alignment.CenterStart,
+                                        ) {
+                                            if (state.query.isEmpty()) {
+                                                Text(
+                                                    stringResource(R.string.search_hint),
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                    },
+                                )
+                                if (state.query.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            onQueryChange("")
+                                            searchFocusRequester.requestFocus()
+                                        },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Clear,
+                                            stringResource(R.string.clear_search),
+                                            modifier = Modifier.size(18.dp),
                                         )
                                     }
-                                    innerTextField()
                                 }
-                            },
-                        )
+                            }
+                        }
                     } else {
                         Text(stringResource(R.string.title_videos))
                     }
                 },
-                navigationIcon = {
-                    if (searchOpen) {
-                        IconButton(onClick = { closeSearch() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
-                        }
-                    }
-                },
+                navigationIcon = {},
                 actions = {
-                    if (searchOpen) {
-                        if (state.query.isNotEmpty()) {
-                            IconButton(onClick = {
-                                onQueryChange("")
-                                searchFocusRequester.requestFocus()
-                            }) {
-                                Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
-                            }
-                        }
-                    } else {
+                    if (!searchOpen) {
                         IconButton(onClick = { searchOpen = true }) {
                             Icon(Icons.Filled.Search, stringResource(R.string.action_search))
                         }
@@ -313,17 +343,21 @@ fun VideosScreen(
                 scrollBehavior = scrollBehavior,
             )
 
-            // Underline tabs with real-time interpolated indicator
+            // Underline tabs with short centered rounded indicator (hidden while searching)
             val tabLabels = listOf(
                 stringResource(R.string.filter_all),
                 stringResource(R.string.filter_unwatched),
                 stringResource(R.string.filter_favorites),
             )
-            Column(modifier = Modifier.fillMaxWidth()) {
+            if (!searchOpen) {
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val totalWidth = maxWidth
+                    val indicatorWidth = 40.dp
                     val tabWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) {
                         (totalWidth / tabLabels.size).toPx()
+                    }
+                    val indicatorCenterOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+                        ((totalWidth / tabLabels.size - indicatorWidth) / 2).toPx()
                     }
                     val indicatorFraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                         .coerceIn(0f, (tabLabels.size - 1).toFloat())
@@ -371,17 +405,16 @@ fun VideosScreen(
                         }
                         Box(
                             modifier = Modifier
-                                .width(totalWidth / tabLabels.size)
-                                .height(2.5.dp)
-                                .offset { IntOffset((indicatorFraction * tabWidthPx).roundToInt(), 0) }
+                                .width(indicatorWidth)
+                                .height(3.dp)
+                                .offset { IntOffset((indicatorFraction * tabWidthPx + indicatorCenterOffsetPx).roundToInt(), 0) }
                                 .background(
                                     color = MaterialTheme.colorScheme.primary,
-                                    shape = RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp),
+                                    shape = RoundedCornerShape(999.dp),
                                 ),
                         )
                     }
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
 
             com.simon.youtubereader.ui.CollapseAnimatedVisibility(visible = scopeChipLabel != null) {
@@ -413,7 +446,7 @@ fun VideosScreen(
             }
 
             when {
-                state.status == Status.Loading -> LoadingSkeleton()
+                state.status == Status.Loading -> VideoGridLoadingSkeleton()
                 state.status == Status.Offline && videos.isEmpty() -> StatePane(
                     icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
                     title = stringResource(R.string.offline_title),
@@ -463,7 +496,15 @@ fun VideosScreen(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             val isStaleFavoritesSlice = videoDestination == VIDEO_DEST_FAVORITES && page != TAB_FAVORITES
-                            if (state.status == Status.FilteredEmpty && pageVideos.isEmpty() && page == pagerState.settledPage && !isStaleFavoritesSlice) {
+                            if (page == TAB_FAVORITES && pageVideos.isEmpty() && state.query.isBlank()) {
+                                StatePane(
+                                    icon = { Icon(Icons.Filled.FavoriteBorder, null, Modifier.size(32.dp)) },
+                                    title = stringResource(R.string.empty_favorites_title),
+                                    body = stringResource(R.string.empty_favorites_body),
+                                    primaryLabel = stringResource(R.string.action_browse_channels),
+                                    onPrimary = { sheetOpen = true },
+                                )
+                            } else if (state.status == Status.FilteredEmpty && pageVideos.isEmpty() && page == pagerState.settledPage && !isStaleFavoritesSlice) {
                                 StatePane(
                                     icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
                                     title = stringResource(R.string.empty_filtered_videos_title),
@@ -472,7 +513,7 @@ fun VideosScreen(
                                     onPrimary = onClearFilters,
                                 )
                             } else if (isStaleFavoritesSlice && pageVideos.isEmpty()) {
-                                LoadingSkeleton()
+                                VideoGridLoadingSkeleton()
                             } else if (pageVideos.isEmpty()) {
                                 val emptyState = VideoNavigation.emptyState(videoDestination)
                                 when {
@@ -480,7 +521,7 @@ fun VideosScreen(
                                         icon = { Icon(Icons.Filled.FavoriteBorder, null, Modifier.size(32.dp)) },
                                         title = stringResource(R.string.empty_favorites_title),
                                         body = stringResource(R.string.empty_favorites_body),
-                                        primaryLabel = stringResource(R.string.sheet_channels_groups),
+                                        primaryLabel = stringResource(R.string.action_browse_channels),
                                         onPrimary = { sheetOpen = true },
                                     )
                                     page == TAB_UNWATCHED -> StatePane(
