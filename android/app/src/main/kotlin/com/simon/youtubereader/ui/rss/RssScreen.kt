@@ -230,6 +230,8 @@ fun RssScreen(
             scrollBehavior = scrollBehavior,
         )
 
+        com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = state.rssRefreshing)
+
         if (searchExpanded || state.query.isNotEmpty()) {
             OutlinedTextField(
                 value = state.query,
@@ -386,6 +388,14 @@ fun RssScreen(
             state.status == Status.FilteredEmpty -> PullToRefreshBox(
                 isRefreshing = state.rssRefreshing,
                 onRefresh = onRefresh,
+                indicator = {
+                    com.simon.youtubereader.ui.FolioPullToRefreshIndicator(
+                        isRefreshing = state.rssRefreshing,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp),
+                    )
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val unreadEmpty = state.query.isBlank() && state.unreadOnly
@@ -406,6 +416,14 @@ fun RssScreen(
             else -> PullToRefreshBox(
                 isRefreshing = state.rssRefreshing,
                 onRefresh = onRefresh,
+                indicator = {
+                    com.simon.youtubereader.ui.FolioPullToRefreshIndicator(
+                        isRefreshing = state.rssRefreshing,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp),
+                    )
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 if (articles.isEmpty()) {

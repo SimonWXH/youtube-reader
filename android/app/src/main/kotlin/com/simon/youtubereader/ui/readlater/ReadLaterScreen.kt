@@ -191,6 +191,7 @@ fun ReadLaterScreen(
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
     var filter by rememberSaveable { mutableStateOf(ReadLaterFilter.ALL) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var linkInput by remember { mutableStateOf("") }
     var linkError by remember { mutableStateOf("") }
@@ -250,6 +251,12 @@ fun ReadLaterScreen(
         TopAppBar(
             title = { Text(stringResource(R.string.title_read_later)) },
             actions = {
+                IconButton(onClick = { searchExpanded = !searchExpanded }) {
+                    Icon(
+                        if (searchExpanded) Icons.Filled.Clear else Icons.Filled.Search,
+                        stringResource(R.string.read_later_search_hint),
+                    )
+                }
                 IconButton(onClick = {
                     linkInput = ""
                     linkError = ""
@@ -266,6 +273,8 @@ fun ReadLaterScreen(
             },
             scrollBehavior = scrollBehavior,
         )
+
+        com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = refreshing)
 
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
@@ -368,49 +377,30 @@ fun ReadLaterScreen(
                     )
                 }
             }
-            item(key = "rl-confirm-delete-toggle") {
-                FilterChip(
-                    selected = localConfirmDelete,
-                    onClick = {
-                        val next = !localConfirmDelete
-                        localConfirmDelete = next
-                        onConfirmDeleteChange(next)
-                    },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            stringResource(
-                                if (localConfirmDelete) R.string.read_later_confirm_delete_on
-                                else R.string.read_later_confirm_delete_off,
-                            ),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    },
-                    modifier = Modifier.height(36.dp),
-                )
-            }
         }
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text(stringResource(R.string.read_later_search_hint)) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = if (query.isNotEmpty()) {
-                {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
+        if (searchExpanded || query.isNotEmpty()) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = { Text(stringResource(R.string.read_later_search_hint)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
+                        }
                     }
-                }
-            } else {
-                null
-            },
-            shape = CircleShape,
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-        )
+                } else {
+                    null
+                },
+                shape = CircleShape,
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
 
         when {
             state.status == Status.Loading -> LoadingSkeleton()
@@ -449,6 +439,14 @@ fun ReadLaterScreen(
                 PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = onRefresh,
+                indicator = {
+                    com.simon.youtubereader.ui.FolioPullToRefreshIndicator(
+                        isRefreshing = refreshing,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp),
+                    )
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 if (items.isEmpty()) {
@@ -612,7 +610,7 @@ fun ReadLaterScreen(
                             }
                             item { Spacer(Modifier.height(16.dp)) }
                         }
-                        SnackbarHost(
+                        com.simon.youtubereader.ui.FolioSnackbarHost(
                             hostState = snackbarHostState,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)

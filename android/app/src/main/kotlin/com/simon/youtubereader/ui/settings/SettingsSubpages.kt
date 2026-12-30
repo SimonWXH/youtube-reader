@@ -248,7 +248,7 @@ internal fun SettingsHomeContent(
     }
 }
 
-/** Subpage 1: Sync & Storage */
+/** Subpage 1: Sync & Data */
 @Composable
 internal fun SyncSettingsSubpage(
     hasPermission: Boolean,
@@ -258,11 +258,11 @@ internal fun SyncSettingsSubpage(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             SettingsGroupSection(title = stringResource(R.string.settings_sub_sync_title)) {
-                SettingsCardBlock(shape = groupItemShape(0, 2)) {
+                SettingsCardBlock(shape = groupItemShape(0, 2), onClick = onPickFolder) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -273,7 +273,7 @@ internal fun SyncSettingsSubpage(
                         Icon(
                             Icons.Outlined.Folder,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(14.dp))
@@ -287,8 +287,62 @@ internal fun SyncSettingsSubpage(
                             )
                         }
                         Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(onClick = onPickFolder) {
+                        TextButton(onClick = onPickFolder) {
                             Text(stringResource(R.string.settings_change))
+                        }
+                    }
+                }
+                SettingsCardBlock(shape = groupItemShape(1, 2)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = SettingsRowMinHeight)
+                            .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_sync_last_sync), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(R.string.settings_sync_lock_ready),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsGroupSection(title = stringResource(R.string.settings_device_id)) {
+                SettingsCardBlock(shape = groupItemShape(0, 2)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = SettingsRowMinHeight)
+                            .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.TouchApp,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_sync_weread_pairing), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(R.string.settings_sync_weread_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
@@ -303,7 +357,7 @@ internal fun SyncSettingsSubpage(
                         Icon(
                             Icons.Outlined.Smartphone,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(14.dp))
@@ -942,48 +996,83 @@ internal fun AppearanceSettingsSubpage(
 internal fun AboutSettingsSubpage(
     versionLabel: String,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             SettingsCardBlock(shape = RoundedCornerShape(SettingsGroupOuterRadius)) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Image(
                         painter = painterResource(R.drawable.folio_icon),
                         contentDescription = "folio",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(18.dp)),
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(14.dp)),
                     )
-                    Text(
-                        text = "folio",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_about_tagline),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = versionLabel,
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "folio",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Text(
+                            text = "$versionLabel (${com.simon.youtubereader.BuildConfig.VERSION_CODE})",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                        Text(
+                            text = com.simon.youtubereader.BuildConfig.APPLICATION_ID,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         )
                     }
+                }
+            }
+        }
+        item {
+            SettingsCardBlock(
+                shape = RoundedCornerShape(SettingsGroupOuterRadius),
+                onClick = {
+                    val intent = android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://github.com/SimonWXH/youtube-reader"),
+                    )
+                    runCatching { context.startActivity(intent) }
+                },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = SettingsRowMinHeight)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_about_repo_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = "github.com/SimonWXH/youtube-reader",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Outlined.Language,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }

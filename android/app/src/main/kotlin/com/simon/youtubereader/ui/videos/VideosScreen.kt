@@ -111,6 +111,7 @@ import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
 import com.simon.youtubereader.ui.VideoGridLoadingSkeleton
 import com.simon.youtubereader.ui.WorkspaceUiState
+import com.simon.youtubereader.ui.folioFocusRing
 import com.simon.youtubereader.ui.formatDuration
 import com.simon.youtubereader.ui.relativeTime
 import kotlinx.coroutines.launch
@@ -343,6 +344,8 @@ fun VideosScreen(
                 scrollBehavior = scrollBehavior,
             )
 
+            com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = refreshing)
+
             // Underline tabs with short centered rounded indicator (hidden while searching)
             val tabLabels = listOf(
                 stringResource(R.string.filter_all),
@@ -493,6 +496,14 @@ fun VideosScreen(
                         PullToRefreshBox(
                             isRefreshing = refreshing,
                             onRefresh = onRefresh,
+                            indicator = {
+                                com.simon.youtubereader.ui.FolioPullToRefreshIndicator(
+                                    isRefreshing = refreshing,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 12.dp),
+                                )
+                            },
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             val isStaleFavoritesSlice = videoDestination == VIDEO_DEST_FAVORITES && page != TAB_FAVORITES
@@ -586,7 +597,7 @@ fun VideosScreen(
             }
         }
 
-        SnackbarHost(
+        com.simon.youtubereader.ui.FolioSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -916,7 +927,9 @@ private fun VideoCard(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shadowElevation = 1.dp,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .folioFocusRing(RoundedCornerShape(20.dp)),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Box {

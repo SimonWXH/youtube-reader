@@ -857,7 +857,7 @@ fun AppRoot(
         contentWindowInsets = WindowInsets.systemBars
             .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
             .union(WindowInsets.ime),
-        snackbarHost = { if (!detailOpen) SnackbarHost(snackbarHostState) },
+        snackbarHost = { if (!detailOpen) FolioSnackbarHost(snackbarHostState) },
         bottomBar = {
             if (!detailOpen && !showSettings && !showCustomize) {
                 FloatingBottomBar(
