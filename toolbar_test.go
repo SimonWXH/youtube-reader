@@ -39,6 +39,23 @@ func TestToolbarMarkAllReadVideos(t *testing.T) {
 
 	w.toolbarMarkAllRead()
 
+	// On Videos, the toolbar button opens the confirmation modal before
+	// mutating read state (mac-modal-confirm-mark-all).
+	st := w.confirmMarkAllState()
+	if !st.open {
+		t.Fatal("expected mark-all confirmation modal to open on Videos")
+	}
+	if st.unread != 1 {
+		t.Fatalf("confirmation unread count = %d, want 1", st.unread)
+	}
+	if a.Sync.IsRead("v-1") {
+		t.Fatal("expected v-1 to stay unread until confirmed")
+	}
+	// Simulate user confirming.
+	st.open = false
+	a.MarkAllVideosRead(a.VisibleVideos())
+	w.toast(nil, videoBulkReadToast(effectiveLocale(), 1), false)
+
 	if !a.Sync.IsRead("v-1") {
 		t.Fatal("expected visible unread video v-1 to be marked read")
 	}

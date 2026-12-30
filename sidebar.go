@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
@@ -1157,6 +1156,7 @@ func (w *Window) confirmMarkAllVideosRead(c *ui.Context, scope string, videos []
 		}
 	}
 	if unread == 0 {
+		w.toast(c, videoBulkReadToast(effectiveLocale(), 0), false)
 		return
 	}
 	st := w.confirmMarkAllState()
@@ -1177,11 +1177,11 @@ func (w *Window) confirmMarkAllModal(c *ui.Context, t mui.Tokens) {
 	}
 	zh := localeIsChinese(c.Locale())
 	title := "Mark all as read?"
-	body := fmt.Sprintf("This will mark all %d unread videos in %s as read. You can still view them anytime.", st.unread, st.scope)
+	body := fmt.Sprintf("This will mark all %d unread videos as read. You can restore any video to unread individually later.", st.unread)
 	cancelLabel, okLabel := "Cancel", "Confirm"
 	if zh {
 		title = "全部标为已读？"
-		body = fmt.Sprintf("将把当前 %d 条未看视频（%s）全部标记为已读，之后仍可单条查看。", st.unread, st.scope)
+		body = fmt.Sprintf("将把当前 %d 条未看视频全部标记为已读，之后仍可单条恢复未看。", st.unread)
 		cancelLabel, okLabel = "取消", "确定"
 	}
 	reduce := w.effectiveReduceMotion(c)
@@ -1200,7 +1200,7 @@ func (w *Window) confirmMarkAllModal(c *ui.Context, t mui.Tokens) {
 	}
 	overlay.Children(func() {
 		sheet := ui.Column(c.Key("confirm-mark-all-sheet")).Width(400).MaxWidth(400).
-			Padding(20).Gap(12).Radius(mui.RadiusWindow).
+			Radius(mui.RadiusWindow).Clip().
 			Background(t.Surface).Border(mui.Hairline, t.Border).
 			Role(ui.RoleDialog).Label(title)
 		sheet = mui.ApplyShadowSpec(sheet, mui.L2Shadow(t.Dark))
@@ -1209,11 +1209,39 @@ func (w *Window) confirmMarkAllModal(c *ui.Context, t mui.Tokens) {
 			c.Invalidate()
 		})
 		sheet.Children(func() {
-			ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(t.Text).SingleLine()
-			ui.Text(c, body).FontSize(13).TextColor(t.Muted).LineHeight(1.48).Wrap()
-			ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Padding(4, 0, 0, 0).Children(func() {
-				cancelBtn := ui.ButtonBase(c.Key("confirm-mark-all-cancel")).Height(30).Padding(0, 14).
-					Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+			head := ui.Row(c.Key("confirm-mark-all-head")).FillWidth().Shrink(0).
+				Padding(14, 16, 12, 16).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+			head.Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
+			})
+			head.Children(func() {
+				ui.Text(c, title).FontSize(14).FontWeight(600).TextColor(t.Text).SingleLine()
+				closeBtn := ui.ButtonBase(c.Key("confirm-mark-all-close")).Width(28).Height(28).Center().
+					Radius(mui.RadiusControl).Cursor(ui.CursorPointer).Label(settingsCloseLabel(c.Locale())).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Transition(mui.Fade)
+				if closeBtn.Hovered() {
+					closeBtn.Background(t.SurfaceHover)
+				}
+				closeBtn.Children(func() {
+					ui.Icon(c, mui.IconClose).Size(16, 16).TextColor(t.Muted).Role(ui.RoleNone)
+				})
+				if closeBtn.Clicked() {
+					st.open = false
+					c.Invalidate()
+				}
+			})
+			ui.Column(c.Key("confirm-mark-all-body")).FillWidth().Padding(16).Children(func() {
+				ui.Text(c, body).FontSize(13).TextColor(t.Muted).LineHeight(1.48).Wrap()
+			})
+			foot := ui.Row(c.Key("confirm-mark-all-foot")).FillWidth().Shrink(0).
+				Padding(12, 16).AlignItems(ui.Center).Justify(ui.End).Gap(8).
+				Background(t.SurfaceAlt)
+			foot.Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
+			})
+			foot.Children(func() {
+				cancelBtn := ui.ButtonBase(c.Key("confirm-mark-all-cancel")).Height(28).Padding(0, 12).
+					Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).
 					Cursor(ui.CursorPointer).Label(cancelLabel)
 				cancelBtn.Children(func() {
 					ui.Text(c, cancelLabel).FontSize(12.5).FontWeight(500).TextColor(t.Text).SingleLine()
@@ -1222,7 +1250,7 @@ func (w *Window) confirmMarkAllModal(c *ui.Context, t mui.Tokens) {
 					st.open = false
 					c.Invalidate()
 				}
-				okBtn := ui.ButtonBase(c.Key("confirm-mark-all-ok")).Height(30).Padding(0, 14).
+				okBtn := ui.ButtonBase(c.Key("confirm-mark-all-ok")).Height(28).Padding(0, 12).
 					Radius(mui.RadiusControl).Background(t.Accent).
 					Cursor(ui.CursorPointer).Label(okLabel)
 				okBtn.Children(func() {
@@ -1395,40 +1423,26 @@ func (w *Window) renderChannelRow(c *ui.Context, t mui.Tokens, nav *sidebarNav, 
 			chDrag.channelID = ch.ID
 			row.Opacity(0.4)
 		}
-		if showUnsub {
-			const unsubSize float32 = 22
-			label := unsubscribeMenuLabel(c.Locale())
-			unsubBtn = ui.ButtonBase(c.Key(rowKey+":unsubscribe")).
-				Absolute().Right(mui.Space(1.5)).Top((mui.SidebarChannelRowHeight+2-unsubSize)/2).
-				Size(unsubSize, unsubSize).Padding(0).Center().ZIndex(2).
-				Radius(mui.RadiusControl).
-				Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
-				Cursor(ui.CursorPointer).
-				Label(label + " " + ch.Title).Tooltip(label).
-				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-			unsubBtn.Children(func() {
-				ink := t.Muted
-				if unsubBtn.Hovered() || unsubBtn.Pressed() {
-					ink = t.Danger
-				}
-				sfsymbols.Symbol(c, "xmark").Size(10).Color(ink).Element.Role(ui.RoleNone)
-			})
-			unsubBtn.Draw(func(p *ui.Painter, r ui.Rect) {
-				switch {
-				case unsubBtn.Pressed():
-					p.Fill(r, t.Danger.Alpha(0.16), mui.RadiusControl)
-					p.Stroke(r, t.Danger.Alpha(0.45), mui.RadiusControl, mui.Hairline)
-				case unsubBtn.Hovered():
-					p.Fill(r, t.DangerSoft, mui.RadiusControl)
-					p.Stroke(r, t.Danger.Alpha(0.35), mui.RadiusControl, mui.Hairline)
+		if hovered {
+			grip := ui.Box(c.Key(rowKey+":grip")).
+				Absolute().Right(mui.Space(2)).Top((mui.SidebarChannelRowHeight+2-14)/2).
+				Size(12, 14).ZIndex(2).IgnoreInput(true)
+			grip.Draw(func(p *ui.Painter, r ui.Rect) {
+				dot := t.Muted.Alpha(0.75)
+				for row := 0; row < 3; row++ {
+					for col := 0; col < 2; col++ {
+						cx := r.X + 3 + float32(col)*5
+						cy := r.Y + 2 + float32(row)*5
+						p.Fill(ui.Rect{X: cx - 1, Y: cy - 1, W: 2, H: 2}, dot, 1)
+					}
 				}
 			})
-			if unsubBtn.Clicked() {
-				w.confirmUnsubscribeChannel(c, ch)
-			}
 		}
 	})
-	rowFocused := row.Focused() || (showUnsub && unsubBtn.Focused())
+	rowFocused := row.Focused()
+	_ = unsubBtn
+	_ = showUnsub
+	_ = wait
 	if rowFocused {
 		slot.ZIndex(1)
 	}
@@ -1911,8 +1925,10 @@ func (w *Window) sidebarCounts() sidebarCounts {
 		if !w.app.videoVisible(v, nil, showShorts) {
 			continue
 		}
-		counts.total++
-		counts.perChannel[v.ChannelID]++
+		if !w.app.Sync.IsRead(v.ID) {
+			counts.total++
+			counts.perChannel[v.ChannelID]++
+		}
 		if w.app.videoVisible(v, favorites, showShorts) {
 			counts.favorites++
 		}

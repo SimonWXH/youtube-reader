@@ -33,7 +33,7 @@ type diagUIStrings struct {
 func diagCopy(locale string) diagUIStrings {
 	if localeIsChinese(locale) {
 		return diagUIStrings{
-			memSection:     "内存占用",
+			memSection:     "内存占用（实时采样）",
 			memRSS:         "进程 RSS",
 			memHeapAlloc:   "堆已分配",
 			memHeapSys:     "堆系统占用",
@@ -53,7 +53,7 @@ func diagCopy(locale string) diagUIStrings {
 		}
 	}
 	return diagUIStrings{
-		memSection:     "Memory Usage",
+		memSection:     "Memory Usage (Live sample)",
 		memRSS:         "Process RSS",
 		memHeapAlloc:   "Heap alloc",
 		memHeapSys:     "Heap sys",

@@ -21,27 +21,27 @@ func TestWereadEmptyStateAndLoginCopyAreBilingual(t *testing.T) {
 
 	tt := ui.NewTester(w.view, 1280, 808)
 	tt.Frame()
-	for _, want := range []string{"No books yet", "Log in with web cookie"} {
+	for _, want := range []string{"Nothing here yet", "Add content…"} {
 		if !tt.HasText(want) {
 			t.Fatalf("English empty state missing %q; texts=%v", want, tt.Texts())
 		}
 	}
-	if err := tt.Click("Log in with web cookie"); err != nil {
+	if err := tt.Click("Add content…"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("Log in with web cookie") || !tt.HasText("Save Cookie") {
+	if !tt.HasText("Connect WeRead") || !tt.HasText("Save Cookie") {
 		t.Fatalf("pressing Sync while signed out should open the login panel; texts=%v", tt.Texts())
 	}
 
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, want := range []string{"网页版 Cookie 登录", "保存 Cookie"} {
+	for _, want := range []string{"微信读书登录与配对", "保存 Cookie"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Chinese login panel missing %q; texts=%v", want, tt.Texts())
 		}
 	}
-	if tt.HasText("No books yet") {
+	if tt.HasText("Nothing here yet") {
 		t.Fatal("Chinese interface still shows the English empty state")
 	}
 }
@@ -75,7 +75,7 @@ func TestWereadCookieLoginPanelSavesAndShowsSyncedBooks(t *testing.T) {
 	w.selectWorkspace(WorkspaceWeChatNotes)
 	tt := ui.NewTester(w.view, 1280, 808)
 	tt.Frame()
-	if err := tt.Click("Log in with web cookie"); err != nil {
+	if err := tt.Click("Add content…"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -120,7 +120,7 @@ func TestWereadLoginErrorStaysInPanel(t *testing.T) {
 	w.selectWorkspace(WorkspaceWeChatNotes)
 	tt := ui.NewTester(w.view, 1280, 808)
 	tt.Frame()
-	if err := tt.Click("Log in with web cookie"); err != nil {
+	if err := tt.Click("Add content…"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

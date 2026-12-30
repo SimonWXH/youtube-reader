@@ -157,24 +157,24 @@ func TestSidebarCountsMatchTheirDestination(t *testing.T) {
 		}
 	}
 
-	check("shorts hidden", 3, 2, 1, 2)
+	check("shorts hidden", 2, 2, 1, 1)
 
 	a.Settings.ShowShorts = true
-	check("shorts shown", 4, 3, 2, 2)
+	check("shorts shown", 3, 3, 2, 1)
 
 	a.Settings.ShowShorts = false
 	a.UnreadOnly = true
-	check("unread only stays out of counts", 3, 2, 1, 2)
+	check("unread only stays out of counts", 2, 2, 1, 1)
 
 	a.UnreadOnly = false
 	a.Settings.ShowShorts = true
 	a.Search = "short"
-	check("search stays out of counts", 4, 3, 2, 2)
+	check("search stays out of counts", 3, 3, 2, 1)
 
 	a.Search = ""
 	a.Settings.ShowShorts = false
 	a.ChannelFilter = "ch-b"
-	check("channel filter stays out of counts", 3, 2, 1, 2)
+	check("channel filter stays out of counts", 2, 2, 1, 1)
 
 	// A refresh that drops the channel leaves its favorite in the sync file
 	// but removes the video from the store, so neither count includes it.

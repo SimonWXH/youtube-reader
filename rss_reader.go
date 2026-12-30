@@ -631,6 +631,7 @@ func (w *Window) rssReaderPane(c *ui.Context, t mui.Tokens) {
 				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 					w.rssReaderBody(c, readerT, *art, blocks, feedView)
 				})
+				w.readerProgressTickRail(c, readerT, "rss-progress-ticks", &w.rssReader.scroll, nil, w.rssReader.scroll.Scrolling())
 				w.rssTickRail(c, readerT, blocks)
 				ui.Box(c.Key("rss-ticks-edge-gap")).Width(rssTickRailEdgeGap).Shrink(0)
 			})
@@ -956,21 +957,34 @@ func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActi
 // full-text fetch that doubles as the refresh.
 func (w *Window) rssHeaderActions(c *ui.Context, t mui.Tokens, art core.RSSArticle, blocks []core.ArticleBlock) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
-	w.readingAaToggle(c, t, "rss")
-	ui.Row(c).Key("rss-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
-		Padding(rssHeaderActionPadY, rssHeaderActionPadX).
-		Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Radius(mui.RadiusNotice).
-		AlignItems(ui.Center).Role(ui.RoleGroup).Label(rssHeaderActionsLabel(zh)).Children(func() {
-		w.rssReadAction(c, t, art)
-		w.rssStarAction(c, t, art)
-		w.rssBodyToggleAction(c, t, art)
-		if w.aiConfigured() {
-			w.aiTranslateToggle(c, t)
-			w.rssManualSummaryAction(c, t, art, blocks)
+	feedName := art.FeedID
+	if w.app != nil {
+		if found := w.app.RSSFeedByID(art.FeedID); found.ID != "" && found.DisplayName() != "" {
+			feedName = found.DisplayName()
 		}
-		w.rssShareAction(c, t, art)
-		w.rssOpenAction(c, t, art)
-		w.rssRefreshAction(c, t, art)
+	}
+	mins := rssArticleReadMinutes(art)
+	centerMeta := feedName + " · " + strconv.Itoa(mins) + " min"
+	ui.Row(c).Key("rss-reader-topbar").FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+		ui.Row(c).Key("rss-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
+			AlignItems(ui.Center).Role(ui.RoleGroup).Label(rssHeaderActionsLabel(zh)).Children(func() {
+			w.rssStarAction(c, t, art)
+			w.rssReadAction(c, t, art)
+			w.rssBodyToggleAction(c, t, art)
+			if w.aiConfigured() {
+				w.aiTranslateToggle(c, t)
+				w.rssManualSummaryAction(c, t, art, blocks)
+			}
+			w.rssShareAction(c, t, art)
+			w.rssOpenAction(c, t, art)
+			w.rssRefreshAction(c, t, art)
+		})
+		ui.Spacer(c)
+		if feedName != "" {
+			mui.Metadata.Apply(ui.Text(c, centerMeta)).FontSize(11.5).TextColor(t.Muted).SingleLine()
+		}
+		ui.Spacer(c)
+		w.readingAaToggle(c, t, "rss")
 	})
 }
 
@@ -1361,6 +1375,7 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 				w.rssImageBlock(c, t, art.ID+":hero", core.ArticleBlock{Type: core.BlockImage, URL: art.HeroImage}, w.rssLayout.readerWidth, scale.Body.Size, true)
 			}
 			if len(blocks) > 0 {
+				w.aiTranslationBanner(c, t)
 				w.aiTranslateErrorNotice(c, t, aiSourceRSS, art.ID)
 			}
 			for i, block := range blocks {

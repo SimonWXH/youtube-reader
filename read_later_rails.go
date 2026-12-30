@@ -374,3 +374,97 @@ func readLaterHighlightRuns(text string, highlights []core.ReadLaterHighlight, b
 	}
 	return runs
 }
+
+// Progress & highlight 9-tick left rail metrics matched to
+// folio-macos-clean.html (.mac-tick-rail.left).
+const (
+	progressTickCount          = 9
+	progressTickTrackH float32 = 108
+	progressTickWidth  float32 = 8
+	progressTickHLW    float32 = 13
+	progressTickHoverW float32 = 18
+	progressTickH      float32 = 2
+	progressTickMatch  float32 = 0.08
+)
+
+// progressTickHasHighlight reports whether any saved highlight fraction falls
+// within the prototype's tolerance window of tick fraction frac.
+func progressTickHasHighlight(hlFracs []float32, frac float32) bool {
+	for _, hf := range hlFracs {
+		if float32(math.Abs(float64(hf-frac))) < progressTickMatch {
+			return true
+		}
+	}
+	return false
+}
+
+// readerProgressTickRail draws the left-edge 9-tick progress & highlight rail
+// shared by RSS and Read Later readers. It renders 9 equally spaced marks in a
+// 108 pt track centered near 56% of the viewport height, without a full-height
+// vertical rule. Resting opacity is 0.28 and rises to 0.92 on hover or scroll.
+func (w *Window) readerProgressTickRail(c *ui.Context, t mui.Tokens, key string, scroll *ui.ScrollState, hlFracs []float32, scrolling bool) {
+	zh := localeIsChinese(c.Locale())
+	label := "Progress & Highlights"
+	if zh {
+		label = "进度与划线刻度轨"
+	}
+	rail := ui.Box(c.Key(key)).Absolute().Left(10).Top(0).Bottom(0).Width(24).ZIndex(9).
+		Cursor(ui.CursorPointer).Role(ui.RoleGroup).Label(label)
+	hovered := rail.Hovered()
+	opacity := float32(0.28)
+	if hovered || scrolling {
+		opacity = 0.92
+	}
+	hoverIdx := -1
+	if hovered {
+		if _, py, inside := rail.PointerPosition(); inside {
+			h := rail.LayoutBounds().H
+			if h > 0 {
+				topY := h*0.56 - progressTickTrackH/2
+				rel := py - topY
+				if rel >= -6 && rel <= progressTickTrackH+6 {
+					hoverIdx = clampInt(int(rel/(progressTickTrackH/float32(progressTickCount-1))+0.5), 0, progressTickCount-1)
+				}
+			}
+		}
+	}
+	if hoverIdx >= 0 && rail.Clicked() && scroll != nil && scroll.MaxY > 0 {
+		frac := float32(hoverIdx) / float32(progressTickCount-1)
+		scroll.ScrollTo(0, frac*scroll.MaxY, ui.Smooth)
+	}
+	curFrac := float32(0)
+	if scroll != nil && scroll.MaxY > 0 {
+		curFrac = clamp(scroll.Y/scroll.MaxY, 0, 1)
+	}
+	hlColor := ui.Hex("#e0aa06")
+	if t.Dark {
+		hlColor = ui.Hex("#ffe14d")
+	}
+	rail.Opacity(opacity).Draw(func(p *ui.Painter, r ui.Rect) {
+		trackTop := r.Y + r.H*0.56 - progressTickTrackH/2
+		step := progressTickTrackH / float32(progressTickCount-1)
+		for i := 0; i < progressTickCount; i++ {
+			frac := float32(i) / float32(progressTickCount-1)
+			isHL := progressTickHasHighlight(hlFracs, frac)
+			isActive := scroll != nil && scroll.MaxY > 0 && float32(math.Abs(float64(curFrac-frac))) < 0.065
+			tw := progressTickWidth
+			th := progressTickH
+			col := t.Muted.Alpha(0.65)
+			if isHL {
+				tw = progressTickHLW
+				col = hlColor
+			}
+			if isActive {
+				tw = 17
+				th = 2.5
+				col = t.Accent
+			}
+			if i == hoverIdx {
+				tw = progressTickHoverW
+				col = t.Text
+			}
+			cy := trackTop + float32(i)*step
+			p.Fill(ui.Rect{X: r.X, Y: cy - th/2, W: tw, H: th}, col, th/2)
+		}
+	})
+}

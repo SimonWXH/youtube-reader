@@ -89,6 +89,10 @@ type AISettings struct {
 	// TranslationPrompt replaces the built-in technology translator
 	// instruction when set; empty uses DefaultTranslationPrompt.
 	TranslationPrompt string `json:"translationPrompt,omitempty"`
+	// TranslationLanguage names the target language shown in the reader's
+	// translation banner and switcher. Empty falls back to
+	// DefaultTranslationLanguage.
+	TranslationLanguage string `json:"translationLanguage,omitempty"`
 	// AutoTranslateTitles turns on automatic title translation for the recent
 	// unread titles in a list. Nil means on, the default.
 	AutoTranslateTitles *bool `json:"autoTranslateTitles,omitempty"`

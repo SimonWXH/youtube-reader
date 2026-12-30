@@ -357,29 +357,15 @@ func (w *Window) wereadNotice(c *ui.Context, t mui.Tokens, zh bool, text string,
 	}
 }
 
-func (w *Window) wereadEmptyState(c *ui.Context, t mui.Tokens, zh bool) {
-	title := "No books yet"
-	sentence := "Sync reading notes from WeChat Read to see them here."
-	button := "Log in with web cookie"
-	if zh {
-		title = "暂无书籍"
-		sentence = "粘贴微信读书网页版 Cookie 登录并同步后，书架和笔记会显示在这里。"
-		button = "网页版 Cookie 登录"
-	}
-	ui.Column(c.Key("weread-empty")).FillWidth().Padding(mui.Space(10), 0).Center().AlignItems(ui.Center).
-		Gap(mui.Space(2)).Role(ui.RoleGroup).Label(title).Children(func() {
-		sfsymbols.Symbol(c, "books.vertical").Size(28).Color(t.Faint).Element.Role(ui.RoleNone)
-		ui.Text(c, title).FontSize(17).FontWeight(int(mui.Semibold)).TextColor(t.Text)
-		ui.Text(c, sentence).FontSize(12.5).TextColor(t.Muted).MaxLines(3).Wrap()
-		btn := ui.ButtonBase(c.Key("weread-login-open")).Height(32).Padding(0, mui.Space(3)).
-			Radius(mui.RadiusControl).Background(t.Accent).Label(button).Cursor(ui.CursorPointer).
-			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-		btn.Children(func() {
-			mui.Control.Apply(ui.Text(c, button)).TextColor(t.AccentText).SingleLine()
-		})
-		if btn.Clicked() {
+func (w *Window) wereadEmptyState(c *ui.Context, t mui.Tokens, _ bool) {
+	unified := mui.CopyForEmptyIn(c.Locale(), mui.EmptyNoVideos)
+	unified.Symbol = "doc.text"
+	mui.EmptyPane(c, t, mui.EmptySpec{
+		Key:  "weread-empty",
+		Copy: unified,
+		OnAction: func() {
 			w.openWereadLogin()
-		}
+		},
 	})
 }
 
@@ -722,7 +708,7 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 	if zh {
 		title = fmt.Sprintf("%d 全年阅读热力图", yearNum)
 		lessLabel, moreLabel = "少", "多"
-		summary = fmt.Sprintf("共阅读 %d 天 · 累计 %.1f 小时", activeDays, float64(totalSeconds)/3600)
+		summary = fmt.Sprintf("共阅读 %d 天 · 累计 %d 小时 %d 分钟", activeDays, totalSeconds/3600, (totalSeconds%3600)/60)
 		bottomNote = "53 周 × 7 天 · 悬停查看单日时长"
 		emptyHint = "近一年暂无阅读记录，同步后会在这里按日点亮。"
 		loadingHint = "正在同步年度阅读数据…"
@@ -2045,20 +2031,35 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 				ui.Text(c, zhText(zh, "分钟", "m")).FontSize(13).FontWeight(500).TextColor(t.Muted).SingleLine()
 			})
 			sub := zhText(zh,
-				fmt.Sprintf("%d天阅读 · 日均 %s", summary.ReadDays, wereadFormatDuration(summary.AverageSeconds)),
-				fmt.Sprintf("%d days reading · avg %s/day", summary.ReadDays, wereadFormatDurationEN(summary.AverageSeconds)))
+				fmt.Sprintf("日均阅读 %s · %d天阅读", wereadFormatDuration(summary.AverageSeconds), summary.ReadDays),
+				fmt.Sprintf("Avg %s/day · %d days reading", wereadFormatDurationEN(summary.AverageSeconds), summary.ReadDays))
+			switch rng {
+			case "week":
+				sub = zhText(zh,
+					fmt.Sprintf("日均阅读 %s", wereadFormatDuration(summary.AverageSeconds)),
+					fmt.Sprintf("Avg %s/day", wereadFormatDurationEN(summary.AverageSeconds)))
+			}
 			ui.Text(c, sub).FontSize(12).TextColor(t.Muted).SingleLine()
 
-			// 4 KPI tiles matching the prototype (all/year drop Avg/day since it is in the subtitle; week/month drop Finished).
+			// KPI tiles matched to the prototype (year includes all 5 metrics).
 			var kpis []struct{ val, unit, label string }
-			if rng == "year" || rng == "all" {
+			switch rng {
+			case "year":
+				kpis = []struct{ val, unit, label string }{
+					{fmt.Sprintf("%d", summary.ReadDays), zhText(zh, "天", "d"), zhText(zh, "阅读天数", "Days")},
+					{fmt.Sprintf("%d", summary.AverageSeconds/60), zhText(zh, "分", "m"), zhText(zh, "日均时长", "Avg/day")},
+					{fmt.Sprintf("%d", summary.BooksRead), zhText(zh, "本", ""), zhText(zh, "读过", "Read")},
+					{fmt.Sprintf("%d", summary.Finished), zhText(zh, "本", ""), zhText(zh, "读完", "Finished")},
+					{fmt.Sprintf("%d", summary.Notes), zhText(zh, "条", ""), zhText(zh, "笔记", "Notes")},
+				}
+			case "all":
 				kpis = []struct{ val, unit, label string }{
 					{fmt.Sprintf("%d", summary.ReadDays), zhText(zh, "天", "d"), zhText(zh, "阅读天数", "Days")},
 					{fmt.Sprintf("%d", summary.BooksRead), zhText(zh, "本", ""), zhText(zh, "读过", "Read")},
 					{fmt.Sprintf("%d", summary.Finished), zhText(zh, "本", ""), zhText(zh, "读完", "Finished")},
 					{fmt.Sprintf("%d", summary.Notes), zhText(zh, "条", ""), zhText(zh, "笔记", "Notes")},
 				}
-			} else {
+			default:
 				kpis = []struct{ val, unit, label string }{
 					{fmt.Sprintf("%d", summary.ReadDays), zhText(zh, "天", "d"), zhText(zh, "阅读天数", "Days")},
 					{fmt.Sprintf("%d", summary.AverageSeconds/60), zhText(zh, "分", "m"), zhText(zh, "日均时长", "Avg/day")},
@@ -2162,10 +2163,14 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 						ratio = 1
 					}
 					scale := wereadBarGrowScale(chartElapsed, i, reduceMotion)
+					catLabel := fmt.Sprintf("%.1f%%", cat.Percent)
+					if cat.Seconds > 0 {
+						catLabel = fmt.Sprintf("%s · %.1f%%", wereadFormatDurationShort(cat.Seconds), cat.Percent)
+					}
 					ui.Column(c).FillWidth().Gap(4).Children(func() {
 						ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 							ui.Text(c, cat.Title).FontSize(12).TextColor(t.Text).SingleLine().Grow(1)
-							ui.Text(c, fmt.Sprintf("%.1f%%", cat.Percent)).FontSize(11.5).TextColor(t.Muted).SingleLine().Shrink(0)
+							ui.Text(c, catLabel).FontSize(11.5).TextColor(t.Muted).SingleLine().Shrink(0)
 						})
 						track := ui.Box(c).FillWidth().Height(5).Radius(999).Background(t.SurfaceAlt).Clip()
 						track.Draw(func(p *ui.Painter, box ui.Rect) {
@@ -2248,6 +2253,7 @@ type wereadTopBook struct {
 
 type wereadCategoryShare struct {
 	Title   string
+	Seconds int64
 	Percent float64
 }
 
@@ -2281,8 +2287,9 @@ func (w *Window) wereadStatsData(rng string, zh bool) (wereadStatsSummary, []wer
 			rangeLabel = monday.Format("Jan 2") + " – " + monday.AddDate(0, 0, 6).Format("Jan 2")
 		}
 		for i := 0; i < 7; i++ {
-			day := wereadDayFromTime(monday.AddDate(0, 0, i))
-			label := zhText(zh, zhWeekday(monday.AddDate(0, 0, i).Weekday()), monday.AddDate(0, 0, i).Format("Mon"))
+			tDay := monday.AddDate(0, 0, i)
+			day := wereadDayFromTime(tDay)
+			label := fmt.Sprintf("%d/%d", int(tDay.Month()), tDay.Day())
 			bars = append(bars, wereadBar{Label: label, Seconds: secondsByDay[day]})
 		}
 	case "year":
@@ -2298,7 +2305,11 @@ func (w *Window) wereadStatsData(rng string, zh bool) (wereadStatsSummary, []wer
 					sum += secs
 				}
 			}
-			bars = append(bars, wereadBar{Label: fmt.Sprintf("%d", m), Seconds: sum})
+			label := fmt.Sprintf("%d月", m)
+			if !zh {
+				label = time.Month(m).String()[:3]
+			}
+			bars = append(bars, wereadBar{Label: label, Seconds: sum})
 		}
 	case "all":
 		startDay = 0
@@ -2434,7 +2445,7 @@ func (w *Window) wereadStatsData(rng string, zh bool) (wereadStatsSummary, []wer
 	}
 	if catTotal > 0 {
 		for title, secs := range byCategory {
-			categories = append(categories, wereadCategoryShare{Title: title, Percent: float64(secs) * 100 / float64(catTotal)})
+			categories = append(categories, wereadCategoryShare{Title: title, Seconds: secs, Percent: float64(secs) * 100 / float64(catTotal)})
 		}
 		sort.SliceStable(categories, func(i, j int) bool { return categories[i].Percent > categories[j].Percent })
 	}

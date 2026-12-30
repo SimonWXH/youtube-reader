@@ -359,16 +359,21 @@ func (w *Window) readLaterListColumn(c *ui.Context, t mui.Tokens) {
 		})
 
 		if len(items) == 0 {
-			msg := "No saved pages yet"
-			hint := "Drop a Raindrop CSV or bookmarks HTML file on the window."
-			if zh {
-				msg, hint = "还没有保存的文章", "把 Raindrop 导出的 CSV 或书签 HTML 拖进窗口即可导入。"
+			if all == 0 {
+				unified := mui.CopyForEmptyIn(c.Locale(), mui.EmptyNoVideos)
+				unified.Symbol = "bookmark"
+				mui.EmptyPane(c, t, mui.EmptySpec{
+					Key:  "read-later-list-empty",
+					Copy: unified,
+					OnAction: func() {
+						w.openAddLinkDialog()
+					},
+				})
+				return
 			}
-			if all > 0 {
-				msg, hint = "No matching pages", "Try a different search."
-				if zh {
-					msg, hint = "没有匹配的文章", "换一个搜索词试试。"
-				}
+			msg, hint := "No matching pages", "Try a different search."
+			if zh {
+				msg, hint = "没有匹配的文章", "换一个搜索词试试。"
 			}
 			ui.Column(c.Key("read-later-list-empty")).FillWidth().Padding(mui.Space(6), mui.Space(3)).
 				AlignItems(ui.Center).Gap(mui.Space(1.5)).Children(func() {
@@ -935,13 +940,9 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
 	bar.Children(func() {
-		// Quiet pill matching the RSS reader header: star, translation toggle
-		// (while the assistant is configured), open in browser, refetch,
-		// highlights (when present), and delete.
-		w.readingAaToggle(c, t, "rl")
+		// Prototype reader topbar: left action icons, centered host · reading
+		// time, right maximize + Aa typography popover toggle.
 		ui.Row(c).Key("read-later-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
-			Padding(rssHeaderActionPadY, rssHeaderActionPadX).
-			Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Radius(mui.RadiusNotice).
 			AlignItems(ui.Center).Role(ui.RoleGroup).Label(rssHeaderActionsLabel(zh)).Children(func() {
 			starLabel := words.star
 			if item.Starred {
@@ -989,17 +990,6 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 					},
 				})
 			}
-			maxLabel, maxGlyph := words.maximize, "arrow.up.left.and.arrow.down.right"
-			if w.readLater.maximized {
-				maxLabel, maxGlyph = words.restore, "arrow.down.right.and.arrow.up.left"
-			}
-			w.rssHeaderAction(c, t, rssHeaderActionSpec{
-				key: "read-later-maximize", label: maxLabel, glyph: maxGlyph,
-				on: w.readLater.maximized,
-				onClick: func() {
-					w.toggleReadLaterMaximize(c)
-				},
-			})
 			w.rssHeaderAction(c, t, rssHeaderActionSpec{
 				key: "read-later-delete", label: words.delete, glyph: "trash",
 				onClick: func() {
@@ -1007,6 +997,30 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 				},
 			})
 		})
+		ui.Spacer(c)
+		host := readLaterHost(item.URL)
+		if host != "" {
+			centerMeta := host
+			if ex := w.readLater.loaded[item.ID]; ex != nil {
+				if wc := readLaterWordCount(*ex); wc > 0 {
+					centerMeta = fmt.Sprintf("%s · %d min", host, ReadLaterReadingMinutes(wc))
+				}
+			}
+			mui.Metadata.Apply(ui.Text(c, centerMeta)).FontSize(11.5).TextColor(t.Muted).SingleLine()
+		}
+		ui.Spacer(c)
+		maxLabel, maxGlyph := words.maximize, "arrow.up.left.and.arrow.down.right"
+		if w.readLater.maximized {
+			maxLabel, maxGlyph = words.restore, "arrow.down.right.and.arrow.up.left"
+		}
+		w.rssHeaderAction(c, t, rssHeaderActionSpec{
+			key: "read-later-maximize", label: maxLabel, glyph: maxGlyph,
+			on: w.readLater.maximized,
+			onClick: func() {
+				w.toggleReadLaterMaximize(c)
+			},
+		})
+		w.readingAaToggle(c, t, "rl")
 	})
 }
 
@@ -1172,13 +1186,33 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 						if len(metaParts) > 0 {
 							mui.Metadata.Apply(ui.Text(c, strings.Join(metaParts, " · "))).TextColor(t.Muted).Wrap()
 						}
+						colNote := "36 em comfortable reading column · hidden system scrollbar"
+						if zh {
+							colNote = "36 em 舒适阅读列宽 · 隐藏系统滚动条"
+						}
+						mui.Metadata.Apply(ui.Text(c, colNote)).FontSize(11).TextColor(t.Muted).Opacity(0.75).SingleLine()
 
-						if w.readerSummaryEnabled() {
-							ui.Column(c).Padding(mui.Space(1), 0, mui.Space(1), 0).Children(func() {
-								w.aiSummaryCard(c, t, aiSourceReadLater, item.ID, title, bodyText)
+						if w.app != nil && w.aiConfigured() {
+							ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(mui.Space(1), 0, mui.Space(1), 0).Children(func() {
+								if w.readerSummaryEnabled() && w.aiManualSummary(aiSourceReadLater, item.ID, title, bodyText) {
+									w.aiSummaryCard(c, t, aiSourceReadLater, item.ID, title, bodyText)
+								} else {
+									w.aiSummaryTriggerPill(c, t, aiSourceReadLater, item.ID, title, bodyText)
+								}
 							})
 						}
 						w.aiTranslateErrorNotice(c, t, aiSourceReadLater, item.ID)
+
+						heroURL := strings.TrimSpace(ex.LeadImageURL)
+						if heroURL == "" {
+							heroURL = strings.TrimSpace(item.ThumbnailURL)
+						}
+						if heroURL != "" && (len(ex.Blocks) == 0 || ex.Blocks[0].Type != core.BlockImage) {
+							ui.Box(c.Key("read-later-hero:"+item.ID)).FillWidth().Height(220).
+								Radius(mui.RadiusCard).Clip().Border(mui.Hairline, t.BorderSoft).Children(func() {
+								mui.Thumbnail(c, t, heroURL, 0, 0)
+							})
+						}
 
 						for i, block := range ex.Blocks {
 							key := "read-later-block:" + item.ID + ":" + strconv.Itoa(i)
@@ -1207,7 +1241,14 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 			// The selection scope is read after its paragraphs are built so
 			// the frame that draws a fresh drag already offers to save it.
 			w.captureReadLaterSelection(item.ID, scope.SelectedTexts(), idToBlock)
-			w.readLaterHighlightRail(c, t, item, ex.Blocks, highlights)
+			anchors := readLaterHighlightAnchors(highlights, ex.Blocks, st.blocks, st.viewport, st.bodyScroll.Y)
+			st.highlightAnchors = anchors
+			st.highlightCount = len(anchors)
+			hlFracs := make([]float32, 0, len(anchors))
+			for _, a := range anchors {
+				hlFracs = append(hlFracs, a.Fraction)
+			}
+			w.readerProgressTickRail(c, t, "read-later-progress-ticks", &st.bodyScroll, hlFracs, st.bodyScroll.Scrolling())
 		})
 		// The right rail is built after the body so its geometry reads this
 		// frame's block bounds rather than the previous frame's.

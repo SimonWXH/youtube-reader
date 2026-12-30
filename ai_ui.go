@@ -112,12 +112,11 @@ func (w *Window) readingAa() *readingAaState {
 }
 
 // readerSummaryEnabled reports the Aa popover's "AI Summary" switch; it
-// defaults to on so the assistant behaves as before until the reader turns it
-// off in the popover.
+// defaults to off to match the clean prototype until the reader turns it on.
 func (w *Window) readerSummaryEnabled() bool {
 	st := w.readingAa()
 	if !st.summarySet {
-		return true
+		return false
 	}
 	return st.summaryOn
 }
@@ -378,7 +377,7 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 // aiSummaryTriggerPill renders the compact inline capsule under the article
 // title that lets the reader trigger a manual AI summary.
 func (w *Window) aiSummaryTriggerPill(c *ui.Context, t mui.Tokens, kind, id, title, body string) ui.Element {
-	if w.app == nil || !w.aiConfigured() || id == "" || strings.TrimSpace(body) == "" || !w.readerSummaryEnabled() {
+	if w.app == nil || !w.aiConfigured() || id == "" || strings.TrimSpace(body) == "" {
 		return ui.Element{}
 	}
 	rt := w.currentReadingTheme()
@@ -406,7 +405,7 @@ func (w *Window) aiSummaryTriggerPill(c *ui.Context, t mui.Tokens, kind, id, tit
 // settings. The summary card opens at 14 pt, two steps above the old 12 pt
 // body; translated paragraphs default to the 16 pt article body.
 const (
-	defaultAISummaryFontSize     = 14
+	defaultAISummaryFontSize     = 13
 	minAISummaryFontSize         = 11
 	maxAISummaryFontSize         = 24
 	defaultAITranslationFontSize = 16
@@ -520,6 +519,9 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 	if w.app == nil || !w.aiConfigured() || id == "" || strings.TrimSpace(body) == "" || !w.readerSummaryEnabled() {
 		return ui.Element{}
 	}
+	if w.ai.collapsedSummaries[aiSourceKey(kind, id)] {
+		return ui.Element{}
+	}
 	w.ensureAISummary(c, kind, id, title, body)
 	e := w.aiSummaryFor(kind, id, title, body)
 	if e == nil {
@@ -622,15 +624,34 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 				if justCopied {
 					copyText = copiedLabel
 				}
-				copyBtn := ui.ButtonBase(c.Key("ai-summary-copy")).Height(24).Padding(0, mui.Space(2)).
+				regenBtn := ui.ButtonBase(c.Key("ai-summary-regenerate")).Size(24, 24).Center().
+					Radius(mui.RadiusControl).Label(regen).Tooltip(regen).
+					Background(ui.Transparent).TextColor(rt.Muted).
+					Cursor(ui.CursorPointer).Transition(mui.Fade).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				regenBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if regenBtn.Hovered() || regenBtn.Pressed() {
+						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
+					}
+				})
+				regenBtn.Children(func() {
+					sfsymbols.Symbol(c, "arrow.clockwise").Size(12).
+						Color(rt.Muted).Element.Role(ui.RoleNone)
+				})
+				if regenBtn.Clicked() {
+					w.regenerateAISummary(kind, id, title, body)
+				}
+				copyBtn := ui.ButtonBase(c.Key("ai-summary-copy")).Size(24, 24).Center().
 					Radius(mui.RadiusControl).Label(copyText).Tooltip(copyLabel).
-					Background(rt.Bg).Border(mui.Hairline, rt.AIBorder).TextColor(rt.Fg).
+					Background(ui.Transparent).TextColor(rt.Muted).
 					Cursor(ui.CursorPointer).Transition(mui.Fade)
+				copyBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if copyBtn.Hovered() || copyBtn.Pressed() {
+						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
+					}
+				})
 				copyBtn.Children(func() {
-					ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Children(func() {
-						w.copySwapIcon(c, cardKey, mui.IconCopy, rt.Muted, t.Success, 12, justCopied)
-						mui.Helper.Apply(ui.Text(c, copyText)).TextColor(rt.Muted).SingleLine()
-					})
+					w.copySwapIcon(c, cardKey, mui.IconCopy, rt.Muted, t.Success, 13, justCopied)
 				})
 				if copyBtn.Clicked() {
 					summaryText := strings.TrimSpace(e.text)
@@ -643,25 +664,24 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 						}
 					})
 				}
-				btn := ui.ButtonBase(c.Key("ai-summary-regenerate")).Height(24).Padding(0, mui.Space(2)).
-					Radius(mui.RadiusControl).Label(regen).Tooltip(regen).
-					Background(rt.Bg).Border(mui.Hairline, rt.AIBorder).TextColor(rt.Muted).
-					Cursor(ui.CursorPointer).Transition(mui.Fade).
-					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				btn.Draw(func(p *ui.Painter, r ui.Rect) {
-					if btn.Hovered() || btn.Pressed() {
+				collapseLabel := "Collapse summary"
+				if zh {
+					collapseLabel = "收起总结"
+				}
+				collapseBtn := ui.ButtonBase(c.Key("ai-summary-collapse")).Size(24, 24).Center().
+					Radius(mui.RadiusControl).Label(collapseLabel).Tooltip(collapseLabel).
+					Background(ui.Transparent).TextColor(rt.Muted).
+					Cursor(ui.CursorPointer).Transition(mui.Fade)
+				collapseBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if collapseBtn.Hovered() || collapseBtn.Pressed() {
 						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
 					}
 				})
-				btn.Children(func() {
-					ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Children(func() {
-						sfsymbols.Symbol(c, "arrow.clockwise").Size(11).
-							Color(rt.Muted).Element.Role(ui.RoleNone)
-						mui.Helper.Apply(ui.Text(c, regen)).TextColor(rt.Muted).SingleLine()
-					})
+				collapseBtn.Children(func() {
+					sfsymbols.Symbol(c, "chevron.up").Size(11).Color(rt.Muted).Element.Role(ui.RoleNone)
 				})
-				if btn.Clicked() {
-					w.regenerateAISummary(kind, id, title, body)
+				if collapseBtn.Clicked() {
+					w.collapseAISummary(kind, id)
 				}
 			default:
 				if e.err != "" {
@@ -836,6 +856,53 @@ func (w *Window) aiTranslateToggle(c *ui.Context, t mui.Tokens) ui.Element {
 		},
 	})
 	return el.AccessSelected(on)
+}
+
+// aiTranslationBanner renders the compact warm rounded banner shown when
+// article translation is active (mac-rss-reader-tr-bilingual / tr-only).
+func (w *Window) aiTranslationBanner(c *ui.Context, t mui.Tokens) {
+	if w.app == nil || !w.aiConfigured() || w.aiTranslationOff {
+		return
+	}
+	mode := w.aiDisplayMode()
+	if mode == aiTranslateOff {
+		return
+	}
+	zh := localeIsChinese(c.Locale())
+	lang := strings.TrimSpace(w.app.settingsSnapshot().AI.TranslationLanguage)
+	if lang == "" {
+		lang = core.DefaultTranslationLanguage
+	}
+	modeLabel := zhText(zh, "双语对照", "Bilingual")
+	if mode == aiTranslateOnly {
+		modeLabel = zhText(zh, "仅译文", "Translated only")
+	}
+	switchLabel := zhText(zh, "切换语言", "Switch language")
+	banner := ui.Row(c.Key("ai-translation-banner")).FillWidth().Shrink(0).
+		Padding(7, 11).Radius(mui.RadiusNotice).
+		Background(t.WarningSoft).Border(mui.Hairline, t.Warning.Alpha(0.28)).
+		AlignItems(ui.Center).Gap(8)
+	banner.Children(func() {
+		sfsymbols.Symbol(c, "globe").Size(12).Color(t.Warning).Element.Role(ui.RoleNone)
+		ui.Text(c, modeLabel+" · "+lang).FontSize(11.5).FontWeight(500).TextColor(t.Warning).Grow(1).SingleLine()
+		btn := ui.ButtonBase(c.Key("ai-translation-switch-lang")).Height(22).Padding(0, 8).Shrink(0).
+			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Warning.Alpha(0.35)).
+			Cursor(ui.CursorPointer).Label(switchLabel)
+		btn.Children(func() {
+			ui.Text(c, switchLabel).FontSize(11).FontWeight(500).TextColor(t.Warning).SingleLine()
+		})
+		if btn.Clicked() {
+			w.saveSettings(func(s *core.Settings) bool {
+				if strings.EqualFold(s.AI.TranslationLanguage, "English") {
+					s.AI.TranslationLanguage = core.DefaultTranslationLanguage
+				} else {
+					s.AI.TranslationLanguage = "English"
+				}
+				return true
+			})
+			w.invalidateMainWindow()
+		}
+	})
 }
 
 // articleBlockWithTranslation wraps one rendered block with its cached

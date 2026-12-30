@@ -273,9 +273,9 @@ func TestStage4AaPopoverTypographyAndSwitches(t *testing.T) {
 		t.Fatalf("picking Night saved %q, want night", got)
 	}
 
-	// Summary switch turns the AI card off and back on.
-	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI Summary"); !ok {
-		t.Fatal("summary card was missing before switching it off")
+	// Summary switch starts off (prototype default), turns the AI card on and back off.
+	if w.readerSummaryEnabled() {
+		t.Fatal("summary switch should default to off to match prototype")
 	}
 	sw, ok := tt.AccessByRole(ui.RoleSwitch, "AI summary panel")
 	if !ok {
@@ -283,17 +283,20 @@ func TestStage4AaPopoverTypographyAndSwitches(t *testing.T) {
 	}
 	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
 	tt.Frame()
+	if !w.readerSummaryEnabled() {
+		t.Fatal("summary switch did not turn the assistant panel on")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI Summary"); !ok {
+		t.Fatal("summary card was missing after switching it on")
+	}
+	sw, _ = tt.AccessByRole(ui.RoleSwitch, "AI summary panel")
+	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+	tt.Frame()
 	if w.readerSummaryEnabled() {
 		t.Fatal("summary switch did not turn the assistant panel off")
 	}
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI Summary"); ok {
 		t.Fatal("summary card stayed visible after switching it off")
-	}
-	sw, _ = tt.AccessByRole(ui.RoleSwitch, "AI summary panel")
-	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
-	tt.Frame()
-	if !w.readerSummaryEnabled() {
-		t.Fatal("summary switch did not turn the assistant panel back on")
 	}
 
 	// Translation switch toggles the reader's translation off and on.
@@ -380,6 +383,9 @@ func TestStage4AIStreamingMotionAndReduceMotion(t *testing.T) {
 		}
 		tt := ui.NewTesterWith(w.shell, 1280, 808, opts)
 		tt.Frame()
+		aa := w.readingAa()
+		aa.summarySet = true
+		aa.summaryOn = true
 		w.selectRSSArticle(art.ID)
 		tt.Frame()
 		tt.Frame()
@@ -506,6 +512,9 @@ func TestStage4StarProgressAndWorkspaceMotion(t *testing.T) {
 		}
 		tt := ui.NewTesterWith(w.shell, 1280, 808, opts)
 		tt.Frame()
+		aa := w.readingAa()
+		aa.summarySet = true
+		aa.summaryOn = true
 		w.selectRSSArticle(art.ID)
 		tt.Frame()
 		tt.Frame()

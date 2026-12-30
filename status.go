@@ -177,9 +177,12 @@ type statusInput struct {
 	Online     bool
 	Refreshing bool
 	Started    time.Time // when the refresh in flight began, zero when none is
-	Settings   core.Settings
-	Channels   int
-	Videos     []core.Video
+	Settings       core.Settings
+	Channels       int
+	Videos         []core.Video
+	UnreadVideos   int
+	UnreadArticles int
+	HasCounts      bool
 }
 
 // deriveStatus reads the app's state into the popover's model. A refresh in
@@ -319,14 +322,19 @@ func deriveStatusIn(in statusInput) status {
 			m.Title = "已是最新"
 			m.Body = "上次刷新 " + relativeTimeIn(in.Locale, in.Now, last)
 		}
-		// Manual schedules no automatic refresh, so naming a next one would
-		// promise a run that never comes.
-		if settings.RefreshMinutes > 0 {
-			next := last.Add(time.Duration(settings.RefreshMinutes) * time.Minute)
-			m.Details = append(m.Details, statusDetail{Symbol: "clock", Label: statusDetailLabel(in.Locale, "Next refresh"), Value: remainingTimeIn(in.Locale, in.Now, next)})
+		if in.HasCounts {
+			m.Details = append(m.Details,
+				statusDetail{Symbol: "play.rectangle", Label: zhText(zh, "未看视频", "Unwatched videos"), Value: fmt.Sprintf("%d", in.UnreadVideos)},
+				statusDetail{Symbol: "newspaper", Label: zhText(zh, "未读文章", "Unread articles"), Value: fmt.Sprintf("%d", in.UnreadArticles)},
+			)
+		} else {
+			if settings.RefreshMinutes > 0 {
+				next := last.Add(time.Duration(settings.RefreshMinutes) * time.Minute)
+				m.Details = append(m.Details, statusDetail{Symbol: "clock", Label: statusDetailLabel(in.Locale, "Next refresh"), Value: remainingTimeIn(in.Locale, in.Now, next)})
+			}
+			m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: statusDetailLabel(in.Locale, "Channels"), Value: fmt.Sprintf("%d", in.Channels)})
+			m.Details = append(m.Details, statusDetail{Symbol: "play.rectangle", Label: statusDetailLabel(in.Locale, "New videos today"), Value: fmt.Sprintf("%d", videosToday(in.Videos, in.Now))})
 		}
-		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: statusDetailLabel(in.Locale, "Channels"), Value: fmt.Sprintf("%d", in.Channels)})
-		m.Details = append(m.Details, statusDetail{Symbol: "play.rectangle", Label: statusDetailLabel(in.Locale, "New videos today"), Value: fmt.Sprintf("%d", videosToday(in.Videos, in.Now))})
 	}
 
 	if paused {
@@ -727,6 +735,22 @@ func statusActionButtons(c *ui.Context, tokens mui.Tokens, m status, actions sta
 		})
 	}
 	if m.Secondary != statusNoAction {
+		if m.Secondary == statusOpenSettings {
+			label := statusActionLabelIn(m.Locale, m.Secondary, m.State)
+			face := tokens.Face(mui.Default, false, false)
+			el := ui.ButtonBase(c).Key("status-secondary").Size(28, 28).Shrink(0).
+				Center().Border(mui.Hairline, face.Border).Background(face.Background).
+				TextColor(face.Text).Radius(mui.RadiusControl).Cursor(ui.CursorPointer).
+				Label(label).Tooltip(label).
+				Transition(mui.Fade).FocusRingColor(tokens.Focus).FocusRingOffset(mui.FocusRingGap)
+			el.Children(func() {
+				sfsymbols.Symbol(c, "gearshape").Size(14).Color(tokens.Text).Element.Role(ui.RoleNone)
+			})
+			if el.Clicked() && actions.settings != nil {
+				actions.settings()
+			}
+			return
+		}
 		statusButton(c, tokens, "status-secondary", statusActionLabelIn(m.Locale, m.Secondary, m.State), false, false, func() {
 			if m.Secondary == statusOpenSettings {
 				actions.settings()
@@ -882,15 +906,30 @@ func newStatusBar(w *Window) *statusBar {
 
 // model reads the app's state at now into the popover's model.
 func (s *statusBar) model(now time.Time) status {
+	unreadVideos := 0
+	for _, v := range s.w.app.Videos {
+		if !s.w.app.Sync.IsRead(v.ID) {
+			unreadVideos++
+		}
+	}
+	unreadArticles := 0
+	for _, a := range s.w.app.RSSArticles {
+		if !a.Read {
+			unreadArticles++
+		}
+	}
 	in := statusInput{
-		Now:        now,
-		Locale:     effectiveLocale(),
-		Online:     s.online,
-		Refreshing: s.w.app.Busy,
-		Started:    s.started,
-		Settings:   s.w.app.settingsSnapshot(),
-		Channels:   len(s.w.app.Sync.Channels),
-		Videos:     s.w.app.Videos,
+		Now:            now,
+		Locale:         effectiveLocale(),
+		Online:         s.online,
+		Refreshing:     s.w.app.Busy,
+		Started:        s.started,
+		Settings:       s.w.app.settingsSnapshot(),
+		Channels:       len(s.w.app.Sync.Channels),
+		Videos:         s.w.app.Videos,
+		UnreadVideos:   unreadVideos,
+		UnreadArticles: unreadArticles,
+		HasCounts:      true,
 	}
 	return deriveStatus(in)
 }

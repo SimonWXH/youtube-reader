@@ -249,6 +249,11 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 	if fetches != 1 {
 		t.Fatalf("body fetched %d times, want once", fetches)
 	}
+	if err := tt.Click("AI Summary"); err != nil {
+		t.Fatalf("expanding AI summary pill: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
 	for _, want := range []string{
 		"EXAMPLE.COM",
 		"Polish Your Product",
@@ -301,7 +306,7 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 			translatedBox.X, originalBox.X)
 	}
 	actions := rssHeaderActionNames(t, tt)
-	wantActions := []string{"Star", "Translation", "Open in Browser", "Refetch", "Maximize reading", "Delete"}
+	wantActions := []string{"Star", "Translation", "Open in Browser", "Refetch", "Delete"}
 	if len(actions) != len(wantActions) {
 		t.Fatalf("Read Later header actions = %q, want %q", actions, wantActions)
 	}
@@ -452,6 +457,8 @@ func TestRSSReaderShowsSummaryAndTranslatedBody(t *testing.T) {
 	}
 	w.onRefetchRSSArticle = func(context.Context, string) (core.RSSArticle, error) { return art, nil }
 	w.selectWorkspace(WorkspaceRSS)
+	w.readingAa().summarySet = true
+	w.readingAa().summaryOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)
@@ -475,7 +482,7 @@ func TestRSSReaderShowsSummaryAndTranslatedBody(t *testing.T) {
 	}
 	// With AI configured, the RSS header pill holds seven 24 pt actions with
 	// Translation in position 4 (after Read, Star, and body toggle).
-	wantActions := []string{"Mark as Read (M)", "Star article (S)", "Show Original", "Translation", "Share", "Open in Browser", "Refetch"}
+	wantActions := []string{"Star article (S)", "Mark as Read (M)", "Show Original", "Translation", "Share", "Open in Browser", "Refetch"}
 	gotActions := rssHeaderActionNames(t, tt)
 	if len(gotActions) != len(wantActions) {
 		t.Fatalf("RSS header actions = %q, want %q", gotActions, wantActions)
@@ -683,6 +690,8 @@ func TestRSSReaderSkipsTranslatingSimplifiedChineseArticleAndTitle(t *testing.T)
 	}
 	w.onRefetchRSSArticle = func(context.Context, string) (core.RSSArticle, error) { return art, nil }
 	w.selectWorkspace(WorkspaceRSS)
+	w.readingAa().summarySet = true
+	w.readingAa().summaryOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)
@@ -733,6 +742,8 @@ func TestRSSReaderSummaryAndTranslationFontSizesFollowSettings(t *testing.T) {
 	}
 	w.onRefetchRSSArticle = func(context.Context, string) (core.RSSArticle, error) { return art, nil }
 	w.selectWorkspace(WorkspaceRSS)
+	w.readingAa().summarySet = true
+	w.readingAa().summaryOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)
@@ -797,6 +808,8 @@ func TestRSSReaderShortArticleSkipsSummaryUntilAsked(t *testing.T) {
 		},
 	})
 	w.selectWorkspace(WorkspaceRSS)
+	w.readingAa().summarySet = true
+	w.readingAa().summaryOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)
@@ -875,6 +888,8 @@ func TestRSSReaderCachedShortSummaryStaysHiddenUntilAsked(t *testing.T) {
 	}
 
 	w.selectWorkspace(WorkspaceRSS)
+	w.readingAa().summarySet = true
+	w.readingAa().summaryOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)
@@ -925,6 +940,8 @@ func TestRSSReaderLongArticleAutoSummarizesAtThreshold(t *testing.T) {
 		},
 	})
 	w.selectWorkspace(WorkspaceRSS)
+	w.readingAa().summarySet = true
+	w.readingAa().summaryOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)
@@ -978,6 +995,8 @@ func TestRSSReaderFullTextCrossingThresholdAutoSummarizes(t *testing.T) {
 	}
 
 	w.selectWorkspace(WorkspaceRSS)
+	w.readingAa().summarySet = true
+	w.readingAa().summaryOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)

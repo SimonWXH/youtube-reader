@@ -398,11 +398,11 @@ func TestWorkspacePlaceholdersBilingualEmptyStates(t *testing.T) {
 	if !tt.HasText("Read Later") {
 		t.Fatal("Read Later empty state missing title")
 	}
-	if !tt.HasText("No saved pages yet") {
-		t.Fatalf("Read Later empty state missing message: %v", tt.Texts())
+	if !tt.HasText("Nothing here yet") {
+		t.Fatalf("Read Later empty state missing unified title: %v", tt.Texts())
 	}
-	if !tt.HasText("Drop a Raindrop CSV or bookmarks HTML file on the window.") {
-		t.Fatal("Read Later empty state missing drop hint")
+	if !tt.HasText("Add content…") {
+		t.Fatal("Read Later empty state missing unified action")
 	}
 
 	// Read Later in Chinese:
@@ -411,11 +411,11 @@ func TestWorkspacePlaceholdersBilingualEmptyStates(t *testing.T) {
 	if !tt.HasText("稍后读") {
 		t.Fatal("Read Later zh empty state missing title")
 	}
-	if !tt.HasText("还没有保存的文章") {
-		t.Fatalf("Read Later zh empty state missing message: %v", tt.Texts())
+	if !tt.HasText("这里还没有内容") {
+		t.Fatalf("Read Later zh empty state missing unified title: %v", tt.Texts())
 	}
-	if !tt.HasText("把 Raindrop 导出的 CSV 或书签 HTML 拖进窗口即可导入。") {
-		t.Fatal("Read Later zh empty state missing drop hint")
+	if !tt.HasText("添加内容…") {
+		t.Fatal("Read Later zh empty state missing unified action")
 	}
 
 	// WeRead in Chinese:
@@ -434,8 +434,8 @@ func TestWorkspacePlaceholdersBilingualEmptyStates(t *testing.T) {
 	if !tt.HasText("WeRead") {
 		t.Fatal("WeRead en empty state missing title")
 	}
-	if !tt.HasText("No books yet") {
-		t.Fatal("WeChat Notes en empty state missing title")
+	if !tt.HasText("Nothing here yet") {
+		t.Fatal("WeChat Notes en empty state missing unified title")
 	}
 }
 

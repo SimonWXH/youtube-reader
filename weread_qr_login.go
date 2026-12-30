@@ -487,11 +487,11 @@ func (w *Window) wereadLoginTabSwitch(c *ui.Context, t mui.Tokens, zh bool, tab 
 }
 
 func (w *Window) wereadQRTabBody(c *ui.Context, t mui.Tokens, zh bool) {
-	hint := "Scan the QR code in WeChat. After confirmation, folio reads the full session cookie (including HTTPOnly fields) and stores it locally on this Mac only."
+	hint := "Scan the QR code with the WeChat Read app. Cookie is stored locally only."
 	if zh {
-		hint = "使用微信扫描下方二维码。确认登录后会自动读取完整 Cookie（含 HTTPOnly 字段），仅保存在这台 Mac 上，不会写入日志或同步。"
+		hint = "请使用微信读书 App 扫描二维码。Cookie 仅存本机。"
 	}
-	ui.Text(c, hint).FontSize(12).TextColor(t.Muted).Wrap()
+	ui.Text(c, hint).FontSize(11.5).TextColor(t.Muted).SingleLine()
 
 	frame := ui.Column(c.Key("weread-qr-frame")).FillWidth().Height(wereadLoginWebViewHeight).
 		Radius(mui.RadiusNotice).Background(t.App).Border(mui.Hairline, t.BorderSoft).Clip()
@@ -549,9 +549,9 @@ func (w *Window) wereadQRTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 				w.openWereadQRChildWindow(zh)
 			})
 		})
-		cancelLabel := "Cancel"
+		cancelLabel := "Close"
 		if zh {
-			cancelLabel = "取消"
+			cancelLabel = "关闭"
 		}
 		w.settingsButton(c, t, "weread-login-cancel", cancelLabel, nil, settingsButtonSecondary, true, "", func() {
 			w.closeWereadLogin()
@@ -610,7 +610,7 @@ func (w *Window) wereadManualTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 	}
 	ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(t.Text).SingleLine()
 	field := ui.TextArea(c.Key("weread-cookie-input"), &w.wereadCookieInput).
-		FillWidth().Height(64).Placeholder("wr_vid=…; wr_skey=…;").
+		FillWidth().Height(64).Placeholder("wr_vid=••••; wr_skey=••••;").
 		Padding(mui.Space(1.5), mui.Space(2)).Radius(mui.RadiusControl).
 		Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
 		TextColor(t.Text).FontSize(12).Label(label)
@@ -630,9 +630,9 @@ func (w *Window) wereadManualTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 		ui.Text(c, errText).FontSize(11.5).TextColor(t.Danger).Wrap()
 	}
 	ui.Row(c).FillWidth().Justify(ui.End).Gap(mui.Space(2)).Padding(mui.Space(1), 0, 0, 0).Children(func() {
-		cancelLabel := "Cancel"
+		cancelLabel := "Close"
 		if zh {
-			cancelLabel = "取消"
+			cancelLabel = "关闭"
 		}
 		back := ui.ButtonBase(c.Key("weread-login-cancel")).Height(30).Padding(0, mui.Space(3)).
 			Radius(mui.RadiusControl).Label(cancelLabel).Cursor(ui.CursorPointer).

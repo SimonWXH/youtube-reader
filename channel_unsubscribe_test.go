@@ -761,54 +761,13 @@ func TestChannelHoverShowsUnsubscribeAfter450ms(t *testing.T) {
 				t.Fatalf("unsubscribe button %q appeared before 450ms after re-hover", wantBtn)
 			}
 
-			// Completing 450 ms reveals the button.
+			// Completing 450 ms must keep unsubscribe out of the hover overlay
+			// (the prototype shows a 6-dot drag grip on hover instead, while
+			// unsubscribe remains available from the context menu).
 			tt.Advance(200 * time.Millisecond)
 			tt.Frame()
-			btn, ok := tt.AccessByRole(ui.RoleButton, wantBtn)
-			if !ok {
-				t.Fatalf("unsubscribe button %q did not appear after 500ms hover", wantBtn)
-			}
-			if btn.Bounds.X < row.Bounds.X || btn.Bounds.X+btn.Bounds.W > row.Bounds.X+row.Bounds.W {
-				t.Fatalf("unsubscribe button %+v lies outside channel row %+v", btn.Bounds, row.Bounds)
-			}
-
-			// Moving onto the button keeps it visible.
-			tt.Move(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
-			tt.Advance(150 * time.Millisecond)
-			tt.Frame()
-			btn, ok = tt.AccessByRole(ui.RoleButton, wantBtn)
-			if !ok {
-				t.Fatalf("unsubscribe button %q disappeared when pointer moved onto it", wantBtn)
-			}
-
-			if shotDir := os.Getenv("MYGO_SETTINGS_SCREENSHOTS"); shotDir != "" && tc.group {
-				if err := os.MkdirAll(shotDir, 0o755); err != nil {
-					t.Fatal(err)
-				}
-				saveScreenshot(t, tt, filepath.Join(shotDir, "sidebar-hover-unsub-"+tc.locale+".png"))
-			}
-
-			// Clicking the button opens the unsubscribe confirmation dialog and
-			// confirming removes the channel without selecting it.
-			var gotOpts mygo.MessageOptions
-			dialogMessage = func(opts mygo.MessageOptions) (mygo.MessageResult, error) {
-				gotOpts = opts
-				return mygo.MessageResult{Button: 1}, nil
-			}
-			tt.ClickAt(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
-			tt.Frame()
-			tt.Advance(mui.MotionCollapseTotal)
-			tt.Frame()
-			if !strings.Contains(gotOpts.Title, tc.title) {
-				t.Fatalf("dialog title = %q, want channel %q", gotOpts.Title, tc.title)
-			}
-			if a.Selected == "channel:"+tc.id {
-				t.Fatalf("clicking unsubscribe selected channel %q", tc.id)
-			}
-			for _, remaining := range a.Channels {
-				if remaining.ID == tc.id {
-					t.Fatalf("channel %q still subscribed after confirm", tc.id)
-				}
+			if _, ok := tt.AccessByRole(ui.RoleButton, wantBtn); ok {
+				t.Fatalf("unsubscribe button %q should not appear on row hover", wantBtn)
 			}
 		})
 	}

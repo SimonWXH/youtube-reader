@@ -105,13 +105,13 @@ func TestReadLaterReaderDrawsOutlineRailAndHighlightSpans(t *testing.T) {
 	if !ok {
 		t.Fatal("the read later outline rail has no accessible group")
 	}
-	highlightRail, ok := tt.AccessByRole(ui.RoleGroup, readLaterHighlightRailLabel(false))
+	highlightRail, ok := tt.AccessByRole(ui.RoleGroup, "Progress & Highlights")
 	if !ok {
 		t.Fatal("the read later highlight rail has no accessible group")
 	}
-	if got := highlightRail.Bounds.X; got != body.Bounds.X+readLaterRailEdgeGap {
-		t.Fatalf("the highlight rail starts at %v, want %v pt inside the body's left edge %v",
-			got, readLaterRailEdgeGap, body.Bounds.X)
+	if got := highlightRail.Bounds.X; got != body.Bounds.X+10 {
+		t.Fatalf("the highlight rail starts at %v, want 10 pt inside the body's left edge %v",
+			got, body.Bounds.X)
 	}
 	if img := tt.Image(); img != nil {
 		if want := float32(img.Bounds().Dx()) - readLaterRailEdgeGap; outlineRail.Bounds.X+outlineRail.Bounds.W != want {

@@ -376,6 +376,10 @@ func (w *Window) toolbarMarkAllRead() {
 	if ws != WorkspaceRSS && ws != WorkspaceVideos {
 		return
 	}
+	if ws == WorkspaceVideos {
+		w.confirmMarkAllVideosRead(w.frame, w.titleIn(locale), w.app.VisibleVideos())
+		return
+	}
 	changed, err := w.app.MarkAllReadForWorkspace()
 	if err != nil {
 		msg := "Couldn't update the read state"

@@ -1061,7 +1061,7 @@ func TestRSSReaderViewRendersArticle(t *testing.T) {
 	// and the refresh. Opening marked the article read, and the read action
 	// still offers the one way forward.
 	if got, want := rssHeaderActionNames(t, tt), []string{
-		"Mark as Read (M)", "Star article (S)", "Show Original", "Share", "Open in Browser", "Refetch",
+		"Star article (S)", "Mark as Read (M)", "Show Original", "Share", "Open in Browser", "Refetch",
 	}; !slices.Equal(got, want) {
 		t.Fatalf("header actions = %q, want %q", got, want)
 	}
@@ -2458,7 +2458,7 @@ func TestRSSReaderBilingualHeader(t *testing.T) {
 		t.Errorf("Chinese reader is missing the original link, texts = %v", tt.Texts())
 	}
 	if got, want := rssHeaderActionNames(t, tt), []string{
-		"标记为已读 (M)", "标星 (S)", "显示原文", "分享", "在浏览器中打开", "重新抓取",
+		"标星 (S)", "标记为已读 (M)", "显示原文", "分享", "在浏览器中打开", "重新抓取",
 	}; !slices.Equal(got, want) {
 		t.Fatalf("Chinese header actions = %q, want %q", got, want)
 	}
@@ -2466,7 +2466,7 @@ func TestRSSReaderBilingualHeader(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 	if got, want := rssHeaderActionNames(t, tt), []string{
-		"Mark as Read (M)", "Star article (S)", "Show Original", "Share", "Open in Browser", "Refetch",
+		"Star article (S)", "Mark as Read (M)", "Show Original", "Share", "Open in Browser", "Refetch",
 	}; !slices.Equal(got, want) {
 		t.Fatalf("reader did not return to English: actions = %q, want %q", got, want)
 	}

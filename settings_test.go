@@ -1545,14 +1545,14 @@ func TestSettingsReadingTextSizeSteppersPersist(t *testing.T) {
 	}
 	tt.Frame()
 	saved := loadSettingsFile(t, a.Dir)
-	if saved.AISummaryFontSize != 15 || saved.AITranslationFontSize != 15 {
-		t.Fatalf("AI panel sizes saved as (%v, %v), want (15, 15)", saved.AISummaryFontSize, saved.AITranslationFontSize)
+	if saved.AISummaryFontSize != 14 || saved.AITranslationFontSize != 14 {
+		t.Fatalf("AI panel sizes saved as (%v, %v), want (14, 14)", saved.AISummaryFontSize, saved.AITranslationFontSize)
 	}
-	if got := w.aiSummaryFontSize(); got != 15 {
-		t.Fatalf("summary rendering size = %v, want 15", got)
+	if got := w.aiSummaryFontSize(); got != 14 {
+		t.Fatalf("summary rendering size = %v, want 14", got)
 	}
-	if got := w.aiTranslationFontSize(); got != 15 {
-		t.Fatalf("translation rendering size = %v, want 15", got)
+	if got := w.aiTranslationFontSize(); got != 14 {
+		t.Fatalf("translation rendering size = %v, want 14", got)
 	}
 }
 
