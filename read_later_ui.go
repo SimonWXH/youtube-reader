@@ -1207,7 +1207,14 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 			// The selection scope is read after its paragraphs are built so
 			// the frame that draws a fresh drag already offers to save it.
 			w.captureReadLaterSelection(item.ID, scope.SelectedTexts(), idToBlock)
-			w.readLaterHighlightRail(c, t, item, ex.Blocks, highlights)
+			anchors := readLaterHighlightAnchors(highlights, ex.Blocks, st.blocks, st.viewport, st.bodyScroll.Y)
+			st.highlightAnchors = anchors
+			st.highlightCount = len(anchors)
+			hlFracs := make([]float32, 0, len(anchors))
+			for _, a := range anchors {
+				hlFracs = append(hlFracs, a.Fraction)
+			}
+			w.readerProgressTickRail(c, t, "read-later-progress-ticks", &st.bodyScroll, hlFracs, st.bodyScroll.Scrolling())
 		})
 		// The right rail is built after the body so its geometry reads this
 		// frame's block bounds rather than the previous frame's.

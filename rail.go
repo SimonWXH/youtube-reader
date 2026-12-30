@@ -301,45 +301,40 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 			for _, pt := range pendingTips {
 				anim.activeTipIDs = append(anim.activeTipIDs, pt.id)
 			}
-			// Render tooltips directly as attached floating bubbles once
-			// warmup elapses so they appear immediately on the same frame in
-			// both headless tests and the native macOS window without
-			// depending on a lazily mounted TooltipBase's second timer.
-			th := c.Theme()
-			if th == nil {
-				th = ui.LightTheme()
+			// Render tooltips in a top-level ui.Overlay pass-through layer so
+			// they always float above the adjacent sidebar instead of clipping
+			// inside the 48 pt rail container.
+			tipFill := ui.Hex("#1f2023")
+			if t.Dark {
+				tipFill = ui.Hex("#323438")
 			}
-			tipFill, tipText := th.Inverse, th.InverseText
-			if tipFill == ui.Transparent {
-				tipFill = th.Text
-			}
-			if tipText == ui.Transparent {
-				tipText = th.Background
-			}
-			tipFontSize := th.FontSize
-			if tipFontSize <= 0 {
-				tipFontSize = 13
-			}
-			for _, pt := range pendingTips {
-				slot := pt.slot
-				if slot.Pressed() {
-					continue
+			tipText := ui.Hex("#ffffff")
+			ui.Overlay(c, func() {
+				for _, pt := range pendingTips {
+					slot := pt.slot
+					if slot.Pressed() {
+						continue
+					}
+					b := slot.Bounds()
+					if b.W <= 0 || b.H <= 0 {
+						b = slot.LayoutBounds()
+					}
+					title := pt.title
+					ui.Row(c.Key("rail-tip-"+pt.id)).
+						Absolute().Left(b.X+b.W+8).Top(b.Y+(b.H-26)/2).
+						ZIndex(999).
+						Role(ui.RoleTooltip).Label(title).
+						IgnoreInput(true).
+						Height(26).Padding(0, 9).
+						Radius(6).
+						AlignItems(ui.Center).
+						Background(tipFill).
+						TextColor(tipText).
+						FontSize(12).
+						Shadow(0, 2, 10, 0, ui.RGBA(0, 0, 0, 0.28)).
+						Children(func() { ui.Text(c, title).SingleLine() })
 				}
-				title := pt.title
-				ui.Row(c.Key("rail-tip-"+pt.id)).
-					Role(ui.RoleTooltip).Label(title).
-					IgnoreInput(true).
-					MaxWidth(th.Space(80)).
-					Padding(th.Space(1.25), th.Space(2)).
-					Radius(th.Space(1.25)).
-					Background(tipFill).
-					TextColor(tipText).
-					FontSize(tipFontSize-1).
-					Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)).
-					AttachTo(slot, ui.AnchorRight, ui.AnchorLeft).
-					Margin(0, 0, 0, th.Space(1.5)).
-					Children(func() { ui.Text(c, title) })
-			}
+			})
 		}
 
 		ui.Spacer(c)

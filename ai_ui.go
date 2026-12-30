@@ -406,7 +406,7 @@ func (w *Window) aiSummaryTriggerPill(c *ui.Context, t mui.Tokens, kind, id, tit
 // settings. The summary card opens at 14 pt, two steps above the old 12 pt
 // body; translated paragraphs default to the 16 pt article body.
 const (
-	defaultAISummaryFontSize     = 14
+	defaultAISummaryFontSize     = 13
 	minAISummaryFontSize         = 11
 	maxAISummaryFontSize         = 24
 	defaultAITranslationFontSize = 16

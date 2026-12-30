@@ -1739,20 +1739,22 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 								bg, border, ink, bw = t.AccentSoft, t.Accent, t.OnAccentSoft, 1.5
 							}
 							btn := ui.ButtonBase(c.Key("settings-palette-"+pal.ID)).
-								Grow(1).MinWidth(0).Height(settingsPaletteTileH).Padding(8, 6).Gap(6).
+								Grow(1).MinWidth(0).Height(settingsPaletteTileH).Padding(8, 6).
 								Radius(8).Background(bg).Border(bw, border).TextColor(ink).
 								AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).
 								Role(ui.RoleRadio).AccessSelected(selected).Label(name).Tooltip(name).
 								FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Transition(mui.Fade)
 							btn.Children(func() {
-								ui.Box(c).Size(settingsPaletteDot, settingsPaletteDot).Shrink(0).Radius(settingsPaletteDot/2).
-									Background(ui.Hex(pal.Hex)).Border(mui.Hairline, t.BorderSoft)
-								labelText := ui.Text(c, name)
-								if selected {
-									mui.Secondary.Apply(labelText).FontWeight(int(mui.Semibold)).TextColor(ink).SingleLine()
-								} else {
-									mui.Secondary.Apply(labelText).TextColor(ink).SingleLine()
-								}
+								ui.Column(c).AlignItems(ui.Center).Justify(ui.Center).Gap(5).Children(func() {
+									ui.Box(c).Size(settingsPaletteDot, settingsPaletteDot).Shrink(0).Radius(settingsPaletteDot/2).
+										Background(ui.Hex(pal.Hex)).Border(mui.Hairline, t.BorderSoft)
+									labelText := ui.Text(c, name)
+									if selected {
+										mui.Secondary.Apply(labelText).FontSize(11.5).FontWeight(int(mui.Semibold)).TextColor(ink).SingleLine()
+									} else {
+										mui.Secondary.Apply(labelText).FontSize(11.5).TextColor(ink).SingleLine()
+									}
+								})
 							})
 							if btn.Clicked() {
 								w.saveSettings(func(s *core.Settings) bool {

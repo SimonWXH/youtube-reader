@@ -631,6 +631,7 @@ func (w *Window) rssReaderPane(c *ui.Context, t mui.Tokens) {
 				ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 					w.rssReaderBody(c, readerT, *art, blocks, feedView)
 				})
+				w.readerProgressTickRail(c, readerT, "rss-progress-ticks", &w.rssReader.scroll, nil, w.rssReader.scroll.Scrolling())
 				w.rssTickRail(c, readerT, blocks)
 				ui.Box(c.Key("rss-ticks-edge-gap")).Width(rssTickRailEdgeGap).Shrink(0)
 			})

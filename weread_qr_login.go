@@ -549,9 +549,9 @@ func (w *Window) wereadQRTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 				w.openWereadQRChildWindow(zh)
 			})
 		})
-		cancelLabel := "Cancel"
+		cancelLabel := "Close"
 		if zh {
-			cancelLabel = "取消"
+			cancelLabel = "关闭"
 		}
 		w.settingsButton(c, t, "weread-login-cancel", cancelLabel, nil, settingsButtonSecondary, true, "", func() {
 			w.closeWereadLogin()
@@ -610,7 +610,7 @@ func (w *Window) wereadManualTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 	}
 	ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(t.Text).SingleLine()
 	field := ui.TextArea(c.Key("weread-cookie-input"), &w.wereadCookieInput).
-		FillWidth().Height(64).Placeholder("wr_vid=…; wr_skey=…;").
+		FillWidth().Height(64).Placeholder("wr_vid=••••; wr_skey=••••;").
 		Padding(mui.Space(1.5), mui.Space(2)).Radius(mui.RadiusControl).
 		Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
 		TextColor(t.Text).FontSize(12).Label(label)
@@ -630,9 +630,9 @@ func (w *Window) wereadManualTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 		ui.Text(c, errText).FontSize(11.5).TextColor(t.Danger).Wrap()
 	}
 	ui.Row(c).FillWidth().Justify(ui.End).Gap(mui.Space(2)).Padding(mui.Space(1), 0, 0, 0).Children(func() {
-		cancelLabel := "Cancel"
+		cancelLabel := "Close"
 		if zh {
-			cancelLabel = "取消"
+			cancelLabel = "关闭"
 		}
 		back := ui.ButtonBase(c.Key("weread-login-cancel")).Height(30).Padding(0, mui.Space(3)).
 			Radius(mui.RadiusControl).Label(cancelLabel).Cursor(ui.CursorPointer).

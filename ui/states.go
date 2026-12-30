@@ -447,9 +447,8 @@ func emptyArtCard(c *ui.Context, tokens Tokens, spec EmptySpec) ui.Element {
 	return pane
 }
 
-// drawQuietChannelArt paints the resting character in r's coordinates. The
-// illustration is sized for an 80 x 35 spacing step box (320 x 140 pt) and
-// scales with the box it is given.
+// drawQuietChannelArt paints the prototype's quiet-channel stacked cards and
+// soft accent dots in r's coordinates (320 x 140 pt base box).
 func drawQuietChannelArt(p *ui.Painter, r ui.Rect, pal quietArtPalette) {
 	sx, sy := r.W/320, r.H/140
 	x := func(v float32) float32 { return r.X + v*sx }
@@ -460,52 +459,26 @@ func drawQuietChannelArt(p *ui.Painter, r ui.Rect, pal quietArtPalette) {
 		path.Circle(x(cx), y(cy), rad*s)
 		p.FillPath(path, col)
 	}
-	stroke := func(path *ui.Path, width float32, col ui.Color) {
-		path.Cap(ui.RoundCap).Join(ui.RoundJoin)
-		p.StrokePath(path, width*s, col)
-	}
-	// Soft confetti behind the character.
-	circle(66, 62, 34, pal.yellow.Alpha(0.55))
-	circle(268, 42, 18, pal.green.Alpha(0.7))
-	circle(288, 106, 8, pal.coral.Alpha(0.85))
-	circle(46, 108, 6, pal.blue.Alpha(0.9))
-
-	// Antenna above the head, with a coral dot.
-	antenna := &ui.Path{}
-	antenna.MoveTo(x(150), y(42)).LineTo(x(160), y(30)).LineTo(x(170), y(42))
-	stroke(antenna, 3, pal.ink)
-	circle(160, 28, 5, pal.deep)
-
-	// Face: a rounded rectangle with a surface fill and ink outline.
-	face := ui.Rect{X: x(124), Y: y(42), W: 72 * sx, H: 56 * sy}
-	p.Fill(face, pal.surface, 14*s)
-	p.Stroke(face, pal.ink, 14*s, 3*s)
-	// Eyes, a small smile, and the frame's restful marks.
-	circle(144, 66, 4.2, pal.ink)
-	circle(176, 66, 4.2, pal.ink)
-	smile := &ui.Path{}
-	smile.MoveTo(x(150), y(78))
-	smile.QuadTo(x(160), y(88), x(170), y(78))
-	stroke(smile, 3, pal.ink)
-	// Short side strokes and the little feet.
-	leftArm := &ui.Path{}
-	leftArm.MoveTo(x(106), y(74)).LineTo(x(120), y(68))
-	stroke(leftArm, 3, pal.ink)
-	rightArm := &ui.Path{}
-	rightArm.MoveTo(x(200), y(68)).LineTo(x(214), y(74))
-	stroke(rightArm, 3, pal.ink)
-	leftFoot := &ui.Path{}
-	leftFoot.MoveTo(x(114), y(42)).LineTo(x(106), y(32))
-	stroke(leftFoot, 2.5, pal.ink)
-	rightFoot := &ui.Path{}
-	rightFoot.MoveTo(x(206), y(42)).LineTo(x(214), y(32))
-	stroke(rightFoot, 2.5, pal.ink)
-	// A sleepy closed mark under the face, echoing a resting upload window.
-	bar := ui.Rect{X: x(150), Y: y(102), W: 20 * sx, H: 7 * sy}
-	p.Fill(bar, pal.ink.Alpha(0.9), 3.5*s)
-	// Ground shadow dots.
-	circle(122, 126, 2.5, pal.soft.Alpha(0.5))
-	circle(198, 126, 2.5, pal.soft.Alpha(0.5))
+	// Back card (slightly offset behind the front card).
+	back := ui.Rect{X: x(102), Y: y(26), W: 112 * sx, H: 78 * sy}
+	p.Fill(back, pal.yellow.Alpha(0.32), 10*s)
+	p.Stroke(back, pal.border, 10*s, 1.5*s)
+	// Middle card.
+	mid := ui.Rect{X: x(108), Y: y(34), W: 112 * sx, H: 78 * sy}
+	p.Fill(mid, pal.surface.Alpha(0.85), 10*s)
+	p.Stroke(mid, pal.border, 10*s, 1.5*s)
+	// Front resting card with soft placeholder bars.
+	front := ui.Rect{X: x(116), Y: y(42), W: 112 * sx, H: 78 * sy}
+	p.Fill(front, pal.surface, 10*s)
+	p.Stroke(front, pal.border, 10*s, 1.5*s)
+	p.Fill(ui.Rect{X: x(132), Y: y(60), W: 64 * sx, H: 8 * sy}, pal.soft.Alpha(0.28), 4*s)
+	p.Fill(ui.Rect{X: x(132), Y: y(76), W: 44 * sx, H: 7 * sy}, pal.soft.Alpha(0.20), 3.5*s)
+	p.Fill(ui.Rect{X: x(132), Y: y(92), W: 76 * sx, H: 7 * sy}, pal.soft.Alpha(0.16), 3.5*s)
+	// Blue resting indicator dot and subtle companion dots.
+	circle(224, 42, 9, pal.blue)
+	circle(94, 96, 5, pal.blue.Alpha(0.55))
+	circle(244, 94, 4, pal.soft.Alpha(0.35))
+	circle(82, 46, 3.5, pal.yellow.Alpha(0.75))
 }
 
 // OfflineSpec is the content pane's offline state.

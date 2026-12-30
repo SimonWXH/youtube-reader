@@ -444,16 +444,17 @@ func (w *Window) moveChannelToGroup(c *ui.Context, channelID, targetGroupID stri
 }
 
 func (w *Window) toast(c *ui.Context, msg string, isError bool) {
-	toast := ui.Toast{Title: msg, Timeout: 2 * time.Second}
-	if isError {
-		toast.Type = "error"
-	}
 	if c == nil {
 		c = w.frame
 	}
 	if c != nil && c.Valid() {
-		c.AddToast(toast)
+		w.enqueueCustomToast(msg, isError, c.Now())
+		c.Invalidate()
 		return
+	}
+	toast := ui.Toast{Title: msg, Timeout: 2600 * time.Millisecond}
+	if isError {
+		toast.Type = "error"
 	}
 	w.pendingToasts = append(w.pendingToasts, toast)
 	if w.window != nil {
@@ -689,65 +690,93 @@ func (w *Window) content(c *ui.Context, t mui.Tokens) {
 // so users know cached content stays readable (mac-state-offline-videos).
 func (w *Window) videosOfflineBanner(c *ui.Context, t mui.Tokens) {
 	zh := localeIsChinese(c.Locale())
-	bannerText := "Offline — showing cached content."
-	retryLabel := "Retry"
+	bannerText := "Offline mode · cached content kept, network refresh paused"
+	retryLabel := "Go online"
 	if zh {
-		bannerText = "当前离线，正在显示缓存内容。"
-		retryLabel = "重试"
+		bannerText = "当前离线模式 · 已保留本地缓存内容，网络刷新已暂停"
+		retryLabel = "恢复在线"
 	}
-	ui.Row(c.Key("videos-offline-banner")).FillWidth().Shrink(0).
-		Margin(mui.Space(3), mui.Space(4), 0, mui.Space(4)).
-		Padding(mui.Space(2), mui.Space(3)).
-		Radius(mui.RadiusNotice).
-		Background(t.WarningSoft).
-		Border(mui.Hairline, t.Warning.Alpha(0.32)).
-		Gap(mui.Space(2.5)).AlignItems(ui.Center).
-		Role(ui.RoleStatus).Children(func() {
-		ui.Box(c).Width(6.5).Height(6.5).Radius(3.25).Background(t.Warning).Shrink(0)
-		mui.Control.Apply(ui.Text(c, bannerText)).FontSize(12).TextColor(t.Warning).Grow(1).SingleLine()
-		btn := ui.ButtonBase(c.Key("videos-offline-retry")).Height(24).Padding(0, mui.Space(2.5)).
-			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Warning.Alpha(0.4)).
-			Cursor(ui.CursorPointer).Label(retryLabel).Disabled(true)
-		btn.Children(func() {
-			mui.Control.Apply(ui.Text(c, retryLabel)).FontSize(11.5).FontWeight(500).TextColor(t.Warning).SingleLine()
+	ui.Column(c).FillWidth().Shrink(0).Padding(mui.Space(3), mui.Space(4), 0, mui.Space(4)).Children(func() {
+		ui.Row(c.Key("videos-offline-banner")).FillWidth().Shrink(0).
+			Padding(mui.Space(2), mui.Space(3)).
+			Radius(mui.RadiusNotice).
+			Background(t.WarningSoft).
+			Border(mui.Hairline, t.Warning.Alpha(0.32)).
+			Gap(mui.Space(2.5)).AlignItems(ui.Center).
+			Role(ui.RoleStatus).Children(func() {
+			ui.Box(c).Width(6.5).Height(6.5).Radius(3.25).Background(t.Warning).Shrink(0)
+			mui.Control.Apply(ui.Text(c, bannerText)).FontSize(12).TextColor(t.Warning).Grow(1).MinWidth(0).SingleLine()
+			btn := ui.ButtonBase(c.Key("videos-offline-retry")).Height(24).Padding(0, mui.Space(2.5)).Shrink(0).
+				Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Warning.Alpha(0.4)).
+				Cursor(ui.CursorPointer).Label(retryLabel).
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			btn.Children(func() {
+				mui.Control.Apply(ui.Text(c, retryLabel)).FontSize(11.5).FontWeight(500).TextColor(t.Warning).SingleLine()
+			})
+			if btn.Clicked() {
+				w.offline = false
+				w.refreshActiveWorkspace()
+			}
 		})
 	})
+}
+
+// sanitizeRefreshFailure turns raw Go HTTP error strings (which may include
+// request URLs with redacted keys) into concise, user-facing wording.
+func sanitizeRefreshFailure(raw string, zh bool) string {
+	s := strings.TrimSpace(raw)
+	if idx := strings.LastIndex(s, `": `); idx >= 0 {
+		s = strings.TrimSpace(s[idx+3:])
+	}
+	lower := strings.ToLower(s)
+	switch {
+	case strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded"):
+		return zhText(zh, "连接超时，API Key 已脱敏", "connection timed out, API key redacted")
+	case strings.Contains(lower, "bad gateway") || strings.Contains(lower, "502"):
+		return zhText(zh, "服务暂时不可用（502），API Key 已脱敏", "service temporarily unavailable (502), API key redacted")
+	case strings.Contains(lower, "connection refused"):
+		return zhText(zh, "连接被拒绝，API Key 已脱敏", "connection refused, API key redacted")
+	case strings.Contains(lower, "no such host"):
+		return zhText(zh, "无法解析主机，API Key 已脱敏", "host unreachable, API key redacted")
+	}
+	if len(s) > 80 {
+		s = s[:80] + "…"
+	}
+	return s
 }
 
 // videosErrorBanner shows the most recent refresh failure above cached videos
 // so users see sync errors without hiding local content (mac-state-error-videos).
 func (w *Window) videosErrorBanner(c *ui.Context, t mui.Tokens, rawMsg string) {
 	zh := localeIsChinese(c.Locale())
-	msg := rawMsg
-	if len(msg) > 120 {
-		msg = msg[:120] + "…"
-	}
+	msg := sanitizeRefreshFailure(rawMsg, zh)
 	bannerText := fmt.Sprintf("Last refresh failed (%s); showing cached content.", msg)
 	retryLabel := "Retry"
 	if zh {
 		bannerText = fmt.Sprintf("上次刷新失败（%s）；已保留现有内容。", msg)
 		retryLabel = "重试"
 	}
-	ui.Row(c.Key("videos-error-banner")).FillWidth().Shrink(0).
-		Margin(mui.Space(3), mui.Space(4), 0, mui.Space(4)).
-		Padding(mui.Space(2), mui.Space(3)).
-		Radius(mui.RadiusNotice).
-		Background(t.DangerSoft).
-		Border(mui.Hairline, t.Danger.Alpha(0.32)).
-		Gap(mui.Space(2.5)).AlignItems(ui.Center).
-		Role(ui.RoleAlert).Children(func() {
-		ui.Box(c).Width(6.5).Height(6.5).Radius(3.25).Background(t.Danger).Shrink(0)
-		mui.Control.Apply(ui.Text(c, bannerText)).FontSize(12).TextColor(t.Danger).Grow(1).SingleLine()
-		btn := ui.ButtonBase(c.Key("videos-error-retry")).Height(24).Padding(0, mui.Space(2.5)).
-			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Danger.Alpha(0.4)).
-			Cursor(ui.CursorPointer).Label(retryLabel).
-			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-		btn.Children(func() {
-			mui.Control.Apply(ui.Text(c, retryLabel)).FontSize(11.5).FontWeight(500).TextColor(t.Danger).SingleLine()
+	ui.Column(c).FillWidth().Shrink(0).Padding(mui.Space(3), mui.Space(4), 0, mui.Space(4)).Children(func() {
+		ui.Row(c.Key("videos-error-banner")).FillWidth().Shrink(0).
+			Padding(mui.Space(2), mui.Space(3)).
+			Radius(mui.RadiusNotice).
+			Background(t.DangerSoft).
+			Border(mui.Hairline, t.Danger.Alpha(0.32)).
+			Gap(mui.Space(2.5)).AlignItems(ui.Center).
+			Role(ui.RoleAlert).Children(func() {
+			ui.Box(c).Width(6.5).Height(6.5).Radius(3.25).Background(t.Danger).Shrink(0)
+			mui.Control.Apply(ui.Text(c, bannerText)).FontSize(12).TextColor(t.Danger).Grow(1).MinWidth(0).SingleLine()
+			btn := ui.ButtonBase(c.Key("videos-error-retry")).Height(24).Padding(0, mui.Space(2.5)).Shrink(0).
+				Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Danger.Alpha(0.4)).
+				Cursor(ui.CursorPointer).Label(retryLabel).
+				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			btn.Children(func() {
+				mui.Control.Apply(ui.Text(c, retryLabel)).FontSize(11.5).FontWeight(500).TextColor(t.Danger).SingleLine()
+			})
+			if btn.Clicked() {
+				w.refreshActiveWorkspace()
+			}
 		})
-		if btn.Clicked() {
-			w.refreshActiveWorkspace()
-		}
 	})
 }
 
