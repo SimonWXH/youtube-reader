@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -123,7 +124,7 @@ fun RssScreen(
     openFeedsSheetRequest: Boolean = false,
     onFeedsSheetRequestHandled: () -> Unit = {},
 ) {
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val topBarScroll = com.simon.youtubereader.ui.rememberFolioTopBarScrollState()
     val listState = rememberLazyListState()
     val snapshot = state.snapshot
     val readIds = snapshot?.readArticleIds.orEmpty()
@@ -199,124 +200,141 @@ fun RssScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.title_rss)) },
-            actions = {
-                IconButton(onClick = { searchExpanded = !searchExpanded }) {
-                    Icon(
-                        imageVector = if (searchExpanded) Icons.Filled.Clear else Icons.Filled.Search,
-                        contentDescription = stringResource(R.string.rss_search_hint),
-                    )
-                }
-                IconButton(
-                    onClick = { onMarkArticlesRead(bulkIds) },
-                    enabled = bulkIds.isNotEmpty(),
-                ) {
-                    Icon(Icons.Filled.DoneAll, stringResource(R.string.action_mark_all_read))
-                }
-                IconButton(onClick = onRefresh, enabled = !state.rssRefreshing) {
-                    Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
-                }
-                IconButton(onClick = { showFeeds = true }) {
-                    Icon(
-                        Icons.Filled.Tune,
-                        stringResource(R.string.rss_feed_full_text_default),
-                    )
-                }
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
-                }
-            },
-            scrollBehavior = scrollBehavior,
-        )
-
-        com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = state.rssRefreshing)
-
-        if (searchExpanded || state.query.isNotEmpty()) {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = onQueryChange,
-                placeholder = { Text(stringResource(R.string.rss_search_hint)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = if (state.query.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
-                        }
-                    }
-                } else {
-                    null
-                },
-                shape = CircleShape,
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-        }
-
         val rssTabLabels = listOf(
             stringResource(R.string.filter_all),
             stringResource(R.string.filter_unread),
             stringResource(R.string.filter_favorites),
         )
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val totalWidth = maxWidth
-            val indicatorWidth = 40.dp
-            val tabWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) {
-                (totalWidth / rssTabLabels.size).toPx()
-            }
-            val indicatorCenterOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
-                ((totalWidth / rssTabLabels.size - indicatorWidth) / 2).toPx()
-            }
-            val indicatorFraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                .coerceIn(0f, (rssTabLabels.size - 1).toFloat())
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    rssTabLabels.forEachIndexed { index, label ->
-                        val selected = pagerState.currentPage == index
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                                .clickable {
-                                    pagerScope.launch { pagerState.animateScrollToPage(index) }
-                                },
-                            contentAlignment = Alignment.Center,
+        androidx.compose.runtime.LaunchedEffect(searchExpanded) {
+            topBarScroll.searchExpanded = searchExpanded
+            if (searchExpanded) topBarScroll.show()
+        }
+        com.simon.youtubereader.ui.FolioCollapsibleTopChrome(
+            scrollState = topBarScroll,
+            topBar = {
+                TopAppBar(
+                    title = { Text(stringResource(R.string.title_rss)) },
+                    actions = {
+                        IconButton(onClick = { searchExpanded = !searchExpanded }) {
+                            Icon(
+                                imageVector = if (searchExpanded) Icons.Filled.Clear else Icons.Filled.Search,
+                                contentDescription = stringResource(R.string.rss_search_hint),
+                            )
+                        }
+                        IconButton(
+                            onClick = { onMarkArticlesRead(bulkIds) },
+                            enabled = bulkIds.isNotEmpty(),
                         ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.titleSmall.copy(
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                ),
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Icon(Icons.Filled.DoneAll, stringResource(R.string.action_mark_all_read))
+                        }
+                        IconButton(onClick = { showFeeds = true }) {
+                            Icon(
+                                Icons.Filled.RssFeed,
+                                stringResource(R.string.rss_feed_full_text_default),
+                            )
+                        }
+                        IconButton(onClick = onRefresh, enabled = !state.rssRefreshing) {
+                            Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
+                        }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
+                        }
+                    },
+                )
+            },
+            filterBar = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
+                    com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = state.rssRefreshing)
+
+                    if (searchExpanded || state.query.isNotEmpty()) {
+                        OutlinedTextField(
+                            value = state.query,
+                            onValueChange = onQueryChange,
+                            placeholder = { Text(stringResource(R.string.rss_search_hint)) },
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                            trailingIcon = if (state.query.isNotEmpty()) {
+                                {
+                                    IconButton(onClick = { onQueryChange("") }) {
+                                        Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            shape = CircleShape,
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+
+                    // Compact centered tabs matching prototype (~128 / 194 / 260 on 390dp)
+                    val tabItemWidth = 66.dp
+                    val indicatorWidth = 24.dp
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+                    val tabWidthPx = with(density) { tabItemWidth.toPx() }
+                    val indicatorCenterOffsetPx = with(density) { ((tabItemWidth - indicatorWidth) / 2).toPx() }
+                    val indicatorFraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                        .coerceIn(0f, (rssTabLabels.size - 1).toFloat())
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(modifier = Modifier.width(tabItemWidth * rssTabLabels.size)) {
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                rssTabLabels.forEachIndexed { index, label ->
+                                    val selected = pagerState.currentPage == index
+                                    Box(
+                                        modifier = Modifier
+                                            .width(tabItemWidth)
+                                            .height(44.dp)
+                                            .clickable {
+                                                topBarScroll.reset()
+                                                pagerScope.launch { pagerState.animateScrollToPage(index) }
+                                            },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            ),
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(indicatorWidth)
+                                    .height(3.dp)
+                                    .offset {
+                                        androidx.compose.ui.unit.IntOffset(
+                                            kotlin.math.round(indicatorFraction * tabWidthPx + indicatorCenterOffsetPx).toInt(),
+                                            0,
+                                        )
+                                    }
+                                    .background(
+                                        color = MaterialTheme.colorScheme.primary,
+                                        shape = RoundedCornerShape(999.dp),
+                                    ),
                             )
                         }
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .width(indicatorWidth)
-                        .height(3.dp)
-                        .offset {
-                            androidx.compose.ui.unit.IntOffset(
-                                kotlin.math.round(indicatorFraction * tabWidthPx + indicatorCenterOffsetPx).toInt(),
-                                0,
-                            )
-                        }
-                        .background(
-                            color = MaterialTheme.colorScheme.primary,
-                            shape = RoundedCornerShape(999.dp),
-                        ),
-                )
-            }
-        }
+            },
+        )
 
         if (orderedGroups.isNotEmpty()) {
             LazyRow(
@@ -482,7 +500,7 @@ fun RssScreen(
                         state = listState,
                         modifier = Modifier
                             .fillMaxSize()
-                            .nestedScroll(scrollBehavior.nestedScrollConnection),
+                            .nestedScroll(topBarScroll.nestedScrollConnection),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {

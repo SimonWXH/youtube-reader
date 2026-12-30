@@ -164,7 +164,7 @@ fun buildFolioColorScheme(
         darkColorScheme(
             primary = oklchToColor(0.76f, profile.primaryChroma, baseHue),
             onPrimary = oklchToColor(0.20f, profile.primaryChroma * 0.6f, baseHue),
-            primaryContainer = oklchToColor(0.32f, profile.primaryChroma * 0.8f, baseHue),
+            primaryContainer = oklchToColor(0.39f, profile.primaryChroma * 0.62f, baseHue),
             onPrimaryContainer = oklchToColor(0.92f, profile.primaryChroma * 0.5f, baseHue),
             secondary = oklchToColor(0.76f, profile.secondaryChroma, secondaryHue),
             onSecondary = oklchToColor(0.20f, profile.secondaryChroma * 0.6f, secondaryHue),
@@ -180,17 +180,17 @@ fun buildFolioColorScheme(
             onSurface = oklchToColor(0.92f, profile.neutralChroma * 0.5f, baseHue),
             surfaceVariant = oklchToColor(0.28f, profile.neutralChroma * 1.1f, baseHue),
             onSurfaceVariant = oklchToColor(0.74f, profile.neutralChroma * 1.0f, baseHue),
-            surfaceContainerLowest = oklchToColor(0.16f, profile.neutralChroma * 0.6f, baseHue),
-            surfaceContainerLow = oklchToColor(0.215f, profile.neutralChroma * 0.65f, baseHue),
-            surfaceContainer = oklchToColor(0.242f, profile.neutralChroma * 0.7f, baseHue),
-            surfaceContainerHigh = oklchToColor(0.275f, profile.neutralChroma * 0.8f, baseHue),
-            surfaceContainerHighest = oklchToColor(0.31f, profile.neutralChroma * 0.9f, baseHue),
+            surfaceContainerLowest = oklchToColor(0.242f, profile.neutralChroma * 0.7f, baseHue),
+            surfaceContainerLow = oklchToColor(0.212f, profile.neutralChroma * 0.65f, baseHue),
+            surfaceContainer = oklchToColor(0.258f, profile.neutralChroma * 0.75f, baseHue),
+            surfaceContainerHigh = oklchToColor(0.285f, profile.neutralChroma * 0.85f, baseHue),
+            surfaceContainerHighest = oklchToColor(0.32f, profile.neutralChroma * 0.95f, baseHue),
             outline = oklchToColor(0.54f, profile.neutralChroma * 1.2f, baseHue),
             outlineVariant = oklchToColor(0.32f, profile.neutralChroma * 1.0f, baseHue),
         )
     } else {
         lightColorScheme(
-            primary = oklchToColor(0.44f, profile.primaryChroma, baseHue),
+            primary = oklchToColor(0.50f, profile.primaryChroma, baseHue),
             onPrimary = Color.White,
             primaryContainer = oklchToColor(0.90f, profile.primaryChroma * 0.56f, baseHue),
             onPrimaryContainer = oklchToColor(0.23f, profile.primaryChroma * 0.75f, baseHue),
@@ -228,9 +228,9 @@ fun buildFolioColorScheme(
 fun ColorScheme.withAmoledPureBlack(): ColorScheme = copy(
     background = Color.Black,
     surface = Color.Black,
-    surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF0A0A0A),
-    surfaceContainer = Color(0xFF121212),
+    surfaceContainerLowest = Color(0xFF0B0B0B),
+    surfaceContainerLow = Color.Black,
+    surfaceContainer = Color(0xFF0B0B0B),
     surfaceContainerHigh = Color(0xFF1A1A1A),
     surfaceContainerHighest = Color(0xFF222222),
 )

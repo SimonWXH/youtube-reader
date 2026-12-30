@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Visibility
@@ -194,7 +196,7 @@ internal fun SettingsHomeContent(
                 SettingsNavRow(
                     title = stringResource(R.string.settings_sub_api_title),
                     subtitle = stringResource(R.string.settings_sub_api_desc),
-                    icon = Icons.Outlined.PlayCircle,
+                    icon = Icons.Outlined.Key,
                     shape = groupItemShape(0, 2),
                     trailingText = stringResource(
                         if (apiKeySet) R.string.settings_api_key_set else R.string.settings_api_key_missing,
@@ -221,8 +223,16 @@ internal fun SettingsHomeContent(
                     title = stringResource(R.string.settings_sub_appearance_title),
                     subtitle = stringResource(R.string.settings_sub_appearance_desc),
                     icon = Icons.Outlined.Palette,
-                    shape = groupItemShape(0, 1),
-                    trailingText = "${stringResource(themeLabelRes(themeMode))} · ${if (language == "zh") "中文" else "EN"}",
+                    shape = groupItemShape(0, 2),
+                    trailingText = stringResource(themeLabelRes(themeMode)),
+                    onClick = { onNavigate(SettingsRoute.Appearance) },
+                )
+                SettingsNavRow(
+                    title = stringResource(R.string.settings_language),
+                    subtitle = if (language == "zh") "简体中文" else "English",
+                    icon = Icons.Outlined.Translate,
+                    shape = groupItemShape(1, 2),
+                    trailingText = if (language == "zh") "简体中文" else "English",
                     onClick = { onNavigate(SettingsRoute.Appearance) },
                 )
             }

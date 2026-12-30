@@ -21,8 +21,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +42,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -149,6 +155,7 @@ fun OfflineBanner(
     retryLabel: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    title: String? = null,
 ) {
     val palette = offlineBannerPalette(LocalAppDarkTheme.current)
     Surface(
@@ -172,12 +179,25 @@ fun OfflineBanner(
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
             )
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
+            Column(
                 modifier = Modifier.weight(1f),
-                maxLines = 2,
-            )
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (!title.isNullOrBlank()) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.content,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.content.copy(alpha = if (title.isNullOrBlank()) 1f else 0.9f),
+                    maxLines = 2,
+                )
+            }
             TextButton(onClick = onRetry) {
                 Text(
                     text = retryLabel,
@@ -189,46 +209,77 @@ fun OfflineBanner(
     }
 }
 
-/** Static skeleton list shown during initial Loading state without pulsing shimmer. */
+/** Static card skeleton list matching RSS list cards (no shimmer animation). */
 @Composable
 fun LoadingSkeleton(
     modifier: Modifier = Modifier,
     rowCount: Int = 5,
 ) {
-    val blockColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f)
+    val blockColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.75f)
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         repeat(rowCount) {
-            Row(
+            Surface(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                ),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 88.dp, height = 56.dp)
-                        .background(blockColor, RoundedCornerShape(10.dp)),
-                )
                 Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.88f)
-                            .height(14.dp)
-                            .background(blockColor, RoundedCornerShape(4.dp)),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.55f)
-                            .height(12.dp)
-                            .background(blockColor, RoundedCornerShape(4.dp)),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .background(blockColor, CircleShape),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .width(84.dp)
+                                .height(10.dp)
+                                .background(blockColor, RoundedCornerShape(4.dp)),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.92f)
+                                    .height(14.dp)
+                                    .background(blockColor, RoundedCornerShape(4.dp)),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.62f)
+                                    .height(12.dp)
+                                    .background(blockColor, RoundedCornerShape(4.dp)),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .background(blockColor, RoundedCornerShape(12.dp)),
+                        )
+                    }
                 }
             }
         }
@@ -787,37 +838,59 @@ fun QuietRssCard(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 androidx.compose.foundation.Canvas(
-                    modifier = Modifier.fillMaxWidth().height(100.dp),
+                    modifier = Modifier.fillMaxWidth().height(110.dp).clipToBounds(),
                 ) {
                     val w = size.width
                     val h = size.height
+                    // Soft background hills matching prototype quiet illustration
                     drawCircle(
-                        color = quiet.yellow.copy(alpha = 0.85f),
-                        radius = h * 0.18f,
-                        center = androidx.compose.ui.geometry.Offset(w * 0.28f, h * 0.32f),
+                        color = quiet.green.copy(alpha = 0.7f),
+                        radius = h * 0.42f,
+                        center = androidx.compose.ui.geometry.Offset(w * 0.24f, h * 0.96f),
+                    )
+                    drawCircle(
+                        color = quiet.blue.copy(alpha = 0.6f),
+                        radius = h * 0.36f,
+                        center = androidx.compose.ui.geometry.Offset(w * 0.76f, h * 0.98f),
+                    )
+                    drawCircle(
+                        color = quiet.yellow.copy(alpha = 0.9f),
+                        radius = h * 0.16f,
+                        center = androidx.compose.ui.geometry.Offset(w * 0.25f, h * 0.28f),
+                    )
+                    drawCircle(
+                        color = quiet.coral,
+                        radius = 4.dp.toPx(),
+                        center = androidx.compose.ui.geometry.Offset(w * 0.74f, h * 0.24f),
                     )
                     drawRoundRect(
                         color = quiet.surface,
-                        topLeft = androidx.compose.ui.geometry.Offset(w * 0.36f, h * 0.22f),
-                        size = androidx.compose.ui.geometry.Size(w * 0.28f, h * 0.56f),
+                        topLeft = androidx.compose.ui.geometry.Offset(w * 0.35f, h * 0.18f),
+                        size = androidx.compose.ui.geometry.Size(w * 0.30f, h * 0.58f),
                         cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()),
                     )
                     drawLine(
                         color = quiet.ink.copy(alpha = 0.65f),
-                        start = androidx.compose.ui.geometry.Offset(w * 0.41f, h * 0.40f),
-                        end = androidx.compose.ui.geometry.Offset(w * 0.59f, h * 0.40f),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.41f, h * 0.38f),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.59f, h * 0.38f),
                         strokeWidth = 2.dp.toPx(),
                     )
                     drawLine(
                         color = quiet.soft.copy(alpha = 0.65f),
-                        start = androidx.compose.ui.geometry.Offset(w * 0.41f, h * 0.52f),
-                        end = androidx.compose.ui.geometry.Offset(w * 0.55f, h * 0.52f),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.41f, h * 0.50f),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.55f, h * 0.50f),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                    drawLine(
+                        color = quiet.coral.copy(alpha = 0.55f),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.68f, h * 0.36f),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.36f),
                         strokeWidth = 2.dp.toPx(),
                     )
                     drawLine(
                         color = quiet.border,
-                        start = androidx.compose.ui.geometry.Offset(w * 0.12f, h * 0.88f),
-                        end = androidx.compose.ui.geometry.Offset(w * 0.88f, h * 0.88f),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.10f, h * 0.90f),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.90f, h * 0.90f),
                         strokeWidth = 2.dp.toPx(),
                     )
                 }
@@ -862,23 +935,23 @@ fun DebugStatePreview(state: String) {
             "empty_rl" -> StatePane(
                 icon = {
                     Icon(
-                        imageVector = Icons.Outlined.CloudOff,
+                        imageVector = androidx.compose.material.icons.Icons.Outlined.BookmarkBorder,
                         contentDescription = null,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                 },
                 title = if (zh) "稍后读队列为空" else "Read Later queue is empty",
                 body = if (zh) "从浏览器分享链接，或从 RSS 一键保存值得慢读的文章。"
                 else "Share links from your browser or save articles from RSS for calm reading.",
-                primaryLabel = if (zh) "添加链接" else "Add link",
+                primaryLabel = if (zh) "添加示例链接" else "Add sample link",
                 onPrimary = {},
             )
             "empty_rss" -> StatePane(
                 icon = {
                     Icon(
-                        imageVector = Icons.Filled.PlayArrow,
+                        imageVector = androidx.compose.material.icons.Icons.Filled.DoneAll,
                         contentDescription = null,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                 },
                 title = if (zh) "当前没有未读文章" else "No unread articles",
@@ -890,9 +963,9 @@ fun DebugStatePreview(state: String) {
             "empty_videos" -> StatePane(
                 icon = {
                     Icon(
-                        imageVector = Icons.Filled.PlayArrow,
+                        imageVector = androidx.compose.material.icons.Icons.Filled.FavoriteBorder,
                         contentDescription = null,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                 },
                 title = if (zh) "暂无收藏视频" else "No favorite videos yet",
@@ -904,9 +977,9 @@ fun DebugStatePreview(state: String) {
             "empty_weread" -> StatePane(
                 icon = {
                     Icon(
-                        imageVector = Icons.Outlined.CloudOff,
+                        imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.MenuBook,
                         contentDescription = null,
-                        modifier = Modifier.size(32.dp),
+                        modifier = Modifier.size(30.dp),
                     )
                 },
                 title = if (zh) "尚未同步微信读书" else "WeRead not synced yet",
@@ -917,16 +990,24 @@ fun DebugStatePreview(state: String) {
             )
             "error_videos" -> StatePane(
                 icon = {
-                    Icon(
-                        imageVector = Icons.Outlined.CloudOff,
-                        contentDescription = null,
-                        modifier = Modifier.size(32.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(20.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Outlined.ErrorOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
                 },
                 title = if (zh) "无法加载同步文件" else "Unable to load sync file",
                 body = if (zh) "请检查所选同步文件夹或 API 密钥后重试。"
                 else "Check your selected sync folder or API key and retry.",
-                reason = "HTTP 403 · quotaExceeded",
+                reason = "HTTP 403 · quotaExceeded\n(key: AIza••••••9kQ)",
                 primaryLabel = if (zh) "重试" else "Retry",
                 onPrimary = {},
             )
@@ -939,14 +1020,49 @@ fun DebugStatePreview(state: String) {
                 modifier = Modifier.fillMaxSize().padding(top = 48.dp),
             ) {
                 OfflineBanner(
-                    message = if (zh) "当前处于离线状态 · 仍可浏览已缓存内容"
-                    else "You are offline · browsing cached content",
+                    title = if (zh) "当前处于离线状态" else "You are offline",
+                    message = if (zh) "仍可浏览已缓存内容，恢复网络后可再次刷新。"
+                    else "Cached content remains available. Refresh when back online.",
                     retryLabel = if (zh) "重试" else "Retry",
                     onRetry = {},
                 )
                 VideoGridLoadingSkeleton()
             }
             "quiet_rss" -> QuietRssCard(onCheckNow = {})
+            "quiet_videos" -> com.simon.youtubereader.ui.videos.QuietChannelEmpty(
+                history = com.simon.youtubereader.ui.videos.ChannelHistoryUi(),
+                onLoad = {},
+            )
+            "ai_stream" -> {
+                val fullText = if (zh) {
+                    "这篇文章讨论了如何构建更克制、更注重长期阅读体验的本地优先订阅工具。\n\n• 核心观点：减少信息流焦虑，把注意力还给长文与书籍。\n• 架构选择：本地数据库作为唯一权威来源，离线也能完整阅读。\n• 交互原则：用安静的间距、清晰的排版与适度的动效支撑日常使用。"
+                } else {
+                    "This article explores how to build calmer, local-first reading tools focused on long-form attention.\n\n• Core idea: reduce feed anxiety and return focus to articles and books.\n• Architecture: keep local storage authoritative for seamless offline reading.\n• Interaction: rely on quiet spacing, clear typography, and restrained motion."
+                }
+                var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    while (shown < fullText.length) {
+                        kotlinx.coroutines.delay(95L)
+                        shown = (shown + 4).coerceAtMost(fullText.length)
+                    }
+                }
+                val streaming = shown < fullText.length
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 64.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    com.simon.youtubereader.ui.rss.AiSummaryCard(
+                        state = com.simon.youtubereader.ui.rss.AiSummaryCardState(
+                            loading = streaming,
+                            summary = fullText.take(shown),
+                        ),
+                        onRegenerate = { shown = 0 },
+                        themeTokens = FolioReadingThemes.first(),
+                    )
+                }
+            }
         }
     }
 }

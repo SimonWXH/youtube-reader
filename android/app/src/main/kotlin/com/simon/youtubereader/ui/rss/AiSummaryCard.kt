@@ -84,6 +84,7 @@ fun AiSummaryCard(
     onRegenerate: () -> Unit,
     modifier: Modifier = Modifier,
     onStop: () -> Unit = {},
+    themeTokens: com.simon.youtubereader.ui.FolioReadingThemeTokens? = null,
 ) {
     var expanded by rememberSaveable { mutableStateOf(true) }
     var copied by rememberSaveable { mutableStateOf(false) }
@@ -154,13 +155,13 @@ fun AiSummaryCard(
             }
             .animateContentSize(animationSpec = spatialSpec),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = themeTokens?.aiBackground ?: MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(
             width = 1.dp,
             color = if (state.loading) {
-                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                (themeTokens?.aiAccent ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.45f)
             } else {
-                MaterialTheme.colorScheme.outlineVariant
+                themeTokens?.aiBorder ?: MaterialTheme.colorScheme.outlineVariant
             },
         ),
     ) {
@@ -177,8 +178,8 @@ fun AiSummaryCard(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    color = themeTokens?.aiBadgeBackground ?: MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = themeTokens?.aiAccent ?: MaterialTheme.colorScheme.onPrimaryContainer,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),

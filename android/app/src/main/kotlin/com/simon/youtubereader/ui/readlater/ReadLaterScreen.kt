@@ -188,7 +188,7 @@ fun ReadLaterScreen(
     val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val topBarScroll = com.simon.youtubereader.ui.rememberFolioTopBarScrollState()
     val listState = rememberLazyListState()
     var filter by rememberSaveable { mutableStateOf(ReadLaterFilter.ALL) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -248,136 +248,166 @@ fun ReadLaterScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        TopAppBar(
-            title = { Text(stringResource(R.string.title_read_later)) },
-            actions = {
-                IconButton(onClick = { searchExpanded = !searchExpanded }) {
-                    Icon(
-                        if (searchExpanded) Icons.Filled.Clear else Icons.Filled.Search,
-                        stringResource(R.string.read_later_search_hint),
-                    )
-                }
-                IconButton(onClick = {
-                    linkInput = ""
-                    linkError = ""
-                    showAddSheet = true
-                }) {
-                    Icon(Icons.Filled.Add, stringResource(R.string.read_later_add_link))
-                }
-                IconButton(onClick = onRefresh, enabled = !refreshing) {
-                    Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
-                }
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
+        val chipColors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            selectedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            selectedLabelColor = MaterialTheme.colorScheme.onSurface,
+        )
+        com.simon.youtubereader.ui.FolioCollapsibleTopChrome(
+            scrollState = topBarScroll,
+            topBar = {
+                TopAppBar(
+                    title = { Text(stringResource(R.string.title_read_later)) },
+                    actions = {
+                        IconButton(onClick = {
+                            linkInput = ""
+                            linkError = ""
+                            showAddSheet = true
+                        }) {
+                            Icon(Icons.Filled.Add, stringResource(R.string.read_later_add_link))
+                        }
+                        IconButton(onClick = onRefresh, enabled = !refreshing) {
+                            Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
+                        }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
+                        }
+                    },
+                )
+            },
+            filterBar = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
+                    com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = refreshing)
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        item(key = "rl-filter-all") {
+                            FilterChip(
+                                selected = filter == ReadLaterFilter.ALL,
+                                onClick = {
+                                    topBarScroll.reset()
+                                    filter = ReadLaterFilter.ALL
+                                },
+                                shape = CircleShape,
+                                border = null,
+                                colors = chipColors,
+                                label = {
+                                    Text(
+                                        stringResource(R.string.filter_all),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                },
+                                modifier = Modifier.height(34.dp),
+                            )
+                        }
+                        item(key = "rl-filter-starred") {
+                            FilterChip(
+                                selected = filter == ReadLaterFilter.STARRED,
+                                onClick = {
+                                    topBarScroll.reset()
+                                    filter = if (filter == ReadLaterFilter.STARRED) ReadLaterFilter.ALL else ReadLaterFilter.STARRED
+                                },
+                                shape = CircleShape,
+                                border = null,
+                                colors = chipColors,
+                                label = {
+                                    Text(
+                                        stringResource(R.string.read_later_filter_starred),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                },
+                                modifier = Modifier.height(34.dp),
+                            )
+                        }
+                        item(key = "rl-filter-raindrop") {
+                            FilterChip(
+                                selected = filter == ReadLaterFilter.RAINDROP,
+                                onClick = {
+                                    topBarScroll.reset()
+                                    filter = if (filter == ReadLaterFilter.RAINDROP) ReadLaterFilter.ALL else ReadLaterFilter.RAINDROP
+                                },
+                                shape = CircleShape,
+                                border = null,
+                                colors = chipColors,
+                                label = {
+                                    Text(
+                                        stringResource(R.string.read_later_source_raindrop),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                },
+                                modifier = Modifier.height(34.dp),
+                            )
+                        }
+                        item(key = "rl-filter-rss") {
+                            FilterChip(
+                                selected = filter == ReadLaterFilter.RSS,
+                                onClick = {
+                                    topBarScroll.reset()
+                                    filter = if (filter == ReadLaterFilter.RSS) ReadLaterFilter.ALL else ReadLaterFilter.RSS
+                                },
+                                shape = CircleShape,
+                                border = null,
+                                colors = chipColors,
+                                label = {
+                                    Text(
+                                        stringResource(R.string.read_later_source_rss),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                },
+                                modifier = Modifier.height(34.dp),
+                            )
+                        }
+                        item(key = "rl-filter-manual") {
+                            FilterChip(
+                                selected = filter == ReadLaterFilter.MANUAL,
+                                onClick = {
+                                    topBarScroll.reset()
+                                    filter = if (filter == ReadLaterFilter.MANUAL) ReadLaterFilter.ALL else ReadLaterFilter.MANUAL
+                                },
+                                shape = CircleShape,
+                                border = null,
+                                colors = chipColors,
+                                label = {
+                                    Text(
+                                        stringResource(R.string.read_later_source_manual),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                },
+                                modifier = Modifier.height(34.dp),
+                            )
+                        }
+                        if (highlightedCount > 0) {
+                            item(key = "rl-filter-hl") {
+                                FilterChip(
+                                    selected = filter == ReadLaterFilter.HIGHLIGHTED,
+                                    onClick = {
+                                        topBarScroll.reset()
+                                        filter = if (filter == ReadLaterFilter.HIGHLIGHTED) ReadLaterFilter.ALL else ReadLaterFilter.HIGHLIGHTED
+                                    },
+                                    shape = CircleShape,
+                                    border = null,
+                                    colors = chipColors,
+                                    label = {
+                                        Text(
+                                            "${stringResource(R.string.read_later_highlights)} $highlightedCount",
+                                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                        )
+                                    },
+                                    modifier = Modifier.height(34.dp),
+                                )
+                            }
+                        }
+                    }
                 }
             },
-            scrollBehavior = scrollBehavior,
         )
-
-        com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = refreshing)
-
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "rl-filter-all") {
-                FilterChip(
-                    selected = filter == ReadLaterFilter.ALL,
-                    onClick = { filter = ReadLaterFilter.ALL },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            stringResource(R.string.filter_all),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    },
-                    modifier = Modifier.height(36.dp),
-                )
-            }
-            item(key = "rl-filter-starred") {
-                FilterChip(
-                    selected = filter == ReadLaterFilter.STARRED,
-                    onClick = {
-                        filter = if (filter == ReadLaterFilter.STARRED) ReadLaterFilter.ALL else ReadLaterFilter.STARRED
-                    },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            stringResource(R.string.read_later_filter_starred),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    },
-                    modifier = Modifier.height(36.dp),
-                )
-            }
-            item(key = "rl-filter-raindrop") {
-                FilterChip(
-                    selected = filter == ReadLaterFilter.RAINDROP,
-                    onClick = {
-                        filter = if (filter == ReadLaterFilter.RAINDROP) ReadLaterFilter.ALL else ReadLaterFilter.RAINDROP
-                    },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            stringResource(R.string.read_later_source_raindrop),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    },
-                    modifier = Modifier.height(36.dp),
-                )
-            }
-            item(key = "rl-filter-rss") {
-                FilterChip(
-                    selected = filter == ReadLaterFilter.RSS,
-                    onClick = {
-                        filter = if (filter == ReadLaterFilter.RSS) ReadLaterFilter.ALL else ReadLaterFilter.RSS
-                    },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            stringResource(R.string.read_later_source_rss),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    },
-                    modifier = Modifier.height(36.dp),
-                )
-            }
-            item(key = "rl-filter-manual") {
-                FilterChip(
-                    selected = filter == ReadLaterFilter.MANUAL,
-                    onClick = {
-                        filter = if (filter == ReadLaterFilter.MANUAL) ReadLaterFilter.ALL else ReadLaterFilter.MANUAL
-                    },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            stringResource(R.string.read_later_source_manual),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    },
-                    modifier = Modifier.height(36.dp),
-                )
-            }
-            if (highlightedCount > 0) {
-                item(key = "rl-filter-hl") {
-                    FilterChip(
-                        selected = filter == ReadLaterFilter.HIGHLIGHTED,
-                        onClick = {
-                            filter = if (filter == ReadLaterFilter.HIGHLIGHTED) ReadLaterFilter.ALL else ReadLaterFilter.HIGHLIGHTED
-                        },
-                        shape = CircleShape,
-                        label = {
-                            Text(
-                                "${stringResource(R.string.read_later_highlights)} $highlightedCount",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            )
-                        },
-                        modifier = Modifier.height(36.dp),
-                    )
-                }
-            }
-        }
 
         if (searchExpanded || query.isNotEmpty()) {
             OutlinedTextField(
@@ -478,7 +508,7 @@ fun ReadLaterScreen(
                             state = listState,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .nestedScroll(scrollBehavior.nestedScrollConnection),
+                                .nestedScroll(topBarScroll.nestedScrollConnection),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -652,20 +682,15 @@ fun ReadLaterScreen(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = target.title.ifBlank { ReadLaterIdentity.hostOf(target.url) },
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    )
-                }
+                Text(
+                    text = "「${target.title.ifBlank { ReadLaterIdentity.hostOf(target.url) }}」",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                )
                 Text(
                     text = stringResource(R.string.read_later_confirm_delete_undo),
                     style = MaterialTheme.typography.bodySmall,
@@ -890,19 +915,12 @@ private fun ReadLaterItemCard(
                         )
                     }
                 }
-                IconButton(
-                    onClick = onToggleStar,
-                    modifier = Modifier.size(36.dp),
-                ) {
+                if (item.starred) {
                     Icon(
-                        imageVector = if (item.starred) Icons.Filled.Star else Icons.Filled.StarBorder,
+                        imageVector = Icons.Filled.Star,
                         contentDescription = stringResource(R.string.action_star),
-                        tint = if (item.starred) {
-                            LocalExtendedColors.current.warning
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(18.dp),
+                        tint = LocalExtendedColors.current.warning,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
@@ -965,7 +983,11 @@ private fun ReadLaterItemCard(
                     color = sourceContainer,
                 ) {
                     Text(
-                        text = sourceLabel,
+                        text = when (item.source.name.lowercase()) {
+                            "raindrop" -> "raindrop"
+                            "manual" -> "manual"
+                            else -> sourceLabel
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = sourceContent,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -977,24 +999,13 @@ private fun ReadLaterItemCard(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.secondaryContainer,
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.CloudDone,
-                                contentDescription = null,
-                                modifier = Modifier.size(12.dp),
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                            Text(
-                                text = stringResource(R.string.read_later_cached_offline),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                maxLines = 1,
-                            )
-                        }
+                        Text(
+                            text = stringResource(R.string.read_later_cached_offline),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            maxLines = 1,
+                        )
                     }
                 }
                 if (highlightCount > 0) {

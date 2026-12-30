@@ -68,7 +68,8 @@ fun ReadingAppearanceSheet(
     val previewFamily = remember(selectedFont) { readingFontFamily(selectedFont) }
     val selectedFontName = selectedFont?.name ?: stringResource(R.string.reading_font_default_geist)
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -169,7 +170,6 @@ fun ReadingAppearanceSheet(
                     value = fontSizeSp.toFloat(),
                     onValueChange = { onFontSizeChange(it.roundToInt().coerceIn(minFontSizeSp, maxFontSizeSp)) },
                     valueRange = minFontSizeSp.toFloat()..maxFontSizeSp.toFloat(),
-                    steps = (maxFontSizeSp - minFontSizeSp - 1).coerceAtLeast(0),
                     modifier = Modifier.weight(1f),
                 )
                 IconButton(
@@ -183,7 +183,7 @@ fun ReadingAppearanceSheet(
 
             // Inline font family list (no nested sheet needed).
             Text(
-                text = stringResource(R.string.reading_choose_font),
+                text = if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh") "阅读字体" else "Reading font",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -229,7 +229,8 @@ fun ChooseFontSheet(
     onSelectFont: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()

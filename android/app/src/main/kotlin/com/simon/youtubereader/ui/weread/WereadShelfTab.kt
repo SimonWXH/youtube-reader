@@ -148,6 +148,7 @@ fun WereadShelfTab(
     WereadShelfOverview(
         books = snapshot.books,
         notesCount = snapshot.notes.size,
+        lastSyncedAt = snapshot.lastSyncedAt,
         uiState = uiState,
         onOpenDetail = onOpenDetail,
         onOpenShelvesVisibility = onOpenShelvesVisibility,
@@ -162,6 +163,7 @@ fun WereadShelfTab(
 private fun WereadShelfOverview(
     books: List<WereadBook>,
     notesCount: Int = 0,
+    lastSyncedAt: Long = 0L,
     uiState: WereadUiState,
     onOpenDetail: (String) -> Unit,
     onOpenShelvesVisibility: () -> Unit,
@@ -203,9 +205,25 @@ private fun WereadShelfOverview(
         }
 
         item(key = "shelf-stats-bar") {
+            val syncText = if (lastSyncedAt > 0L) {
+                val mins = ((System.currentTimeMillis() - lastSyncedAt) / 60_000L).coerceAtLeast(0L)
+                when {
+                    mins < 1 -> if (zh) "刚刚" else "just now"
+                    mins < 60 -> if (zh) "${mins} 分钟前" else "${mins}m ago"
+                    mins < 1440 -> if (zh) "${mins / 60} 小时前" else "${mins / 60}h ago"
+                    else -> if (zh) "${mins / 1440} 天前" else "${mins / 1440}d ago"
+                }
+            } else {
+                ""
+            }
+            val statsParts = buildList {
+                add(if (zh) "书籍 ${books.size} 本" else "${books.size} books")
+                add(if (zh) "$notesCount 个本地笔记" else "$notesCount local notes")
+                if (syncText.isNotBlank()) add(syncText)
+                add(if (zh) "读完 $finishedCount 本" else "$finishedCount finished")
+            }
             Text(
-                text = if (zh) "书籍 ${books.size} 本 · $notesCount 个本地笔记"
-                else "${books.size} books · $notesCount local notes",
+                text = statsParts.joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
