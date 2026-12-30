@@ -1316,11 +1316,6 @@ func (w *Window) wereadReviewView(c *ui.Context, t mui.Tokens, zh bool, inner fl
 			ui.Text(c, title).FontSize(16).FontWeight(600).TextColor(t.Text).SingleLine()
 			ui.Text(c, sub).FontSize(12).TextColor(t.Muted).SingleLine()
 		})
-		searchPlaceholder := zhText(zh, "搜索书名、作者或笔记…", "Search title, author or note…")
-		searchField := ui.TextInput(c.Key("weread-review-search"), &w.wereadReviewSearch).Width(220).Height(28).
-			PaddingX(mui.Space(2)).Radius(7).Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
-			TextColor(t.Text).Label(searchPlaceholder).Placeholder(searchPlaceholder)
-		mui.Control.Apply(searchField)
 	})
 
 	if len(notes) == 0 {

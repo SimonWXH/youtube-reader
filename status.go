@@ -642,35 +642,35 @@ func statusPanelView(m status, actions statusActions, arrow float32) func(*ui.Co
 					// Heading: the state's glyph beside its title, with the body copy
 					// aligned under the title.
 					ui.Column(c).Padding(mui.Space(3.5)).Children(func() {
-						ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Start).Children(func() {
-							// The glyph is decorative: the title carries the state, so it
-							// stays out of the accessible tree.
+						ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
 							glyph := sfsymbols.Symbol(c, statusSymbol(m.State)).Size(18).
 								Color(statusGlyphColor(m.State, tokens)).Element.Role(ui.RoleNone)
 							if m.State == statusRefreshing && !prefersReducedMotion(c, appearance) {
-								// The shape turns while the refresh runs, and rests where
-								// the desktop or local setting asks for less motion: the
-								// words still say so.
 								glyph = glyph.Rotate(glyph.Loop("status-refreshing", time.Second, ui.Linear) * 360)
 							}
-							// The text column shrinks to the width the row gives it:
-							// without MinWidth(0) a long unbroken failure URL holds
-							// its full intrinsic width and the body paints past the
-							// panel's edge instead of wrapping.
 							ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-								mui.PopoverTitle.Apply(ui.Text(c, m.Title)).TextColor(tokens.Text).SingleLine()
-								// A transport failure quotes the request it failed and
-								// the reason at the end of that sentence; the six lines
-								// keep the reason visible instead of ellipsizing it
-								// behind the URL.
-								mui.PopoverBody.Apply(ui.Text(c, m.Body)).TextColor(tokens.Muted).MaxLines(6).Wrap()
+								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+									mui.PopoverTitle.Apply(ui.Text(c, "folio")).FontWeight(600).TextColor(tokens.Text).SingleLine()
+									ui.Spacer(c)
+									mui.Metadata.Apply(ui.Text(c, m.Title)).FontSize(11).TextColor(statusGlyphColor(m.State, tokens)).SingleLine()
+								})
+								mui.PopoverBody.Apply(ui.Text(c, m.Body)).TextColor(tokens.Muted).MaxLines(4).Wrap()
 							})
 						})
 					})
 					ui.Row(c).Height(mui.Hairline).FillWidth().Background(tokens.BorderSoft).MarginY(mui.Space(2))
-					if len(m.Details) > 0 {
-						// The rows scroll only once the panel reaches its cap, which is
-						// what a status of many failures would need.
+					if len(m.Details) > 0 && len(m.Details) <= 2 {
+						ui.Row(c).FillWidth().Padding(0, mui.Space(3), mui.Space(2), mui.Space(3)).Gap(8).Children(func() {
+							for _, d := range m.Details {
+								ui.Column(c).Grow(1).MinWidth(0).Padding(8, 10).Gap(2).
+									Radius(8).Background(tokens.SurfaceAlt).Border(mui.Hairline, tokens.BorderSoft).Children(func() {
+									statusValue.Apply(ui.Text(c, d.Value)).FontSize(15).FontWeight(600).TextColor(tokens.Text).SingleLine()
+									mui.PopoverBody.Apply(ui.Text(c, d.Label)).FontSize(10.5).TextColor(tokens.Muted).SingleLine()
+								})
+							}
+						})
+					} else if len(m.Details) > 2 {
+						// Long failure lists scroll once the panel reaches its 420 pt cap.
 						ui.Scroll(c).Grow(1).Children(func() {
 							ui.Column(c).Padding(0, mui.Space(3), 0).Children(func() {
 								for _, d := range m.Details {

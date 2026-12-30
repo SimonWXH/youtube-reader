@@ -590,17 +590,13 @@ func wereadQRStatusCopy(t mui.Tokens, zh bool, status, errText string) (string, 
 }
 
 func (w *Window) wereadManualTabBody(c *ui.Context, t mui.Tokens, zh bool) {
-	help := "Open weread.qq.com in a browser, sign in, then copy the Cookie request header (fields such as wr_skey and wr_vid are enough) and paste it below. The cookie stays on this Mac and is never written to logs or synced."
+	label := "Paste full Cookie header (must include wr_skey and wr_vid)"
 	if zh {
-		help = "在浏览器打开 weread.qq.com 并登录，复制请求头里的 Cookie（包含 wr_skey、wr_vid 等字段即可），粘贴到下方。Cookie 只保存在这台 Mac 上，不会写入日志或同步。"
+		label = "粘贴完整 Cookie 头（需含 wr_skey 与 wr_vid）"
 	}
-	label := "Web cookie"
+	submit := "Save Cookie"
 	if zh {
-		label = "网页版 Cookie"
-	}
-	submit := "Log in and sync"
-	if zh {
-		submit = "登录并同步"
+		submit = "保存 Cookie"
 	}
 	if w.app.WereadSyncing {
 		submit = "Syncing…"
@@ -608,12 +604,16 @@ func (w *Window) wereadManualTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 			submit = "同步中…"
 		}
 	}
-	ui.Text(c, help).FontSize(12).TextColor(t.Muted).Wrap()
+	privacyNote := "Validated by field names only; never written to sync files or logs."
+	if zh {
+		privacyNote = "保存时只做字段校验，不写入同步文件或日志。"
+	}
 	ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(t.Text).SingleLine()
-	field := ui.TextInput(c.Key("weread-cookie-input"), &w.wereadCookieInput).Height(34).
-		PaddingX(mui.Space(2)).Radius(mui.RadiusControl).Background(t.SurfaceAlt).
-		Border(mui.Hairline, t.Border).TextColor(t.Text).FontSize(12.5).Label(label)
-	mui.Control.Apply(field)
+	field := ui.TextArea(c.Key("weread-cookie-input"), &w.wereadCookieInput).
+		FillWidth().Height(64).Placeholder("wr_vid=…; wr_skey=…;").
+		Padding(mui.Space(1.5), mui.Space(2)).Radius(mui.RadiusControl).
+		Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+		TextColor(t.Text).FontSize(12).Label(label)
 	if dx := w.errShakeX(c, "weread-cookie"); dx != 0 {
 		field.Translate(dx, 0)
 	}
@@ -621,7 +621,7 @@ func (w *Window) wereadManualTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 		w.wereadCookieFocus = false
 		field.Focus()
 	}
-	field.OnSubmit(func() { w.startWereadCookieLogin() })
+	ui.Text(c, privacyNote).FontSize(11).TextColor(t.Muted).Wrap()
 	errText := w.wereadLoginErr
 	if errText == "" {
 		errText = w.app.WereadSyncError

@@ -83,7 +83,7 @@ func TestWereadLoginModalTabsAndSubmitGuards(t *testing.T) {
 	if w.resolvedWereadLoginTab() != wereadLoginTabManual {
 		t.Fatalf("without webview, tab = %q, want %q", w.resolvedWereadLoginTab(), wereadLoginTabManual)
 	}
-	for _, want := range []string{"QR Scan", "Manual", "Web cookie"} {
+	for _, want := range []string{"QR Scan", "Manual", "Save Cookie"} {
 		if !tt.HasText(want) {
 			t.Fatalf("modal missing %q; texts=%v", want, tt.Texts())
 		}

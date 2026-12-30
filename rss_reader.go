@@ -735,6 +735,9 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 		relative = rssReaderDate(art.PublishedAt, now)
 	}
 	author := strings.TrimSpace(art.Author)
+	if strings.EqualFold(author, strings.TrimSpace(feedName)) {
+		author = ""
+	}
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 
 	head := ui.Column(c.Key("rss-reader-header")).Shrink(0).FillWidth().
@@ -774,6 +777,61 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 				mui.Metadata.Apply(ui.Text(c, relative)).TextColor(t.Muted).SingleLine().Shrink(0)
 			}
 		})
+		if w.aiConfigured() && !w.aiTranslationOff {
+			trMode := core.TranslationDisplayBilingual
+			if w.app != nil && w.app.settingsSnapshot().AI.TranslationDisplay == core.TranslationDisplayTranslatedOnly {
+				trMode = core.TranslationDisplayTranslatedOnly
+			}
+			modeLabel, onlyLabel := "Bilingual", "Translated"
+			statusText := "Translation on · Bilingual"
+			if zh {
+				modeLabel, onlyLabel = "双语", "译文"
+				if trMode == core.TranslationDisplayTranslatedOnly {
+					statusText = "已开启翻译（仅译文）"
+				} else {
+					statusText = "已开启翻译（双语对照）"
+				}
+			} else if trMode == core.TranslationDisplayTranslatedOnly {
+				statusText = "Translation on · Translated only"
+			}
+			ui.Row(c.Key("rss-inline-translation-bar")).FillWidth().AlignItems(ui.Center).Gap(8).Padding(2, 0, 0, 0).Children(func() {
+				ui.Row(c.Key("rss-inline-tr-seg")).AlignItems(ui.Center).Gap(2).Padding(2).Radius(6).
+					Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Children(func() {
+					for _, opt := range []struct {
+						mode  string
+						label string
+					}{
+						{core.TranslationDisplayBilingual, modeLabel},
+						{core.TranslationDisplayTranslatedOnly, onlyLabel},
+					} {
+						opt := opt
+						active := trMode == opt.mode
+						bg := ui.Transparent
+						fg := t.Muted
+						if active {
+							bg = t.Surface
+							fg = t.Text
+						}
+						b := ui.ButtonBase(c.Key("rss-tr-mode:"+opt.mode)).Height(20).Padding(0, 8).
+							Radius(4).Background(bg).Cursor(ui.CursorPointer).Label(opt.label)
+						b.Children(func() {
+							ui.Text(c, opt.label).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
+						})
+						if b.Clicked() && !active {
+							w.saveSettings(func(s *core.Settings) bool {
+								if s.AI.TranslationDisplay == opt.mode {
+									return false
+								}
+								s.AI.TranslationDisplay = opt.mode
+								return true
+							})
+							w.invalidateMainWindow()
+						}
+					}
+				})
+				mui.Metadata.Apply(ui.Text(c, statusText)).FontSize(11).TextColor(t.Muted).SingleLine()
+			})
+		}
 	})
 }
 

@@ -1124,7 +1124,31 @@ var dialogMessage = func(opts mygo.MessageOptions) (mygo.MessageResult, error) {
 	return mygo.Dialog.Message(opts)
 }
 
-// confirmMarkAllVideosRead asks before marking every unread video in scope as read.
+type confirmMarkAllData struct {
+	open   bool
+	scope  string
+	unread int
+	videos []core.Video
+}
+
+var (
+	confirmMarkAllMu     sync.Mutex
+	confirmMarkAllStates = map[*Window]*confirmMarkAllData{}
+)
+
+func (w *Window) confirmMarkAllState() *confirmMarkAllData {
+	confirmMarkAllMu.Lock()
+	defer confirmMarkAllMu.Unlock()
+	st, ok := confirmMarkAllStates[w]
+	if !ok {
+		st = &confirmMarkAllData{}
+		confirmMarkAllStates[w] = st
+	}
+	return st
+}
+
+// confirmMarkAllVideosRead opens an in-window L2 confirmation modal before
+// marking every unread video in scope as read (mac-modal-confirm-mark-all).
 func (w *Window) confirmMarkAllVideosRead(c *ui.Context, scope string, videos []core.Video) {
 	unread := 0
 	for _, v := range videos {
@@ -1135,32 +1159,176 @@ func (w *Window) confirmMarkAllVideosRead(c *ui.Context, scope string, videos []
 	if unread == 0 {
 		return
 	}
-	zh := localeIsChinese(c.Locale())
-	title := fmt.Sprintf("Mark %d videos in %s as watched?", unread, scope)
-	detail := "This marks every unread video in this scope as read and syncs across devices."
-	cancelBtn, confirmBtn := "Cancel", "Mark all watched"
-	if zh {
-		title = fmt.Sprintf("将 %s 中的 %d 个视频全部标记已看？", scope, unread)
-		detail = "该范围内的未看视频将全部标为已读并同步到其他设备。"
-		cancelBtn, confirmBtn = "取消", "全部标记已看"
+	st := w.confirmMarkAllState()
+	st.open = true
+	st.scope = scope
+	st.unread = unread
+	st.videos = append([]core.Video(nil), videos...)
+	if c != nil {
+		c.Invalidate()
 	}
-	result, err := dialogMessage(mygo.MessageOptions{
-		Parent:             w.dialogParent(),
-		Type:               mygo.MessageWarning,
-		Title:              title,
-		Message:            title,
-		Detail:             detail,
-		Buttons:            []string{cancelBtn, confirmBtn},
-		DefaultButton:      0,
-		CancelButton:       0,
-		DestructiveButtons: []int{1},
-	})
-	if err != nil || result.Button != 1 {
+	w.invalidateMainWindow()
+}
+
+func (w *Window) confirmMarkAllModal(c *ui.Context, t mui.Tokens) {
+	st := w.confirmMarkAllState()
+	if !st.open {
 		return
 	}
-	w.app.MarkAllVideosRead(videos)
-	c.Invalidate()
-	w.invalidateMainWindow()
+	zh := localeIsChinese(c.Locale())
+	title := "Mark all as read?"
+	body := fmt.Sprintf("This will mark all %d unread videos in %s as read. You can still view them anytime.", st.unread, st.scope)
+	cancelLabel, okLabel := "Cancel", "Confirm"
+	if zh {
+		title = "全部标为已读？"
+		body = fmt.Sprintf("将把当前 %d 条未看视频（%s）全部标记为已读，之后仍可单条查看。", st.unread, st.scope)
+		cancelLabel, okLabel = "取消", "确定"
+	}
+	reduce := w.effectiveReduceMotion(c)
+	overlay := ui.Column(c.Key("confirm-mark-all-overlay")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
+		Center().Padding(mui.Space(4))
+	overlay.Material(scrimMaterial{
+		blur:       6,
+		scrim:      t.ModalScrim,
+		reduceMove: reduce,
+		reduceTran: c.Preferences().ReduceTransparency,
+	})
+	if overlay.Clicked() {
+		st.open = false
+		c.Invalidate()
+		return
+	}
+	overlay.Children(func() {
+		sheet := ui.Column(c.Key("confirm-mark-all-sheet")).Width(400).MaxWidth(400).
+			Padding(20).Gap(12).Radius(mui.RadiusWindow).
+			Background(t.Surface).Border(mui.Hairline, t.Border).
+			Role(ui.RoleDialog).Label(title)
+		sheet = mui.ApplyShadowSpec(sheet, mui.L2Shadow(t.Dark))
+		sheet.OnShortcut(0, ui.KeyEscape, func() {
+			st.open = false
+			c.Invalidate()
+		})
+		sheet.Children(func() {
+			ui.Text(c, title).FontSize(15).FontWeight(600).TextColor(t.Text).SingleLine()
+			ui.Text(c, body).FontSize(13).TextColor(t.Muted).LineHeight(1.48).Wrap()
+			ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Padding(4, 0, 0, 0).Children(func() {
+				cancelBtn := ui.ButtonBase(c.Key("confirm-mark-all-cancel")).Height(30).Padding(0, 14).
+					Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
+					Cursor(ui.CursorPointer).Label(cancelLabel)
+				cancelBtn.Children(func() {
+					ui.Text(c, cancelLabel).FontSize(12.5).FontWeight(500).TextColor(t.Text).SingleLine()
+				})
+				if cancelBtn.Clicked() {
+					st.open = false
+					c.Invalidate()
+				}
+				okBtn := ui.ButtonBase(c.Key("confirm-mark-all-ok")).Height(30).Padding(0, 14).
+					Radius(mui.RadiusControl).Background(t.Accent).
+					Cursor(ui.CursorPointer).Label(okLabel)
+				okBtn.Children(func() {
+					ui.Text(c, okLabel).FontSize(12.5).FontWeight(600).TextColor(t.AccentText).SingleLine()
+				})
+				if okBtn.Clicked() {
+					videos := st.videos
+					st.open = false
+					st.videos = nil
+					w.app.MarkAllVideosRead(videos)
+					w.toast(c, videoBulkReadToast(c.Locale(), st.unread), false)
+					c.Invalidate()
+					w.invalidateMainWindow()
+				}
+			})
+		})
+	})
+}
+
+type customToastItem struct {
+	id      int
+	title   string
+	isError bool
+	start   time.Time
+	until   time.Time
+}
+
+var (
+	toastStackMu   sync.Mutex
+	toastStackSeq  int
+	toastStackData = map[*Window][]customToastItem{}
+)
+
+func (w *Window) enqueueCustomToast(msg string, isError bool, now time.Time) {
+	if strings.TrimSpace(msg) == "" {
+		return
+	}
+	toastStackMu.Lock()
+	defer toastStackMu.Unlock()
+	toastStackSeq++
+	items := append(toastStackData[w], customToastItem{
+		id:      toastStackSeq,
+		title:   msg,
+		isError: isError,
+		start:   now,
+		until:   now.Add(2600 * time.Millisecond),
+	})
+	if len(items) > 3 {
+		items = items[len(items)-3:]
+	}
+	toastStackData[w] = items
+}
+
+func (w *Window) customToastStack(c *ui.Context, t mui.Tokens) {
+	now := c.Now()
+	toastStackMu.Lock()
+	raw := toastStackData[w]
+	kept := raw[:0]
+	for _, it := range raw {
+		if now.Before(it.until) {
+			kept = append(kept, it)
+		}
+	}
+	toastStackData[w] = kept
+	items := append([]customToastItem(nil), kept...)
+	toastStackMu.Unlock()
+	if len(items) == 0 {
+		return
+	}
+	reduce := w.effectiveReduceMotion(c)
+	c.After(120 * time.Millisecond)
+	ui.Column(c.Key("mac-toast-stack")).Absolute().Right(18).Bottom(16).
+		Gap(8).AlignItems(ui.End).IgnoreInput(true).ZIndex(90).
+		Role(ui.RoleStatus).Children(func() {
+		for _, it := range items {
+			elapsed := now.Sub(it.start)
+			op := float32(1)
+			dy := float32(0)
+			if !reduce && elapsed < 170*time.Millisecond {
+				p := float32(elapsed) / float32(170*time.Millisecond)
+				if p < 0 {
+					p = 0
+				}
+				op = p
+				dy = (1 - p) * 10
+				c.AnimationFrame()
+			}
+			bg := ui.Hex("#1f2023")
+			if t.Dark {
+				bg = ui.Hex("#323438")
+			}
+			if it.isError {
+				bg = t.Danger
+			}
+			card := ui.Row(c.Key(fmt.Sprintf("mac-toast-%d", it.id))).
+				MaxWidth(284).Padding(9, 13).Radius(mui.RadiusNotice).
+				Background(bg).Shadow(0, 8, 22, -4, ui.RGBA(0, 0, 0, 0.30)).
+				AlignItems(ui.Center).Gap(8).Opacity(op)
+			if dy != 0 {
+				card.Translate(0, dy)
+			}
+			card.Children(func() {
+				ui.Text(c, it.title).FontSize(12.5).FontWeight(500).TextColor(ui.Hex("#ffffff")).SingleLine()
+			})
+		}
+	})
 }
 
 // trackChannelHover tracks how long a channel row has been hovered so the

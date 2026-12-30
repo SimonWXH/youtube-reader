@@ -177,13 +177,13 @@ type EmptyStateCopy struct {
 // "Nothing here yet" / "这里还没有内容" card.
 var (
 	emptyCopyUnifiedEN = EmptyStateCopy{
-		Symbol:   "play.rectangle",
+		Symbol:   "square.grid.2x2",
 		Title:    "Nothing here yet",
 		Sentence: "Add a subscription, save a link, or import an OPML file to start reading.",
 		Action:   "Add content…",
 	}
 	emptyCopyUnifiedZH = EmptyStateCopy{
-		Symbol:   "play.rectangle",
+		Symbol:   "square.grid.2x2",
 		Title:    "这里还没有内容",
 		Sentence: "添加一个订阅源、保存链接或导入 OPML 文件即可开始安静阅读。",
 		Action:   "添加内容…",

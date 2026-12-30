@@ -88,7 +88,7 @@ func toolbarCopy(locale string) toolbarWords {
 }
 
 func (w *Window) anyModalOpen() bool {
-	return w.addDialog.open || w.addRSSDialog.open || w.addLinkDialog.open || w.wereadLoginOpen || w.cmdPalette().open
+	return w.addDialog.open || w.addRSSDialog.open || w.addLinkDialog.open || w.wereadLoginOpen || w.cmdPalette().open || w.confirmMarkAllState().open
 }
 
 func windowSettings(app *App) core.Settings {
@@ -171,7 +171,7 @@ func (w *Window) shell(c *ui.Context) {
 	maximized := w.readLaterMaximized()
 	w.railShown = !maximized
 	for _, toast := range w.pendingToasts {
-		c.AddToast(toast)
+		w.enqueueCustomToast(toast.Title, toast.Type == "error", c.Now())
 	}
 	w.pendingToasts = nil
 	ui.Themed(c, &themed).Fill().Background(tokens.App).Children(func() {
@@ -192,6 +192,8 @@ func (w *Window) shell(c *ui.Context) {
 			w.addLinkModal(c, tokens)
 			w.wereadLoginModal(c, tokens)
 			w.commandPaletteModal(c, tokens)
+			w.confirmMarkAllModal(c, tokens)
+			w.customToastStack(c, tokens)
 			if root.FileDragOver() {
 				w.readLaterDropOverlay(c, tokens)
 			}
