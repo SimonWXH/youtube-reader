@@ -80,7 +80,8 @@ type aiBodyState struct {
 // outcome through aiDeliver.
 type aiManagerState struct {
 	summaries       map[string]*aiSummaryEntry     // kind+"\x00"+source id
-	manualSummaries map[string]bool                // kind+"\x00"+id+"\x00"+content hash asked by hand
+	manualSummaries    map[string]bool // kind+"\x00"+id+"\x00"+content hash asked by hand
+	collapsedSummaries map[string]bool // kind+"\x00"+id collapsed by the user
 	streamCancels   map[string]context.CancelFunc  // kind+"\x00"+id active stream cancel funcs
 	translations    map[string]string              // promptHash+"\x00"+source text
 	titleChecked    map[string]bool                // promptHash+"\x00"+title looked up or requested
@@ -171,8 +172,27 @@ func (w *Window) requestManualAISummary(kind, id, title, body string) {
 	if w.ai.manualSummaries == nil {
 		w.ai.manualSummaries = map[string]bool{}
 	}
+	if w.ai.collapsedSummaries != nil {
+		delete(w.ai.collapsedSummaries, aiSourceKey(kind, id))
+	}
 	key := aiSourceKey(kind, id) + "\x00" + core.AISummaryContentHash(title, body)
 	w.ai.manualSummaries[key] = true
+	w.invalidateMainWindow()
+}
+
+// collapseAISummary folds an expanded summary card back to its trigger pill.
+func (w *Window) collapseAISummary(kind, id string) {
+	if w.ai.collapsedSummaries == nil {
+		w.ai.collapsedSummaries = map[string]bool{}
+	}
+	sourceKey := aiSourceKey(kind, id)
+	w.ai.collapsedSummaries[sourceKey] = true
+	prefix := sourceKey + "\x00"
+	for k := range w.ai.manualSummaries {
+		if strings.HasPrefix(k, prefix) {
+			delete(w.ai.manualSummaries, k)
+		}
+	}
 	w.invalidateMainWindow()
 }
 

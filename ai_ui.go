@@ -520,6 +520,9 @@ func (w *Window) aiSummaryCard(c *ui.Context, t mui.Tokens, kind, id, title, bod
 	if w.app == nil || !w.aiConfigured() || id == "" || strings.TrimSpace(body) == "" || !w.readerSummaryEnabled() {
 		return ui.Element{}
 	}
+	if w.ai.collapsedSummaries[aiSourceKey(kind, id)] {
+		return ui.Element{}
+	}
 	w.ensureAISummary(c, kind, id, title, body)
 	e := w.aiSummaryFor(kind, id, title, body)
 	if e == nil {
@@ -622,15 +625,34 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 				if justCopied {
 					copyText = copiedLabel
 				}
-				copyBtn := ui.ButtonBase(c.Key("ai-summary-copy")).Height(24).Padding(0, mui.Space(2)).
+				regenBtn := ui.ButtonBase(c.Key("ai-summary-regenerate")).Size(24, 24).Center().
+					Radius(mui.RadiusControl).Label(regen).Tooltip(regen).
+					Background(ui.Transparent).TextColor(rt.Muted).
+					Cursor(ui.CursorPointer).Transition(mui.Fade).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				regenBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if regenBtn.Hovered() || regenBtn.Pressed() {
+						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
+					}
+				})
+				regenBtn.Children(func() {
+					sfsymbols.Symbol(c, "arrow.clockwise").Size(12).
+						Color(rt.Muted).Element.Role(ui.RoleNone)
+				})
+				if regenBtn.Clicked() {
+					w.regenerateAISummary(kind, id, title, body)
+				}
+				copyBtn := ui.ButtonBase(c.Key("ai-summary-copy")).Size(24, 24).Center().
 					Radius(mui.RadiusControl).Label(copyText).Tooltip(copyLabel).
-					Background(rt.Bg).Border(mui.Hairline, rt.AIBorder).TextColor(rt.Fg).
+					Background(ui.Transparent).TextColor(rt.Muted).
 					Cursor(ui.CursorPointer).Transition(mui.Fade)
+				copyBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if copyBtn.Hovered() || copyBtn.Pressed() {
+						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
+					}
+				})
 				copyBtn.Children(func() {
-					ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Children(func() {
-						w.copySwapIcon(c, cardKey, mui.IconCopy, rt.Muted, t.Success, 12, justCopied)
-						mui.Helper.Apply(ui.Text(c, copyText)).TextColor(rt.Muted).SingleLine()
-					})
+					w.copySwapIcon(c, cardKey, mui.IconCopy, rt.Muted, t.Success, 13, justCopied)
 				})
 				if copyBtn.Clicked() {
 					summaryText := strings.TrimSpace(e.text)
@@ -643,25 +665,24 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 						}
 					})
 				}
-				btn := ui.ButtonBase(c.Key("ai-summary-regenerate")).Height(24).Padding(0, mui.Space(2)).
-					Radius(mui.RadiusControl).Label(regen).Tooltip(regen).
-					Background(rt.Bg).Border(mui.Hairline, rt.AIBorder).TextColor(rt.Muted).
-					Cursor(ui.CursorPointer).Transition(mui.Fade).
-					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				btn.Draw(func(p *ui.Painter, r ui.Rect) {
-					if btn.Hovered() || btn.Pressed() {
+				collapseLabel := "Collapse summary"
+				if zh {
+					collapseLabel = "收起总结"
+				}
+				collapseBtn := ui.ButtonBase(c.Key("ai-summary-collapse")).Size(24, 24).Center().
+					Radius(mui.RadiusControl).Label(collapseLabel).Tooltip(collapseLabel).
+					Background(ui.Transparent).TextColor(rt.Muted).
+					Cursor(ui.CursorPointer).Transition(mui.Fade)
+				collapseBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if collapseBtn.Hovered() || collapseBtn.Pressed() {
 						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
 					}
 				})
-				btn.Children(func() {
-					ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Children(func() {
-						sfsymbols.Symbol(c, "arrow.clockwise").Size(11).
-							Color(rt.Muted).Element.Role(ui.RoleNone)
-						mui.Helper.Apply(ui.Text(c, regen)).TextColor(rt.Muted).SingleLine()
-					})
+				collapseBtn.Children(func() {
+					sfsymbols.Symbol(c, "chevron.up").Size(11).Color(rt.Muted).Element.Role(ui.RoleNone)
 				})
-				if btn.Clicked() {
-					w.regenerateAISummary(kind, id, title, body)
+				if collapseBtn.Clicked() {
+					w.collapseAISummary(kind, id)
 				}
 			default:
 				if e.err != "" {
