@@ -1183,9 +1183,9 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 						}
 						mui.Metadata.Apply(ui.Text(c, colNote)).FontSize(11).TextColor(t.Muted).Opacity(0.75).SingleLine()
 
-						if w.readerSummaryEnabled() {
+						if w.app != nil && w.aiConfigured() {
 							ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(mui.Space(1), 0, mui.Space(1), 0).Children(func() {
-								if w.aiManualSummary(aiSourceReadLater, item.ID, title, bodyText) {
+								if w.readerSummaryEnabled() && w.aiManualSummary(aiSourceReadLater, item.ID, title, bodyText) {
 									w.aiSummaryCard(c, t, aiSourceReadLater, item.ID, title, bodyText)
 								} else {
 									w.aiSummaryTriggerPill(c, t, aiSourceReadLater, item.ID, title, bodyText)

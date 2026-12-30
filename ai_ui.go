@@ -377,7 +377,7 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 // aiSummaryTriggerPill renders the compact inline capsule under the article
 // title that lets the reader trigger a manual AI summary.
 func (w *Window) aiSummaryTriggerPill(c *ui.Context, t mui.Tokens, kind, id, title, body string) ui.Element {
-	if w.app == nil || !w.aiConfigured() || id == "" || strings.TrimSpace(body) == "" || !w.readerSummaryEnabled() {
+	if w.app == nil || !w.aiConfigured() || id == "" || strings.TrimSpace(body) == "" {
 		return ui.Element{}
 	}
 	rt := w.currentReadingTheme()

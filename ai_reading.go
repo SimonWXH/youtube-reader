@@ -175,6 +175,9 @@ func (w *Window) requestManualAISummary(kind, id, title, body string) {
 	if w.ai.collapsedSummaries != nil {
 		delete(w.ai.collapsedSummaries, aiSourceKey(kind, id))
 	}
+	aa := w.readingAa()
+	aa.summarySet = true
+	aa.summaryOn = true
 	key := aiSourceKey(kind, id) + "\x00" + core.AISummaryContentHash(title, body)
 	w.ai.manualSummaries[key] = true
 	w.invalidateMainWindow()
