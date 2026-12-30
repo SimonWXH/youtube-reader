@@ -17,7 +17,9 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -27,10 +29,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,9 +51,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -395,5 +417,205 @@ fun FloatingPillSurface(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Box { content() }
+    }
+}
+
+/**
+ * Keyboard focus ring matching the clean prototype's 2px teal `focus-visible`
+ * outline without tinting the target's background.
+ */
+@Composable
+fun Modifier.folioFocusRing(shape: Shape = RoundedCornerShape(16.dp)): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val ringColor = MaterialTheme.colorScheme.primary
+    return this
+        .onFocusChanged { focused = it.isFocused }
+        .then(
+            if (focused) Modifier.border(BorderStroke(2.dp, ringColor), shape)
+            else Modifier,
+        )
+}
+
+/**
+ * Thin top refresh progress bar matching `.refresh-progress-bar` in the clean
+ * prototype. Freezes into a static translucent bar when Reduce Motion is on.
+ */
+@Composable
+fun FolioRefreshProgressBar(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (!visible) return
+    val reduceMotion = LocalReduceMotion.current
+    val trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+    val barColor = MaterialTheme.colorScheme.primary
+    if (reduceMotion) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .background(barColor.copy(alpha = 0.55f)),
+        )
+    } else {
+        val transition = rememberInfiniteTransition(label = "refresh-progress")
+        val progress by transition.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1150, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "refresh-progress-x",
+        )
+        Canvas(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(2.5.dp)
+                .background(trackColor),
+        ) {
+            val segW = size.width * 0.35f
+            val startX = (progress * size.width).coerceAtLeast(0f)
+            val drawW = (progress * size.width + segW).coerceAtMost(size.width) - startX
+            if (drawW > 0f) {
+                drawRect(
+                    color = barColor,
+                    topLeft = Offset(startX, 0f),
+                    size = Size(drawW, size.height),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Custom white circular 40dp pull-to-refresh indicator with teal arc matching
+ * `.ptr-indicator`. Rotation stops immediately when Reduce Motion is enabled.
+ */
+@Composable
+fun FolioPullToRefreshIndicator(
+    isRefreshing: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    if (!isRefreshing) return
+    val reduceMotion = LocalReduceMotion.current
+    val arcColor = MaterialTheme.colorScheme.primary
+    val angle = if (reduceMotion) {
+        0f
+    } else {
+        val transition = rememberInfiniteTransition(label = "ptr-spin")
+        val a by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 780, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "ptr-angle",
+        )
+        a
+    }
+    Surface(
+        modifier = modifier.size(40.dp),
+        shape = CircleShape,
+        color = Color.White,
+        shadowElevation = 4.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { rotationZ = angle },
+            ) {
+                drawArc(
+                    color = arcColor,
+                    startAngle = -90f,
+                    sweepAngle = 250f,
+                    useCenter = false,
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Dark rounded pill toast matching `and-toast` in the clean prototype:
+ * 20dp radius, 18dp horizontal inset, 40dp min height, spring-spatial entry
+ * (16dp Y + 0.96→1 scale, 280ms) or 140ms alpha-only fade under Reduce Motion.
+ */
+@Composable
+fun FolioSnackbarHost(
+    hostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = LocalReduceMotion.current
+    SnackbarHost(
+        hostState = hostState,
+        modifier = modifier.padding(horizontal = 18.dp),
+    ) { data ->
+        val enterAlpha = remember(data) { Animatable(0f) }
+        val enterY = remember(data) { Animatable(if (reduceMotion) 0f else 16f) }
+        val enterScale = remember(data) { Animatable(if (reduceMotion) 1f else 0.96f) }
+        LaunchedEffect(data, reduceMotion) {
+            if (reduceMotion) {
+                enterAlpha.animateTo(1f, tween(durationMillis = 140, easing = LinearEasing))
+                enterY.snapTo(0f)
+                enterScale.snapTo(1f)
+            } else {
+                launch {
+                    enterAlpha.animateTo(1f, tween(durationMillis = 160, easing = LinearEasing))
+                }
+                launch {
+                    enterY.animateTo(0f, tween(durationMillis = 280, easing = FolioSpringSpatialEasing))
+                }
+                launch {
+                    enterScale.animateTo(1f, tween(durationMillis = 280, easing = FolioSpringSpatialEasing))
+                }
+            }
+        }
+        Surface(
+            modifier = Modifier
+                .graphicsLayer {
+                    alpha = enterAlpha.value
+                    translationY = enterY.value * density
+                    scaleX = enterScale.value
+                    scaleY = enterScale.value
+                }
+                .heightIn(min = 40.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFF1F2225),
+            contentColor = Color.White,
+            shadowElevation = 6.dp,
+        ) {
+            androidx.compose.foundation.layout.Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = data.visuals.message,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = Color.White,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                val actionLabel = data.visuals.actionLabel
+                if (!actionLabel.isNullOrBlank()) {
+                    TextButton(
+                        onClick = { data.performAction() },
+                        contentPadding = PaddingValues(start = 12.dp, end = 2.dp),
+                        modifier = Modifier.heightIn(min = 28.dp),
+                    ) {
+                        Text(
+                            text = actionLabel,
+                            color = MaterialTheme.colorScheme.inversePrimary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
     }
 }

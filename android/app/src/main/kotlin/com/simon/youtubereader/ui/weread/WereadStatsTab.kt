@@ -380,7 +380,6 @@ fun WereadStatsTab(
                     listOf(
                         (if (zh) "读完" else "Finished") to (if (zh) "${summary.finished} 本" else "${summary.finished}"),
                         (if (zh) "笔记" else "Notes") to (if (zh) "${summary.notes} 条" else "${summary.notes}"),
-                        (if (zh) "读完率" else "Completion") to "${m.completionRatePercent}%",
                     ),
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -481,8 +480,9 @@ fun WereadStatsTab(
                             .padding(2.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        listOf(false to "▮", true to "•").forEach { (isDot, lbl) ->
+                        listOf(false, true).forEach { isDot ->
                             val active = scatterMode == isDot
+                            val iconColor = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = if (active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -493,12 +493,32 @@ fun WereadStatsTab(
                                     .clickable { scatterMode = isDot },
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = lbl,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    androidx.compose.foundation.Canvas(modifier = Modifier.size(14.dp)) {
+                                        if (isDot) {
+                                            drawCircle(color = iconColor, radius = 1.6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * 0.22f, size.height * 0.68f))
+                                            drawCircle(color = iconColor, radius = 1.6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * 0.50f, size.height * 0.30f))
+                                            drawCircle(color = iconColor, radius = 1.6.dp.toPx(), center = androidx.compose.ui.geometry.Offset(size.width * 0.78f, size.height * 0.52f))
+                                        } else {
+                                            drawRoundRect(
+                                                color = iconColor,
+                                                topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.14f, size.height * 0.52f),
+                                                size = androidx.compose.ui.geometry.Size(size.width * 0.18f, size.height * 0.38f),
+                                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+                                            )
+                                            drawRoundRect(
+                                                color = iconColor,
+                                                topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.41f, size.height * 0.18f),
+                                                size = androidx.compose.ui.geometry.Size(size.width * 0.18f, size.height * 0.72f),
+                                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+                                            )
+                                            drawRoundRect(
+                                                color = iconColor,
+                                                topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.68f, size.height * 0.36f),
+                                                size = androidx.compose.ui.geometry.Size(size.width * 0.18f, size.height * 0.54f),
+                                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.dp.toPx()),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -683,9 +703,12 @@ fun WereadStatsTab(
                 val today = WereadTime.todayDay(effectiveNowMillis)
                 val todayMillis = WereadTime.millisForDay(today)
                 val dayMillis = 86_400_000L
-                val weeks = 26
-                val gap = 3.dp
-                val monthLabels = if (zh) {
+                val weeks = if (range == WereadStats.RANGE_YEAR || range == WereadStats.RANGE_ALL) 52 else 26
+                val gap = if (weeks == 52) 1.5.dp else 3.dp
+                val monthLabels = if (weeks == 52) {
+                    if (zh) listOf("1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月")
+                    else listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+                } else if (zh) {
                     listOf("7月", "8月", "9月", "10月", "11月", "12月")
                 } else {
                     listOf("Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -753,7 +776,11 @@ fun WereadStatsTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (zh) "近 26 周阅读分布" else "Last 26 weeks",
+                        text = if (weeks == 52) {
+                            if (zh) "全年每日阅读分布" else "Full-year activity"
+                        } else {
+                            if (zh) "近 26 周阅读分布" else "Last 26 weeks"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -788,7 +815,7 @@ fun WereadStatsTab(
                 } else {
                     val maxBookSecs = result.topBooks.maxOfOrNull { it.seconds }?.coerceAtLeast(1L) ?: 1L
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        result.topBooks.take(3).forEachIndexed { index, book ->
+                        result.topBooks.take(10).forEachIndexed { index, book ->
                             val matched = booksByTitle[book.title]
                             val ratio = (book.seconds.toFloat() / maxBookSecs.toFloat()).coerceIn(0.08f, 1f)
                             val growX = remember(book.title) { Animatable(if (reduceMotion) 1f else 0f) }

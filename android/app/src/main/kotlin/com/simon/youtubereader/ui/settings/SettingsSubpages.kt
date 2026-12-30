@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -248,21 +249,33 @@ internal fun SettingsHomeContent(
     }
 }
 
-/** Subpage 1: Sync & Storage */
+/** Subpage 1: Sync & Data */
 @Composable
 internal fun SyncSettingsSubpage(
     hasPermission: Boolean,
     deviceId: String,
     onPickFolder: () -> Unit,
 ) {
+    var showSyncStatusSheet by remember { mutableStateOf(false) }
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    if (showSyncStatusSheet) {
+        com.simon.youtubereader.ui.SyncStatusSheet(
+            lastSyncLabel = if (hasPermission) (if (zh) "已就绪" else "Ready") else (if (zh) "未配置" else "Not configured"),
+            channelCount = 0,
+            syncPathLabel = if (hasPermission) stringResource(R.string.sync_folder_selected)
+            else stringResource(R.string.sync_folder_not_selected),
+            onRefreshNow = onPickFolder,
+            onDismiss = { showSyncStatusSheet = false },
+        )
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             SettingsGroupSection(title = stringResource(R.string.settings_sub_sync_title)) {
-                SettingsCardBlock(shape = groupItemShape(0, 2)) {
+                SettingsCardBlock(shape = groupItemShape(0, 2), onClick = onPickFolder) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -273,7 +286,7 @@ internal fun SyncSettingsSubpage(
                         Icon(
                             Icons.Outlined.Folder,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(14.dp))
@@ -287,12 +300,66 @@ internal fun SyncSettingsSubpage(
                             )
                         }
                         Spacer(Modifier.width(8.dp))
-                        FilledTonalButton(onClick = onPickFolder) {
+                        TextButton(onClick = onPickFolder) {
                             Text(stringResource(R.string.settings_change))
                         }
                     }
                 }
-                SettingsCardBlock(shape = groupItemShape(1, 2)) {
+                SettingsCardBlock(shape = groupItemShape(1, 2), onClick = { showSyncStatusSheet = true }) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = SettingsRowMinHeight)
+                            .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_sync_last_sync), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(R.string.settings_sync_lock_ready),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsGroupSection(title = stringResource(R.string.settings_device_id)) {
+                SettingsCardBlock(shape = groupItemShape(0, 2)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = SettingsRowMinHeight)
+                            .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.TouchApp,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_sync_weread_pairing), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(R.string.settings_sync_weread_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                SettingsCardBlock(shape = groupItemShape(1, 2), onClick = { showSyncStatusSheet = true }) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -303,7 +370,7 @@ internal fun SyncSettingsSubpage(
                         Icon(
                             Icons.Outlined.Smartphone,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp),
                         )
                         Spacer(Modifier.width(14.dp))
@@ -322,7 +389,7 @@ internal fun SyncSettingsSubpage(
     }
 }
 
-/** Subpage 3: Reading & Fonts */
+/** Subpage 3: Reading Fonts */
 @Composable
 internal fun ReadingSettingsSubpage(
     importedFonts: List<ImportedFont>,
@@ -334,37 +401,93 @@ internal fun ReadingSettingsSubpage(
     onRescanFolder: () -> Unit,
     onForgetFolder: () -> Unit,
 ) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    val builtinFonts = listOf(
+        Triple(
+            "builtin:lxgw",
+            if (zh) "霞鹜文楷" else "LXGW WenKai",
+            if (zh) "温润手写楷体，适合长文慢读" else "Warm humanist kai typeface for calm long-form reading",
+        ),
+        Triple(
+            "builtin:sarasa",
+            if (zh) "更纱黑体" else "Sarasa Gothic",
+            if (zh) "清晰均衡的中英混排黑体" else "Crisp balanced CJK + Latin sans-serif",
+        ),
+        Triple(
+            "builtin:serif",
+            if (zh) "人文衬线" else "Humanist Serif",
+            if (zh) "经典纸书质感衬线字体" else "Classic print-like serif typeface",
+        ),
+        Triple(
+            "builtin:mono",
+            if (zh) "等宽排版" else "Monospace",
+            if (zh) "适合代码、摘录与技术文档" else "Best suited for code, excerpts, and technical docs",
+        ),
+    )
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
+            Column(verticalArrangement = Arrangement.spacedBy(SettingsGroupItemSpacing)) {
+                builtinFonts.forEachIndexed { idx, (id, label, desc) ->
+                    val selected = selectedFontId == id || (id == "builtin:lxgw" && selectedFontId.isEmpty())
+                    SettingsCardBlock(
+                        shape = groupItemShape(idx, builtinFonts.size),
+                        onClick = { onSelectFont(id) },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = SettingsRowMinHeight)
+                                .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                                Text(
+                                    text = desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                text = if (zh) {
+                    "默认英文使用内置 Geist，中文优先霞鹜文楷 → 更纱黑体 → 系统字体；导入的 .ttf / .otf 字体同样保留该回落链，防止缺字。"
+                } else {
+                    "Latin uses bundled Geist; CJK falls back through LXGW WenKai → Sarasa Gothic → system font. Imported .ttf / .otf fonts preserve the same fallback chain."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        item {
             SettingsGroupSection(
-                title = stringResource(R.string.settings_reading),
-                icon = Icons.Outlined.FontDownload,
+                title = if (zh) "已导入字体" else "Imported fonts",
             ) {
                 SettingsCardBlock(shape = groupItemShape(0, 1)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text(
-                            stringResource(R.string.settings_reading_font),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        val selectedName = importedFonts.firstOrNull { it.id == selectedFontId }?.name
-                            ?: stringResource(R.string.settings_reading_font_default)
-                        Text(
-                            stringResource(R.string.settings_reading_font_current, selectedName),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        FontChoiceRow(
-                            label = stringResource(R.string.settings_reading_font_default),
-                            supporting = stringResource(R.string.settings_reading_font_builtin),
-                            selected = selectedFontId.isEmpty(),
-                            onClick = { onSelectFont("") },
-                        )
                         val groupedFonts = remember(importedFonts) {
                             importedFonts.groupBy { it.name.trim() }
                                 .entries
@@ -425,12 +548,6 @@ internal fun ReadingSettingsSubpage(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            stringResource(R.string.settings_font_helper),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                         fontImportStatus?.let { status ->
                             Spacer(Modifier.height(6.dp))
                             val failed = status.rememberFailed || status.rescanFailed
@@ -456,10 +573,11 @@ internal fun ReadingSettingsSubpage(
                 }
             }
         }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
-/** Subpage 4: YouTube API */
+/** Subpage 4: API Configuration (YouTube + LLM) */
 @Composable
 internal fun ApiSettingsSubpage(
     apiKey: String,
@@ -469,6 +587,14 @@ internal fun ApiSettingsSubpage(
     onApiKeyDone: () -> Unit,
     onRefreshMinutesChange: (Int) -> Unit,
 ) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    var revealYtKey by remember { mutableStateOf(false) }
+    var llmProvider by remember { mutableStateOf("OpenCode Go") }
+    var llmBaseUrl by remember { mutableStateOf("") }
+    var llmApiKey by remember { mutableStateOf("") }
+    var llmModel by remember { mutableStateOf("gpt-4o-mini") }
+    var revealLlmKey by remember { mutableStateOf(false) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -480,29 +606,104 @@ internal fun ApiSettingsSubpage(
                 icon = Icons.Outlined.PlayCircle,
             ) {
                 SettingsCardBlock(shape = groupItemShape(0, 2)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text(stringResource(R.string.settings_api_key), style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_api_key),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = if (apiKey.isBlank()) MaterialTheme.colorScheme.surfaceContainerHigh
+                                else MaterialTheme.colorScheme.secondaryContainer,
+                            ) {
+                                Text(
+                                    text = if (apiKey.isBlank()) {
+                                        if (zh) "未配置" else "Not configured"
+                                    } else {
+                                        if (zh) "已配置" else "Configured"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (apiKey.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
                         OutlinedTextField(
                             value = apiKey,
                             onValueChange = onApiKeyChange,
                             label = { Text(stringResource(R.string.settings_api_key_hint)) },
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (revealYtKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { revealYtKey = !revealYtKey }) {
+                                    Icon(
+                                        imageVector = if (revealYtKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = stringResource(
+                                            if (revealYtKey) R.string.settings_ai_key_hide else R.string.settings_ai_key_reveal,
+                                        ),
+                                    )
+                                }
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { onApiKeyDone() }),
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            when {
-                                youTubeRefreshing -> stringResource(R.string.settings_api_key_refreshing)
-                                apiKey.isBlank() -> stringResource(R.string.settings_api_key_missing)
-                                else -> stringResource(R.string.settings_api_key_set)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                when {
+                                    youTubeRefreshing -> stringResource(R.string.settings_api_key_refreshing)
+                                    apiKey.isBlank() -> stringResource(R.string.settings_api_key_missing)
+                                    else -> if (zh) "已保存于本机加密存储" else "Saved in local encrypted storage"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = if (zh) "配额 -- / 10,000" else "Quota -- / 10,000",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { onApiKeyChange("") },
+                                enabled = apiKey.isNotBlank(),
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                            ) {
+                                Text(if (zh) "清除" else "Clear")
+                            }
+                            FilledTonalButton(
+                                onClick = onApiKeyDone,
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                            ) {
+                                Text(if (zh) "测试连接" else "Test")
+                            }
+                        }
                     }
                 }
                 SettingsDropdownRow(
@@ -519,10 +720,93 @@ internal fun ApiSettingsSubpage(
                 )
             }
         }
+        item {
+            SettingsGroupSection(
+                title = if (zh) "LLM 大模型接口" else "LLM API",
+                icon = Icons.Outlined.AutoAwesome,
+            ) {
+                SettingsCardBlock(shape = groupItemShape(0, 1)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            listOf("OpenAI", "Gemini", "OpenCode Go", "DeepSeek").forEach { provider ->
+                                val selected = llmProvider == provider
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { llmProvider = provider },
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (provider == "OpenCode Go") "OpenCode" else provider,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = llmBaseUrl,
+                            onValueChange = { llmBaseUrl = it },
+                            label = { Text("Base URL") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = llmApiKey,
+                            onValueChange = { llmApiKey = it },
+                            label = { Text(if (zh) "API Key（仅存本机加密存储）" else "API Key (local only)") },
+                            visualTransformation = if (revealLlmKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { revealLlmKey = !revealLlmKey }) {
+                                    Icon(
+                                        imageVector = if (revealLlmKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = null,
+                                    )
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = llmModel,
+                            onValueChange = { llmModel = it },
+                            label = { Text(if (zh) "默认模型" else "Default model") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = if (zh) "密钥仅保存于本机，不写入同步文件。" else "API keys stay on this device and are never synced.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
-/** Subpage 5: AI & Translation */
+/** Subpage 5: AI Summary & Translation */
 @Composable
 internal fun AiSettingsSubpage(
     aiSettings: AiSettings,
@@ -539,11 +823,254 @@ internal fun AiSettingsSubpage(
     onRetryOpenCodeModels: () -> Unit,
     onRetryDeepSeekModels: () -> Unit,
 ) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    var summaryEnabled by remember { mutableStateOf(true) }
+    var autoSummaryLong by remember { mutableStateOf(true) }
+    var translationEnabled by remember { mutableStateOf(true) }
+    var displayMode by remember { mutableStateOf("bilingual") }
+    var targetLang by remember { mutableStateOf(aiSettings.targetLanguage.ifBlank { "zh-Hans" }) }
+    var summaryPromptDraft by remember { mutableStateOf(aiSettings.summaryPrompt) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
+        item {
+            SettingsGroupSection(
+                title = if (zh) "AI 总结" else "AI Summary",
+                icon = Icons.Outlined.AutoAwesome,
+            ) {
+                SettingsCardSwitch(
+                    title = if (zh) "启用 AI 总结" else "Enable AI summary",
+                    subtitle = if (zh) "在文章阅读器中提供一键摘要卡片" else "Show the summary card inside article reader",
+                    icon = null,
+                    checked = summaryEnabled,
+                    shape = groupItemShape(0, 4),
+                    onCheckedChange = { summaryEnabled = it },
+                )
+                SettingsCardSwitch(
+                    title = if (zh) "打开长文时自动总结" else "Auto-summarize long articles",
+                    subtitle = if (zh) "长于阈值的文章自动在后台生成摘要" else "Automatically summarize articles above the length threshold",
+                    icon = null,
+                    checked = autoSummaryLong,
+                    shape = groupItemShape(1, 4),
+                    onCheckedChange = { autoSummaryLong = it },
+                )
+                SettingsCardBlock(shape = groupItemShape(2, 4)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_ai_summary_length),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            listOf(
+                                AiSummaryLength.SHORT to stringResource(R.string.settings_ai_summary_length_short),
+                                AiSummaryLength.STANDARD to stringResource(R.string.settings_ai_summary_length_standard),
+                                AiSummaryLength.DETAILED to stringResource(R.string.settings_ai_summary_length_detailed),
+                            ).forEach { (len, label) ->
+                                val selected = aiSettings.summaryLength == len
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onUpdateAi(aiSettings.copy(summaryLength = len)) },
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                SettingsCardBlock(shape = groupItemShape(3, 4)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (zh) "自定义总结提示词" else "Custom summary prompt",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            if (summaryPromptDraft.isNotBlank()) {
+                                TextButton(onClick = {
+                                    summaryPromptDraft = ""
+                                    onUpdateAi(aiSettings.copy(summaryPrompt = ""))
+                                }) {
+                                    Text(stringResource(R.string.settings_ai_prompt_reset))
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = summaryPromptDraft,
+                            onValueChange = {
+                                summaryPromptDraft = it
+                                onUpdateAi(aiSettings.copy(summaryPrompt = it))
+                            },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsGroupSection(
+                title = if (zh) "翻译设置" else "Translation",
+                icon = Icons.Outlined.Translate,
+            ) {
+                SettingsCardSwitch(
+                    title = if (zh) "启用文章翻译" else "Enable article translation",
+                    subtitle = if (zh) "在阅读器内支持双语对照与仅译文" else "Support bilingual and translated-only views in the reader",
+                    icon = null,
+                    checked = translationEnabled,
+                    shape = groupItemShape(0, 5),
+                    onCheckedChange = { translationEnabled = it },
+                )
+                SettingsCardSwitch(
+                    title = if (zh) "自动翻译外语文章" else "Auto-translate foreign articles",
+                    subtitle = stringResource(R.string.settings_ai_auto_body_helper),
+                    icon = null,
+                    checked = aiSettings.autoTranslateBody,
+                    shape = groupItemShape(1, 5),
+                    onCheckedChange = { onUpdateAi(aiSettings.copy(autoTranslateBody = it)) },
+                )
+                SettingsCardSwitch(
+                    title = if (zh) "在列表中预览翻译标题" else "Preview translated titles in lists",
+                    subtitle = stringResource(R.string.settings_ai_auto_titles_helper),
+                    icon = null,
+                    checked = aiSettings.autoTranslateTitles,
+                    shape = groupItemShape(2, 5),
+                    onCheckedChange = { onUpdateAi(aiSettings.copy(autoTranslateTitles = it)) },
+                )
+                SettingsCardBlock(shape = groupItemShape(3, 5)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (zh) "目标语言" else "Target language",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            listOf(
+                                "zh-Hans" to "简",
+                                "zh-Hant" to "繁",
+                                "en" to "EN",
+                                "ja" to "日本語",
+                            ).forEach { (code, label) ->
+                                val selected = targetLang == code
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            targetLang = code
+                                            onUpdateAi(aiSettings.copy(targetLanguage = code))
+                                        },
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                SettingsCardBlock(shape = groupItemShape(4, 5)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (zh) "显示模式" else "Display mode",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            listOf(
+                                "bilingual" to (if (zh) "双语对照" else "Bilingual"),
+                                "translated" to (if (zh) "仅译文" else "Translated only"),
+                            ).forEach { (mode, label) ->
+                                val selected = displayMode == mode
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { displayMode = mode },
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             SettingsGroupSection(
                 title = stringResource(R.string.settings_ai_section),
@@ -611,7 +1138,7 @@ internal fun AiSettingsSubpage(
                 title = stringResource(R.string.settings_ai_translation_section),
                 icon = Icons.Outlined.Translate,
             ) {
-                SettingsCardBlock(shape = groupItemShape(0, 4)) {
+                SettingsCardBlock(shape = groupItemShape(0, 1)) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -645,35 +1172,6 @@ internal fun AiSettingsSubpage(
                         )
                     }
                 }
-                SettingsDropdownRow(
-                    title = stringResource(R.string.settings_ai_summary_length),
-                    selectedValue = aiSettings.summaryLength.wireName,
-                    options = listOf(
-                        AiSummaryLength.SHORT.wireName to stringResource(R.string.settings_ai_summary_length_short),
-                        AiSummaryLength.STANDARD.wireName to stringResource(R.string.settings_ai_summary_length_standard),
-                        AiSummaryLength.DETAILED.wireName to stringResource(R.string.settings_ai_summary_length_detailed),
-                    ),
-                    shape = groupItemShape(1, 4),
-                    onSelect = { wire ->
-                        onUpdateAi(aiSettings.copy(summaryLength = AiSummaryLength.fromWireName(wire)))
-                    },
-                )
-                SettingsCardSwitch(
-                    title = stringResource(R.string.settings_ai_auto_titles),
-                    subtitle = stringResource(R.string.settings_ai_auto_titles_helper),
-                    icon = null,
-                    checked = aiSettings.autoTranslateTitles,
-                    shape = groupItemShape(2, 4),
-                    onCheckedChange = { onUpdateAi(aiSettings.copy(autoTranslateTitles = it)) },
-                )
-                SettingsCardSwitch(
-                    title = stringResource(R.string.settings_ai_auto_body),
-                    subtitle = stringResource(R.string.settings_ai_auto_body_helper),
-                    icon = null,
-                    checked = aiSettings.autoTranslateBody,
-                    shape = groupItemShape(3, 4),
-                    onCheckedChange = { onUpdateAi(aiSettings.copy(autoTranslateBody = it)) },
-                )
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -734,15 +1232,31 @@ internal fun AppearanceSettingsSubpage(
                         AppearanceSettingItem.THEME_MODE -> SettingsDropdownRow(
                             title = stringResource(R.string.settings_theme),
                             icon = Icons.Outlined.Palette,
-                            selectedValue = appearance.themeMode.name,
+                            selectedValue = when {
+                                appearance.themeMode == ThemeMode.DARK && appearance.amoledPureBlack -> "AMOLED"
+                                else -> appearance.themeMode.name
+                            },
                             options = listOf(
-                                ThemeMode.SYSTEM.name to stringResource(R.string.theme_system),
                                 ThemeMode.LIGHT.name to stringResource(R.string.theme_light),
                                 ThemeMode.DARK.name to stringResource(R.string.theme_dark),
+                                "AMOLED" to stringResource(R.string.theme_amoled),
                             ),
                             shape = shape,
                             onSelect = { name ->
-                                onUpdateAppearance(appearance.copy(themeMode = ThemeMode.valueOf(name)))
+                                when (name) {
+                                    "AMOLED" -> onUpdateAppearance(
+                                        appearance.copy(themeMode = ThemeMode.DARK, amoledPureBlack = true),
+                                    )
+                                    ThemeMode.DARK.name -> onUpdateAppearance(
+                                        appearance.copy(themeMode = ThemeMode.DARK, amoledPureBlack = false),
+                                    )
+                                    ThemeMode.LIGHT.name -> onUpdateAppearance(
+                                        appearance.copy(themeMode = ThemeMode.LIGHT),
+                                    )
+                                    else -> onUpdateAppearance(
+                                        appearance.copy(themeMode = ThemeMode.valueOf(name)),
+                                    )
+                                }
                             },
                         )
                         AppearanceSettingItem.AMOLED -> SettingsCardSwitch(
@@ -753,103 +1267,43 @@ internal fun AppearanceSettingsSubpage(
                             shape = shape,
                             onCheckedChange = { onUpdateAppearance(appearance.copy(amoledPureBlack = it)) },
                         )
-                        AppearanceSettingItem.PALETTE -> SettingsCardBlock(shape = shape) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.settings_palette_title),
-                                    style = MaterialTheme.typography.bodyLarge,
+                        AppearanceSettingItem.PALETTE -> SettingsDropdownRow(
+                            title = stringResource(R.string.settings_palette_title),
+                            leadingContent = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(appearance.palette.seedColorArgb)),
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    ColorPalettePreset.entries.forEach { preset ->
-                                        val selected = appearance.palette == preset
-                                        val swatchColor = Color(preset.seedColorArgb)
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .clip(CircleShape)
-                                                .background(swatchColor)
-                                                .clickable {
-                                                    onUpdateAppearance(
-                                                        appearance.copy(
-                                                            palette = preset,
-                                                            dynamicColor = false,
-                                                        ),
-                                                    )
-                                                },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (selected) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(12.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color.White),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        AppearanceSettingItem.SCHEME_STYLE -> SettingsCardBlock(shape = shape) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.settings_scheme_style_title),
-                                    style = MaterialTheme.typography.bodyLarge,
+                            },
+                            selectedValue = appearance.palette.name,
+                            options = ColorPalettePreset.entries.map { preset ->
+                                preset.name to stringResource(paletteLabelRes(preset))
+                            },
+                            optionSwatches = paletteSwatches,
+                            shape = shape,
+                            onSelect = { name ->
+                                onUpdateAppearance(
+                                    appearance.copy(
+                                        palette = ColorPalettePreset.valueOf(name),
+                                        dynamicColor = false,
+                                    ),
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    ColorSchemeStyle.entries.forEach { style ->
-                                        val selected = appearance.schemeStyle == style
-                                        Surface(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    onUpdateAppearance(appearance.copy(schemeStyle = style))
-                                                },
-                                            shape = RoundedCornerShape(10.dp),
-                                            color = if (selected) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.surfaceContainerHigh
-                                            },
-                                        ) {
-                                            Box(
-                                                modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    text = stringResource(schemeStyleLabelRes(style)),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (selected) {
-                                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    },
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                            },
+                        )
+                        AppearanceSettingItem.SCHEME_STYLE -> SettingsDropdownRow(
+                            title = stringResource(R.string.settings_scheme_style_title),
+                            icon = Icons.Outlined.Tune,
+                            selectedValue = appearance.schemeStyle.name,
+                            options = ColorSchemeStyle.entries.map { style ->
+                                style.name to stringResource(schemeStyleLabelRes(style))
+                            },
+                            shape = shape,
+                            onSelect = { name ->
+                                onUpdateAppearance(appearance.copy(schemeStyle = ColorSchemeStyle.valueOf(name)))
+                            },
+                        )
                         AppearanceSettingItem.DOCK_FOLLOW_THEME -> SettingsCardSwitch(
                             title = stringResource(R.string.settings_dock_follow_theme_title),
                             subtitle = stringResource(R.string.settings_dock_follow_theme_subtitle),
@@ -986,48 +1440,83 @@ internal fun AppearanceSettingsSubpage(
 internal fun AboutSettingsSubpage(
     versionLabel: String,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
             SettingsCardBlock(shape = RoundedCornerShape(SettingsGroupOuterRadius)) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Image(
                         painter = painterResource(R.drawable.folio_icon),
                         contentDescription = "folio",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(18.dp)),
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(14.dp)),
                     )
-                    Text(
-                        text = "folio",
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_about_tagline),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = versionLabel,
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "folio",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Text(
+                            text = "$versionLabel (${com.simon.youtubereader.BuildConfig.VERSION_CODE})",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                        Text(
+                            text = com.simon.youtubereader.BuildConfig.APPLICATION_ID,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         )
                     }
+                }
+            }
+        }
+        item {
+            SettingsCardBlock(
+                shape = RoundedCornerShape(SettingsGroupOuterRadius),
+                onClick = {
+                    val intent = android.content.Intent(
+                        android.content.Intent.ACTION_VIEW,
+                        android.net.Uri.parse("https://github.com/SimonWXH/youtube-reader"),
+                    )
+                    runCatching { context.startActivity(intent) }
+                },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = SettingsRowMinHeight)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_about_repo_title),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = "github.com/SimonWXH/youtube-reader",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Outlined.Language,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
         }

@@ -256,65 +256,55 @@ private fun QuietChannelArt(modifier: Modifier = Modifier) {
             )
         }
 
-        // Soft confetti behind the character.
-        circle(66f, 62f, 34f, pal.yellow.copy(alpha = 0.55f))
-        circle(268f, 42f, 18f, pal.green.copy(alpha = 0.7f))
-        circle(288f, 106f, 8f, pal.coral.copy(alpha = 0.85f))
-        circle(46f, 108f, 6f, pal.blue.copy(alpha = 0.9f))
+        // Hill/sun + video play frame + coral curve matching design prototype.
+        circle(98f, 44f, 18f, pal.yellow.copy(alpha = 0.85f))
 
-        // Antenna above the head, with a coral dot.
-        strokePath(3f, pal.ink) {
-            moveTo(x(150f), y(42f))
-            lineTo(x(160f), y(30f))
-            lineTo(x(170f), y(42f))
+        val backHill = Path().apply {
+            moveTo(x(26f), y(114f))
+            quadraticTo(x(84f), y(62f), x(156f), y(98f))
+            quadraticTo(x(222f), y(70f), x(294f), y(114f))
+            close()
         }
-        circle(160f, 28f, 5f, pal.deep)
+        drawPath(path = backHill, color = pal.green.copy(alpha = 0.55f))
 
-        // Face: a rounded rectangle with a surface fill and ink outline.
-        val faceTopLeft = Offset(x(124f), y(42f))
-        val faceSize = Size(72f * sx, 56f * sy)
-        val faceRadius = CornerRadius(14f * s)
-        drawRoundRect(color = pal.surface, topLeft = faceTopLeft, size = faceSize, cornerRadius = faceRadius)
+        val frontHill = Path().apply {
+            moveTo(x(18f), y(118f))
+            quadraticTo(x(102f), y(86f), x(174f), y(108f))
+            quadraticTo(x(236f), y(88f), x(302f), y(118f))
+            close()
+        }
+        drawPath(path = frontHill, color = pal.blue.copy(alpha = 0.35f))
+
+        val frameTopLeft = Offset(x(118f), y(34f))
+        val frameSize = Size(84f * sx, 56f * sy)
+        val frameRadius = CornerRadius(12f * s)
+        drawRoundRect(color = pal.surface, topLeft = frameTopLeft, size = frameSize, cornerRadius = frameRadius)
         drawRoundRect(
             color = pal.ink,
-            topLeft = faceTopLeft,
-            size = faceSize,
-            cornerRadius = faceRadius,
-            style = Stroke(width = 3f * s),
+            topLeft = frameTopLeft,
+            size = frameSize,
+            cornerRadius = frameRadius,
+            style = Stroke(width = 2.5f * s),
         )
-        // Eyes, a small smile, and the frame's restful marks.
-        circle(144f, 66f, 4.2f, pal.ink)
-        circle(176f, 66f, 4.2f, pal.ink)
-        strokePath(3f, pal.ink) {
-            moveTo(x(150f), y(78f))
-            quadraticTo(x(160f), y(88f), x(170f), y(78f))
+        val playTriangle = Path().apply {
+            moveTo(x(153f), y(50f))
+            lineTo(x(171f), y(62f))
+            lineTo(x(153f), y(74f))
+            close()
         }
-        // Short side strokes and the little feet.
-        strokePath(3f, pal.ink) {
-            moveTo(x(106f), y(74f))
-            lineTo(x(120f), y(68f))
+        drawPath(path = playTriangle, color = pal.coral)
+
+        strokePath(2.2f, pal.coral.copy(alpha = 0.7f)) {
+            moveTo(x(208f), y(44f))
+            quadraticTo(x(242f), y(24f), x(268f), y(42f))
         }
-        strokePath(3f, pal.ink) {
-            moveTo(x(200f), y(68f))
-            lineTo(x(214f), y(74f))
+        circle(272f, 44f, 4.5f, pal.coral)
+        circle(56f, 92f, 5f, pal.green.copy(alpha = 0.85f))
+        circle(244f, 76f, 3.5f, pal.yellow.copy(alpha = 0.9f))
+
+        strokePath(2f, pal.border) {
+            moveTo(x(28f), y(118f))
+            lineTo(x(292f), y(118f))
         }
-        strokePath(2.5f, pal.ink) {
-            moveTo(x(114f), y(42f))
-            lineTo(x(106f), y(32f))
-        }
-        strokePath(2.5f, pal.ink) {
-            moveTo(x(206f), y(42f))
-            lineTo(x(214f), y(32f))
-        }
-        // A sleepy closed mark under the face, echoing a resting upload window.
-        drawRoundRect(
-            color = pal.ink.copy(alpha = 0.9f),
-            topLeft = Offset(x(150f), y(102f)),
-            size = Size(20f * sx, 7f * sy),
-            cornerRadius = CornerRadius(3.5f * s),
-        )
-        // Ground shadow dots.
-        circle(122f, 126f, 2.5f, pal.soft.copy(alpha = 0.5f))
-        circle(198f, 126f, 2.5f, pal.soft.copy(alpha = 0.5f))
     }
 }

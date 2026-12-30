@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -96,307 +97,78 @@ fun WereadReviewTab(
         Triple(year, month, cells)
     }
 
+    val sortedNotes = remember(snapshot.notes) {
+        snapshot.notes
+            .filter { it.content.trim().isNotEmpty() || it.abstract.trim().isNotEmpty() }
+            .sortedWith(compareByDescending<WereadNote> { it.createTime }.thenBy { it.id })
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "review-modes") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                WereadFilterChip(
-                    selected = mode == REVIEW_RANDOM,
-                    onClick = { mode = REVIEW_RANDOM },
-                    label = stringResource(R.string.weread_review_random),
-                    modifier = Modifier.weight(1f),
-                )
-                WereadFilterChip(
-                    selected = mode == REVIEW_BY_BOOK,
-                    onClick = { mode = REVIEW_BY_BOOK },
-                    label = stringResource(R.string.weread_review_by_book),
-                    modifier = Modifier.weight(1f),
-                )
-                WereadFilterChip(
-                    selected = mode == REVIEW_BY_MONTH,
-                    onClick = { mode = REVIEW_BY_MONTH },
-                    label = stringResource(R.string.weread_review_by_month),
-                    modifier = Modifier.weight(1f),
-                )
+        if (sortedNotes.isEmpty()) {
+            item(key = "review-empty") {
+                WereadCard {
+                    WereadEmptyHint(stringResource(R.string.weread_review_on_this_day_empty))
+                }
             }
-        }
-
-        item(key = "review-search") {
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it },
-                placeholder = { Text(stringResource(R.string.weread_review_search_hint)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = if (search.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { search = "" }) {
-                            Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
-                        }
-                    }
-                } else {
-                    null
-                },
-                shape = CircleShape,
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        item(key = "review-calendar") {
-            val (year, month, cells) = calendar
-            val monthLabel = wereadMonthYearLabel(nowMillis, locale)
-            val monthNoteDays = noteCountsByDay.keys.count { day ->
-                WereadTime.yearOf(day) == year && WereadTime.monthOf(day) == month
-            }
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
+        } else {
+            items(sortedNotes.take(40), key = { it.id }) { note ->
+                val book = booksById[note.bookId]
+                val quoteText = wereadNoteText(note)
+                val kindLabel = when (note.kind) {
+                    WereadNoteKind.THOUGHT -> if (locale.language == "zh") "想法" else "Thought"
+                    else -> if (locale.language == "zh") "划线" else "Highlight"
+                }
+                val day = WereadTime.dayFromTimestamp(note.createTime)
+                val timeLabel = if (day > 0) wereadDayLabel(day, locale) else ""
+                WereadCard {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
-                        WereadCardLabel(
-                            text = stringResource(R.string.weread_review_calendar_title, monthLabel),
+                        WereadCover(
+                            title = book?.let { wereadBookTitle(it) }.orEmpty(),
+                            coverUrl = book?.coverUrl.orEmpty(),
+                            modifier = Modifier
+                                .height(64.dp)
+                                .aspectRatio(203f / 271f),
+                        )
+                        Column(
                             modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = pluralStringResource(R.plurals.weread_review_calendar_month_count, monthNoteDays, monthNoteDays),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    val weekdays = if (locale.language == "zh") {
-                        listOf("一", "二", "三", "四", "五", "六", "日")
-                    } else {
-                        listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-                    }
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        weekdays.forEach { label ->
-                            Box(modifier = Modifier.weight(1f).height(20.dp), contentAlignment = Alignment.Center) {
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = listOf(kindLabel, timeLabel).filter { it.isNotBlank() }.joinToString(" · "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = quoteText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 4,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (book != null) {
                                 Text(
-                                    text = label,
+                                    text = listOf(wereadBookTitle(book), book.author)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     }
-                    cells.chunked(7).forEachIndexed { rowIndex, row ->
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            row.forEachIndexed { colIndex, day ->
-                                if (day == 0) {
-                                    Box(modifier = Modifier.weight(1f).height(48.dp))
-                                } else {
-                                    val fullDay = year * 10000 + month * 100 + day
-                                    val count = noteCountsByDay[fullDay]?.size ?: 0
-                                    val selected = selectedDay == fullDay
-                                    val container = when {
-                                        count >= 3 -> MaterialTheme.colorScheme.primaryContainer
-                                        count == 2 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                        count == 1 -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f)
-                                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                    }
-                                    val ink = if (count > 0) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable(role = Role.Button) { selectedDay = fullDay },
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .padding(2.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(container),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text(
-                                                text = day.toString(),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                                color = ink,
-                                                fontWeight = if (count > 0) FontWeight.SemiBold else FontWeight.Normal,
-                                            )
-                                        }
-                                        if (selected) {
-                                            Surface(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .padding(1.dp),
-                                                shape = RoundedCornerShape(12.dp),
-                                                color = Color.Transparent,
-                                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary),
-                                                content = {},
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
-
-        if (search.trim().isNotEmpty()) {
-            item(key = "review-search-results") {
-                val query = search.trim().lowercase(Locale.ROOT)
-                val matches = snapshot.notes.filter { n ->
-                    val book = booksById[n.bookId]
-                    val hay = buildString {
-                        append(n.content)
-                        append(' ')
-                        append(n.abstract)
-                        append(' ')
-                        append(n.chapterName)
-                        if (book != null) {
-                            append(' ')
-                            append(book.title)
-                            append(' ')
-                            append(book.author)
-                        }
-                    }.lowercase(Locale.ROOT)
-                    hay.contains(query)
-                }
-                WereadCard {
-                    WereadCardLabel(stringResource(R.string.weread_review_search_results))
-                    if (matches.isEmpty()) {
-                        WereadEmptyHint(stringResource(R.string.weread_review_search_empty))
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            matches.take(30).forEach { note ->
-                                WereadNoteRow(note, booksById[note.bookId], locale)
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            when (mode) {
-                REVIEW_BY_BOOK -> {
-                    item(key = "review-book-chips") {
-                        if (snapshot.books.isEmpty()) {
-                            WereadEmptyHint(stringResource(R.string.weread_review_by_book_empty))
-                        } else {
-                            val selected = snapshot.books.firstOrNull { it.bookId == selectedBookId }
-                                ?: snapshot.books.first()
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                items(snapshot.books, key = { it.id }) { book ->
-                                    val active = book.bookId == selected.bookId
-                                    FilterChip(
-                                        selected = active,
-                                        onClick = { selectedBookId = book.bookId },
-                                        shape = CircleShape,
-                                        label = {
-                                            Text(
-                                                text = wereadBookTitle(book),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        },
-                                        modifier = Modifier.height(48.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    item(key = "review-book-notes") {
-                        val book = snapshot.books.firstOrNull { it.bookId == selectedBookId } ?: snapshot.books.firstOrNull()
-                        if (book != null) {
-                            val notes = snapshot.notes.filter { it.bookId == book.bookId }
-                            WereadCard {
-                                WereadCardLabel(wereadBookLabel(wereadBookTitle(book), book.author))
-                                if (notes.isEmpty()) {
-                                    WereadEmptyHint(stringResource(R.string.weread_review_book_notes_empty))
-                                } else {
-                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        notes.forEach { note -> WereadNoteRow(note, book, locale) }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                REVIEW_BY_MONTH -> {
-                    item(key = "review-day-notes") {
-                        val dayNotes = (noteCountsByDay[selectedDay] ?: emptyList())
-                            .sortedWith(compareByDescending<WereadNote> { it.createTime }.thenBy { it.id })
-                        WereadCard {
-                            WereadCardLabel(
-                                stringResource(R.string.weread_review_day_notes, wereadDayLabel(selectedDay, locale)),
-                            )
-                            if (dayNotes.isEmpty()) {
-                                WereadEmptyHint(stringResource(R.string.weread_review_day_notes_empty))
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    dayNotes.forEach { note ->
-                                        WereadNoteRow(note, booksById[note.bookId], locale)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                else -> {
-                    item(key = "review-random-recall") {
-                        WereadRecallCard(
-                            highlights = highlights,
-                            bookFor = { note -> booksById[note.bookId] },
-                            offset = recallOffset,
-                            onNextQuote = { recallOffset++ },
-                            onNextBook = { recallOffset = nextBookRecallOffset(highlights, recallOffset) },
-                        )
-                    }
-                }
-            }
-
-            item(key = "review-on-this-day") {
-                val monthDay = today % 10000
-                val year = today / 10000
-                val oldNotes = snapshot.notes.filter { n ->
-                    val day = WereadTime.dayFromTimestamp(n.createTime)
-                    day > 0 && day % 10000 == monthDay && day / 10000 < year
-                }
-                val oldYear = oldNotes.firstOrNull()?.let { WereadTime.dayFromTimestamp(it.createTime) / 10000 }
-                WereadCard {
-                    WereadCardLabel(
-                        if (oldYear != null) {
-                            stringResource(R.string.weread_review_on_this_day) + " · $oldYear"
-                        } else {
-                            stringResource(R.string.weread_review_on_this_day)
-                        },
-                    )
-                    val first = oldNotes.firstOrNull()
-                    if (first == null) {
-                        WereadEmptyHint(stringResource(R.string.weread_review_on_this_day_empty))
-                    } else {
-                        WereadNoteRow(first, booksById[first.bookId], locale)
-                    }
-                }
-            }
-        }
-
-        item(key = "review-spacer") { Spacer(Modifier.height(12.dp)) }
+        item(key = "review-spacer") { Spacer(Modifier.height(16.dp)) }
     }
 }

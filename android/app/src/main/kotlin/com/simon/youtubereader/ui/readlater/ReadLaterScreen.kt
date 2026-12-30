@@ -191,6 +191,7 @@ fun ReadLaterScreen(
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
     val listState = rememberLazyListState()
     var filter by rememberSaveable { mutableStateOf(ReadLaterFilter.ALL) }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var linkInput by remember { mutableStateOf("") }
     var linkError by remember { mutableStateOf("") }
@@ -250,6 +251,12 @@ fun ReadLaterScreen(
         TopAppBar(
             title = { Text(stringResource(R.string.title_read_later)) },
             actions = {
+                IconButton(onClick = { searchExpanded = !searchExpanded }) {
+                    Icon(
+                        if (searchExpanded) Icons.Filled.Clear else Icons.Filled.Search,
+                        stringResource(R.string.read_later_search_hint),
+                    )
+                }
                 IconButton(onClick = {
                     linkInput = ""
                     linkError = ""
@@ -267,6 +274,8 @@ fun ReadLaterScreen(
             scrollBehavior = scrollBehavior,
         )
 
+        com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = refreshing)
+
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
@@ -279,8 +288,8 @@ fun ReadLaterScreen(
                     shape = CircleShape,
                     label = {
                         Text(
-                            "${stringResource(R.string.filter_all)} ${items.size}",
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            stringResource(R.string.filter_all),
+                            style = MaterialTheme.typography.labelLarge,
                         )
                     },
                     modifier = Modifier.height(36.dp),
@@ -295,66 +304,60 @@ fun ReadLaterScreen(
                     shape = CircleShape,
                     label = {
                         Text(
-                            "${stringResource(R.string.smart_feed_starred)} $starredCount",
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            stringResource(R.string.read_later_filter_starred),
+                            style = MaterialTheme.typography.labelLarge,
                         )
                     },
                     modifier = Modifier.height(36.dp),
                 )
             }
-            if (raindropCount > 0) {
-                item(key = "rl-filter-raindrop") {
-                    FilterChip(
-                        selected = filter == ReadLaterFilter.RAINDROP,
-                        onClick = {
-                            filter = if (filter == ReadLaterFilter.RAINDROP) ReadLaterFilter.ALL else ReadLaterFilter.RAINDROP
-                        },
-                        shape = CircleShape,
-                        label = {
-                            Text(
-                                "${stringResource(R.string.read_later_source_raindrop)} $raindropCount",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            )
-                        },
-                        modifier = Modifier.height(36.dp),
-                    )
-                }
+            item(key = "rl-filter-raindrop") {
+                FilterChip(
+                    selected = filter == ReadLaterFilter.RAINDROP,
+                    onClick = {
+                        filter = if (filter == ReadLaterFilter.RAINDROP) ReadLaterFilter.ALL else ReadLaterFilter.RAINDROP
+                    },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            stringResource(R.string.read_later_source_raindrop),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    },
+                    modifier = Modifier.height(36.dp),
+                )
             }
-            if (rssCount > 0) {
-                item(key = "rl-filter-rss") {
-                    FilterChip(
-                        selected = filter == ReadLaterFilter.RSS,
-                        onClick = {
-                            filter = if (filter == ReadLaterFilter.RSS) ReadLaterFilter.ALL else ReadLaterFilter.RSS
-                        },
-                        shape = CircleShape,
-                        label = {
-                            Text(
-                                "${stringResource(R.string.read_later_source_rss)} $rssCount",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            )
-                        },
-                        modifier = Modifier.height(36.dp),
-                    )
-                }
+            item(key = "rl-filter-rss") {
+                FilterChip(
+                    selected = filter == ReadLaterFilter.RSS,
+                    onClick = {
+                        filter = if (filter == ReadLaterFilter.RSS) ReadLaterFilter.ALL else ReadLaterFilter.RSS
+                    },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            stringResource(R.string.read_later_source_rss),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    },
+                    modifier = Modifier.height(36.dp),
+                )
             }
-            if (manualCount > 0) {
-                item(key = "rl-filter-manual") {
-                    FilterChip(
-                        selected = filter == ReadLaterFilter.MANUAL,
-                        onClick = {
-                            filter = if (filter == ReadLaterFilter.MANUAL) ReadLaterFilter.ALL else ReadLaterFilter.MANUAL
-                        },
-                        shape = CircleShape,
-                        label = {
-                            Text(
-                                "${stringResource(R.string.read_later_source_manual)} $manualCount",
-                                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            )
-                        },
-                        modifier = Modifier.height(36.dp),
-                    )
-                }
+            item(key = "rl-filter-manual") {
+                FilterChip(
+                    selected = filter == ReadLaterFilter.MANUAL,
+                    onClick = {
+                        filter = if (filter == ReadLaterFilter.MANUAL) ReadLaterFilter.ALL else ReadLaterFilter.MANUAL
+                    },
+                    shape = CircleShape,
+                    label = {
+                        Text(
+                            stringResource(R.string.read_later_source_manual),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    },
+                    modifier = Modifier.height(36.dp),
+                )
             }
             if (highlightedCount > 0) {
                 item(key = "rl-filter-hl") {
@@ -374,49 +377,30 @@ fun ReadLaterScreen(
                     )
                 }
             }
-            item(key = "rl-confirm-delete-toggle") {
-                FilterChip(
-                    selected = localConfirmDelete,
-                    onClick = {
-                        val next = !localConfirmDelete
-                        localConfirmDelete = next
-                        onConfirmDeleteChange(next)
-                    },
-                    shape = CircleShape,
-                    label = {
-                        Text(
-                            stringResource(
-                                if (localConfirmDelete) R.string.read_later_confirm_delete_on
-                                else R.string.read_later_confirm_delete_off,
-                            ),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    },
-                    modifier = Modifier.height(36.dp),
-                )
-            }
         }
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text(stringResource(R.string.read_later_search_hint)) },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = if (query.isNotEmpty()) {
-                {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
+        if (searchExpanded || query.isNotEmpty()) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = { Text(stringResource(R.string.read_later_search_hint)) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
+                        }
                     }
-                }
-            } else {
-                null
-            },
-            shape = CircleShape,
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 6.dp),
-        )
+                } else {
+                    null
+                },
+                shape = CircleShape,
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+        }
 
         when {
             state.status == Status.Loading -> LoadingSkeleton()
@@ -455,6 +439,14 @@ fun ReadLaterScreen(
                 PullToRefreshBox(
                 isRefreshing = refreshing,
                 onRefresh = onRefresh,
+                indicator = {
+                    com.simon.youtubereader.ui.FolioPullToRefreshIndicator(
+                        isRefreshing = refreshing,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp),
+                    )
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 if (items.isEmpty()) {
@@ -582,27 +574,7 @@ fun ReadLaterScreen(
                                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                         )
                                                     }
-                                                    SwipeToDismissBoxValue.EndToStart -> Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Filled.Star,
-                                                            contentDescription = stringResource(R.string.action_star),
-                                                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                                                            modifier = Modifier.size(18.dp),
-                                                        )
-                                                        Icon(
-                                                            Icons.Filled.Delete,
-                                                            contentDescription = stringResource(R.string.read_later_delete),
-                                                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                                                        )
-                                                        Text(
-                                                            stringResource(R.string.read_later_delete),
-                                                            style = MaterialTheme.typography.labelLarge,
-                                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                                        )
-                                                    }
+                                                    SwipeToDismissBoxValue.EndToStart -> Unit
                                                     SwipeToDismissBoxValue.Settled -> Unit
                                                 }
                                             }
@@ -638,7 +610,7 @@ fun ReadLaterScreen(
                             }
                             item { Spacer(Modifier.height(16.dp)) }
                         }
-                        SnackbarHost(
+                        com.simon.youtubereader.ui.FolioSnackbarHost(
                             hostState = snackbarHostState,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
@@ -652,36 +624,82 @@ fun ReadLaterScreen(
     }
 
     pendingDeleteConfirm?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteConfirm = null },
-            title = { Text(stringResource(R.string.read_later_confirm_delete_title)) },
-            text = {
+        ModalBottomSheet(onDismissRequest = { pendingDeleteConfirm = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    modifier = Modifier.size(52.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
                 Text(
-                    stringResource(
-                        R.string.read_later_confirm_delete_body,
-                        target.title.ifBlank { ReadLaterIdentity.hostOf(target.url) },
-                    ),
+                    text = stringResource(R.string.read_later_confirm_delete_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDeleteConfirm = null
-                        performDelete(target)
-                    },
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        stringResource(R.string.read_later_delete),
-                        color = MaterialTheme.colorScheme.error,
+                        text = target.title.ifBlank { ReadLaterIdentity.hostOf(target.url) },
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     )
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingDeleteConfirm = null }) {
-                    Text(stringResource(R.string.action_cancel))
+                Text(
+                    text = stringResource(R.string.read_later_confirm_delete_undo),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = { pendingDeleteConfirm = null },
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.action_cancel))
+                    }
+                    Button(
+                        onClick = {
+                            pendingDeleteConfirm = null
+                            performDelete(target)
+                        },
+                        shape = CircleShape,
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.read_later_delete))
+                    }
                 }
-            },
-        )
+            }
+        }
     }
 
     if (showAddSheet) {
@@ -871,66 +889,6 @@ private fun ReadLaterItemCard(
                             softWrap = false,
                         )
                     }
-                    val (sourceContainer, sourceContent) = sourceBadgeColors(item.source)
-                    Surface(
-                        shape = CircleShape,
-                        color = sourceContainer,
-                    ) {
-                        Text(
-                            text = sourceLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = sourceContent,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            maxLines = 1,
-                        )
-                    }
-                    if (cachedOffline) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                        ) {
-                            Icon(
-                                Icons.Filled.CloudDone,
-                                contentDescription = stringResource(R.string.read_later_cached_offline),
-                                modifier = Modifier
-                                    .padding(horizontal = 5.dp, vertical = 2.dp)
-                                    .size(12.dp),
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
-                    }
-                    if (highlightCount > 0) {
-                        val dark = isSystemInDarkTheme()
-                        val hlContainer = if (dark) Color(0xFF3A2F12) else Color(0xFFFFF3D1)
-                        val hlContent = if (dark) Color(0xFFFFE14D) else Color(0xFF7B5200)
-                        Surface(
-                            shape = CircleShape,
-                            color = hlContainer,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Icon(
-                                    Icons.Filled.EditNote,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(12.dp),
-                                    tint = hlContent,
-                                )
-                                Text(
-                                    text = if (noteCount > 0) {
-                                        pluralStringResource(R.plurals.read_later_notes_count, noteCount, noteCount)
-                                    } else {
-                                        stringResource(R.string.read_later_highlights_count, highlightCount)
-                                    },
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                    color = hlContent,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
                 }
                 IconButton(
                     onClick = onToggleStar,
@@ -946,56 +904,6 @@ private fun ReadLaterItemCard(
                         },
                         modifier = Modifier.size(18.dp),
                     )
-                }
-                Box {
-                    IconButton(
-                        onClick = { menuOpen = true },
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = stringResource(R.string.action_more),
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(
-                                        if (item.starred) R.string.read_later_unstar else R.string.action_star,
-                                    ),
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    if (item.starred) Icons.Filled.StarBorder else Icons.Filled.Star,
-                                    null,
-                                )
-                            },
-                            onClick = {
-                                menuOpen = false
-                                onToggleStar()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.action_show_original)) },
-                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
-                            onClick = {
-                                menuOpen = false
-                                onOpenInBrowser()
-                            },
-                        )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.read_later_delete)) },
-                            leadingIcon = { Icon(Icons.Filled.Delete, null) },
-                            onClick = {
-                                menuOpen = false
-                                onDelete()
-                            },
-                        )
-                    }
                 }
             }
 
@@ -1044,6 +952,83 @@ private fun ReadLaterItemCard(
                     feedSeed = host,
                     feedTitle = host,
                 )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val (sourceContainer, sourceContent) = sourceBadgeColors(item.source)
+                Surface(
+                    shape = CircleShape,
+                    color = sourceContainer,
+                ) {
+                    Text(
+                        text = sourceLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = sourceContent,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        maxLines = 1,
+                    )
+                }
+                if (cachedOffline) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.CloudDone,
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Text(
+                                text = stringResource(R.string.read_later_cached_offline),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+                if (highlightCount > 0) {
+                    val dark = isSystemInDarkTheme()
+                    val hlContainer = if (dark) Color(0xFF3A2F12) else Color(0xFFFFF3D1)
+                    val hlContent = if (dark) Color(0xFFFFE14D) else Color(0xFF7B5200)
+                    Surface(
+                        shape = CircleShape,
+                        color = hlContainer,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.EditNote,
+                                contentDescription = null,
+                                modifier = Modifier.size(12.dp),
+                                tint = hlContent,
+                            )
+                            Text(
+                                text = if (noteCount > 0) {
+                                    pluralStringResource(R.plurals.read_later_notes_count, noteCount, noteCount)
+                                } else {
+                                    stringResource(R.string.read_later_highlights_count, highlightCount)
+                                },
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = hlContent,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

@@ -117,6 +117,7 @@ import com.simon.youtubereader.data.ReadingAppearanceStore
 import com.simon.youtubereader.data.ReadingFontStore
 import com.simon.youtubereader.data.ReadingThemePreset
 import com.simon.youtubereader.data.TranslationDisplayMode
+import com.simon.youtubereader.ui.FolioReadingThemes
 import com.simon.youtubereader.ui.LocalAppDarkTheme
 import com.simon.youtubereader.ui.NetworkThumbnail
 import com.simon.youtubereader.ui.ReadingAppearanceSheet
@@ -371,6 +372,11 @@ fun ArticleDetailScreen(
         importedFonts.firstOrNull { it.id == selectedFontId }
     }
     var readingTheme by remember { mutableStateOf(appearanceStore.loadTheme()) }
+    val readerThemeTokens = remember(readingTheme) {
+        FolioReadingThemes.firstOrNull { it.id == readingTheme.wire } ?: FolioReadingThemes.first()
+    }
+    val readerBgColor = readerThemeTokens.background
+    val readerFgColor = readerThemeTokens.foreground
     val readingFace = remember(readingFont?.id) { readingFontFamily(readingFont) }
     val scriptNonce = remember(isReadLater) { if (isReadLater) UUID.randomUUID().toString() else "" }
     val scrollState = rememberScrollState()
@@ -501,7 +507,7 @@ fun ArticleDetailScreen(
                 hasSummary = summaryState.summary.isNotBlank(),
             )
         ) return@LaunchedEffect
-        summaryState = summaryState.copy(loading = true, error = "")
+        summaryState = summaryState.copy(loading = true, summary = "", error = "")
         try {
             val outcome = client.summarizeArticle(
                 settings = aiSettings,
@@ -511,6 +517,13 @@ fun ArticleDetailScreen(
                 title = article.title,
                 body = summaryPlainBody,
                 force = force,
+                onDelta = { delta ->
+                    summaryState = summaryState.copy(
+                        loading = true,
+                        summary = summaryState.summary + delta,
+                        error = "",
+                    )
+                },
             )
             summaryState = AiSummaryCardState(loading = false, summary = outcome.record.summary)
         } catch (e: CancellationException) {
@@ -605,71 +618,44 @@ fun ArticleDetailScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = readerBgColor,
+        contentColor = readerFgColor,
         snackbarHost = {
-            SnackbarHost(
+            com.simon.youtubereader.ui.FolioSnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .navigationBarsPadding()
-                    .padding(bottom = FloatingToolbarSpace),
+                    .padding(bottom = 16.dp),
             )
         },
         topBar = {
+            val pct = if (scrollState.maxValue > 0) {
+                ((scrollState.value.toFloat() / scrollState.maxValue.toFloat()) * 100f).roundToInt().coerceIn(0, 100)
+            } else {
+                0
+            }
             TopAppBar(
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                    containerColor = readerBgColor,
+                    titleContentColor = readerFgColor,
+                    navigationIconContentColor = readerFgColor,
+                    actionIconContentColor = readerFgColor,
+                ),
                 title = {
-                    if (aiConfigured) {
-                        val modes = listOf(
-                            TranslationDisplayMode.ORIGINAL to stringResource(R.string.ai_mode_original),
-                            TranslationDisplayMode.BILINGUAL to stringResource(R.string.ai_mode_bilingual),
-                            TranslationDisplayMode.TRANSLATED_ONLY to stringResource(R.string.ai_mode_translated),
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = article.sourceTitle.ifBlank { stringResource(R.string.article_detail_title) },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        val leadingShapes = ButtonGroupDefaults.connectedLeadingButtonShapes()
-                        val middleShapes = ButtonGroupDefaults.connectedMiddleButtonShapes()
-                        val trailingShapes = ButtonGroupDefaults.connectedTrailingButtonShapes()
-                        ButtonGroup(
-                            overflowIndicator = { ButtonGroupDefaults.OverflowIndicator(it) },
-                            horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(end = if (showManualSummaryAction) 0.dp else 12.dp),
-                        ) {
-                            modes.forEachIndexed { index, (mode, label) ->
-                                val shapes = when (index) {
-                                    0 -> leadingShapes
-                                    modes.lastIndex -> trailingShapes
-                                    else -> middleShapes
-                                }
-                                customItem(
-                                    buttonGroupContent = {
-                                        FilledTonalToggleButton(
-                                            checked = translationMode == mode,
-                                            onCheckedChange = { checked -> if (checked) translationMode = mode },
-                                            shapes = shapes,
-                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelLarge,
-                                            )
-                                        }
-                                    },
-                                    menuContent = { menuState ->
-                                        androidx.compose.material3.DropdownMenuItem(
-                                            text = { Text(label) },
-                                            onClick = {
-                                                translationMode = mode
-                                                menuState.dismiss()
-                                            },
-                                        )
-                                    },
-                                )
-                            }
-                        }
-                    } else {
-                        Text(stringResource(R.string.article_detail_title))
+                        Text(
+                            text = "$pct%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = readerFgColor.copy(alpha = 0.65f),
+                            maxLines = 1,
+                        )
                     }
                 },
                 navigationIcon = {
@@ -678,45 +664,33 @@ fun ArticleDetailScreen(
                     }
                 },
                 actions = {
-                    if (showManualSummaryAction) {
-                        IconButton(onClick = { manualSummaryRequested = true }) {
-                            Icon(
-                                imageVector = Icons.Filled.AutoAwesome,
-                                contentDescription = stringResource(R.string.ai_summary_badge),
-                            )
-                        }
+                    IconButton(onClick = { openOriginal() }, enabled = view.showOriginalLink) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.OpenInNew,
+                            contentDescription = stringResource(R.string.action_show_original),
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
-                    if (highlights.isNotEmpty() || isReadLater) {
-                        val dark = darkTheme
-                        val badgeContainer = if (dark) Color(0xFF3A2F12) else Color(0xFFFFF3D1)
-                        val badgeContent = if (dark) Color(0xFFFFE14D) else Color(0xFF7B5200)
-                        Surface(
-                            onClick = { showHighlights = true },
-                            shape = CircleShape,
-                            color = badgeContainer,
-                            modifier = Modifier.padding(end = 8.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    Icons.Filled.EditNote,
-                                    contentDescription = stringResource(R.string.read_later_highlights),
-                                    tint = badgeContent,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Text(
-                                    text = highlights.size.toString(),
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFeatureSettings = "tnum",
-                                    ),
-                                    color = badgeContent,
-                                )
-                            }
-                        }
+                    IconButton(onClick = { showHighlights = true }) {
+                        Icon(
+                            Icons.Filled.EditNote,
+                            contentDescription = stringResource(R.string.read_later_highlights),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(onClick = { showTextSize = true }) {
+                        Icon(
+                            Icons.Filled.FormatSize,
+                            contentDescription = stringResource(R.string.reading_typography),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(onClick = { onStar(!isStarred) }) {
+                        Icon(
+                            if (isStarred) Icons.Filled.Star else Icons.Filled.StarBorder,
+                            contentDescription = stringResource(R.string.action_star),
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 },
             )
@@ -793,80 +767,7 @@ fun ArticleDetailScreen(
                 )
             }
 
-            // Declared before content for focus order, per the FloatingToolbar sample.
-            HorizontalFloatingToolbar(
-                expanded = true,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp)
-                    .zIndex(1f),
-            ) {
-                if (!isReadLater) {
-                    IconButton(onClick = onMarkRead, enabled = !isRead) {
-                        Icon(Icons.Filled.CheckCircle, stringResource(R.string.action_mark_read))
-                    }
-                }
-                IconButton(onClick = { onStar(!isStarred) }) {
-                    Icon(
-                        if (isStarred) Icons.Filled.Star else Icons.Filled.StarBorder,
-                        stringResource(R.string.action_star),
-                    )
-                }
-                if (!isReadLater) {
-                    IconButton(
-                        onClick = onSaveToReadLater,
-                        enabled = view.showOriginalLink && !isSavedInReadLater,
-                    ) {
-                        Icon(
-                            if (isSavedInReadLater) Icons.Filled.BookmarkAdded else Icons.Filled.BookmarkBorder,
-                            stringResource(
-                                if (isSavedInReadLater) R.string.read_later_saved_badge else R.string.action_save_to_read_later,
-                            ),
-                        )
-                    }
-                } else {
-                    IconButton(
-                        onClick = { openOriginal() },
-                        enabled = view.showOriginalLink,
-                    ) {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, stringResource(R.string.action_show_original))
-                    }
-                }
-                IconButton(
-                    onClick = { onFetchFullText(article) },
-                    enabled = fullTextPhase != FullTextFetchPhase.FETCHING,
-                ) {
-                    when (view.status) {
-                        ArticleReaderStatus.FETCHING -> CircularProgressIndicator(
-                            modifier = Modifier
-                                .size(20.dp)
-                                .semantics { contentDescription = fetchingLabel },
-                            strokeWidth = 2.dp,
-                        )
-                        ArticleReaderStatus.FAILED -> Icon(
-                            Icons.Filled.CloudDownload,
-                            contentDescription = stringResource(R.string.full_text_failed),
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                        ArticleReaderStatus.FETCHED, ArticleReaderStatus.NONE -> Icon(
-                            Icons.Filled.CloudDownload,
-                            contentDescription = stringResource(R.string.action_fetch_full_text),
-                        )
-                    }
-                }
-                if (isReadLater || highlights.isNotEmpty()) {
-                    IconButton(onClick = { showHighlights = true }) {
-                        Icon(Icons.Filled.EditNote, stringResource(R.string.read_later_highlights))
-                    }
-                }
-                IconButton(onClick = { showTextSize = true }) {
-                    Icon(Icons.Filled.FormatSize, stringResource(R.string.reading_typography))
-                }
-                IconButton(onClick = { showMore = true }) {
-                    Icon(Icons.Filled.MoreVert, stringResource(R.string.action_more))
-                }
-            }
+            // Bottom floating toolbar removed per clean prototype: controls live in top bar and title-below capsules.
 
             Column(
                 modifier = Modifier
@@ -892,6 +793,62 @@ fun ArticleDetailScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            Spacer(Modifier.height(10.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    onClick = { manualSummaryRequested = true },
+                    shape = CircleShape,
+                    color = if (summaryState.summary.isNotBlank() || manualSummaryRequested) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        readerBgColor
+                    },
+                    border = BorderStroke(1.dp, readerThemeTokens.border),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = readerFgColor,
+                        )
+                        Text(
+                            text = stringResource(R.string.ai_summary_badge),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = readerFgColor,
+                        )
+                    }
+                }
+                listOf(
+                    TranslationDisplayMode.ORIGINAL to stringResource(R.string.ai_mode_original),
+                    TranslationDisplayMode.BILINGUAL to stringResource(R.string.ai_mode_bilingual),
+                    TranslationDisplayMode.TRANSLATED_ONLY to stringResource(R.string.ai_mode_translated),
+                ).forEach { (mode, label) ->
+                    val active = translationMode == mode
+                    Surface(
+                        onClick = { translationMode = mode },
+                        shape = CircleShape,
+                        color = if (active) MaterialTheme.colorScheme.primaryContainer else readerBgColor,
+                        border = BorderStroke(1.dp, readerThemeTokens.border),
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = readerFgColor,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(10.dp))
             val sourceName = article.sourceTitle.ifBlank { stringResource(R.string.source_label) }
@@ -1027,6 +984,7 @@ fun ArticleDetailScreen(
                     fontCss = ArticleFont.css(readingFont),
                     scriptNonce = scriptNonce,
                     dark = darkTheme,
+                    readingThemeId = readingTheme.wire,
                 )
                 val highlightsJson = remember(highlights) { WebHighlighter.encodeHighlightsJson(highlights) }
                 LaunchedEffect(highlightsJson, webViewRef) {
@@ -1042,7 +1000,7 @@ fun ArticleDetailScreen(
                             settings.domStorageEnabled = false
                             settings.loadWithOverviewMode = true
                             settings.useWideViewPort = true
-                            setBackgroundColor(ArticleTemplate.backgroundColorArgb(darkTheme))
+                            setBackgroundColor(ArticleTemplate.backgroundColorArgb(darkTheme, readingTheme.wire))
                             if (scriptNonce.isNotBlank()) {
                                 addJavascriptInterface(
                                     FolioWebBridge(
@@ -1079,7 +1037,7 @@ fun ArticleDetailScreen(
                     },
                     update = { wv ->
                         webViewRef = wv
-                        wv.setBackgroundColor(ArticleTemplate.backgroundColorArgb(darkTheme))
+                        wv.setBackgroundColor(ArticleTemplate.backgroundColorArgb(darkTheme, readingTheme.wire))
                         wv.setTag(R.id.webview_highlights_tag, highlightsJson)
                         val key = html
                         if (wv.tag != key) {

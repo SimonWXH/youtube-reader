@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -152,7 +154,7 @@ fun RssScreen(
         sorted + remaining
     }
     val pagerScope = rememberCoroutineScope()
-    val tabFilters = remember { listOf(SmartFeeds.TODAY, SmartFeeds.ALL_UNREAD, SmartFeeds.STARRED) }
+    val tabFilters = remember { listOf(SmartFeeds.NONE, SmartFeeds.ALL_UNREAD, SmartFeeds.STARRED) }
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { tabFilters.size })
     val activeTabFilter = if (smartFilter == SmartFeeds.NONE && !state.unreadOnly) {
         SmartFeeds.NONE
@@ -228,6 +230,8 @@ fun RssScreen(
             scrollBehavior = scrollBehavior,
         )
 
+        com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = state.rssRefreshing)
+
         if (searchExpanded || state.query.isNotEmpty()) {
             OutlinedTextField(
                 value = state.query,
@@ -251,24 +255,65 @@ fun RssScreen(
             )
         }
 
-        PrimaryTabRow(selectedTabIndex = pagerState.currentPage) {
-            listOf(
-                stringResource(R.string.smart_feed_today) to todayCount,
-                stringResource(R.string.filter_unread) to allUnreadCount,
-                stringResource(R.string.smart_feed_starred) to starredCount,
-            ).forEachIndexed { index, (label, count) ->
-                Tab(
-                    selected = pagerState.currentPage == index,
-                    onClick = {
-                        pagerScope.launch { pagerState.animateScrollToPage(index) }
-                    },
-                    text = {
-                        Text(
-                            text = "$label $count",
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
-                            maxLines = 1,
-                        )
-                    },
+        val rssTabLabels = listOf(
+            stringResource(R.string.filter_all),
+            stringResource(R.string.filter_unread),
+            stringResource(R.string.filter_favorites),
+        )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val totalWidth = maxWidth
+            val indicatorWidth = 40.dp
+            val tabWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+                (totalWidth / rssTabLabels.size).toPx()
+            }
+            val indicatorCenterOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+                ((totalWidth / rssTabLabels.size - indicatorWidth) / 2).toPx()
+            }
+            val indicatorFraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                .coerceIn(0f, (rssTabLabels.size - 1).toFloat())
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    rssTabLabels.forEachIndexed { index, label ->
+                        val selected = pagerState.currentPage == index
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clickable {
+                                    pagerScope.launch { pagerState.animateScrollToPage(index) }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .width(indicatorWidth)
+                        .height(3.dp)
+                        .offset {
+                            androidx.compose.ui.unit.IntOffset(
+                                kotlin.math.round(indicatorFraction * tabWidthPx + indicatorCenterOffsetPx).toInt(),
+                                0,
+                            )
+                        }
+                        .background(
+                            color = MaterialTheme.colorScheme.primary,
+                            shape = RoundedCornerShape(999.dp),
+                        ),
                 )
             }
         }
@@ -343,6 +388,14 @@ fun RssScreen(
             state.status == Status.FilteredEmpty -> PullToRefreshBox(
                 isRefreshing = state.rssRefreshing,
                 onRefresh = onRefresh,
+                indicator = {
+                    com.simon.youtubereader.ui.FolioPullToRefreshIndicator(
+                        isRefreshing = state.rssRefreshing,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp),
+                    )
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 val unreadEmpty = state.query.isBlank() && state.unreadOnly
@@ -363,6 +416,14 @@ fun RssScreen(
             else -> PullToRefreshBox(
                 isRefreshing = state.rssRefreshing,
                 onRefresh = onRefresh,
+                indicator = {
+                    com.simon.youtubereader.ui.FolioPullToRefreshIndicator(
+                        isRefreshing = state.rssRefreshing,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp),
+                    )
+                },
                 modifier = Modifier.fillMaxSize(),
             ) {
                 if (articles.isEmpty()) {

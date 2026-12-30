@@ -235,6 +235,83 @@ fun LoadingSkeleton(
     }
 }
 
+/**
+ * Static 2-column × 3-row video card skeleton matching the Videos grid geometry
+ * (no pulse animation per design spec).
+ */
+@Composable
+fun VideoGridLoadingSkeleton(modifier: Modifier = Modifier) {
+    val blockColor = MaterialTheme.colorScheme.surfaceContainerHigh
+    val cardColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        repeat(3) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                repeat(2) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(16.dp),
+                        color = cardColor,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+                        ),
+                    ) {
+                        Column {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(104.dp)
+                                    .background(blockColor),
+                            )
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.92f)
+                                        .height(12.dp)
+                                        .background(blockColor, RoundedCornerShape(4.dp)),
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.65f)
+                                        .height(12.dp)
+                                        .background(blockColor, RoundedCornerShape(4.dp)),
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .background(blockColor, androidx.compose.foundation.shape.CircleShape),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.55f)
+                                            .height(10.dp)
+                                            .background(blockColor, RoundedCornerShape(4.dp)),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /** A 6dp unread indicator that never shrinks below the 48dp row's rhythm. */
 @Composable
 fun ReadDot(read: Boolean, modifier: Modifier = Modifier) {
@@ -596,6 +673,280 @@ fun NetworkThumbnail(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+/**
+ * Sync status bottom sheet (`and-sheet-sync`) matching `folio-android-clean.html`:
+ * last sync time, local-authoritative note, channel count, sync folder path, and
+ * primary Refresh Now button.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun SyncStatusSheet(
+    lastSyncLabel: String,
+    channelCount: Int,
+    syncPathLabel: String,
+    onRefreshNow: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = if (zh) "同步状态" else "Sync status",
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = if (zh) "上次同步：$lastSyncLabel" else "Last sync: $lastSyncLabel",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = if (zh) "本地库权威模式 · 单文件写入锁就绪" else "Local-authoritative · write lock ready",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = if (zh) "订阅频道数：$channelCount" else "Subscribed channels: $channelCount",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = syncPathLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Button(
+                onClick = {
+                    onDismiss()
+                    onRefreshNow()
+                },
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+            ) {
+                Text(if (zh) "立即刷新" else "Refresh now")
+            }
+        }
+    }
+}
+
+/**
+ * Quiet RSS empty card (`and-state-quiet-rss`) matching the clean prototype:
+ * warm beige card, quiet hills/article mark, calm copy, and primary check button.
+ */
+@Composable
+fun QuietRssCard(
+    onCheckNow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    val quiet = LocalExtendedColors.current.quietArt
+    val cardShape = RoundedCornerShape(26.dp)
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 22.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        item {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 320.dp)
+                    .fillMaxWidth()
+                    .background(quiet.card, cardShape)
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                androidx.compose.foundation.Canvas(
+                    modifier = Modifier.fillMaxWidth().height(100.dp),
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    drawCircle(
+                        color = quiet.yellow.copy(alpha = 0.85f),
+                        radius = h * 0.18f,
+                        center = androidx.compose.ui.geometry.Offset(w * 0.28f, h * 0.32f),
+                    )
+                    drawRoundRect(
+                        color = quiet.surface,
+                        topLeft = androidx.compose.ui.geometry.Offset(w * 0.36f, h * 0.22f),
+                        size = androidx.compose.ui.geometry.Size(w * 0.28f, h * 0.56f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()),
+                    )
+                    drawLine(
+                        color = quiet.ink.copy(alpha = 0.65f),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.41f, h * 0.40f),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.59f, h * 0.40f),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                    drawLine(
+                        color = quiet.soft.copy(alpha = 0.65f),
+                        start = androidx.compose.ui.geometry.Offset(w * 0.41f, h * 0.52f),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.55f, h * 0.52f),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                    drawLine(
+                        color = quiet.border,
+                        start = androidx.compose.ui.geometry.Offset(w * 0.12f, h * 0.88f),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.88f, h * 0.88f),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                }
+                Text(
+                    text = if (zh) "订阅源很安静" else "Feeds are quiet",
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = if (zh) "今天还没有新的长文更新，留出一点时间阅读已收藏的内容吧。"
+                    else "No new long-form articles yet today. Take a moment to read something you starred.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = onCheckNow,
+                    shape = CircleShape,
+                ) {
+                    Text(if (zh) "立即检查更新" else "Check for updates")
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Debug-only preview entry (gated by `BuildConfig.DEBUG` in `MainActivity`)
+ * for non-destructive on-device verification of empty, loading, error, and
+ * offline states without modifying or clearing real user data.
+ */
+@Composable
+fun DebugStatePreview(state: String) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        when (state) {
+            "empty_rl" -> StatePane(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                    )
+                },
+                title = if (zh) "稍后读队列为空" else "Read Later queue is empty",
+                body = if (zh) "从浏览器分享链接，或从 RSS 一键保存值得慢读的文章。"
+                else "Share links from your browser or save articles from RSS for calm reading.",
+                primaryLabel = if (zh) "添加链接" else "Add link",
+                onPrimary = {},
+            )
+            "empty_rss" -> StatePane(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                    )
+                },
+                title = if (zh) "当前没有未读文章" else "No unread articles",
+                body = if (zh) "所有订阅文章已读完，可以切换到「全部」或稍后再刷新。"
+                else "You're all caught up. Switch to All or refresh later.",
+                primaryLabel = if (zh) "查看全部文章" else "Show all articles",
+                onPrimary = {},
+            )
+            "empty_videos" -> StatePane(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                    )
+                },
+                title = if (zh) "暂无收藏视频" else "No favorite videos yet",
+                body = if (zh) "在视频详情中点击收藏，即可保留在这里安静观看。"
+                else "Tap Favorite in video details to keep it here for quiet viewing.",
+                primaryLabel = if (zh) "浏览频道" else "Browse channels",
+                onPrimary = {},
+            )
+            "empty_weread" -> StatePane(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                    )
+                },
+                title = if (zh) "尚未同步微信读书" else "WeRead not synced yet",
+                body = if (zh) "在桌面端完成扫码配对后，笔记、书架与统计会自动同步到本机。"
+                else "Pair from desktop to sync notes, shelf, and stats to this device.",
+                primaryLabel = if (zh) "查看同步设置" else "Open sync settings",
+                onPrimary = {},
+            )
+            "error_videos" -> StatePane(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                    )
+                },
+                title = if (zh) "无法加载同步文件" else "Unable to load sync file",
+                body = if (zh) "请检查所选同步文件夹或 API 密钥后重试。"
+                else "Check your selected sync folder or API key and retry.",
+                reason = "HTTP 403 · quotaExceeded",
+                primaryLabel = if (zh) "重试" else "Retry",
+                onPrimary = {},
+            )
+            "loading_rss" -> Column(
+                modifier = Modifier.fillMaxSize().padding(top = 48.dp),
+            ) {
+                LoadingSkeleton()
+            }
+            "offline_videos" -> Column(
+                modifier = Modifier.fillMaxSize().padding(top = 48.dp),
+            ) {
+                OfflineBanner(
+                    message = if (zh) "当前处于离线状态 · 仍可浏览已缓存内容"
+                    else "You are offline · browsing cached content",
+                    retryLabel = if (zh) "重试" else "Retry",
+                    onRetry = {},
+                )
+                VideoGridLoadingSkeleton()
+            }
+            "quiet_rss" -> QuietRssCard(onCheckNow = {})
         }
     }
 }

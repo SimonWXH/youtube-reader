@@ -188,25 +188,28 @@ fun ReadingAppearanceSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FontOptionRow(
-                    name = stringResource(R.string.reading_font_default_geist),
-                    subtitle = stringResource(R.string.reading_font_builtin),
-                    selected = selectedFontId.isEmpty(),
-                    onClick = { onSelectFont("") },
+                val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+                val presetFonts = listOf(
+                    "" to (if (zh) "默认 Geist + 中文回落" else "Default Geist + CJK fallback"),
+                    "builtin:lxgw" to (if (zh) "霞鹜文楷" else "LXGW WenKai"),
+                    "builtin:sarasa" to (if (zh) "更纱黑体" else "Sarasa Gothic"),
+                    "builtin:serif" to (if (zh) "人文衬线" else "Humanist Serif"),
+                    "builtin:mono" to (if (zh) "等宽排版" else "Monospace"),
                 )
+                presetFonts.forEach { (id, label) ->
+                    FontOptionRow(
+                        name = label,
+                        subtitle = if (id.isEmpty()) stringResource(R.string.reading_font_builtin) else "",
+                        selected = selectedFontId == id,
+                        onClick = { onSelectFont(id) },
+                    )
+                }
                 importedFonts.forEach { font ->
                     FontOptionRow(
                         name = font.name,
                         subtitle = stringResource(R.string.reading_font_imported),
                         selected = selectedFontId == font.id,
                         onClick = { onSelectFont(font.id) },
-                    )
-                }
-                if (importedFonts.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.reading_font_import_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }

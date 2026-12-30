@@ -3,14 +3,17 @@ package com.simon.youtubereader
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,19 +67,39 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val darkTheme = resolveDarkTheme(appearance.themeMode, isSystemInDarkTheme())
-            YouTubeReaderTheme(darkTheme = darkTheme, appearance = appearance) {
-                AppRoot(
-                    repository = repository,
-                    versionLabel = versionLabel(getString(R.string.app_name), BuildConfig.VERSION_NAME),
-                    onRecreate = { recreate() },
-                    onPickFolder = { folderLauncher.launch(null) },
-                    appearance = appearance,
-                    onAppearanceChanged = { updated ->
-                        appearance = updated
-                        appearanceStore.save(updated)
-                        repository.darkMode = updated.themeMode.wireName
+            DisposableEffect(darkTheme) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                     },
                 )
+                onDispose {}
+            }
+            val debugState = if (BuildConfig.DEBUG) intent?.getStringExtra("debug_state") else null
+            YouTubeReaderTheme(darkTheme = darkTheme, appearance = appearance) {
+                if (debugState != null) {
+                    com.simon.youtubereader.ui.DebugStatePreview(debugState)
+                } else {
+                    AppRoot(
+                        repository = repository,
+                        versionLabel = versionLabel(getString(R.string.app_name), BuildConfig.VERSION_NAME),
+                        onRecreate = { recreate() },
+                        onPickFolder = { folderLauncher.launch(null) },
+                        appearance = appearance,
+                        onAppearanceChanged = { updated ->
+                            appearance = updated
+                            appearanceStore.save(updated)
+                            repository.darkMode = updated.themeMode.wireName
+                        },
+                    )
+                }
             }
         }
     }

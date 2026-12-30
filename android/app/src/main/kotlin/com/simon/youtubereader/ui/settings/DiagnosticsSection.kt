@@ -88,16 +88,28 @@ fun DiagnosticsSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            text = stringResource(R.string.diag_memory_section),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = stringResource(R.string.diag_memory_section),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(
+                onClick = { refreshTick++ },
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Text(stringResource(R.string.diag_memory_refresh))
+            }
+        }
         Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
             shape = MaterialTheme.shapes.medium,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -115,56 +127,51 @@ fun DiagnosticsSection(
                 )
             }
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedButton(onClick = { refreshTick++ }) {
-                Text(stringResource(R.string.diag_memory_refresh))
-            }
-        }
 
         Spacer(Modifier.height(4.dp))
-        HorizontalDivider()
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         Spacer(Modifier.height(4.dp))
 
-        Text(
-            text = stringResource(R.string.diag_log_section),
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-            text = stringResource(R.string.diag_log_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            OutlinedButton(
-                enabled = logEntries.isNotEmpty(),
-                onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    clipboard?.setPrimaryClip(ClipData.newPlainText("folio-diagnostics", DiagLog.Default.formatText()))
-                    statusMessage = copiedText
-                },
+            Text(
+                text = stringResource(R.string.diag_log_section),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(stringResource(R.string.diag_log_copy))
-            }
-            HoldToConfirmButton(
-                enabled = logEntries.isNotEmpty(),
-                onConfirmed = {
-                    DiagLog.Default.clear()
-                    logEntries = emptyList()
-                    statusMessage = clearedText
-                },
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.diag_log_hold_clear),
-                    style = MaterialTheme.typography.labelLarge,
-                )
+                TextButton(
+                    enabled = logEntries.isNotEmpty(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("folio-diagnostics", DiagLog.Default.formatText()))
+                        statusMessage = copiedText
+                    },
+                ) {
+                    Text(stringResource(R.string.diag_log_copy))
+                }
+                TextButton(
+                    enabled = logEntries.isNotEmpty(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    onClick = {
+                        DiagLog.Default.clear()
+                        logEntries = emptyList()
+                        statusMessage = clearedText
+                    },
+                ) {
+                    Text(
+                        stringResource(R.string.diag_log_clear),
+                        color = if (logEntries.isNotEmpty()) MaterialTheme.colorScheme.error
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    )
+                }
             }
         }
         statusMessage?.let { msg ->
@@ -174,27 +181,28 @@ fun DiagnosticsSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (logEntries.isEmpty()) {
-            Text(
-                text = stringResource(R.string.diag_log_empty),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        val logText = if (logEntries.isEmpty()) {
+            stringResource(R.string.diag_log_empty)
         } else {
-            val recent = logEntries.takeLast(12).asReversed().joinToString("\n") { it.formatLine() }
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = recent,
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(10.dp),
-                )
-            }
+            logEntries.takeLast(12).asReversed().joinToString("\n") { it.formatLine() }
         }
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = MaterialTheme.shapes.small,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = logText,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(10.dp),
+            )
+        }
+        Text(
+            text = stringResource(R.string.diag_log_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

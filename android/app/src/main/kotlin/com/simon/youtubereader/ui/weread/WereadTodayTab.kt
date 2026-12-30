@@ -111,48 +111,14 @@ fun WereadTodayTab(
             }
         }
 
-        if (metricToggles.weekly || metricToggles.avg || metricToggles.recap || metricToggles.rate) {
-            item(key = "today-last-session") {
-                val book = summary.openedBook
-                val progressText = book?.let { "${it.readingProgress}%" } ?: "—"
-                val highlightTotal = summary.todayHighlights + summary.todayThoughts
-                WereadCard {
-                    WereadCardLabel(stringResource(R.string.weread_last_session_title))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (metricToggles.weekly) {
-                            WereadMetricMiniCell(
-                                label = stringResource(R.string.weread_metric_duration_short),
-                                value = wereadDuration(summary.todaySeconds, short = true),
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        if (metricToggles.recap) {
-                            WereadMetricMiniCell(
-                                label = stringResource(R.string.weread_metric_streak_short),
-                                value = "${summary.streakDays}d",
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        if (metricToggles.rate) {
-                            WereadMetricMiniCell(
-                                label = stringResource(R.string.weread_metric_progress_short),
-                                value = progressText,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        if (metricToggles.avg) {
-                            WereadMetricMiniCell(
-                                label = stringResource(R.string.weread_metric_notes_short),
-                                value = highlightTotal.toString(),
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-            }
+        item(key = "today-recall") {
+            WereadRecallCard(
+                highlights = highlights,
+                bookFor = { note: WereadNote -> snapshot.book(note.bookId) },
+                offset = recallOffset,
+                onNextQuote = { recallOffset++ },
+                onNextBook = { recallOffset = nextBookRecallOffset(highlights, recallOffset) },
+            )
         }
 
         item(key = "today-book") {
@@ -213,16 +179,6 @@ fun WereadTodayTab(
                     }
                 }
             }
-        }
-
-        item(key = "today-recall") {
-            WereadRecallCard(
-                highlights = highlights,
-                bookFor = { note: WereadNote -> snapshot.book(note.bookId) },
-                offset = recallOffset,
-                onNextQuote = { recallOffset++ },
-                onNextBook = { recallOffset = nextBookRecallOffset(highlights, recallOffset) },
-            )
         }
 
         item(key = "today-traces") {
