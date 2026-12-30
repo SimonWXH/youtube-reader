@@ -19,7 +19,7 @@ CODESIGN     ?= codesign
 SECURITY     ?= security
 SIGN_IDENTITY ?= YouTube Reader Local Signing
 
-.PHONY: all build test dmg dmg-path run clean
+.PHONY: all build test parity-evidence dmg dmg-path run clean
 
 all: build
 
@@ -37,6 +37,19 @@ build:
 test:
 	$(GO) vet ./...
 	$(GO) test ./...
+
+## Validate a parity round's evidence directory against the canonical
+## proto-checklist and the row matrix. Exits non-zero on any missing row,
+## non-verified status, duplicate pair image, incomplete motion/Reduce Motion
+## capture or unresolved follow-up.
+##
+## Usage: make parity-evidence MANIFEST=path/to/manifest.json [MATRIX=path/to/matrix.json]
+parity-evidence:
+	@if [ -z "$(MANIFEST)" ]; then \
+		echo "usage: make parity-evidence MANIFEST=path/to/manifest.json [MATRIX=path/to/matrix.json]" >&2; \
+		exit 2; \
+	fi
+	python3 Scripts/validate-parity-evidence.py --manifest "$(MANIFEST)" $(if $(MATRIX),--matrix "$(MATRIX)",)
 
 ## Package the signed app and an /Applications symlink into a compressed
 ## read-only disk image.
