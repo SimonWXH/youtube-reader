@@ -513,7 +513,7 @@ internal fun ReadingSettingsSubpage(
     }
 }
 
-/** Subpage 4: YouTube API */
+/** Subpage 4: API Configuration (YouTube + LLM) */
 @Composable
 internal fun ApiSettingsSubpage(
     apiKey: String,
@@ -523,6 +523,14 @@ internal fun ApiSettingsSubpage(
     onApiKeyDone: () -> Unit,
     onRefreshMinutesChange: (Int) -> Unit,
 ) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    var revealYtKey by remember { mutableStateOf(false) }
+    var llmProvider by remember { mutableStateOf("OpenCode Go") }
+    var llmBaseUrl by remember { mutableStateOf("") }
+    var llmApiKey by remember { mutableStateOf("") }
+    var llmModel by remember { mutableStateOf("gpt-4o-mini") }
+    var revealLlmKey by remember { mutableStateOf(false) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -534,29 +542,104 @@ internal fun ApiSettingsSubpage(
                 icon = Icons.Outlined.PlayCircle,
             ) {
                 SettingsCardBlock(shape = groupItemShape(0, 2)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text(stringResource(R.string.settings_api_key), style = MaterialTheme.typography.titleSmall)
-                        Spacer(Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.settings_api_key),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = if (apiKey.isBlank()) MaterialTheme.colorScheme.surfaceContainerHigh
+                                else MaterialTheme.colorScheme.secondaryContainer,
+                            ) {
+                                Text(
+                                    text = if (apiKey.isBlank()) {
+                                        if (zh) "未配置" else "Not configured"
+                                    } else {
+                                        if (zh) "已配置" else "Configured"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (apiKey.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
                         OutlinedTextField(
                             value = apiKey,
                             onValueChange = onApiKeyChange,
                             label = { Text(stringResource(R.string.settings_api_key_hint)) },
-                            visualTransformation = PasswordVisualTransformation(),
+                            visualTransformation = if (revealYtKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { revealYtKey = !revealYtKey }) {
+                                    Icon(
+                                        imageVector = if (revealYtKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = stringResource(
+                                            if (revealYtKey) R.string.settings_ai_key_hide else R.string.settings_ai_key_reveal,
+                                        ),
+                                    )
+                                }
+                            },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { onApiKeyDone() }),
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            when {
-                                youTubeRefreshing -> stringResource(R.string.settings_api_key_refreshing)
-                                apiKey.isBlank() -> stringResource(R.string.settings_api_key_missing)
-                                else -> stringResource(R.string.settings_api_key_set)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                when {
+                                    youTubeRefreshing -> stringResource(R.string.settings_api_key_refreshing)
+                                    apiKey.isBlank() -> stringResource(R.string.settings_api_key_missing)
+                                    else -> if (zh) "已保存于本机加密存储" else "Saved in local encrypted storage"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = if (zh) "配额 -- / 10,000" else "Quota -- / 10,000",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = { onApiKeyChange("") },
+                                enabled = apiKey.isNotBlank(),
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                            ) {
+                                Text(if (zh) "清除" else "Clear")
+                            }
+                            FilledTonalButton(
+                                onClick = onApiKeyDone,
+                                shape = CircleShape,
+                                modifier = Modifier.weight(1f).heightIn(min = 40.dp),
+                            ) {
+                                Text(if (zh) "测试连接" else "Test")
+                            }
+                        }
                     }
                 }
                 SettingsDropdownRow(
@@ -573,6 +656,89 @@ internal fun ApiSettingsSubpage(
                 )
             }
         }
+        item {
+            SettingsGroupSection(
+                title = if (zh) "LLM 大模型接口" else "LLM API",
+                icon = Icons.Outlined.AutoAwesome,
+            ) {
+                SettingsCardBlock(shape = groupItemShape(0, 1)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            listOf("OpenAI", "Gemini", "OpenCode Go", "DeepSeek").forEach { provider ->
+                                val selected = llmProvider == provider
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { llmProvider = provider },
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 7.dp, horizontal = 2.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = if (provider == "OpenCode Go") "OpenCode" else provider,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = llmBaseUrl,
+                            onValueChange = { llmBaseUrl = it },
+                            label = { Text("Base URL") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = llmApiKey,
+                            onValueChange = { llmApiKey = it },
+                            label = { Text(if (zh) "API Key（仅存本机加密存储）" else "API Key (local only)") },
+                            visualTransformation = if (revealLlmKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { revealLlmKey = !revealLlmKey }) {
+                                    Icon(
+                                        imageVector = if (revealLlmKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                        contentDescription = null,
+                                    )
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = llmModel,
+                            onValueChange = { llmModel = it },
+                            label = { Text(if (zh) "默认模型" else "Default model") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = if (zh) "密钥仅保存于本机，不写入同步文件。" else "API keys stay on this device and are never synced.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 

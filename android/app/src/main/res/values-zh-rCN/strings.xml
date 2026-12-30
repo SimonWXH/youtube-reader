@@ -524,7 +524,7 @@
     <string name="weread_metric_streak_short">连续</string>
     <string name="weread_metric_progress_short">进度</string>
     <string name="weread_metric_notes_short">划线</string>
-    <string name="reading_appearance_sample">好的阅读排版会退到背景之后，让每一句话都保持平静与清晰。</string>
+    <string name="reading_appearance_sample">白并不是一种颜色，而是容纳光与文字的留白。</string>
     <string name="reading_theme_soft">柔和</string>
     <string name="reading_theme_slate">青灰</string>
     <string name="reading_theme_ink">墨白</string>
