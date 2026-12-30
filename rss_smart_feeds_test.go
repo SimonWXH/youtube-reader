@@ -649,8 +649,8 @@ func TestRSSStarredEmptyState(t *testing.T) {
 				t.Fatalf("click %s: %v", tc.starred, err)
 			}
 			tt.Frame()
-			if !tt.HasText(tc.genericTitle) || !tt.HasText(tc.genericSentence) {
-				t.Fatalf("a library with no feeds does not show its generic copy: %v", tt.Texts())
+			if !tt.HasText("Nothing here yet") && !tt.HasText("这里还没有内容") {
+				t.Fatalf("a library with no feeds does not show the unified empty card: %v", tt.Texts())
 			}
 			if tt.HasText(tc.emptyTitle) {
 				t.Fatalf("a library with no feeds describes an empty Starred list: %v", tt.Texts())

@@ -576,8 +576,8 @@ func TestRSSStarredCountDropsWhenTheFeedIsUnsubscribed(t *testing.T) {
 	if a.RSSStarredTotal != len(visible) {
 		t.Fatalf("starred count = %d, want it to match the %d listed articles", a.RSSStarredTotal, len(visible))
 	}
-	if !tt.HasText("No Articles") {
-		t.Fatalf("the empty Starred destination should say so, texts = %v", tt.Texts())
+	if !tt.HasText("Nothing here yet") {
+		t.Fatalf("the empty Starred destination should show the unified empty card, texts = %v", tt.Texts())
 	}
 
 	stored, err := a.Store.GetRSSArticle(ctx, "art-00")
