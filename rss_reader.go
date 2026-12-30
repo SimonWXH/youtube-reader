@@ -1362,6 +1362,7 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 				w.rssImageBlock(c, t, art.ID+":hero", core.ArticleBlock{Type: core.BlockImage, URL: art.HeroImage}, w.rssLayout.readerWidth, scale.Body.Size, true)
 			}
 			if len(blocks) > 0 {
+				w.aiTranslationBanner(c, t)
 				w.aiTranslateErrorNotice(c, t, aiSourceRSS, art.ID)
 			}
 			for i, block := range blocks {

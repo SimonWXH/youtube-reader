@@ -487,11 +487,11 @@ func (w *Window) wereadLoginTabSwitch(c *ui.Context, t mui.Tokens, zh bool, tab 
 }
 
 func (w *Window) wereadQRTabBody(c *ui.Context, t mui.Tokens, zh bool) {
-	hint := "Scan the QR code in WeChat. After confirmation, folio reads the full session cookie (including HTTPOnly fields) and stores it locally on this Mac only."
+	hint := "Scan the QR code with the WeChat Read app. Cookie is stored locally only."
 	if zh {
-		hint = "使用微信扫描下方二维码。确认登录后会自动读取完整 Cookie（含 HTTPOnly 字段），仅保存在这台 Mac 上，不会写入日志或同步。"
+		hint = "请使用微信读书 App 扫描二维码。Cookie 仅存本机。"
 	}
-	ui.Text(c, hint).FontSize(12).TextColor(t.Muted).Wrap()
+	ui.Text(c, hint).FontSize(11.5).TextColor(t.Muted).SingleLine()
 
 	frame := ui.Column(c.Key("weread-qr-frame")).FillWidth().Height(wereadLoginWebViewHeight).
 		Radius(mui.RadiusNotice).Background(t.App).Border(mui.Hairline, t.BorderSoft).Clip()

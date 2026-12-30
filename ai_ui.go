@@ -859,6 +859,53 @@ func (w *Window) aiTranslateToggle(c *ui.Context, t mui.Tokens) ui.Element {
 	return el.AccessSelected(on)
 }
 
+// aiTranslationBanner renders the compact warm rounded banner shown when
+// article translation is active (mac-rss-reader-tr-bilingual / tr-only).
+func (w *Window) aiTranslationBanner(c *ui.Context, t mui.Tokens) {
+	if w.app == nil || !w.aiConfigured() || w.aiTranslationOff {
+		return
+	}
+	mode := w.aiDisplayMode()
+	if mode == aiTranslateOff {
+		return
+	}
+	zh := localeIsChinese(c.Locale())
+	lang := strings.TrimSpace(w.app.settingsSnapshot().AI.TranslationLanguage)
+	if lang == "" {
+		lang = core.DefaultTranslationLanguage
+	}
+	modeLabel := zhText(zh, "双语对照", "Bilingual")
+	if mode == aiTranslateOnly {
+		modeLabel = zhText(zh, "仅译文", "Translated only")
+	}
+	switchLabel := zhText(zh, "切换语言", "Switch language")
+	banner := ui.Row(c.Key("ai-translation-banner")).FillWidth().Shrink(0).
+		Padding(7, 11).Radius(mui.RadiusNotice).
+		Background(t.WarningSoft).Border(mui.Hairline, t.Warning.Alpha(0.28)).
+		AlignItems(ui.Center).Gap(8)
+	banner.Children(func() {
+		sfsymbols.Symbol(c, "globe").Size(12).Color(t.Warning).Element.Role(ui.RoleNone)
+		ui.Text(c, modeLabel+" · "+lang).FontSize(11.5).FontWeight(500).TextColor(t.Warning).Grow(1).SingleLine()
+		btn := ui.ButtonBase(c.Key("ai-translation-switch-lang")).Height(22).Padding(0, 8).Shrink(0).
+			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Warning.Alpha(0.35)).
+			Cursor(ui.CursorPointer).Label(switchLabel)
+		btn.Children(func() {
+			ui.Text(c, switchLabel).FontSize(11).FontWeight(500).TextColor(t.Warning).SingleLine()
+		})
+		if btn.Clicked() {
+			w.saveSettings(func(s *core.Settings) bool {
+				if strings.EqualFold(s.AI.TranslationLanguage, "English") {
+					s.AI.TranslationLanguage = core.DefaultTranslationLanguage
+				} else {
+					s.AI.TranslationLanguage = "English"
+				}
+				return true
+			})
+			w.invalidateMainWindow()
+		}
+	})
+}
+
 // articleBlockWithTranslation wraps one rendered block with its cached
 // translation: beneath the original in bilingual mode, instead of it in
 // translation-only mode, and not at all in original-only mode. Code blocks,
