@@ -139,7 +139,7 @@ fun WereadStatsTab(
         item(key = "stats-seg") {
             Box(modifier = Modifier.fillMaxWidth()) {
                 Surface(
-                    modifier = Modifier.width(212.dp).height(34.dp),
+                    modifier = Modifier.width(196.dp).height(34.dp),
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
@@ -386,12 +386,23 @@ fun WereadStatsTab(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     kpiRows.forEachIndexed { rowIdx, rowItems ->
-                        Row(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min),
+                        ) {
                             rowItems.forEachIndexed { colIdx, (lbl, value) ->
+                                if (colIdx > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(1.dp)
+                                            .fillMaxHeight()
+                                            .padding(vertical = 4.dp)
+                                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                                    )
+                                }
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .padding(start = if (colIdx > 0) 10.dp else 0.dp),
+                                        .padding(start = if (colIdx > 0) 12.dp else 0.dp),
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                     Text(

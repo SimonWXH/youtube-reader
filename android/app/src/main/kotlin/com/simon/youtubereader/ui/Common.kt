@@ -1033,6 +1033,36 @@ fun DebugStatePreview(state: String) {
                 history = com.simon.youtubereader.ui.videos.ChannelHistoryUi(),
                 onLoad = {},
             )
+            "ai_stream" -> {
+                val fullText = if (zh) {
+                    "这篇文章讨论了如何构建更克制、更注重长期阅读体验的本地优先订阅工具。\n\n• 核心观点：减少信息流焦虑，把注意力还给长文与书籍。\n• 架构选择：本地数据库作为唯一权威来源，离线也能完整阅读。\n• 交互原则：用安静的间距、清晰的排版与适度的动效支撑日常使用。"
+                } else {
+                    "This article explores how to build calmer, local-first reading tools focused on long-form attention.\n\n• Core idea: reduce feed anxiety and return focus to articles and books.\n• Architecture: keep local storage authoritative for seamless offline reading.\n• Interaction: rely on quiet spacing, clear typography, and restrained motion."
+                }
+                var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    while (shown < fullText.length) {
+                        kotlinx.coroutines.delay(95L)
+                        shown = (shown + 4).coerceAtMost(fullText.length)
+                    }
+                }
+                val streaming = shown < fullText.length
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 64.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    com.simon.youtubereader.ui.rss.AiSummaryCard(
+                        state = com.simon.youtubereader.ui.rss.AiSummaryCardState(
+                            loading = streaming,
+                            summary = fullText.take(shown),
+                        ),
+                        onRegenerate = { shown = 0 },
+                        themeTokens = FolioReadingThemes.first(),
+                    )
+                }
+            }
         }
     }
 }
