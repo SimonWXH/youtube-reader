@@ -1656,8 +1656,15 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 	words := settingsCopy(locale)
 
 	themeMode := normalizedThemeMode(settings.ThemeMode)
+	segThemeMode := themeMode
+	if segThemeMode == "system" {
+		if t.Dark {
+			segThemeMode = "dark"
+		} else {
+			segThemeMode = "light"
+		}
+	}
 	themeChoices := []settingsChoice{
-		{value: "system", label: words.appearanceSystem},
 		{value: "light", label: words.appearanceLight},
 		{value: "dark", label: words.appearanceDark},
 	}
@@ -1674,7 +1681,7 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 
 	w.settingsGroupCard(c, t, "appearance-theme", groupTitleText(zh, "Mode & Theme", "外观模式与强调色"), func() {
 		w.settingsRowItem(c, t, "settings-row-theme", false, words.appearanceThemeMode, "", func() {
-			w.settingsSegmentedOrigin(c, t, "settings-theme-mode", words.appearanceThemeMode, themeChoices, themeMode, func(next string, ox, oy float32) {
+			w.settingsSegmentedOrigin(c, t, "settings-theme-mode", words.appearanceThemeMode, themeChoices, segThemeMode, func(next string, ox, oy float32) {
 				if next != themeMode {
 					w.startThemeReveal(c, t.App, t.Accent, ox, oy)
 				}

@@ -249,6 +249,11 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 	if fetches != 1 {
 		t.Fatalf("body fetched %d times, want once", fetches)
 	}
+	if err := tt.Click("AI Summary"); err != nil {
+		t.Fatalf("expanding AI summary pill: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
 	for _, want := range []string{
 		"EXAMPLE.COM",
 		"Polish Your Product",

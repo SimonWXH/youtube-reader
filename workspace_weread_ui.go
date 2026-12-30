@@ -357,29 +357,15 @@ func (w *Window) wereadNotice(c *ui.Context, t mui.Tokens, zh bool, text string,
 	}
 }
 
-func (w *Window) wereadEmptyState(c *ui.Context, t mui.Tokens, zh bool) {
-	title := "No books yet"
-	sentence := "Sync reading notes from WeChat Read to see them here."
-	button := "Log in with web cookie"
-	if zh {
-		title = "暂无书籍"
-		sentence = "粘贴微信读书网页版 Cookie 登录并同步后，书架和笔记会显示在这里。"
-		button = "网页版 Cookie 登录"
-	}
-	ui.Column(c.Key("weread-empty")).FillWidth().Padding(mui.Space(10), 0).Center().AlignItems(ui.Center).
-		Gap(mui.Space(2)).Role(ui.RoleGroup).Label(title).Children(func() {
-		sfsymbols.Symbol(c, "books.vertical").Size(28).Color(t.Faint).Element.Role(ui.RoleNone)
-		ui.Text(c, title).FontSize(17).FontWeight(int(mui.Semibold)).TextColor(t.Text)
-		ui.Text(c, sentence).FontSize(12.5).TextColor(t.Muted).MaxLines(3).Wrap()
-		btn := ui.ButtonBase(c.Key("weread-login-open")).Height(32).Padding(0, mui.Space(3)).
-			Radius(mui.RadiusControl).Background(t.Accent).Label(button).Cursor(ui.CursorPointer).
-			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-		btn.Children(func() {
-			mui.Control.Apply(ui.Text(c, button)).TextColor(t.AccentText).SingleLine()
-		})
-		if btn.Clicked() {
+func (w *Window) wereadEmptyState(c *ui.Context, t mui.Tokens, _ bool) {
+	unified := mui.CopyForEmptyIn(c.Locale(), mui.EmptyNoVideos)
+	unified.Symbol = "doc.text"
+	mui.EmptyPane(c, t, mui.EmptySpec{
+		Key:  "weread-empty",
+		Copy: unified,
+		OnAction: func() {
 			w.openWereadLogin()
-		}
+		},
 	})
 }
 
