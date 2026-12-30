@@ -2422,104 +2422,118 @@ func (w *Window) settingsTranslationSection(c *ui.Context, t mui.Tokens, setting
 	})
 }
 
-// backupsPane holds the favorites backup file, its export and import, the
-// shared sync file, and the pane's one destructive action.
+// backupsPane holds the prototype's clean two-row summary card (sync file
+// reveal and favorites export) and a second compact card that keeps the path
+// editors, lock takeover, restore, and destructive erase confirmation intact.
 func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 	words := settingsCopy(c.Locale())
 	zh := localeIsChinese(c.Locale())
 	backupPath := settings.BackupPath
 	syncPath := settings.SyncPath
 
-	w.settingsGroupCard(c, t, "backups-sync", groupTitleText(zh, "Sync File", "同步文件"), func() {
-		w.settingsRowStacked(c, t, "settings-row-sync-path", true, words.syncFile, nil, words.syncHelper, func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					w.settingsPathField(c, t, "settings-sync-path", words.syncFile, &syncPath)
-					w.settingsCompactButton(c, t, "settings-choose-sync", words.choose, nil, settingsButtonSecondary, true, func() {
-						path, ok := w.chooseSavePath(words.syncFile, syncPath, words.syncFile, "json")
-						if !ok {
-							return
-						}
-						w.saveSettings(func(s *core.Settings) bool {
-							if s.SyncPath == path {
-								return false
-							}
-							s.SyncPath = path
-							return true
-						})
-						w.refreshSettingsWindow()
-					}).Label(words.chooseSyncFile)
-				})
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					revealLabel := zhText(zh, "在访达中显示", "Reveal in Finder")
-					w.settingsCompactButton(c, t, "settings-sync-reveal", revealLabel, nil, settingsButtonSecondary, strings.TrimSpace(syncPath) != "", func() {
-						if err := firefoxExtensionRevealFunc(syncPath); err != nil {
-							w.toast(c, err.Error(), true)
-						}
-					}).Label(revealLabel)
-					w.settingsCompactButton(c, t, "settings-force-takeover", words.forceTakeOver, nil, settingsButtonSecondary, true, func() {
-						if w.app.Lock != nil {
-							w.app.Lock.Release()
-						}
-						lock, err := core.AcquireLock(localLockDir())
-						if err != nil {
-							w.toast(c, words.takeOverFailed+err.Error(), true)
-							return
-						}
-						w.app.Lock = lock
-						w.toast(c, words.syncTakenOver, false)
-					})
-				})
-			})
-		})
-	})
-
-	lastExport := words.lastExportNever
-	if at := core.RelativeDateIn(c.Locale(), settings.LastFavoritesExport, time.Now()); at != "" {
-		prefix := "Last export: "
-		if zh {
-			prefix = "上次导出："
-		}
-		lastExport = prefix + at
+	syncFileName := strings.TrimSpace(filepath.Base(syncPath))
+	if syncFileName == "" || syncFileName == "." || syncFileName == "/" {
+		syncFileName = "youtube-reader-sync.json"
+	}
+	syncDir := strings.TrimSpace(filepath.Dir(syncPath))
+	if syncDir == "" || syncDir == "." {
+		syncDir = words.syncHelper
 	}
 	exportDesc := "Excludes API keys and WeRead Cookie"
 	if zh {
 		exportDesc = "不包含 API Key 与微信读书 Cookie"
 	}
-	w.settingsGroupCard(c, t, "backups-favorites", groupTitleText(zh, "Export Favorites Backup", "导出收藏备份"), func() {
-		w.settingsRowStacked(c, t, "settings-row-backup-path", true, words.backupFile, nil, exportDesc, func() {
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
-					w.settingsPathField(c, t, "settings-backup-path", words.backupFile, &backupPath)
-					w.settingsCompactButton(c, t, "settings-choose-backup", words.choose, nil, settingsButtonSecondary, true, func() {
-						path, ok := w.chooseSavePath(words.favoritesBackup, backupPath, words.favoritesBackup, "json")
-						if !ok {
-							return
-						}
-						w.saveSettings(func(s *core.Settings) bool {
-							if s.BackupPath == path {
-								return false
-							}
-							s.BackupPath = path
-							return true
-						})
-						w.refreshSettingsWindow()
-					}).Label(words.chooseBackupFile)
+	if at := core.RelativeDateIn(c.Locale(), settings.LastFavoritesExport, time.Now()); at != "" {
+		if zh {
+			exportDesc += " · 上次导出：" + at
+		} else {
+			exportDesc += " · Last export: " + at
+		}
+	}
+	revealLabel := zhText(zh, "在访达中显示", "Reveal in Finder")
+	exportLabel := zhText(zh, "导出…", "Export…")
+
+	w.settingsGroupCard(c, t, "backups-sync", groupTitleText(zh, "Sync File", "同步文件"), func() {
+		w.settingsRowNode(c, t, "settings-row-sync-summary", false, func() {
+			ui.Row(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
+				ui.Column(c).Grow(1).Gap(2).Children(func() {
+					ui.Text(c, syncFileName).FontSize(settingsRowTitleSize).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
+					ui.Text(c, syncDir).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
 				})
-				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-					w.settingsCompactButton(c, t, "settings-export-favorites", words.exportFavorites, nil, settingsButtonSecondary, true, func() {
-						w.exportFavorites(c)
-					})
-					w.settingsCompactButton(c, t, "settings-import-favorites", words.restoreFavorites, nil, settingsButtonSecondary, true, func() {
-						w.restoreFavorites(c)
-					})
+				w.settingsCompactButton(c, t, "settings-sync-reveal", revealLabel, nil, settingsButtonSecondary, strings.TrimSpace(syncPath) != "", func() {
+					if err := firefoxExtensionRevealFunc(syncPath); err != nil {
+						w.toast(c, err.Error(), true)
+					}
+				}).Label(revealLabel)
+			})
+		})
+		w.settingsRowNode(c, t, "settings-row-export-summary", true, func() {
+			ui.Row(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
+				ui.Column(c).Grow(1).Gap(2).Children(func() {
+					ui.Text(c, zhText(zh, "导出收藏备份", "Export Favorites Backup")).FontSize(settingsRowTitleSize).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
+					ui.Text(c, exportDesc).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
 				})
-				ui.Text(c, lastExport).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
+				w.settingsCompactButton(c, t, "settings-export-favorites", exportLabel, nil, settingsButtonSecondary, true, func() {
+					w.exportFavorites(c)
+				}).Label(words.exportFavorites)
 			})
 		})
 	})
 
-	w.settingsGroupCard(c, t, "backups-erase", groupTitleText(zh, "Erase Local Favorites", "清空本地收藏"), func() {
+	w.settingsGroupCard(c, t, "backups-manage", groupTitleText(zh, "Paths, Recovery & Safety", "路径、恢复与安全"), func() {
+		w.settingsRowStacked(c, t, "settings-row-sync-path", false, words.syncFile, nil, words.syncHelper, func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				w.settingsPathField(c, t, "settings-sync-path", words.syncFile, &syncPath)
+				w.settingsCompactButton(c, t, "settings-choose-sync", words.choose, nil, settingsButtonSecondary, true, func() {
+					path, ok := w.chooseSavePath(words.syncFile, syncPath, words.syncFile, "json")
+					if !ok {
+						return
+					}
+					w.saveSettings(func(s *core.Settings) bool {
+						if s.SyncPath == path {
+							return false
+						}
+						s.SyncPath = path
+						return true
+					})
+					w.refreshSettingsWindow()
+				}).Label(words.chooseSyncFile)
+				w.settingsCompactButton(c, t, "settings-force-takeover", words.forceTakeOver, nil, settingsButtonSecondary, true, func() {
+					if w.app.Lock != nil {
+						w.app.Lock.Release()
+					}
+					lock, err := core.AcquireLock(localLockDir())
+					if err != nil {
+						w.toast(c, words.takeOverFailed+err.Error(), true)
+						return
+					}
+					w.app.Lock = lock
+					w.toast(c, words.syncTakenOver, false)
+				})
+			})
+		})
+		w.settingsRowStacked(c, t, "settings-row-backup-path", false, words.backupFile, nil, words.favoritesBackup, func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+				w.settingsPathField(c, t, "settings-backup-path", words.backupFile, &backupPath)
+				w.settingsCompactButton(c, t, "settings-choose-backup", words.choose, nil, settingsButtonSecondary, true, func() {
+					path, ok := w.chooseSavePath(words.favoritesBackup, backupPath, words.favoritesBackup, "json")
+					if !ok {
+						return
+					}
+					w.saveSettings(func(s *core.Settings) bool {
+						if s.BackupPath == path {
+							return false
+						}
+						s.BackupPath = path
+						return true
+					})
+					w.refreshSettingsWindow()
+				}).Label(words.chooseBackupFile)
+				w.settingsCompactButton(c, t, "settings-import-favorites", words.restoreFavorites, nil, settingsButtonSecondary, true, func() {
+					w.restoreFavorites(c)
+				})
+			})
+		})
 		w.settingsRowNode(c, t, "settings-row-erase", true, func() {
 			ui.Row(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
 				ui.Text(c, words.eraseHelper).FontSize(settingsRowDescSize).TextColor(t.Muted).Wrap().Grow(1)
