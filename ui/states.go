@@ -569,7 +569,7 @@ func statePane(c *ui.Context, tokens Tokens, spec statePaneSpec) ui.Element {
 		pane = pane.Role(spec.Role)
 	}
 	pane.Children(func() {
-		ui.Column(c).Width(Space(90)).AlignItems(ui.Center).Gap(Space(3)).Children(func() {
+		ui.Column(c).MaxWidth(Space(90)).FillWidth().AlignItems(ui.Center).Gap(Space(3)).Children(func() {
 			if spec.Symbol != "" {
 				// The symbol sits in a 44×44 rounded badge matching .state-icon
 				// in the clean prototype; it stays out of the accessible tree.
