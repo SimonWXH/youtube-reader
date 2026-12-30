@@ -137,8 +137,14 @@ fun WereadTodayTab(
                 ) {
                     WereadCardLabel(stringResource(R.string.weread_today_opened))
                     if (book != null) {
+                        val todayMins = (summary.todaySeconds / 60L).coerceAtLeast(0L)
                         Text(
-                            text = "${book.readingProgress}%",
+                            text = if (todayMins > 0L) {
+                                if (locale.language == "zh") "已读 $todayMins 分钟 · ${book.readingProgress}%"
+                                else "$todayMins min today · ${book.readingProgress}%"
+                            } else {
+                                "${book.readingProgress}%"
+                            },
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -181,12 +187,10 @@ fun WereadTodayTab(
             }
         }
 
-        item(key = "today-traces") {
-            WereadCard {
-                WereadCardLabel(stringResource(R.string.weread_today_traces))
-                if (summary.todayNotes.isEmpty()) {
-                    WereadEmptyHint(stringResource(R.string.weread_today_traces_empty))
-                } else {
+        if (summary.todayNotes.isNotEmpty()) {
+            item(key = "today-traces") {
+                WereadCard {
+                    WereadCardLabel(stringResource(R.string.weread_today_traces))
                     val booksById = remember(snapshot.books) { snapshot.books.associateBy { it.bookId } }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         summary.todayNotes.forEach { note ->

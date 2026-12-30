@@ -122,8 +122,13 @@ fun WereadReviewTab(
                     WereadNoteKind.THOUGHT -> if (locale.language == "zh") "想法" else "Thought"
                     else -> if (locale.language == "zh") "划线" else "Highlight"
                 }
-                val day = WereadTime.dayFromTimestamp(note.createTime)
-                val timeLabel = if (day > 0) wereadDayLabel(day, locale) else ""
+                val timeLabel = if (note.createTime > 0L) {
+                    val millis = if (note.createTime < 1_000_000_000_000L) note.createTime * 1000L else note.createTime
+                    java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", locale).format(java.util.Date(millis))
+                } else {
+                    val day = WereadTime.dayFromTimestamp(note.createTime)
+                    if (day > 0) wereadDayLabel(day, locale) else ""
+                }
                 WereadCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -154,13 +159,15 @@ fun WereadReviewTab(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (book != null) {
+                                val rawTitle = wereadBookTitle(book)
+                                val bookDisplay = if (rawTitle.isNotBlank()) "《$rawTitle》" else ""
                                 Text(
-                                    text = listOf(wereadBookTitle(book), book.author)
+                                    text = listOf(bookDisplay, book.author)
                                         .filter { it.isNotBlank() }
                                         .joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }

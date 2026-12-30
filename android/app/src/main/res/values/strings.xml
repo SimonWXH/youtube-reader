@@ -453,7 +453,7 @@
     <string name="weread_stats_reading_time">Reading time · %1$s</string>
     <string name="weread_stats_sub">%1$d days reading · avg %2$s/day · %3$d books read · %4$d finished · %5$d notes</string>
     <string name="weread_stats_daily">Reading time per day</string>
-    <string name="weread_stats_top">Top 3 books &amp; categories</string>
+    <string name="weread_stats_top">Top 10 by reading time</string>
     <string name="weread_stats_top_empty">No reading time in this period yet.</string>
     <string name="weread_stats_top_line">%1$d. %2$s · %3$s</string>
     <string name="weread_stats_preference">Preference: %1$s</string>
@@ -573,7 +573,7 @@
     <string name="settings_font_scale_13_subtitle">Scale interface and reading text up to 1.3×</string>
     <string name="settings_theme_color_section">Theme &amp; Color</string>
     <string name="settings_amoled_title">AMOLED</string>
-    <string name="settings_amoled_subtitle">Use pure white background in light mode and pure black in dark mode.</string>
+    <string name="settings_amoled_subtitle">Use pure white background in light mode and pure black in dark mode</string>
     <string name="settings_dynamic_color_title">Dynamic color</string>
     <string name="settings_dynamic_color_subtitle">Match colors to your wallpaper (Material You)</string>
     <string name="settings_dynamic_color_unavailable">Requires Android 12 or later</string>
@@ -608,14 +608,14 @@
     <string name="bottom_bar_long_press_rss_title">Long-press "RSS" to mark all read</string>
     <string name="bottom_bar_long_press_rss_subtitle">Long-press the RSS icon to show a confirmation sheet</string>
     <string name="bottom_bar_list_gestures_section">List gestures</string>
-    <string name="bottom_bar_confirm_swipe_delete_title">Confirm swipe to delete</string>
-    <string name="bottom_bar_confirm_swipe_delete_subtitle">Show a confirmation dialog before deleting in Read Later</string>
+    <string name="bottom_bar_confirm_swipe_delete_title">Confirm before swipe delete</string>
+    <string name="bottom_bar_confirm_swipe_delete_subtitle">Show a confirmation sheet before deleting in Read Later</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_undo">Undo</string>
-    <string name="mark_all_videos_read_confirm_title">Mark all as watched?</string>
+    <string name="mark_all_videos_read_confirm_title">Mark all as read?</string>
     <plurals name="mark_all_videos_read_confirm_body">
-        <item quantity="one">Mark %1$d unwatched video as watched?</item>
-        <item quantity="other">Mark %1$d unwatched videos as watched?</item>
+        <item quantity="one">Mark %1$d unwatched video as read. You can check updates in your local list.</item>
+        <item quantity="other">Mark %1$d unwatched videos as read. You can check updates in your local list.</item>
     </plurals>
     <string name="mark_all_articles_read_confirm_title">Mark all as read?</string>
     <plurals name="mark_all_articles_read_confirm_body">

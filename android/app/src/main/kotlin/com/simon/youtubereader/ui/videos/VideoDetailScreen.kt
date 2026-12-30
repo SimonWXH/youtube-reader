@@ -304,10 +304,16 @@ fun VideoDetailScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val zhLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
                         val metaParts = buildList {
                             add(relativeTime(video.publishedAt))
                             val formattedDuration = formatDuration(video.duration)
                             if (formattedDuration.isNotBlank()) add(formattedDuration)
+                            if (view.canMarkRead) {
+                                add(if (zhLocale) "未看" else "Unwatched")
+                            } else {
+                                add(if (zhLocale) "已看" else "Watched")
+                            }
                         }
                         Text(
                             text = metaParts.joinToString(" · "),
@@ -325,12 +331,19 @@ fun VideoDetailScreen(
                     description = video.description,
                     linkColor = MaterialTheme.colorScheme.primary,
                 )
-                Text(
-                    text = formattedDescription,
-                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                )
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = formattedDescription,
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 24.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    )
+                }
             }
             Spacer(Modifier.height(24.dp))
         }

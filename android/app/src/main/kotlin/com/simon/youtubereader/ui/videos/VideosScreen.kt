@@ -153,12 +153,16 @@ fun VideosScreen(
     openChannelsSheetRequest: Boolean = false,
     onChannelsSheetRequestHandled: () -> Unit = {},
 ) {
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
+    val topBarScroll = com.simon.youtubereader.ui.rememberFolioTopBarScrollState()
     val scope = rememberCoroutineScope()
     val resources = LocalResources.current
     val snackbarHostState = remember { SnackbarHostState() }
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(searchOpen) {
+        topBarScroll.searchExpanded = searchOpen
+        if (searchOpen) topBarScroll.show()
+    }
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
     val snapshot = state.snapshot
@@ -236,194 +240,203 @@ fun VideosScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            TopAppBar(
-                title = {
-                    if (searchOpen) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant,
-                            ),
-                            shadowElevation = 1.dp,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(end = 12.dp)
-                                .height(44.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                IconButton(
-                                    onClick = { closeSearch() },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                        stringResource(R.string.action_back),
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                                BasicTextField(
-                                    value = state.query,
-                                    onValueChange = onQueryChange,
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    ),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .focusRequester(searchFocusRequester),
-                                    decorationBox = { innerTextField ->
-                                        Box(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            contentAlignment = Alignment.CenterStart,
-                                        ) {
-                                            if (state.query.isEmpty()) {
-                                                Text(
-                                                    stringResource(R.string.search_hint),
-                                                    style = MaterialTheme.typography.bodyLarge,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            innerTextField()
-                                        }
-                                    },
-                                )
-                                if (state.query.isNotEmpty()) {
-                                    IconButton(
-                                        onClick = {
-                                            onQueryChange("")
-                                            searchFocusRequester.requestFocus()
-                                        },
-                                        modifier = Modifier.size(36.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.Clear,
-                                            stringResource(R.string.clear_search),
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        Text(stringResource(R.string.title_videos))
-                    }
-                },
-                navigationIcon = {},
-                actions = {
-                    if (!searchOpen) {
-                        IconButton(onClick = { searchOpen = true }) {
-                            Icon(Icons.Filled.Search, stringResource(R.string.action_search))
-                        }
-                        IconButton(onClick = onMarkAllRead) {
-                            Icon(Icons.Filled.DoneAll, stringResource(R.string.action_mark_all_read))
-                        }
-                        IconButton(onClick = { sheetOpen = true }) {
-                            Icon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.sheet_channels_groups))
-                        }
-                        val refreshLabel = stringResource(R.string.action_refresh)
-                        IconButton(onClick = onRefresh, enabled = !refreshing) {
-                            if (refreshing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .semantics { contentDescription = refreshLabel },
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Icon(Icons.Filled.Refresh, refreshLabel)
-                            }
-                        }
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
-                        }
-                    }
-                },
-                scrollBehavior = scrollBehavior,
-            )
-
-            com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = refreshing)
-
-            // Underline tabs with short centered rounded indicator (hidden while searching)
             val tabLabels = listOf(
                 stringResource(R.string.filter_all),
                 stringResource(R.string.filter_unwatched),
                 stringResource(R.string.filter_favorites),
             )
-            if (!searchOpen) {
-                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val totalWidth = maxWidth
-                    val indicatorWidth = 40.dp
-                    val tabWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) {
-                        (totalWidth / tabLabels.size).toPx()
-                    }
-                    val indicatorCenterOffsetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
-                        ((totalWidth / tabLabels.size - indicatorWidth) / 2).toPx()
-                    }
-                    val indicatorFraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                        .coerceIn(0f, (tabLabels.size - 1).toFloat())
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            tabLabels.forEachIndexed { index, label ->
-                                val selected = pagerState.currentPage == index
-                                Box(
+            com.simon.youtubereader.ui.FolioCollapsibleTopChrome(
+                scrollState = topBarScroll,
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            if (searchOpen) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    border = androidx.compose.foundation.BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant,
+                                    ),
+                                    shadowElevation = 1.dp,
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .height(44.dp)
-                                        .clickable {
-                                            when (index) {
-                                                TAB_ALL -> {
-                                                    if (videoDestination == VIDEO_DEST_FAVORITES) onSelectDestination(VIDEO_DEST_ALL)
-                                                    if (state.unreadOnly) onUnreadOnlyChange(false)
-                                                }
-                                                TAB_UNWATCHED -> {
-                                                    if (videoDestination == VIDEO_DEST_FAVORITES) onSelectDestination(VIDEO_DEST_ALL)
-                                                    if (!state.unreadOnly) onUnreadOnlyChange(true)
-                                                }
-                                                TAB_FAVORITES -> {
-                                                    if (videoDestination != VIDEO_DEST_FAVORITES) onSelectDestination(VIDEO_DEST_FAVORITES)
-                                                }
-                                            }
-                                            scope.launch { pagerState.animateScrollToPage(index) }
-                                        },
-                                    contentAlignment = Alignment.Center,
+                                        .fillMaxWidth()
+                                        .padding(end = 12.dp)
+                                        .height(44.dp),
                                 ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        ),
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        IconButton(
+                                            onClick = { closeSearch() },
+                                            modifier = Modifier.size(36.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.ArrowBack,
+                                                stringResource(R.string.action_back),
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = state.query,
+                                            onValueChange = onQueryChange,
+                                            singleLine = true,
+                                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            ),
+                                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .focusRequester(searchFocusRequester),
+                                            decorationBox = { innerTextField ->
+                                                Box(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    contentAlignment = Alignment.CenterStart,
+                                                ) {
+                                                    if (state.query.isEmpty()) {
+                                                        Text(
+                                                            stringResource(R.string.search_hint),
+                                                            style = MaterialTheme.typography.bodyLarge,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                    innerTextField()
+                                                }
+                                            },
+                                        )
+                                        if (state.query.isNotEmpty()) {
+                                            IconButton(
+                                                onClick = {
+                                                    onQueryChange("")
+                                                    searchFocusRequester.requestFocus()
+                                                },
+                                                modifier = Modifier.size(36.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.Clear,
+                                                    stringResource(R.string.clear_search),
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                Text(stringResource(R.string.title_videos))
+                            }
+                        },
+                        navigationIcon = {},
+                        actions = {
+                            if (!searchOpen) {
+                                IconButton(onClick = { searchOpen = true }) {
+                                    Icon(Icons.Filled.Search, stringResource(R.string.action_search))
+                                }
+                                IconButton(onClick = onMarkAllRead) {
+                                    Icon(Icons.Filled.DoneAll, stringResource(R.string.action_mark_all_read))
+                                }
+                                IconButton(onClick = { sheetOpen = true }) {
+                                    Icon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.sheet_channels_groups))
+                                }
+                                val refreshLabel = stringResource(R.string.action_refresh)
+                                IconButton(onClick = onRefresh, enabled = !refreshing) {
+                                    if (refreshing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier
+                                                .size(20.dp)
+                                                .semantics { contentDescription = refreshLabel },
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(Icons.Filled.Refresh, refreshLabel)
+                                    }
+                                }
+                                IconButton(onClick = onOpenSettings) {
+                                    Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
                                 }
                             }
-                        }
+                        },
+                    )
+                },
+                filterBar = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
+                        com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = refreshing)
+                        // Compact centered tabs matching prototype (~128 / 194 / 260 on 390dp)
+                        val tabItemWidth = 66.dp
+                        val indicatorWidth = 24.dp
+                        val indicatorFraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                            .coerceIn(0f, (tabLabels.size - 1).toFloat())
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val tabWidthPx = with(density) { tabItemWidth.toPx() }
+                        val indicatorCenterOffsetPx = with(density) { ((tabItemWidth - indicatorWidth) / 2).toPx() }
                         Box(
-                            modifier = Modifier
-                                .width(indicatorWidth)
-                                .height(3.dp)
-                                .offset { IntOffset((indicatorFraction * tabWidthPx + indicatorCenterOffsetPx).roundToInt(), 0) }
-                                .background(
-                                    color = MaterialTheme.colorScheme.primary,
-                                    shape = RoundedCornerShape(999.dp),
-                                ),
-                        )
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(modifier = Modifier.width(tabItemWidth * tabLabels.size)) {
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    tabLabels.forEachIndexed { index, label ->
+                                        val selected = pagerState.currentPage == index
+                                        Box(
+                                            modifier = Modifier
+                                                .width(tabItemWidth)
+                                                .height(44.dp)
+                                                .clickable {
+                                                    topBarScroll.reset()
+                                                    when (index) {
+                                                        TAB_ALL -> {
+                                                            if (videoDestination == VIDEO_DEST_FAVORITES) onSelectDestination(VIDEO_DEST_ALL)
+                                                            if (state.unreadOnly) onUnreadOnlyChange(false)
+                                                        }
+                                                        TAB_UNWATCHED -> {
+                                                            if (videoDestination == VIDEO_DEST_FAVORITES) onSelectDestination(VIDEO_DEST_ALL)
+                                                            if (!state.unreadOnly) onUnreadOnlyChange(true)
+                                                        }
+                                                        TAB_FAVORITES -> {
+                                                            if (videoDestination != VIDEO_DEST_FAVORITES) onSelectDestination(VIDEO_DEST_FAVORITES)
+                                                        }
+                                                    }
+                                                    scope.launch { pagerState.animateScrollToPage(index) }
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.titleSmall.copy(
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                ),
+                                                color = if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                },
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .width(indicatorWidth)
+                                        .height(3.dp)
+                                        .offset { IntOffset((indicatorFraction * tabWidthPx + indicatorCenterOffsetPx).roundToInt(), 0) }
+                                        .background(
+                                            color = MaterialTheme.colorScheme.primary,
+                                            shape = RoundedCornerShape(999.dp),
+                                        ),
+                                )
+                            }
+                        }
                     }
-                }
-            }
+                },
+            )
 
             com.simon.youtubereader.ui.CollapseAnimatedVisibility(visible = scopeChipLabel != null) {
                 Row(
@@ -569,7 +582,7 @@ fun VideosScreen(
                                     columns = GridCells.Fixed(2),
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .nestedScroll(scrollBehavior.nestedScrollConnection),
+                                        .nestedScroll(topBarScroll.nestedScrollConnection),
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -267,42 +268,63 @@ fun WereadScreen(
         }
     }
 
+    val topBarScroll = com.simon.youtubereader.ui.rememberFolioTopBarScrollState()
     Column(modifier = modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {
-                Text(
-                    text = stringResource(R.string.title_weread),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            },
-            actions = {
-                IconButton(
-                    onClick = {
-                        if (snapshot.loggedIn || repository.hasSavedCookie()) {
-                            syncNow(login = false)
-                        } else {
-                            loginError = null
-                            showLogin = true
+        com.simon.youtubereader.ui.FolioCollapsibleTopChrome(
+            scrollState = topBarScroll,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = stringResource(R.string.title_weread),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                if (snapshot.loggedIn || repository.hasSavedCookie()) {
+                                    syncNow(login = false)
+                                } else {
+                                    loginError = null
+                                    showLogin = true
+                                }
+                            },
+                            enabled = !syncing,
+                        ) {
+                            if (syncing) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Filled.Refresh, stringResource(R.string.weread_sync))
+                            }
+                        }
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
                         }
                     },
-                    enabled = !syncing,
-                ) {
-                    if (syncing) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Filled.Refresh, stringResource(R.string.weread_sync))
+                )
+            },
+            filterBar = if (showLogin) null else {
+                {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = syncing)
+                        WereadSegmentedTabs(
+                            tabs = tabLabels,
+                            selectedKey = tab,
+                            onSelect = { selected ->
+                                topBarScroll.reset()
+                                tab = selected
+                                if (selected != TAB_SHELF) detailBookId = null
+                            },
+                        )
                     }
-                }
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
                 }
             },
         )
 
-        com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = syncing)
-
         if (showLogin) {
+            com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = syncing)
             WereadLoginPanel(
                 repository = repository,
                 loggedIn = snapshot.loggedIn,
@@ -339,14 +361,6 @@ fun WereadScreen(
                 onSignOut = { signOut() },
             )
         } else {
-            WereadSegmentedTabs(
-                tabs = tabLabels,
-                selectedKey = tab,
-                onSelect = { selected ->
-                    tab = selected
-                    if (selected != TAB_SHELF) detailBookId = null
-                },
-            )
             notice?.takeIf { it.isError }?.let { current ->
                 WereadNoticeBanner(
                     notice = current,
@@ -366,7 +380,11 @@ fun WereadScreen(
                     if (notice == current) notice = null
                 }
             }
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(topBarScroll.nestedScrollConnection),
+            ) {
                 val showEmpty = snapshot.books.isEmpty() && (tab == TAB_TODAY || tab == TAB_SHELF)
                 if (showEmpty) {
                     StatePane(

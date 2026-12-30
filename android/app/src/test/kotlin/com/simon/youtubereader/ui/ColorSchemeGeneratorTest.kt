@@ -70,7 +70,7 @@ class ColorSchemeGeneratorTest {
                 assertTrue(dark.background.red > 0f || dark.background.green > 0f || dark.background.blue > 0f)
                 assertEquals(Color.Black, amoled.background)
                 assertEquals(Color.Black, amoled.surface)
-                assertEquals(Color.Black, amoled.surfaceContainerLowest)
+                assertEquals(Color(0xFF0B0B0B), amoled.surfaceContainerLowest)
             }
         }
     }

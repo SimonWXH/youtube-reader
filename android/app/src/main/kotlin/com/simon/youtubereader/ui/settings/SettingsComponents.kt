@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,6 +25,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -277,7 +279,7 @@ internal fun SettingsCardSwitch(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                    tint = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(22.dp),
                 )
                 Spacer(Modifier.width(14.dp))
@@ -359,7 +361,7 @@ internal fun SettingsDropdownRow(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp),
                     )
                     Spacer(Modifier.width(14.dp))
@@ -389,7 +391,7 @@ internal fun SettingsDropdownRow(
                         maxLines = 1,
                     )
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        imageVector = androidx.compose.material.icons.Icons.Filled.KeyboardArrowDown,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                         modifier = Modifier.size(18.dp),
@@ -404,12 +406,17 @@ internal fun SettingsDropdownRow(
                 DropdownMenu(
                     expanded = expanded,
                     onDismissRequest = { expanded = false },
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = menuScale
-                        scaleY = menuScale
-                        alpha = menuAlpha
-                        transformOrigin = TransformOrigin(1f, 0f)
-                    },
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .widthIn(min = 180.dp)
+                        .graphicsLayer {
+                            scaleX = menuScale
+                            scaleY = menuScale
+                            alpha = menuAlpha
+                            transformOrigin = TransformOrigin(1f, 0f)
+                        },
                 ) {
                     options.forEach { (key, label) ->
                         val isSelected = key == selectedValue

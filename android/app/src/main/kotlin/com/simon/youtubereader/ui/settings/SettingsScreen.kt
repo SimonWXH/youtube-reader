@@ -204,7 +204,7 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         SettingsTopBar(
             title = stringResource(routeTitleRes(route)),

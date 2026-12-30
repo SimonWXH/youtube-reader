@@ -264,23 +264,7 @@ private fun ArticleReaderStatusLine(
                 }
             }
         }
-        ArticleReaderStatus.FETCHED -> Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(
-                Icons.Filled.CheckCircle,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                stringResource(R.string.full_text_fetched),
-                style = bodyStyle,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        ArticleReaderStatus.FETCHED -> Unit
         ArticleReaderStatus.NONE -> Unit
     }
     Spacer(Modifier.height(8.dp))
@@ -375,8 +359,25 @@ fun ArticleDetailScreen(
     val readerThemeTokens = remember(readingTheme) {
         FolioReadingThemes.firstOrNull { it.id == readingTheme.wire } ?: FolioReadingThemes.first()
     }
+    val hostView = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(readingTheme, darkTheme, hostView) {
+        val window = (hostView.context as? android.app.Activity)?.window
+        val controller = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, hostView) }
+        val isNightReader = readingTheme == ReadingThemePreset.NIGHT
+        controller?.isAppearanceLightStatusBars = !isNightReader
+        controller?.isAppearanceLightNavigationBars = !isNightReader
+        onDispose {
+            controller?.isAppearanceLightStatusBars = !darkTheme
+            controller?.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
     val readerBgColor = readerThemeTokens.background
     val readerFgColor = readerThemeTokens.foreground
+    val readerMutedColor = readerFgColor.copy(alpha = 0.68f)
+    val readerChipOnBg = readerThemeTokens.aiChipOnBackground ?: readerThemeTokens.border
+    val readerChipOnBorder = readerThemeTokens.aiChipOnBorder ?: readerThemeTokens.border
+    val readerChipOnFg = readerThemeTokens.aiChipOnForeground ?: readerFgColor
+    val readerAccentColor = readerThemeTokens.aiAccent ?: readerFgColor
     val readingFace = remember(readingFont?.id) { readingFontFamily(readingFont) }
     val scriptNonce = remember(isReadLater) { if (isReadLater) UUID.randomUUID().toString() else "" }
     val scrollState = rememberScrollState()
@@ -650,10 +651,15 @@ fun ArticleDetailScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val zhLocale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+                        val estMinutes = remember(summaryPlainBody) {
+                            val chars = summaryPlainBody.length
+                            (chars / 450).coerceAtLeast(1)
+                        }
                         Text(
-                            text = "$pct%",
+                            text = if (zhLocale) "$pct% · 约 $estMinutes 分钟" else "$pct% · ~$estMinutes min",
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = readerFgColor.copy(alpha = 0.65f),
+                            color = readerMutedColor,
                             maxLines = 1,
                         )
                     }
@@ -781,8 +787,9 @@ fun ArticleDetailScreen(
                 article.title,
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontWeight = FontWeight.Bold,
-                    fontFamily = readingFace,
+                    fontFamily = if (readingFont == null) androidx.compose.ui.text.font.FontFamily.Serif else readingFace,
                 ),
+                color = readerFgColor,
             )
             if (aiConfigured && aiSettings.autoTranslateTitles &&
                 translatedTitle.isNotBlank() && translatedTitle != article.title
@@ -791,7 +798,7 @@ fun ArticleDetailScreen(
                 Text(
                     text = translatedTitle,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = readerMutedColor,
                 )
             }
             Spacer(Modifier.height(10.dp))
@@ -800,15 +807,12 @@ fun ArticleDetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                val aiActive = summaryState.summary.isNotBlank() || manualSummaryRequested
                 Surface(
                     onClick = { manualSummaryRequested = true },
                     shape = CircleShape,
-                    color = if (summaryState.summary.isNotBlank() || manualSummaryRequested) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        readerBgColor
-                    },
-                    border = BorderStroke(1.dp, readerThemeTokens.border),
+                    color = if (aiActive) readerChipOnBg else readerBgColor,
+                    border = BorderStroke(1.dp, if (aiActive) readerChipOnBorder else readerThemeTokens.border),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -819,12 +823,12 @@ fun ArticleDetailScreen(
                             Icons.Filled.AutoAwesome,
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
-                            tint = readerFgColor,
+                            tint = if (aiActive) readerChipOnFg else readerFgColor,
                         )
                         Text(
                             text = stringResource(R.string.ai_summary_badge),
                             style = MaterialTheme.typography.labelMedium,
-                            color = readerFgColor,
+                            color = if (aiActive) readerChipOnFg else readerFgColor,
                         )
                     }
                 }
@@ -837,14 +841,14 @@ fun ArticleDetailScreen(
                     Surface(
                         onClick = { translationMode = mode },
                         shape = CircleShape,
-                        color = if (active) MaterialTheme.colorScheme.primaryContainer else readerBgColor,
-                        border = BorderStroke(1.dp, readerThemeTokens.border),
+                        color = if (active) readerChipOnBg else readerBgColor,
+                        border = BorderStroke(1.dp, if (active) readerChipOnBorder else readerThemeTokens.border),
                     ) {
                         Text(
                             text = label,
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = readerFgColor,
+                            color = if (active) readerChipOnFg else readerFgColor,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
@@ -866,7 +870,7 @@ fun ArticleDetailScreen(
                 Text(
                     text = sourceName,
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = MaterialTheme.colorScheme.primary,
+                    color = readerAccentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -874,12 +878,12 @@ fun ArticleDetailScreen(
                     Text(
                         text = "·",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = readerMutedColor,
                     )
                     Text(
                         text = article.author,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = readerMutedColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -888,12 +892,12 @@ fun ArticleDetailScreen(
                     Text(
                         text = "·",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = readerMutedColor,
                     )
                     Text(
                         text = relativeTime(article.publishedAt),
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = readerMutedColor,
                         softWrap = false,
                     )
                 }
@@ -913,6 +917,7 @@ fun ArticleDetailScreen(
                         forceRegenerateSummary = true
                         summaryTrigger++
                     },
+                    themeTokens = readerThemeTokens,
                 )
             }
 
