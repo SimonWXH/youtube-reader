@@ -147,6 +147,7 @@ fun WereadShelfTab(
     }
     WereadShelfOverview(
         books = snapshot.books,
+        notesCount = snapshot.notes.size,
         uiState = uiState,
         onOpenDetail = onOpenDetail,
         onOpenShelvesVisibility = onOpenShelvesVisibility,
@@ -160,6 +161,7 @@ fun WereadShelfTab(
 @Composable
 private fun WereadShelfOverview(
     books: List<WereadBook>,
+    notesCount: Int = 0,
     uiState: WereadUiState,
     onOpenDetail: (String) -> Unit,
     onOpenShelvesVisibility: () -> Unit,
@@ -201,165 +203,55 @@ private fun WereadShelfOverview(
         }
 
         item(key = "shelf-stats-bar") {
-            Surface(
+            Text(
+                text = if (zh) "书籍 ${books.size} 本 · $notesCount 个本地笔记"
+                else "${books.size} books · $notesCount local notes",
+                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+
+        val flatRows = filteredBooks.chunked(4)
+        items(flatRows.size, key = { "shelf-row-$it" }) { rowIdx ->
+            val row = flatRows[rowIdx]
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (zh) "共 ${books.size} 本" else "${books.size} books",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = if (zh) "在读 $readingCount · 读完 $finishedCount" else "Reading $readingCount · Finished $finishedCount",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-
-        item(key = "shelf-actions") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item(key = "act-shelves") {
-                    FilledTonalButton(
-                        onClick = onOpenShelvesVisibility,
-                        modifier = Modifier.height(40.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                row.forEach { book ->
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { onOpenDetail(book.bookId) },
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Icon(Icons.Filled.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.weread_action_shelves), style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-                item(key = "act-quick") {
-                    FilledTonalButton(
-                        onClick = onOpenQuickShelve,
-                        enabled = books.isNotEmpty(),
-                        modifier = Modifier.height(40.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    ) {
-                        Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.weread_action_quick_shelve), style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-                item(key = "act-new-list") {
-                    OutlinedButton(
-                        onClick = onOpenNewList,
-                        modifier = Modifier.height(40.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.weread_action_new_list), style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
-
-        if (uiState.customLists.isNotEmpty()) {
-            item(key = "custom-lists-section") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.weread_custom_lists_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        WereadBadge(
-                            text = stringResource(R.string.weread_local_only_badge),
-                            container = MaterialTheme.colorScheme.tertiaryContainer,
-                            content = MaterialTheme.colorScheme.onTertiaryContainer,
-                        )
-                    }
-                    uiState.customLists.chunked(2).forEach { pair ->
-                        Row(
+                        WereadPureCoverTile(
+                            book = book,
+                            onClick = { onOpenDetail(book.bookId) },
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            pair.forEach { list ->
-                                WereadCustomListCard(
-                                    list = list,
-                                    booksById = booksById,
-                                    onDelete = { onDeleteList(list.id) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            if (pair.size == 1) {
-                                Spacer(Modifier.weight(1f))
-                            }
+                        )
+                        Text(
+                            text = wereadBookTitle(book),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (book.author.isNotBlank()) {
+                            Text(
+                                text = book.author,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
-            }
-        }
-
-        items(grouped, key = { it.first.wire }) { (status, statusBooks) ->
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(wereadShelfStatusColor(status)),
-                        )
-                        Text(
-                            text = wereadShelfStatusLabel(status),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = statusBooks.size.toString(),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                if (statusBooks.isEmpty()) {
-                    val emptyRes = if (search.isNotBlank()) {
-                        R.string.weread_shelf_search_empty
-                    } else {
-                        R.string.weread_shelf_section_empty
-                    }
-                    WereadEmptyHint(stringResource(emptyRes, wereadShelfStatusLabel(status)))
-                } else {
-                    statusBooks.chunked(4).forEach { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            row.forEach { book ->
-                                WereadPureCoverTile(
-                                    book = book,
-                                    onClick = { onOpenDetail(book.bookId) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            repeat(4 - row.size) {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                    }
+                repeat(4 - row.size) {
+                    Spacer(Modifier.weight(1f))
                 }
             }
         }
