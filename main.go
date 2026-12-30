@@ -675,11 +675,42 @@ func (w *Window) content(c *ui.Context, t mui.Tokens) {
 		case mui.PaneEmpty:
 			w.emptyPane(c, t, in)
 		default:
-			if in.Failure != "" && !w.offline {
+			if w.offline {
+				w.videosOfflineBanner(c, t)
+			} else if in.Failure != "" {
 				w.videosErrorBanner(c, t, in.Failure)
 			}
 			w.gridArea(c, t)
 		}
+	})
+}
+
+// videosOfflineBanner shows an amber notice above cached videos when offline
+// so users know cached content stays readable (mac-state-offline-videos).
+func (w *Window) videosOfflineBanner(c *ui.Context, t mui.Tokens) {
+	zh := localeIsChinese(c.Locale())
+	bannerText := "Offline — showing cached content."
+	retryLabel := "Retry"
+	if zh {
+		bannerText = "当前离线，正在显示缓存内容。"
+		retryLabel = "重试"
+	}
+	ui.Row(c.Key("videos-offline-banner")).FillWidth().Shrink(0).
+		Margin(mui.Space(3), mui.Space(4), 0, mui.Space(4)).
+		Padding(mui.Space(2), mui.Space(3)).
+		Radius(mui.RadiusNotice).
+		Background(t.WarningSoft).
+		Border(mui.Hairline, t.Warning.Alpha(0.32)).
+		Gap(mui.Space(2.5)).AlignItems(ui.Center).
+		Role(ui.RoleStatus).Children(func() {
+		ui.Box(c).Width(6.5).Height(6.5).Radius(3.25).Background(t.Warning).Shrink(0)
+		mui.Control.Apply(ui.Text(c, bannerText)).FontSize(12).TextColor(t.Warning).Grow(1).SingleLine()
+		btn := ui.ButtonBase(c.Key("videos-offline-retry")).Height(24).Padding(0, mui.Space(2.5)).
+			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Warning.Alpha(0.4)).
+			Cursor(ui.CursorPointer).Label(retryLabel).Disabled(true)
+		btn.Children(func() {
+			mui.Control.Apply(ui.Text(c, retryLabel)).FontSize(11.5).FontWeight(500).TextColor(t.Warning).SingleLine()
+		})
 	})
 }
 
@@ -728,7 +759,7 @@ func (w *Window) contentPaneInput() mui.PaneInput {
 	counts := w.sidebarCounts()
 	in := mui.PaneInput{
 		HasAPIKey:         settings.APIKey != "",
-		ChannelCount:      len(w.app.Sync.Channels),
+		ChannelCount:      max(len(w.app.Sync.Channels), len(w.app.Channels)),
 		LibraryVideos:     counts.total,
 		DestinationVideos: w.destinationCount(counts),
 		VisibleVideos:     len(w.app.VisibleVideos()),

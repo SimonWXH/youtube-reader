@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"fmt"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -837,12 +838,19 @@ func newStatusBar(w *Window) *statusBar {
 	s := &statusBar{w: w, online: true, shownIcon: -1, stop: make(chan struct{})}
 	s.arrowX = statusPopoverWidth / 2
 	s.online = mygo.Network.Status().Online
+	if os.Getenv("FOLIO_FORCE_OFFLINE") == "1" {
+		s.online = false
+	}
 	// The window's refresh control and content pane read the same answer as
 	// the menu bar item, so offline never shows two different stories.
 	s.w.offline = !s.online
 	mygo.Network.OnChanged(func(state mygo.NetworkStatus) {
-		s.online = state.Online
-		s.w.offline = !state.Online
+		online := state.Online
+		if os.Getenv("FOLIO_FORCE_OFFLINE") == "1" {
+			online = false
+		}
+		s.online = online
+		s.w.offline = !online
 		s.refresh()
 		s.invalidate()
 	})
