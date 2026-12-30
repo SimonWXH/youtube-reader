@@ -306,7 +306,7 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 			translatedBox.X, originalBox.X)
 	}
 	actions := rssHeaderActionNames(t, tt)
-	wantActions := []string{"Star", "Translation", "Open in Browser", "Refetch", "Maximize reading", "Delete"}
+	wantActions := []string{"Star", "Translation", "Open in Browser", "Refetch", "Delete"}
 	if len(actions) != len(wantActions) {
 		t.Fatalf("Read Later header actions = %q, want %q", actions, wantActions)
 	}
@@ -482,7 +482,7 @@ func TestRSSReaderShowsSummaryAndTranslatedBody(t *testing.T) {
 	}
 	// With AI configured, the RSS header pill holds seven 24 pt actions with
 	// Translation in position 4 (after Read, Star, and body toggle).
-	wantActions := []string{"Mark as Read (M)", "Star article (S)", "Show Original", "Translation", "Share", "Open in Browser", "Refetch"}
+	wantActions := []string{"Star article (S)", "Mark as Read (M)", "Show Original", "Translation", "Share", "Open in Browser", "Refetch"}
 	gotActions := rssHeaderActionNames(t, tt)
 	if len(gotActions) != len(wantActions) {
 		t.Fatalf("RSS header actions = %q, want %q", gotActions, wantActions)

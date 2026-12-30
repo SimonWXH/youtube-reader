@@ -957,21 +957,34 @@ func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActi
 // full-text fetch that doubles as the refresh.
 func (w *Window) rssHeaderActions(c *ui.Context, t mui.Tokens, art core.RSSArticle, blocks []core.ArticleBlock) {
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
-	w.readingAaToggle(c, t, "rss")
-	ui.Row(c).Key("rss-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
-		Padding(rssHeaderActionPadY, rssHeaderActionPadX).
-		Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Radius(mui.RadiusNotice).
-		AlignItems(ui.Center).Role(ui.RoleGroup).Label(rssHeaderActionsLabel(zh)).Children(func() {
-		w.rssReadAction(c, t, art)
-		w.rssStarAction(c, t, art)
-		w.rssBodyToggleAction(c, t, art)
-		if w.aiConfigured() {
-			w.aiTranslateToggle(c, t)
-			w.rssManualSummaryAction(c, t, art, blocks)
+	feedName := art.FeedID
+	if w.app != nil {
+		if found := w.app.RSSFeedByID(art.FeedID); found.ID != "" && found.DisplayName() != "" {
+			feedName = found.DisplayName()
 		}
-		w.rssShareAction(c, t, art)
-		w.rssOpenAction(c, t, art)
-		w.rssRefreshAction(c, t, art)
+	}
+	mins := rssArticleReadMinutes(art)
+	centerMeta := feedName + " · " + strconv.Itoa(mins) + " min"
+	ui.Row(c).Key("rss-reader-topbar").FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+		ui.Row(c).Key("rss-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
+			AlignItems(ui.Center).Role(ui.RoleGroup).Label(rssHeaderActionsLabel(zh)).Children(func() {
+			w.rssStarAction(c, t, art)
+			w.rssReadAction(c, t, art)
+			w.rssBodyToggleAction(c, t, art)
+			if w.aiConfigured() {
+				w.aiTranslateToggle(c, t)
+				w.rssManualSummaryAction(c, t, art, blocks)
+			}
+			w.rssShareAction(c, t, art)
+			w.rssOpenAction(c, t, art)
+			w.rssRefreshAction(c, t, art)
+		})
+		ui.Spacer(c)
+		if feedName != "" {
+			mui.Metadata.Apply(ui.Text(c, centerMeta)).FontSize(11.5).TextColor(t.Muted).SingleLine()
+		}
+		ui.Spacer(c)
+		w.readingAaToggle(c, t, "rss")
 	})
 }
 

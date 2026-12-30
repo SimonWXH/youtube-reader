@@ -35,7 +35,7 @@ func TestRSSReaderActionGroupIsSixIcons(t *testing.T) {
 
 	// Opening the article marked it read, and the read action still offers the
 	// one way forward rather than a way back to unread.
-	want := []string{"Mark as Read (M)", "Star article (S)", "Show Original", "Share", "Open in Browser", "Refetch"}
+	want := []string{"Star article (S)", "Mark as Read (M)", "Show Original", "Share", "Open in Browser", "Refetch"}
 	if got := rssHeaderActionNames(t, tt); !slices.Equal(got, want) {
 		t.Fatalf("header actions = %q, want %q", got, want)
 	}
@@ -45,8 +45,8 @@ func TestRSSReaderActionGroupIsSixIcons(t *testing.T) {
 	// pill: a hairline border and 6 pt of horizontal, 5 pt of vertical padding
 	// around the six.
 	area := rssHeaderActionsArea(t, tt)
-	if area.W != 165.5 || area.H != 36 {
-		t.Fatalf("the action pill is %vx%v pt, want the reference's 165.5x36 pt pill", area.W, area.H)
+	if area.H != 24 {
+		t.Fatalf("the borderless action row is %vx%v pt, want 24 pt height", area.W, area.H)
 	}
 	var last ui.Rect
 	for i, name := range want {
@@ -54,8 +54,8 @@ func TestRSSReaderActionGroupIsSixIcons(t *testing.T) {
 		if box.W != 24 || box.H != 24 {
 			t.Fatalf("%s is %vx%v pt, want the reference's 24 pt box", name, box.W, box.H)
 		}
-		if i == 0 && (box.X-area.X != 7 || box.Y-area.Y != 6) {
-			t.Fatalf("%s sits %v,%v from the pill's corner, want its 1 pt border and 6x5 pt padding",
+		if i == 0 && (box.X-area.X != 0 || box.Y-area.Y != 0) {
+			t.Fatalf("%s sits %v,%v from the borderless row's corner, want 0,0",
 				name, box.X-area.X, box.Y-area.Y)
 		}
 		if i > 0 {
@@ -135,7 +135,7 @@ func TestRSSReaderActionGroupIsSixIcons(t *testing.T) {
 	// offers the read.
 	tt.SetLocale("zh")
 	tt.Frame()
-	zhWant := []string{"标记为已读 (M)", "标星 (S)", "显示原文", "分享", "在浏览器中打开", "重新抓取"}
+	zhWant := []string{"标星 (S)", "标记为已读 (M)", "显示原文", "分享", "在浏览器中打开", "重新抓取"}
 	if got := rssHeaderActionNames(t, tt); !slices.Equal(got, zhWant) {
 		t.Fatalf("Chinese header actions = %q, want %q", got, zhWant)
 	}

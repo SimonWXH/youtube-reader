@@ -940,13 +940,9 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
 	})
 	bar.Children(func() {
-		// Quiet pill matching the RSS reader header: star, translation toggle
-		// (while the assistant is configured), open in browser, refetch,
-		// highlights (when present), and delete.
-		w.readingAaToggle(c, t, "rl")
+		// Prototype reader topbar: left action icons, centered host · reading
+		// time, right maximize + Aa typography popover toggle.
 		ui.Row(c).Key("read-later-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
-			Padding(rssHeaderActionPadY, rssHeaderActionPadX).
-			Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Radius(mui.RadiusNotice).
 			AlignItems(ui.Center).Role(ui.RoleGroup).Label(rssHeaderActionsLabel(zh)).Children(func() {
 			starLabel := words.star
 			if item.Starred {
@@ -994,17 +990,6 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 					},
 				})
 			}
-			maxLabel, maxGlyph := words.maximize, "arrow.up.left.and.arrow.down.right"
-			if w.readLater.maximized {
-				maxLabel, maxGlyph = words.restore, "arrow.down.right.and.arrow.up.left"
-			}
-			w.rssHeaderAction(c, t, rssHeaderActionSpec{
-				key: "read-later-maximize", label: maxLabel, glyph: maxGlyph,
-				on: w.readLater.maximized,
-				onClick: func() {
-					w.toggleReadLaterMaximize(c)
-				},
-			})
 			w.rssHeaderAction(c, t, rssHeaderActionSpec{
 				key: "read-later-delete", label: words.delete, glyph: "trash",
 				onClick: func() {
@@ -1012,6 +997,30 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 				},
 			})
 		})
+		ui.Spacer(c)
+		host := readLaterHost(item.URL)
+		if host != "" {
+			centerMeta := host
+			if ex := w.readLater.loaded[item.ID]; ex != nil {
+				if wc := readLaterWordCount(*ex); wc > 0 {
+					centerMeta = fmt.Sprintf("%s · %d min", host, ReadLaterReadingMinutes(wc))
+				}
+			}
+			mui.Metadata.Apply(ui.Text(c, centerMeta)).FontSize(11.5).TextColor(t.Muted).SingleLine()
+		}
+		ui.Spacer(c)
+		maxLabel, maxGlyph := words.maximize, "arrow.up.left.and.arrow.down.right"
+		if w.readLater.maximized {
+			maxLabel, maxGlyph = words.restore, "arrow.down.right.and.arrow.up.left"
+		}
+		w.rssHeaderAction(c, t, rssHeaderActionSpec{
+			key: "read-later-maximize", label: maxLabel, glyph: maxGlyph,
+			on: w.readLater.maximized,
+			onClick: func() {
+				w.toggleReadLaterMaximize(c)
+			},
+		})
+		w.readingAaToggle(c, t, "rl")
 	})
 }
 
