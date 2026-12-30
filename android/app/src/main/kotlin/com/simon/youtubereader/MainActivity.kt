@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.simon.youtubereader.data.AppearanceSettings
 import com.simon.youtubereader.data.AppearanceSettingsStore
 import com.simon.youtubereader.data.SyncRepository
 import com.simon.youtubereader.data.YouTubeSettingsStore
@@ -56,6 +57,9 @@ class MainActivity : ComponentActivity() {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+        val debugState = if (BuildConfig.DEBUG) intent?.getStringExtra("debug_state") else null
+        val gestureDebug = debugState?.startsWith("gesture_") == true
+        val debugReduceMotion = gestureDebug && intent?.getBooleanExtra("debug_reduce_motion", false) == true
         setContent {
             val repository = remember { SyncRepository(this@MainActivity) }
             val appearanceStore = remember { AppearanceSettingsStore(this@MainActivity) }
@@ -66,7 +70,16 @@ class MainActivity : ComponentActivity() {
                     recreate()
                 }
             }
-            val darkTheme = resolveDarkTheme(appearance.themeMode, isSystemInDarkTheme())
+            val themeAppearance = if (gestureDebug) {
+                AppearanceSettings(reduceMotion = debugReduceMotion)
+            } else {
+                appearance
+            }
+            val darkTheme = if (gestureDebug) {
+                false
+            } else {
+                resolveDarkTheme(themeAppearance.themeMode, isSystemInDarkTheme())
+            }
             DisposableEffect(darkTheme) {
                 enableEdgeToEdge(
                     statusBarStyle = if (darkTheme) {
@@ -82,8 +95,7 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose {}
             }
-            val debugState = if (BuildConfig.DEBUG) intent?.getStringExtra("debug_state") else null
-            YouTubeReaderTheme(darkTheme = darkTheme, appearance = appearance) {
+            YouTubeReaderTheme(darkTheme = darkTheme, appearance = themeAppearance) {
                 if (debugState != null) {
                     com.simon.youtubereader.ui.DebugStatePreview(debugState)
                 } else {

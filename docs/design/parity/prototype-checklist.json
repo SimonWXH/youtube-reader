@@ -7,12 +7,12 @@
     "and-motion-slowmo-035x"
   ],
   "counts": {
-    "total": 154,
+    "total": 162,
     "macos": 76,
-    "android": 78,
-    "motion": 13,
+    "android": 86,
+    "motion": 21,
     "macos_motion": 6,
-    "android_motion": 7,
+    "android_motion": 15,
     "excluded_for_android": 1
   },
   "items": [
@@ -938,7 +938,8 @@
       "selector": ".refresh-progress-bar / .ptr-indicator",
       "is_motion": true,
       "excluded_for_android": false,
-      "exclusion_reason": ""
+      "exclusion_reason": "",
+      "gesture": "swipe_down"
     },
     {
       "id": "and-motion-slowmo-035x",
@@ -1709,6 +1710,102 @@
       "is_motion": false,
       "excluded_for_android": false,
       "exclusion_reason": ""
+    },
+    {
+      "id": "and-motion-gesture-dock",
+      "platform": "Android",
+      "section": "组件状态与动效",
+      "name": "动效 · 底栏双击切换与指示器滑动 + dockIconBounce",
+      "trigger": "双击底栏 tab 触发手势动作；点击切换 tab 触发 pill 指示器滑动与 dockIconBounce；debug_state=gesture_dock",
+      "selector": "#dock-pill-ind / .dock-tab.just-activated .dock-icon",
+      "is_motion": true,
+      "excluded_for_android": false,
+      "exclusion_reason": "",
+      "gesture": "double_click"
+    },
+    {
+      "id": "and-motion-gesture-pager",
+      "platform": "Android",
+      "section": "组件状态与动效",
+      "name": "动效 · 视频/RSS 分页左右滑动与指示器跟随",
+      "trigger": "在视频或 RSS 列表区域左滑/右滑切换分页，指示器随 currentPageOffsetFraction 移动；debug_state=gesture_videos",
+      "selector": ".ws-pager-track.is-swiping / .u-tab-indicator.is-swiping",
+      "is_motion": true,
+      "excluded_for_android": false,
+      "exclusion_reason": "",
+      "gesture": "swipe_left"
+    },
+    {
+      "id": "and-motion-gesture-topbar",
+      "platform": "Android",
+      "section": "组件状态与动效",
+      "name": "动效 · 列表下滑隐藏顶栏 / 上滑恢复",
+      "trigger": "在视频、RSS 或稍后读列表下滑超过 18dp 积累与 28dp 偏移隐藏顶栏，上滑超过 14dp 恢复；debug_state=gesture_videos",
+      "selector": ".screen.topbar-hidden .top-chrome > .app-topbar",
+      "is_motion": true,
+      "excluded_for_android": false,
+      "exclusion_reason": "",
+      "gesture": "swipe_up"
+    },
+    {
+      "id": "and-motion-gesture-readlater",
+      "platform": "Android",
+      "section": "组件状态与动效",
+      "name": "动效 · 稍后读卡片右滑已读 / 左滑删除确认",
+      "trigger": "在稍后读列表卡片右滑切换已读、左滑触发删除或确认弹层；debug_state=gesture_readlater / gesture_readlater_confirm",
+      "selector": ".rl-swipe-wrap.swiping-left / .rl-swipe-wrap.swiping-right",
+      "is_motion": true,
+      "excluded_for_android": false,
+      "exclusion_reason": "",
+      "gesture": "swipe_left"
+    },
+    {
+      "id": "and-motion-gesture-reorder",
+      "platform": "Android",
+      "section": "组件状态与动效",
+      "name": "动效 · 底栏自定义/分组拖拽排序",
+      "trigger": "按住拖动手柄上下拖拽调整底栏或分组顺序，松手回落并持久化；debug_state=gesture_dock_customize",
+      "selector": ".dock-order-item.is-dragging / .sheet-group-item.is-dragging / .drag-handle",
+      "is_motion": true,
+      "excluded_for_android": false,
+      "exclusion_reason": "",
+      "gesture": "drag"
+    },
+    {
+      "id": "and-motion-gesture-rail",
+      "platform": "Android",
+      "section": "组件状态与动效",
+      "name": "动效 · 阅读器双侧刻度轨拖动跳转",
+      "trigger": "在阅读器左/右刻度轨按住拖动预览并松手跳转到对应进度或段落；debug_state=gesture_reader_rails",
+      "selector": "#tick-rail-left / #tick-rail-right",
+      "is_motion": true,
+      "excluded_for_android": false,
+      "exclusion_reason": "",
+      "gesture": "drag"
+    },
+    {
+      "id": "and-motion-gesture-sheet",
+      "platform": "Android",
+      "section": "组件状态与动效",
+      "name": "动效 · 底部工作表下滑关闭",
+      "trigger": "在删除确认等底部工作表按住下滑关闭，不触发确认操作；debug_state=gesture_readlater_confirm",
+      "selector": ".sheet-panel.is-dragging / #sheet-panel",
+      "is_motion": true,
+      "excluded_for_android": false,
+      "exclusion_reason": "",
+      "gesture": "swipe_down"
+    },
+    {
+      "id": "and-motion-gesture-back",
+      "platform": "Android",
+      "section": "组件状态与动效",
+      "name": "动效 · 返回手势关闭搜索/子页",
+      "trigger": "在搜索展开状态按系统返回键关闭搜索；debug_state=gesture_videos",
+      "selector": "#act-search",
+      "is_motion": true,
+      "excluded_for_android": false,
+      "exclusion_reason": "",
+      "gesture": "back"
     }
   ]
 }

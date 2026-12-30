@@ -94,6 +94,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -502,7 +503,7 @@ fun VideosScreen(
                     }
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().testTag("videos-pager"),
                     ) { page ->
                         val pageVideos = remember(videos, readIds, favoriteIds, page) {
                             when (page) {
@@ -581,6 +582,7 @@ fun VideosScreen(
                                 LazyVerticalGrid(
                                     columns = GridCells.Fixed(2),
                                     modifier = Modifier
+                                        .testTag("videos-grid")
                                         .fillMaxSize()
                                         .nestedScroll(topBarScroll.nestedScrollConnection),
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),

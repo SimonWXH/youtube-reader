@@ -8,13 +8,13 @@
 
 | 漏检问题 / 根因 | 现在的自动化保护 |
 | --- | --- |
-| 只抽查主界面、靠目测判读整体布局，漏掉小控件 | `docs/design/parity/prototype-checklist.json` 锁定两个平台 154 条视口/状态/弹层/主题/动效（macOS 76、Android 78、动效 13、Android 例外 1）；`TestPrototypeChecklistCoversHighFrequencyRegressions` 校验分类计数与必查条目，`TestPrototypeChecklistSelectorsExistInPrototypeHTML` 校验每条选择器钩子在原型 DOM 中仍存在 |
+| 只抽查主界面、靠目测判读整体布局，漏掉小控件 | `docs/design/parity/prototype-checklist.json` 锁定两个平台 162 条视口/状态/弹层/主题/动效（macOS 76、Android 86、动效 21 含 9 条 Android 手势动效、Android 例外 1）；`TestPrototypeChecklistCoversHighFrequencyRegressions` 校验分类计数与必查条目，`TestPrototypeChecklistSelectorsExistInPrototypeHTML` 校验每条选择器钩子在原型 DOM 中仍存在 |
 | RSS / 稍后读正文左侧的 9 档进度与划线刻度轨两轮漏检，0.28 透明度的 2 px 左轨不在目测清单里 | Go `TestReaderProgressTickRailMatchesPrototypeGeometry` 直接扫描绘制像素，钉死 9 个刻度、108 pt 轨道、56% 垂直位置、8 px / 13 px 刻度宽度、无整高竖线；`TestRSSReaderDrawsLeftProgressTickRail` 与 `TestReadLaterReaderDrawsLeftProgressTickRailAndHeaderLayout` 验证两个阅读器都画了 `left = body.X + 10` 的 24 pt 左轨；Android `ReadingTickRailRegressionTest` 钉死 `DEFAULT_TICK_COUNT = 9`、刻度映射与 0.08 高亮容差 |
 | 阅读器顶栏自动隐藏 / 上滑恢复与顶栏布局回归 | Go `TestReadLaterHeaderAutoHideAndPeekRules` 覆盖 12 个隐藏/显示/顶部重置/悬停窥视边界，`TestReadLaterReaderHeaderHidesOnScrollAndReturnsOnUp` 在真实滚动状态里验证隐藏、顶部窥视恢复、上滑恢复；`TestReadLaterReaderDrawsLeftProgressTickRailAndHeaderLayout` 校验 42 pt 顶栏、左侧操作组、居中 host · 阅读时长、右侧最大化/还原切换；Android `TopBarScrollBoundaryTest` 覆盖 18/28/14/8 dp 阈值、方向翻转清零、搜索展开、嵌套滚动连接与 `reset` |
 | 空态、静默态、加载态、错误态与离线态没有逐状态覆盖 | 清单的 macOS / Android「六态覆盖」分组共 20 条固定条目（loading / 四种 empty / quiet / error / offline），选择器必须在原型里命中；`TestPrototypeHighFrequencyTrapsArePinnedInPrototypes` 钉住 `.state-banner.offline`、`.inline-banner`、`.quiet-card`、`.skel`、`setViewState`、`state-pane` 等原型钩子 |
 | Toast、菜单栏弹层、popover、底部 sheet、确认弹层容易漏截图 | 清单固定 `mac-toast`、`and-toast`、菜单栏 / `mb-popover`、`mac-popover-aa`、原生菜单、`mac-modal-cmd`、Android 9 个 sheet 与 3 个下拉菜单条目；原型钩子 `mac-toast-stack`、`snackbar`、`openSheet`、`showToast` 被反向钉住 |
 | 主题色板、阅读主题、语言、字体缩放与 Reduce Motion 覆盖不全 | 清单固定 macOS 7 套配色、4 套阅读主题、中英切换、Reduce Motion；Android 7 套配色、4 套阅读主题、3 套 Material 风格、AMOLED 深浅色、语言、1.3x 字体、Reduce Motion |
-| 动效只看终态截图，没有 0%/50%/100% 三连帧与 Reduce Motion 对照 | `Scripts/validate-parity-evidence.py` 对每个动效行强制检查录屏文件、0%/50%/100% 三帧均存在且可读、三帧不全相同、Reduce Motion 证据文件存在；清单还单独固定 `mac-motion-*` / `and-motion-*` 与 `and-motion-slowmo-035x`（唯一 `excluded_for_android` 例外） |
+| 动效只看终态截图，没有 0%/50%/100% 三连帧与 Reduce Motion 对照 | `Scripts/validate-parity-evidence.py` 对每个动效行强制检查录屏文件、0%/50%/100% 三帧均存在且可读、三帧不全相同、Reduce Motion 证据文件存在；清单还单独固定 `mac-motion-*` / `and-motion-*` 与 `and-motion-slowmo-035x`（唯一 `excluded_for_android` 例外）。手势动效行（清单带 `gesture` 字段的 `and-motion-refresh` 与 `and-motion-gesture-*`，覆盖双击、滑动、拖拽与系统返回）还必须由 `GestureMotionRegressionTest` 这类 Compose instrumented 测试通过 `performTouchInput` 驱动（固定时长动画冻结 `mainClock` 在 0%/50%/100% 断点采样）：校验器要求行矩阵的 `motion.gesture` 与清单 `gesture` 一致，且填写 `instrumented_test` 指向覆盖测试 |
 | 证据矩阵字段不统一、差异项/待办被当作已核对混过去 | 校验器兼容 `status` / `verdict` / `result` 字段名，只接受 `verified`、`verified_live`、`verified_live_pair`、`verified_live_paired`、`consistent`；拒绝 `blocked`、未解决 `follow_up*`、矩阵级 `open_followups` / `blocked_count`、未在清单标记的 `excluded` 行、缺失行、重复行 |
 | 并排图重复使用同一张截图冒充多项 | 清单 manifest 与矩阵并排图分别做全量 MD5 去重；校验器同时检查 manifest 文件存在、MD5 / 字节数 / 宽高一致，并拒绝「并排图等于单张设计稿截图」的假并排 |
 | 不可触发状态没有稳定夹具，截图只能靠手工偶遇 | 清单的 `trigger` 列记录每个状态的触发方式；原型侧用 `setViewState('empty'|'quiet'|'loading'|'error'|'offline')`、`openSheet(...)`、`setTopbarHidden` 等钩子驱动；Android 调试夹具通过 `MainActivity` 的 `debug_state` intent extra 进入 `DebugStatePreview`（如 `empty_rl`、`ai_stream`），取证时逐条按 trigger 执行而不是手点碰运气 |
@@ -47,7 +47,7 @@
          "exclusion_reason": ""
        }
      ],
-     "totals": { "all": 154, "macos": 76, "android": 78, "motion_total": 13, "unique_md5": 154, "duplicate_groups": 0, "missing_files": 0 }
+     "totals": { "all": 162, "macos": 76, "android": 86, "motion_total": 21, "unique_md5": 162, "duplicate_groups": 0, "missing_files": 0 }
    }
    ```
 
@@ -84,6 +84,7 @@
    - 例外条目只有在 manifest 的 `excluded_for_android` 为真且行标记 `excluded` 或 `status: excluded` 时允许缺省并排图与动效证据。
    - 每行并排图必须存在、可解码为 PNG/JPEG，且 MD5 在全矩阵内唯一；同时提供 `design_image` 或 `actual_image` 时，并排图不得与它们字节相同。
    - 动效行（manifest `is_motion: true`）必须有录屏、0%/50%/100% 三帧与 Reduce Motion 证据文件，三帧不能全相同。
+   - 手势动效行（清单条目的 `gesture` 非空）还必须在 `motion` 对象里写 `"gesture"`（`double_click` / `long_press` / `swipe_left` / `swipe_right` / `swipe_up` / `swipe_down` / `drag` / `scroll` / `back`，与清单一致）和 `"instrumented_test"`（覆盖它的 Compose androidTest 方法名，例如 `GestureMotionRegressionTest.readLaterSwipeRightTogglesReadAndSwipeLeftDeletes`）；缺任意一项或 gesture 不一致都会被校验器拒绝。
 
 ### 3. 运行门禁
 
@@ -126,9 +127,28 @@ cd android
 ./gradlew --no-daemon lint testDebugUnitTest assembleDebug
 ```
 
-新增 `TopBarScrollBoundaryTest` 与 `ReadingTickRailRegressionTest`，分别覆盖滚动隐藏顶栏阈值边界与 9 档刻度轨/高亮容差。
+已有 `TopBarScrollBoundaryTest` 与 `ReadingTickRailRegressionTest`，分别覆盖滚动隐藏顶栏阈值边界与 9 档刻度轨/高亮容差。
 
-CI 的两个必需检查 `verify`（`go vet ./...` + `go test ./...` + 打包）与 `android`（`lint testDebugUnitTest assembleDebug`）会自动运行上述测试；任一失败即阻断合并。Go 测试需要 `python3` 可执行文件，缺失时测试会明确失败而不是静默跳过。
+手势与交互动效的回归测试在 `android/app/src/androidTest/kotlin/com/simon/youtubereader/ui/GestureMotionRegressionTest.kt`，通过 `MainActivity` 的 `debug_state` 预览夹具（`gesture_dock`、`gesture_videos`、`gesture_readlater`、`gesture_readlater_confirm`、`gesture_dock_customize`、`gesture_reader_rails`）在真实应用组件上注入 `performTouchInput` 的 `doubleClick` / `longClick` / `swipeLeft` / `swipeRight` / `swipeUp` / `swipeDown` 与拖拽，覆盖当前代码实际存在的手势：
+
+- 底部胶囊 `FloatingBottomBar`：`combinedClickable` 的单次点击、双击、长按（`onDoubleTap` / `onLongPress`），选中 pill 指示器的 `animateDpAsState` 滑动与 340ms `dockIconBounce` 关键帧。代码里没有“视频卡片双击点赞”，双击实际命中底栏 tab。
+- 视频/RSS `HorizontalPager`：左右滑动切换“全部 / 未看 / 收藏”分页，顶栏下方 tab 指示器跟随 `currentPageOffsetFraction` 移动；本次 instrumented 用例驱动视频分页，RSS 复用同一 `HorizontalPager` 结构。
+- 列表滚动隐藏/恢复顶栏（`FolioCollapsibleTopChrome` + `FolioTopBarScrollState`）：视频网格 `swipeUp` 超过 18dp 积累与 28dp 偏移后 200ms 折叠隐藏，`swipeDown` 超过 14dp 恢复；RSS 与稍后读列表共用同一实现。
+- 稍后读 `SwipeToDismissBox`：右滑（`StartToEnd`）切换已读，左滑（`EndToStart`）按 `confirmSwipeDelete` 打开删除确认或走 220ms 收起后删除；`PullToRefreshBox` 在列表顶部下拉触发刷新；删除确认 `ModalBottomSheet` 通过下滑关闭且不删除；另有卡片入场 `cardAlpha` / `cardShift`。
+- 底栏自定义 `ReorderableColumn` 的拖拽手柄（`draggableHandle` / `longPressDraggableHandle`）上下拖动重排四项底栏。
+- 阅读器双侧 `ReadingTickRails` 的 `pointerInput` 按住拖动跳转进度/大纲。
+- 视频顶栏搜索展开时按系统返回键（`BackHandler`）关闭搜索；设置子页返回与根级预测返回沿用同一套 `BackHandler` / `PredictiveBackHandler` 机制。
+
+其中列表顶栏折叠与 Reduce Motion 退出在测试里冻结 `mainClock`，分别在 0ms / 100ms / 220ms（折叠 200ms tween 的 0%/50%/100%）与 0ms / 60ms / 140ms（淡出 120ms 的 0%/50%/100%）采样 `folio-top-bar` 高度与存在性，断言起始、中间态与终态；其余用例在手势结束后断言中间状态（例如滑动不改变选中项、确认弹层出现前不删除、下拉刷新回调计数、底部表下滑关闭不删除）与回调结果/终态。`reduceMotionStillAllowsVideosSwipeHideAndRestore` 用 `debug_reduce_motion=true` 复测 Reduce Motion 下仍能滑动隐藏并恢复。
+
+真机运行（例如已连接的 Redmi K30 Pro 96313987）：
+
+```bash
+cd android
+ANDROID_SERIAL=96313987 ./gradlew --no-daemon connectedDebugAndroidTest
+```
+
+CI 的 `android-instrumented` job 是独立 job，启动 API 31 x86_64 emulator 运行同一套 `connectedDebugAndroidTest`，保持动画开关打开，不改变必需 `android` job 的 lint / 单测 / 打包路径，也不会让它等待模拟器。`verify`（`go vet ./...` + `go test ./...` + 打包）、`android`（`lint testDebugUnitTest assembleDebug`）与 `android-instrumented` 三个检查互不依赖并各自在 PR 上报告；把 `android-instrumented` 加入分支保护的必需检查后，任何动效回归都会阻断合并。Go 测试需要 `python3` 可执行文件，缺失时测试会明确失败而不是静默跳过。
 
 ## 例外与维护规则
 

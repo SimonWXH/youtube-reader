@@ -28,6 +28,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
 /**
@@ -162,7 +163,8 @@ fun FolioCollapsibleTopChrome(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow),
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .testTag("folio-top-chrome"),
     ) {
         if (!visible) {
             Spacer(
@@ -190,7 +192,7 @@ fun FolioCollapsibleTopChrome(
                 ) + fadeOut(tween(durationMillis = 140, easing = FolioEaseOutEasing))
             },
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
+            Box(modifier = Modifier.fillMaxWidth().testTag("folio-top-bar")) {
                 topBar()
             }
         }

@@ -483,3 +483,100 @@ func TestParityEvidenceGateRejectsEachViolation(t *testing.T) {
 		})
 	}
 }
+
+func markToastAsGesture(f *parityFixture, gesture string) {
+	f.t.Helper()
+	for _, raw := range f.checklist["items"].([]any) {
+		item := raw.(map[string]any)
+		if item["id"] == "mac-toast" {
+			item["gesture"] = gesture
+		}
+	}
+	f.manifestItem("mac-toast")["gesture"] = gesture
+}
+
+func TestParityEvidenceGateValidatesGestureMotionEvidence(t *testing.T) {
+	t.Run("accepts complete gesture evidence", func(t *testing.T) {
+		f := newParityFixture(t)
+		markToastAsGesture(f, "swipe_left")
+		motion := f.row("mac-toast")["motion"].(map[string]any)
+		motion["gesture"] = "swipe_left"
+		motion["instrumented_test"] = "GestureMotionRegressionTest.videosPagerSwipeLeftAndRightSwitchTabs"
+		f.writeDocs()
+		if code, out := f.run(); code != 0 {
+			t.Fatalf("complete gesture fixture rejected:\n%s", out)
+		}
+	})
+
+	cases := []struct {
+		name     string
+		mutate   func(f *parityFixture)
+		contains []string
+	}{
+		{
+			name: "missing gesture evidence",
+			mutate: func(f *parityFixture) {
+				motion := f.row("mac-toast")["motion"].(map[string]any)
+				motion["instrumented_test"] = "GestureMotionRegressionTest.example"
+			},
+			contains: []string{"mac-toast", "missing gesture evidence"},
+		},
+		{
+			name: "gesture evidence mismatch",
+			mutate: func(f *parityFixture) {
+				motion := f.row("mac-toast")["motion"].(map[string]any)
+				motion["gesture"] = "double_click"
+				motion["instrumented_test"] = "GestureMotionRegressionTest.example"
+			},
+			contains: []string{"mac-toast", "does not match checklist gesture", "double_click", "swipe_left"},
+		},
+		{
+			name: "missing instrumented test reference",
+			mutate: func(f *parityFixture) {
+				motion := f.row("mac-toast")["motion"].(map[string]any)
+				motion["gesture"] = "swipe_left"
+			},
+			contains: []string{"mac-toast", "missing instrumented_test reference"},
+		},
+		{
+			name: "unknown checklist gesture",
+			mutate: func(f *parityFixture) {
+				markToastAsGesture(f, "pinch")
+				motion := f.row("mac-toast")["motion"].(map[string]any)
+				motion["gesture"] = "pinch"
+				motion["instrumented_test"] = "GestureMotionRegressionTest.example"
+			},
+			contains: []string{"mac-toast", "unknown gesture", "pinch"},
+		},
+		{
+			name: "manifest gesture mismatch",
+			mutate: func(f *parityFixture) {
+				markToastAsGesture(f, "swipe_left")
+				f.manifestItem("mac-toast")["gesture"] = "swipe_up"
+				motion := f.row("mac-toast")["motion"].(map[string]any)
+				motion["gesture"] = "swipe_left"
+				motion["instrumented_test"] = "GestureMotionRegressionTest.example"
+			},
+			contains: []string{"mac-toast", "gesture=", "checklist says"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newParityFixture(t)
+			if tc.name != "unknown checklist gesture" {
+				markToastAsGesture(f, "swipe_left")
+			}
+			tc.mutate(f)
+			f.writeDocs()
+			code, out := f.run()
+			if code == 0 {
+				t.Fatalf("gate accepted invalid gesture evidence:\n%s", out)
+			}
+			for _, want := range tc.contains {
+				if !strings.Contains(out, want) {
+					t.Fatalf("validator output missing %q:\n%s", want, out)
+				}
+			}
+		})
+	}
+}

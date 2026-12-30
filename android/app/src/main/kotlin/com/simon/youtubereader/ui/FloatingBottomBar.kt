@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -340,7 +341,8 @@ fun FloatingBottomBar(
                             .width(tabWidth)
                             .fillMaxHeight()
                             .clip(CircleShape)
-                            .background(indicatorColor),
+                            .background(indicatorColor)
+                            .testTag("dock-pill-indicator"),
                     )
                 }
                 Row(
@@ -420,6 +422,7 @@ fun FloatingBottomBar(
                             )
                             Column(
                                 modifier = Modifier
+                                    .testTag("dock-tab-${tab.id}")
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .graphicsLayer {

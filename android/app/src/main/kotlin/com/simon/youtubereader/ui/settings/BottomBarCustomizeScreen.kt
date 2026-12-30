@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -257,7 +258,7 @@ private fun NavigationTabSwitchRow(
                 imageVector = Icons.Filled.DragIndicator,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = handleModifier.size(20.dp),
+                modifier = handleModifier.testTag("dock-order-handle-${tab.id}").size(20.dp),
             )
             Spacer(Modifier.width(12.dp))
             Icon(
