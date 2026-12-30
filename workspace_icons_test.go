@@ -480,14 +480,13 @@ func TestWorkspaceDockStateCues(t *testing.T) {
 			tt.Press(idle.X+idle.W/2, idle.Y+idle.H/2)
 			tt.Frame()
 			img = tt.Image()
-			if !has(img, idle, 2, tok.Accent) {
-				t.Fatalf("the pressed slot draws no accent %v outline", tok.Accent)
+			if !has(img, idle, 2, tok.Border) {
+				t.Fatalf("the pressed slot draws no neutral border %v outline", tok.Border)
 			}
 			if has(img, idle, 2, hoverOutline) {
 				t.Fatalf("the pressed slot keeps the hover outline %v", hoverOutline)
 			}
-			// Light Accent #4F7A8A against hovered outline #c2c2bc is the
-			// prototype's 2.62:1 pair; dark keeps the 3:1 floor.
+			// Light Accent against hovered outline #c2c2bc stays visible; dark keeps the 3:1 floor.
 			floor := 3.0
 			if !appearance.dark {
 				floor = 2.6
@@ -510,8 +509,8 @@ func TestWorkspaceDockStateCues(t *testing.T) {
 			tt.Press(active.X+active.W/2, active.Y+active.H/2)
 			tt.Frame()
 			img = tt.Image()
-			if !has(img, active, 2, tok.Accent) {
-				t.Fatal("pressing the active slot draws no press outline")
+			if !has(img, active, 2, tok.Border) {
+				t.Fatal("pressing the active slot draws no neutral press outline")
 			}
 			tt.CancelPress()
 			tt.Move(1, 1)

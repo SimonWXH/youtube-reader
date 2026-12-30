@@ -305,8 +305,8 @@ func assertSidebarCount(t *testing.T, tt *ui.Tester, name, count string, rows in
 // TestSidebarWidthMatchesDesign checks the agreed 220 to 320 pt range that
 // the drag handle enforces and that settings remember.
 func TestSidebarWidthMatchesDesign(t *testing.T) {
-	if minSidebarWidth != 220 || maxSidebarWidth != 320 || defaultSidebarWidth != 260 {
-		t.Fatalf("sidebar widths = min %v default %v max %v, want 220 / 260 / 320",
+	if minSidebarWidth != 220 || maxSidebarWidth != 320 || defaultSidebarWidth != 252 {
+		t.Fatalf("sidebar widths = min %v default %v max %v, want 220 / 252 / 320",
 			minSidebarWidth, defaultSidebarWidth, maxSidebarWidth)
 	}
 }

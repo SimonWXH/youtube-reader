@@ -643,7 +643,7 @@ func (w *Window) rssReaderPane(c *ui.Context, t mui.Tokens) {
 // theme so the reader surface, text, rules and controls follow the four
 // prototype reading themes independently of the app appearance.
 func (w *Window) readingThemeExplicit() bool {
-	return w.app != nil && strings.TrimSpace(w.app.settingsSnapshot().ReadingTheme) != ""
+	return w.app != nil
 }
 
 func (w *Window) readingTokens(t mui.Tokens) mui.Tokens {
@@ -1292,15 +1292,17 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 					w.rssDegradedNotice(c, t, art)
 				}
 			}
-			if art.HeroImage != "" && !feedView && !rssBlocksHoldImage(blocks, art.HeroImage) {
-				w.rssImageBlock(c, t, art.ID+":hero", core.ArticleBlock{Type: core.BlockImage, URL: art.HeroImage}, w.rssLayout.readerWidth, scale.Body.Size, true)
-			}
 			if len(blocks) > 0 {
 				if showSummary {
 					w.aiSummaryCard(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
 				} else if w.aiConfigured() && w.readerSummaryEnabled() {
 					w.aiSummaryTriggerPill(c, t, aiSourceRSS, art.ID, art.Title, bodyText)
 				}
+			}
+			if art.HeroImage != "" && !feedView && !rssBlocksHoldImage(blocks, art.HeroImage) {
+				w.rssImageBlock(c, t, art.ID+":hero", core.ArticleBlock{Type: core.BlockImage, URL: art.HeroImage}, w.rssLayout.readerWidth, scale.Body.Size, true)
+			}
+			if len(blocks) > 0 {
 				w.aiTranslateErrorNotice(c, t, aiSourceRSS, art.ID)
 			}
 			for i, block := range blocks {

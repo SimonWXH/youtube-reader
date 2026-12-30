@@ -381,7 +381,7 @@ func (w *Window) wereadLoginModal(c *ui.Context, t mui.Tokens) {
 
 	title := "Connect WeRead"
 	if zh {
-		title = "连接微信读书"
+		title = "微信读书登录与配对"
 	}
 	modalWidth := wereadLoginModalManWidth
 	if tab == wereadLoginTabQR || tab == wereadLoginTabPair {

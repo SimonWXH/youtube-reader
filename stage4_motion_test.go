@@ -277,7 +277,7 @@ func TestStage4AaPopoverTypographyAndSwitches(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI Summary"); !ok {
 		t.Fatal("summary card was missing before switching it off")
 	}
-	sw, ok := tt.AccessByRole(ui.RoleSwitch, "Show AI summary")
+	sw, ok := tt.AccessByRole(ui.RoleSwitch, "AI summary panel")
 	if !ok {
 		t.Fatalf("summary switch missing: %v", tt.AccessAll())
 	}
@@ -289,7 +289,7 @@ func TestStage4AaPopoverTypographyAndSwitches(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI Summary"); ok {
 		t.Fatal("summary card stayed visible after switching it off")
 	}
-	sw, _ = tt.AccessByRole(ui.RoleSwitch, "Show AI summary")
+	sw, _ = tt.AccessByRole(ui.RoleSwitch, "AI summary panel")
 	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
 	tt.Frame()
 	if !w.readerSummaryEnabled() {
@@ -297,7 +297,7 @@ func TestStage4AaPopoverTypographyAndSwitches(t *testing.T) {
 	}
 
 	// Translation switch toggles the reader's translation off and on.
-	tr, ok := tt.AccessByRole(ui.RoleSwitch, "Translate article")
+	tr, ok := tt.AccessByRole(ui.RoleSwitch, "Article translation")
 	if !ok {
 		t.Fatalf("translation switch missing: %v", tt.AccessAll())
 	}
@@ -306,7 +306,7 @@ func TestStage4AaPopoverTypographyAndSwitches(t *testing.T) {
 	if !w.aiTranslationOff {
 		t.Fatal("translation switch did not turn translation off")
 	}
-	tr, _ = tt.AccessByRole(ui.RoleSwitch, "Translate article")
+	tr, _ = tt.AccessByRole(ui.RoleSwitch, "Article translation")
 	tt.ClickAt(tr.Bounds.X+tr.Bounds.W/2, tr.Bounds.Y+tr.Bounds.H/2)
 	tt.Frame()
 	if w.aiTranslationOff {

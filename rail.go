@@ -21,6 +21,9 @@ type railAnimState struct {
 	hoveredID      string
 	hoverStart     time.Time
 	lastHoverTime  time.Time
+	activeTipIDs   []string
+	tipDismissed   map[string]bool
+	slotHovered    map[string]bool
 	indicatorInit  bool
 	indicatorIndex float32
 	indicatorFrom  float32
@@ -66,17 +69,31 @@ func (w *Window) effectiveReduceMotion(c *ui.Context) bool {
 // a cold rail slot, wakes the frame when the delay elapses, and keeps the rail
 // warmed for railTooltipWarmup so adjacent slots open their tooltips at once.
 func (w *Window) trackRailTooltipWarmup(c *ui.Context, anim *railAnimState, id string, hovered, focused bool) bool {
-	if focused {
-		return true
+	if anim.slotHovered == nil {
+		anim.slotHovered = map[string]bool{}
 	}
-	now := c.Now()
-	if !hovered {
+	wasHovered := anim.slotHovered[id]
+	anim.slotHovered[id] = hovered
+	if hovered && !wasHovered && anim.tipDismissed != nil {
+		delete(anim.tipDismissed, id)
+	}
+	if !hovered && !focused {
 		if anim.hoveredID == id {
 			anim.hoveredID = ""
 			anim.hoverStart = time.Time{}
 		}
+		if anim.tipDismissed != nil {
+			delete(anim.tipDismissed, id)
+		}
 		return false
 	}
+	if anim.tipDismissed[id] {
+		return false
+	}
+	if focused {
+		return true
+	}
+	now := c.Now()
 	if !anim.lastHoverTime.IsZero() && now.Sub(anim.lastHoverTime) < railTooltipWarmup {
 		anim.hoveredID = id
 		anim.hoverStart = now
@@ -188,6 +205,7 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 			p.Fill(bar, t.Accent, 1.25)
 		})
 		type pendingRailTip struct {
+			id    string
 			slot  ui.Element
 			title string
 		}
@@ -205,7 +223,7 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 					Cursor(ui.CursorPointer).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 					Role(ui.RoleTab).AccessSelected(selected)
 				if w.trackRailTooltipWarmup(c, anim, id, slot.Hovered(), slot.Focused()) {
-					pendingTips = append(pendingTips, pendingRailTip{slot: slot, title: meta.Title})
+					pendingTips = append(pendingTips, pendingRailTip{id: id, slot: slot, title: meta.Title})
 				}
 
 				slot.Drag(workspaceDockDrag{ID: id, Index: i})
@@ -241,7 +259,8 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 				slot.Draw(func(p *ui.Painter, r ui.Rect) {
 					switch {
 					case slot.Pressed():
-						p.Stroke(r, t.Accent, mui.RadiusPill, 1)
+						p.Fill(r, t.SurfaceHover, mui.RadiusPill)
+						p.Stroke(r, t.Border, mui.RadiusPill, 1)
 					case slot.Hovered() && !selected:
 						p.Stroke(r, t.WorkspaceDockHoverOutline, mui.RadiusPill, 1)
 					}
@@ -266,11 +285,26 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 				ui.Column(c).Height(mui.Space(1.25)).Shrink(0)
 			}
 		})
+		c.OnWindowShortcut(0, ui.KeyEscape, func() {
+			if len(anim.activeTipIDs) > 0 {
+				if anim.tipDismissed == nil {
+					anim.tipDismissed = map[string]bool{}
+				}
+				for _, tid := range anim.activeTipIDs {
+					anim.tipDismissed[tid] = true
+				}
+				c.Invalidate()
+			}
+		})
+		anim.activeTipIDs = anim.activeTipIDs[:0]
 		if len(pendingTips) > 0 {
-			// Warmup has already elapsed (or the rail is warm / focused), so
-			// TooltipBase opens immediately instead of delaying twice. Scoped
-			// ui.Themed avoids c.SetTheme, which cannot override c.Theme inside
-			// shell's ui.Themed wrapper and mutates the window root theme.
+			for _, pt := range pendingTips {
+				anim.activeTipIDs = append(anim.activeTipIDs, pt.id)
+			}
+			// Render tooltips directly as attached floating bubbles once
+			// warmup elapses so they appear immediately on the same frame in
+			// both headless tests and the native macOS window without
+			// depending on a lazily mounted TooltipBase's second timer.
 			th := c.Theme()
 			if th == nil {
 				th = ui.LightTheme()
@@ -286,28 +320,26 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 			if tipFontSize <= 0 {
 				tipFontSize = 13
 			}
-			tipTheme := *th
-			tipTheme.TooltipDelay = -1
-			ui.Themed(c, &tipTheme).Key("rail-tip-scope").
-				Absolute().Size(0, 0).Background(ui.Transparent).IgnoreInput(true).
-				Children(func() {
-					for _, pt := range pendingTips {
-						slot := pt.slot
-						title := pt.title
-						ui.TooltipBase(c, slot, func(tip ui.Element) {
-							tip.MaxWidth(th.Space(80)).
-								Padding(th.Space(1.25), th.Space(2)).
-								Radius(th.Space(1.25)).
-								Background(tipFill).
-								TextColor(tipText).
-								FontSize(tipFontSize-1).
-								Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)).
-								AttachTo(slot, ui.AnchorRight, ui.AnchorLeft).
-								Margin(0, 0, 0, th.Space(1.5)).
-								Children(func() { ui.Text(c, title) })
-						})
-					}
-				})
+			for _, pt := range pendingTips {
+				slot := pt.slot
+				if slot.Pressed() {
+					continue
+				}
+				title := pt.title
+				ui.Row(c.Key("rail-tip-"+pt.id)).
+					Role(ui.RoleTooltip).Label(title).
+					IgnoreInput(true).
+					MaxWidth(th.Space(80)).
+					Padding(th.Space(1.25), th.Space(2)).
+					Radius(th.Space(1.25)).
+					Background(tipFill).
+					TextColor(tipText).
+					FontSize(tipFontSize-1).
+					Shadow(0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.2)).
+					AttachTo(slot, ui.AnchorRight, ui.AnchorLeft).
+					Margin(0, 0, 0, th.Space(1.5)).
+					Children(func() { ui.Text(c, title) })
+			}
 		}
 
 		ui.Spacer(c)
@@ -376,8 +408,8 @@ func (w *Window) railIconButton(c *ui.Context, t mui.Tokens, spec railIconSpec) 
 		}
 		switch {
 		case btn.Pressed():
-			p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
-			p.Stroke(r, t.Accent, mui.RadiusControl, mui.Hairline)
+			p.Fill(r, t.SurfaceHover, mui.RadiusControl)
+			p.Stroke(r, t.Border, mui.RadiusControl, mui.Hairline)
 		case btn.Hovered():
 			p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
 			p.Stroke(r, t.WorkspaceDockHoverOutline, mui.RadiusControl, mui.Hairline)
@@ -480,9 +512,12 @@ func (w *Window) railQuickAddButton(c *ui.Context, t mui.Tokens, zh bool) {
 	})
 	btn.Draw(func(p *ui.Painter, r ui.Rect) {
 		switch {
-		case *menuOpen || btn.Pressed():
+		case *menuOpen:
 			p.Fill(r, t.AccentSoft, mui.RadiusControl)
 			p.Stroke(r, t.Accent, mui.RadiusControl, mui.Hairline)
+		case btn.Pressed():
+			p.Fill(r, t.SurfaceHover, mui.RadiusControl)
+			p.Stroke(r, t.Border, mui.RadiusControl, mui.Hairline)
 		case btn.Hovered():
 			p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
 			p.Stroke(r, t.WorkspaceDockHoverOutline, mui.RadiusControl, mui.Hairline)

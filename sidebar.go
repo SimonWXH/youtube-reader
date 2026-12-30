@@ -765,7 +765,7 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 		subText = "127.0.0.1:17832"
 	default:
 		refreshing = w.app.Busy
-		hasError = w.app.BackfillErr != ""
+		hasError = w.app.BackfillErr != "" || len(w.app.settingsSnapshot().RecentFailures) > 0
 		counts := w.sidebarCounts()
 		countText = fmt.Sprintf("%d %s", counts.total, zhText(zh, "条", "items"))
 		n := len(w.app.Channels)

@@ -194,8 +194,11 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 		card.Scale(0.985, 0.985)
 	}
 	w.applyCollapse(c, "vid-card:"+v.ID, card, m.Height)
+	if read && !selected {
+		card.Opacity(0.58)
+	}
 	if hovered {
-		card.Background(t.SurfaceHover)
+		card.Background(t.Surface).Shadow(0, 4, 14, -2, ui.RGBA(0, 0, 0, 0.10)).Border(mui.Hairline, t.BorderSoft)
 	}
 	stroke := videoCardStroke(t, selected, hovered)
 	card.Children(func() {
@@ -224,10 +227,13 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 				})
 			}
 		})
-		ui.Column(c).Grow(1).Padding(mui.Space(2), 0, 0, 0).Gap(mui.Space(1)).Children(func() {
-			mui.CardTitle.Apply(ui.Text(c, v.Title)).FontWeight(videoCardTitleWeight(read)).TextColor(cardTitleColorForVideo(t, selected, read)).
-				Height(mui.CardTitle.LineHeight * 2).MaxLines(2).Wrap().Label(v.Title)
-			w.videoCardFooter(c, t, v)
+		ui.Row(c).Grow(1).Padding(mui.Space(2), mui.Space(1), 0, mui.Space(1)).Gap(mui.Space(2)).AlignItems(ui.Start).Children(func() {
+			mui.ChannelAvatar(c, t, v.AvatarURL, v.ChannelTitle, 24)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(mui.Space(1)).Children(func() {
+				mui.CardTitle.Apply(ui.Text(c, v.Title)).FontWeight(videoCardTitleWeight(read)).TextColor(cardTitleColorForVideo(t, selected, read)).
+					Height(mui.CardTitle.LineHeight * 2).MaxLines(2).Wrap().Label(v.Title)
+				w.videoCardFooter(c, t, v)
+			})
 		})
 	})
 	// The keyboard focus ring is the grid's, so it shows only once the grid
@@ -255,19 +261,48 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 }
 
 // videoCardFooter is the card's 18 pt footer: the unwatched dot, the channel
-// avatar and link, and the relative time, in the 11 pt footer role.
+// link, and the compact relative time, in the 11 pt footer role.
 func (w *Window) videoCardFooter(c *ui.Context, t mui.Tokens, v core.Video) {
-	ui.Row(c).Height(18).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Height(18).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
 		if !w.app.Sync.IsRead(v.ID) {
 			ui.Row(c).Size(6, 6).Radius(mui.RadiusCheck).Background(t.Accent).Label(unwatchedDotLabel(c.Locale()))
 		}
-		mui.ChannelAvatar(c, t, v.AvatarURL, v.ChannelTitle, 18)
 		w.channelLink(c, t, v)
 		if v.IsShort {
 			mui.Metadata.Apply(ui.Text(c, "Shorts")).TextColor(t.Muted).SingleLine()
 		}
-		mui.Metadata.Apply(ui.Text(c, core.RelativeDateIn(c.Locale(), v.PublishedAt, time.Now()))).TextColor(t.Muted).SingleLine()
+		mui.Metadata.Apply(ui.Text(c, compactRelativeAge(v.PublishedAt, time.Now()))).TextColor(t.Muted).SingleLine()
 	})
+}
+
+// compactRelativeAge formats an RFC3339 timestamp using the prototype's short
+// age tokens (e.g. 2h, 1d, 2w, 3mo, 1y) across both languages.
+func compactRelativeAge(raw string, now time.Time) string {
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return ""
+	}
+	d := now.Sub(t)
+	if d < time.Minute {
+		return "now"
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	}
+	if d < 24*time.Hour {
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+	days := int(d.Hours() / 24)
+	if days < 14 {
+		return fmt.Sprintf("%dd", days)
+	}
+	if days < 60 {
+		return fmt.Sprintf("%dw", days/7)
+	}
+	if days < 365 {
+		return fmt.Sprintf("%dmo", days/30)
+	}
+	return fmt.Sprintf("%dy", days/365)
 }
 
 func (w *Window) channelLink(c *ui.Context, t mui.Tokens, v core.Video) {

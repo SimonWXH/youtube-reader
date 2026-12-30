@@ -767,9 +767,13 @@ func skeletonCard(c *ui.Context, tokens Tokens, spec SkeletonSpec) ui.Element {
 	})
 	card.Children(func() {
 		ui.Row(c).Height(spec.ThumbHeight).FillWidth().Background(tokens.SurfaceAlt)
-		ui.Column(c).Grow(1).Padding(Space(2)).Gap(Space(1)).Children(func() {
-			skeletonBar(c, tokens, spec.CardWidth-2*Space(2), Space(2))
-			skeletonBar(c, tokens, (spec.CardWidth-2*Space(2))*0.6, Space(2))
+		ui.Row(c).Grow(1).Padding(Space(2)).Gap(Space(2)).AlignItems(ui.Start).Children(func() {
+			ui.Box(c).Width(24).Height(24).Radius(12).Background(tokens.SurfaceAlt).Shrink(0)
+			textW := max(spec.CardWidth-2*Space(2)-32, 24)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(Space(1.5)).Children(func() {
+				skeletonBar(c, tokens, textW, Space(2))
+				skeletonBar(c, tokens, textW*0.6, Space(2))
+			})
 		})
 	})
 	return card
