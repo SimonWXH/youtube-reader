@@ -844,3 +844,109 @@ fun QuietRssCard(
         }
     }
 }
+
+/**
+ * Debug-only preview entry (gated by `BuildConfig.DEBUG` in `MainActivity`)
+ * for non-destructive on-device verification of empty, loading, error, and
+ * offline states without modifying or clearing real user data.
+ */
+@Composable
+fun DebugStatePreview(state: String) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        when (state) {
+            "empty_rl" -> StatePane(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                    )
+                },
+                title = if (zh) "稍后读队列为空" else "Read Later queue is empty",
+                body = if (zh) "从浏览器分享链接，或从 RSS 一键保存值得慢读的文章。"
+                else "Share links from your browser or save articles from RSS for calm reading.",
+                primaryLabel = if (zh) "添加链接" else "Add link",
+                onPrimary = {},
+            )
+            "empty_rss" -> StatePane(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                    )
+                },
+                title = if (zh) "当前没有未读文章" else "No unread articles",
+                body = if (zh) "所有订阅文章已读完，可以切换到「全部」或稍后再刷新。"
+                else "You're all caught up. Switch to All or refresh later.",
+                primaryLabel = if (zh) "查看全部文章" else "Show all articles",
+                onPrimary = {},
+            )
+            "empty_videos" -> StatePane(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                    )
+                },
+                title = if (zh) "暂无收藏视频" else "No favorite videos yet",
+                body = if (zh) "在视频详情中点击收藏，即可保留在这里安静观看。"
+                else "Tap Favorite in video details to keep it here for quiet viewing.",
+                primaryLabel = if (zh) "浏览频道" else "Browse channels",
+                onPrimary = {},
+            )
+            "empty_weread" -> StatePane(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                    )
+                },
+                title = if (zh) "尚未同步微信读书" else "WeRead not synced yet",
+                body = if (zh) "在桌面端完成扫码配对后，笔记、书架与统计会自动同步到本机。"
+                else "Pair from desktop to sync notes, shelf, and stats to this device.",
+                primaryLabel = if (zh) "查看同步设置" else "Open sync settings",
+                onPrimary = {},
+            )
+            "error_videos" -> StatePane(
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudOff,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp),
+                    )
+                },
+                title = if (zh) "无法加载同步文件" else "Unable to load sync file",
+                body = if (zh) "请检查所选同步文件夹或 API 密钥后重试。"
+                else "Check your selected sync folder or API key and retry.",
+                reason = "HTTP 403 · quotaExceeded",
+                primaryLabel = if (zh) "重试" else "Retry",
+                onPrimary = {},
+            )
+            "loading_rss" -> Column(
+                modifier = Modifier.fillMaxSize().padding(top = 48.dp),
+            ) {
+                LoadingSkeleton()
+            }
+            "offline_videos" -> Column(
+                modifier = Modifier.fillMaxSize().padding(top = 48.dp),
+            ) {
+                OfflineBanner(
+                    message = if (zh) "当前处于离线状态 · 仍可浏览已缓存内容"
+                    else "You are offline · browsing cached content",
+                    retryLabel = if (zh) "重试" else "Retry",
+                    onRetry = {},
+                )
+                VideoGridLoadingSkeleton()
+            }
+            "quiet_rss" -> QuietRssCard(onCheckNow = {})
+        }
+    }
+}

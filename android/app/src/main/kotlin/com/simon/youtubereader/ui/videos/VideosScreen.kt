@@ -1,8 +1,13 @@
 package com.simon.youtubereader.ui.videos
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -925,13 +930,17 @@ private fun VideoCard(
 ) {
     // Match folio-android-clean.html .video-card: 20dp radius, surfaceLowest, subtle shadow,
     // no whole-card alpha dimming (only title weight/color changes when read).
+    val hoverSource = remember { MutableInteractionSource() }
+    val isHovered by hoverSource.collectIsHoveredAsState()
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shadowElevation = 1.dp,
+        border = if (isHovered) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = modifier
             .fillMaxWidth()
+            .hoverable(hoverSource)
             .folioFocusRing(RoundedCornerShape(20.dp)),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {

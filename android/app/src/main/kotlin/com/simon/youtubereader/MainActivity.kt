@@ -82,19 +82,24 @@ class MainActivity : ComponentActivity() {
                 )
                 onDispose {}
             }
+            val debugState = if (BuildConfig.DEBUG) intent?.getStringExtra("debug_state") else null
             YouTubeReaderTheme(darkTheme = darkTheme, appearance = appearance) {
-                AppRoot(
-                    repository = repository,
-                    versionLabel = versionLabel(getString(R.string.app_name), BuildConfig.VERSION_NAME),
-                    onRecreate = { recreate() },
-                    onPickFolder = { folderLauncher.launch(null) },
-                    appearance = appearance,
-                    onAppearanceChanged = { updated ->
-                        appearance = updated
-                        appearanceStore.save(updated)
-                        repository.darkMode = updated.themeMode.wireName
-                    },
-                )
+                if (debugState != null) {
+                    com.simon.youtubereader.ui.DebugStatePreview(debugState)
+                } else {
+                    AppRoot(
+                        repository = repository,
+                        versionLabel = versionLabel(getString(R.string.app_name), BuildConfig.VERSION_NAME),
+                        onRecreate = { recreate() },
+                        onPickFolder = { folderLauncher.launch(null) },
+                        appearance = appearance,
+                        onAppearanceChanged = { updated ->
+                            appearance = updated
+                            appearanceStore.save(updated)
+                            repository.darkMode = updated.themeMode.wireName
+                        },
+                    )
+                }
             }
         }
     }
