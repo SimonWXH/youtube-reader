@@ -2442,6 +2442,12 @@ func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings
 					}).Label(words.chooseSyncFile)
 				})
 				ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+					revealLabel := zhText(zh, "在访达中显示", "Reveal in Finder")
+					w.settingsCompactButton(c, t, "settings-sync-reveal", revealLabel, nil, settingsButtonSecondary, strings.TrimSpace(syncPath) != "", func() {
+						if err := firefoxExtensionRevealFunc(syncPath); err != nil {
+							w.toast(c, err.Error(), true)
+						}
+					}).Label(revealLabel)
 					w.settingsCompactButton(c, t, "settings-force-takeover", words.forceTakeOver, nil, settingsButtonSecondary, true, func() {
 						if w.app.Lock != nil {
 							w.app.Lock.Release()

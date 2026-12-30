@@ -800,7 +800,7 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 	body.Children(func() {
 		w.detailHero(c, t, v, innerWidth)
 
-		mui.DetailTitle.Apply(ui.Text(c, v.Title)).TextColor(t.Text).MaxLines(3).Wrap()
+		mui.DetailTitle.Apply(ui.Text(c, v.Title)).TextColor(t.Text).SingleLine()
 
 		w.detailMeta(c, t, v)
 
