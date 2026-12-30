@@ -7,12 +7,12 @@
     "and-motion-slowmo-035x"
   ],
   "counts": {
-    "total": 160,
+    "total": 162,
     "macos": 76,
-    "android": 84,
-    "motion": 19,
+    "android": 86,
+    "motion": 21,
     "macos_motion": 6,
-    "android_motion": 13,
+    "android_motion": 15,
     "excluded_for_android": 1
   },
   "items": [
@@ -938,7 +938,8 @@
       "selector": ".refresh-progress-bar / .ptr-indicator",
       "is_motion": true,
       "excluded_for_android": false,
-      "exclusion_reason": ""
+      "exclusion_reason": "",
+      "gesture": "swipe_down"
     },
     {
       "id": "and-motion-slowmo-035x",
@@ -1781,6 +1782,30 @@
       "excluded_for_android": false,
       "exclusion_reason": "",
       "gesture": "drag"
+    },
+    {
+      "id": "and-motion-gesture-sheet",
+      "platform": "Android",
+      "section": "组件状态与动效",
+      "name": "动效 · 底部工作表下滑关闭",
+      "trigger": "在删除确认等底部工作表按住下滑关闭，不触发确认操作；debug_state=gesture_readlater_confirm",
+      "selector": ".sheet-panel.is-dragging / #sheet-panel",
+      "is_motion": true,
+      "excluded_for_android": false,
+      "exclusion_reason": "",
+      "gesture": "swipe_down"
+    },
+    {
+      "id": "and-motion-gesture-back",
+      "platform": "Android",
+      "section": "组件状态与动效",
+      "name": "动效 · 返回手势关闭搜索/子页",
+      "trigger": "在搜索展开状态按系统返回键关闭搜索；debug_state=gesture_videos",
+      "selector": "#act-search",
+      "is_motion": true,
+      "excluded_for_android": false,
+      "exclusion_reason": "",
+      "gesture": "back"
     }
   ]
 }

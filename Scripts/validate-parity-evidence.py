@@ -121,6 +121,7 @@ VALID_GESTURES = {
     "swipe_down",
     "drag",
     "scroll",
+    "back",
 }
 
 

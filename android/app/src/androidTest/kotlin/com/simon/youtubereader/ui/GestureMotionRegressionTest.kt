@@ -1,11 +1,14 @@
 package com.simon.youtubereader.ui
 
+import android.content.Context
+import android.os.ParcelFileDescriptor
 import android.content.res.Configuration
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.longClick
@@ -64,6 +67,26 @@ class GestureMotionRegressionTest {
         val text = statusText()
         for (part in parts) {
             assertTrue("status '$text' should contain '$part'", text.contains(part))
+        }
+    }
+
+    // The debug fixtures run with the app's default English locale even when
+    // the device system locale is Chinese.
+    private fun englishContext(): Context {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val config = Configuration(context.resources.configuration).apply {
+            setLocale(Locale.ENGLISH)
+        }
+        return context.createConfigurationContext(config)
+    }
+
+    private fun pressSystemBack() {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val result = automation.executeShellCommand("input keyevent KEYCODE_BACK")
+        ParcelFileDescriptor.AutoCloseInputStream(result).use { stream ->
+            while (stream.read() != -1) {
+                // Wait for the synthetic back key to be delivered.
+            }
         }
     }
 
@@ -266,19 +289,69 @@ class GestureMotionRegressionTest {
     fun readLaterSwipeLeftWithConfirmationOpensDeleteSheet() {
         launchGesture("gesture_readlater_confirm")
         composeRule.onNodeWithTag("readlater-swipe-grl-1").performTouchInput { swipeLeft() }
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        // The debug fixture runs with the app's default English locale even when
-        // the device system locale is Chinese.
-        val englishConfig = Configuration(context.resources.configuration).apply {
-            setLocale(Locale.ENGLISH)
-        }
-        val confirmTitle = context.createConfigurationContext(englishConfig)
-            .getString(R.string.read_later_confirm_delete_title)
+        val confirmTitle = englishContext().getString(R.string.read_later_confirm_delete_title)
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText(confirmTitle).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText(confirmTitle).assertExists()
         assertStatusContains("delete=none", "count=3")
+    }
+
+    @Test
+    fun readLaterPullToRefreshTriggersOnSwipeDown() {
+        launchGesture("gesture_readlater")
+        assertStatusContains("refreshes=0")
+        composeRule.onNodeWithTag("readlater-swipe-grl-1").performTouchInput {
+            swipeDown(startY = center.y, endY = center.y + 700f, durationMillis = 400)
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            statusText().contains("refreshes=1")
+        }
+        assertStatusContains("refreshes=1")
+    }
+
+    @Test
+    fun deleteConfirmSheetSwipeDownDismissesWithoutDeleting() {
+        launchGesture("gesture_readlater_confirm")
+        composeRule.onNodeWithTag("readlater-swipe-grl-1").performTouchInput { swipeLeft() }
+        val confirmTitle = englishContext().getString(R.string.read_later_confirm_delete_title)
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(confirmTitle).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(confirmTitle).performTouchInput {
+            swipeDown(startY = center.y, endY = center.y + 900f, durationMillis = 300)
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText(confirmTitle).fetchSemanticsNodes().isEmpty()
+        }
+        assertStatusContains("delete=none", "count=3")
+    }
+
+    @Test
+    fun backHandlerClosesVideosSearchOnSystemBack() {
+        launchGesture("gesture_videos")
+        val localized = englishContext()
+        val searchLabel = localized.getString(R.string.action_search)
+        val backLabel = localized.getString(R.string.action_back)
+        composeRule.onNodeWithContentDescription(searchLabel).performTouchInput { click() }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithContentDescription(backLabel).fetchSemanticsNodes().isNotEmpty()
+        }
+        pressSystemBack()
+        // Opening search shows the IME; when it is visible the first back hides
+        // the keyboard and only the next back reaches the BackHandler.
+        val closedByFirstBack = runCatching {
+            composeRule.waitUntil(timeoutMillis = 1_500) {
+                composeRule.onAllNodesWithContentDescription(backLabel).fetchSemanticsNodes().isEmpty()
+            }
+        }.isSuccess
+        if (!closedByFirstBack) {
+            pressSystemBack()
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithContentDescription(backLabel).fetchSemanticsNodes().isEmpty()
+            }
+        }
+        composeRule.onNodeWithContentDescription(searchLabel).assertExists()
     }
 
     @Test

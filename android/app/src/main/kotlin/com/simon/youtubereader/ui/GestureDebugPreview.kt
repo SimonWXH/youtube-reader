@@ -193,6 +193,7 @@ private fun GestureReadLaterPreview(confirmDelete: Boolean) {
     var items by remember { mutableStateOf(gestureReadLaterItems) }
     var lastRead by remember { mutableStateOf("none") }
     var lastDelete by remember { mutableStateOf("none") }
+    var refreshCount by remember { mutableStateOf(0) }
     val state = WorkspaceUiState(
         status = Status.Ready,
         snapshot = gestureSnapshot.copy(readLaterItems = items),
@@ -213,7 +214,7 @@ private fun GestureReadLaterPreview(confirmDelete: Boolean) {
             },
             onAddLink = {},
             onImportFile = {},
-            onRefresh = {},
+            onRefresh = { refreshCount++ },
             onChooseFolder = {},
             onOpenSettings = {},
             refreshing = false,
@@ -224,7 +225,7 @@ private fun GestureReadLaterPreview(confirmDelete: Boolean) {
             onConfirmDeleteChange = {},
         )
         Box(modifier = Modifier.align(Alignment.TopCenter)) {
-            GestureStatus("read=$lastRead delete=$lastDelete count=${items.size}")
+            GestureStatus("read=$lastRead delete=$lastDelete count=${items.size} refreshes=$refreshCount")
         }
     }
 }

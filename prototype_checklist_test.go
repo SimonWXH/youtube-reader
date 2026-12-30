@@ -90,12 +90,12 @@ func TestPrototypeChecklistCoversHighFrequencyRegressions(t *testing.T) {
 	}
 
 	wantCounts := map[string]int{
-		"total":                160,
+		"total":                162,
 		"macos":                76,
-		"android":              84,
-		"motion":               19,
+		"android":              86,
+		"motion":               21,
 		"macos_motion":         6,
-		"android_motion":       13,
+		"android_motion":       15,
 		"excluded_for_android": 1,
 	}
 	if len(doc.Items) != wantCounts["total"] {
@@ -128,7 +128,7 @@ func TestPrototypeChecklistCoversHighFrequencyRegressions(t *testing.T) {
 		"Android / 设置与二级子页":  8,
 		"Android / 底部工作表与菜单": 11,
 		"Android / 主题、语言与配色": 19,
-		"Android / 组件状态与动效":  13,
+		"Android / 组件状态与动效":  15,
 	}
 	for section, want := range wantSections {
 		if got := sectionCounts[section]; got != want {
@@ -180,6 +180,7 @@ func TestPrototypeChecklistCoversHighFrequencyRegressions(t *testing.T) {
 		// Gesture motion captures
 		"and-motion-gesture-dock", "and-motion-gesture-pager", "and-motion-gesture-topbar",
 		"and-motion-gesture-readlater", "and-motion-gesture-reorder", "and-motion-gesture-rail",
+		"and-motion-gesture-sheet", "and-motion-gesture-back",
 	}
 	for _, id := range requiredIDs {
 		if _, ok := itemsByID[id]; !ok {
@@ -189,12 +190,15 @@ func TestPrototypeChecklistCoversHighFrequencyRegressions(t *testing.T) {
 
 	// Gesture motion rows must name the touch gesture the evidence gate checks.
 	wantGestures := map[string]string{
+		"and-motion-refresh":           "swipe_down",
 		"and-motion-gesture-dock":      "double_click",
 		"and-motion-gesture-pager":     "swipe_left",
 		"and-motion-gesture-topbar":    "swipe_up",
 		"and-motion-gesture-readlater": "swipe_left",
 		"and-motion-gesture-reorder":   "drag",
 		"and-motion-gesture-rail":      "drag",
+		"and-motion-gesture-sheet":     "swipe_down",
+		"and-motion-gesture-back":      "back",
 	}
 	for id, want := range wantGestures {
 		item, ok := itemsByID[id]

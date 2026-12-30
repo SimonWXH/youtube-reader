@@ -32,7 +32,7 @@ cd android
 
 ### Instrumented gesture and motion tests
 
-`android/app/src/androidTest/kotlin/com/simon/youtubereader/ui/GestureMotionRegressionTest.kt` runs Compose UI tests on a device or emulator, driving `MainActivity` with deterministic `debug_state` gesture fixtures (`gesture_dock`, `gesture_videos`, `gesture_readlater`, `gesture_readlater_confirm`, `gesture_dock_customize`, `gesture_reader_rails`) and `performTouchInput` double-click / long-press / swipe / drag gestures. Assertions cover bottom-bar double-tap and long-press, sliding pill indicator, video pager left/right swipes, swipe-up/down top-chrome collapse with `mainClock` frozen at 0%/50%/100% of the 200ms animation, Read Later swipe actions, bottom-bar drag reorder, reader tick-rail drag, and a Reduce Motion variant.
+`android/app/src/androidTest/kotlin/com/simon/youtubereader/ui/GestureMotionRegressionTest.kt` runs Compose UI tests on a device or emulator, driving `MainActivity` with deterministic `debug_state` gesture fixtures (`gesture_dock`, `gesture_videos`, `gesture_readlater`, `gesture_readlater_confirm`, `gesture_dock_customize`, `gesture_reader_rails`) and `performTouchInput` double-click / long-press / swipe / drag gestures. Assertions cover bottom-bar double-tap and long-press, sliding pill indicator, video pager left/right swipes, swipe-up/down top-chrome collapse with `mainClock` frozen at 0%/50%/100% of the 200ms animation, Read Later swipe actions and pull-to-refresh, delete-confirmation sheet swipe-down dismiss, system back closing video search, bottom-bar drag reorder, reader tick-rail drag, and a Reduce Motion variant.
 
 Run on a connected device (with animations enabled):
 
