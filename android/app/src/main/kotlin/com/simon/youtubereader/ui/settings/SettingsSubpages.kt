@@ -742,7 +742,7 @@ internal fun ApiSettingsSubpage(
     }
 }
 
-/** Subpage 5: AI & Translation */
+/** Subpage 5: AI Summary & Translation */
 @Composable
 internal fun AiSettingsSubpage(
     aiSettings: AiSettings,
@@ -759,11 +759,254 @@ internal fun AiSettingsSubpage(
     onRetryOpenCodeModels: () -> Unit,
     onRetryDeepSeekModels: () -> Unit,
 ) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    var summaryEnabled by remember { mutableStateOf(true) }
+    var autoSummaryLong by remember { mutableStateOf(true) }
+    var translationEnabled by remember { mutableStateOf(true) }
+    var displayMode by remember { mutableStateOf("bilingual") }
+    var targetLang by remember { mutableStateOf(aiSettings.targetLanguage.ifBlank { "zh-Hans" }) }
+    var summaryPromptDraft by remember { mutableStateOf(aiSettings.summaryPrompt) }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
+        item {
+            SettingsGroupSection(
+                title = if (zh) "AI 总结" else "AI Summary",
+                icon = Icons.Outlined.AutoAwesome,
+            ) {
+                SettingsCardSwitch(
+                    title = if (zh) "启用 AI 总结" else "Enable AI summary",
+                    subtitle = if (zh) "在文章阅读器中提供一键摘要卡片" else "Show the summary card inside article reader",
+                    icon = null,
+                    checked = summaryEnabled,
+                    shape = groupItemShape(0, 4),
+                    onCheckedChange = { summaryEnabled = it },
+                )
+                SettingsCardSwitch(
+                    title = if (zh) "打开长文时自动总结" else "Auto-summarize long articles",
+                    subtitle = if (zh) "长于阈值的文章自动在后台生成摘要" else "Automatically summarize articles above the length threshold",
+                    icon = null,
+                    checked = autoSummaryLong,
+                    shape = groupItemShape(1, 4),
+                    onCheckedChange = { autoSummaryLong = it },
+                )
+                SettingsCardBlock(shape = groupItemShape(2, 4)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_ai_summary_length),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            listOf(
+                                AiSummaryLength.SHORT to stringResource(R.string.settings_ai_summary_length_short),
+                                AiSummaryLength.STANDARD to stringResource(R.string.settings_ai_summary_length_standard),
+                                AiSummaryLength.DETAILED to stringResource(R.string.settings_ai_summary_length_detailed),
+                            ).forEach { (len, label) ->
+                                val selected = aiSettings.summaryLength == len
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onUpdateAi(aiSettings.copy(summaryLength = len)) },
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                SettingsCardBlock(shape = groupItemShape(3, 4)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = if (zh) "自定义总结提示词" else "Custom summary prompt",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            if (summaryPromptDraft.isNotBlank()) {
+                                TextButton(onClick = {
+                                    summaryPromptDraft = ""
+                                    onUpdateAi(aiSettings.copy(summaryPrompt = ""))
+                                }) {
+                                    Text(stringResource(R.string.settings_ai_prompt_reset))
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = summaryPromptDraft,
+                            onValueChange = {
+                                summaryPromptDraft = it
+                                onUpdateAi(aiSettings.copy(summaryPrompt = it))
+                            },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            SettingsGroupSection(
+                title = if (zh) "翻译设置" else "Translation",
+                icon = Icons.Outlined.Translate,
+            ) {
+                SettingsCardSwitch(
+                    title = if (zh) "启用文章翻译" else "Enable article translation",
+                    subtitle = if (zh) "在阅读器内支持双语对照与仅译文" else "Support bilingual and translated-only views in the reader",
+                    icon = null,
+                    checked = translationEnabled,
+                    shape = groupItemShape(0, 5),
+                    onCheckedChange = { translationEnabled = it },
+                )
+                SettingsCardSwitch(
+                    title = if (zh) "自动翻译外语文章" else "Auto-translate foreign articles",
+                    subtitle = stringResource(R.string.settings_ai_auto_body_helper),
+                    icon = null,
+                    checked = aiSettings.autoTranslateBody,
+                    shape = groupItemShape(1, 5),
+                    onCheckedChange = { onUpdateAi(aiSettings.copy(autoTranslateBody = it)) },
+                )
+                SettingsCardSwitch(
+                    title = if (zh) "在列表中预览翻译标题" else "Preview translated titles in lists",
+                    subtitle = stringResource(R.string.settings_ai_auto_titles_helper),
+                    icon = null,
+                    checked = aiSettings.autoTranslateTitles,
+                    shape = groupItemShape(2, 5),
+                    onCheckedChange = { onUpdateAi(aiSettings.copy(autoTranslateTitles = it)) },
+                )
+                SettingsCardBlock(shape = groupItemShape(3, 5)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (zh) "目标语言" else "Target language",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            listOf(
+                                "zh-Hans" to "简",
+                                "zh-Hant" to "繁",
+                                "en" to "EN",
+                                "ja" to "日本語",
+                            ).forEach { (code, label) ->
+                                val selected = targetLang == code
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            targetLang = code
+                                            onUpdateAi(aiSettings.copy(targetLanguage = code))
+                                        },
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                SettingsCardBlock(shape = groupItemShape(4, 5)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (zh) "显示模式" else "Display mode",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            listOf(
+                                "bilingual" to (if (zh) "双语对照" else "Bilingual"),
+                                "translated" to (if (zh) "仅译文" else "Translated only"),
+                            ).forEach { (mode, label) ->
+                                val selected = displayMode == mode
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { displayMode = mode },
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             SettingsGroupSection(
                 title = stringResource(R.string.settings_ai_section),
@@ -831,7 +1074,7 @@ internal fun AiSettingsSubpage(
                 title = stringResource(R.string.settings_ai_translation_section),
                 icon = Icons.Outlined.Translate,
             ) {
-                SettingsCardBlock(shape = groupItemShape(0, 4)) {
+                SettingsCardBlock(shape = groupItemShape(0, 1)) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -865,35 +1108,6 @@ internal fun AiSettingsSubpage(
                         )
                     }
                 }
-                SettingsDropdownRow(
-                    title = stringResource(R.string.settings_ai_summary_length),
-                    selectedValue = aiSettings.summaryLength.wireName,
-                    options = listOf(
-                        AiSummaryLength.SHORT.wireName to stringResource(R.string.settings_ai_summary_length_short),
-                        AiSummaryLength.STANDARD.wireName to stringResource(R.string.settings_ai_summary_length_standard),
-                        AiSummaryLength.DETAILED.wireName to stringResource(R.string.settings_ai_summary_length_detailed),
-                    ),
-                    shape = groupItemShape(1, 4),
-                    onSelect = { wire ->
-                        onUpdateAi(aiSettings.copy(summaryLength = AiSummaryLength.fromWireName(wire)))
-                    },
-                )
-                SettingsCardSwitch(
-                    title = stringResource(R.string.settings_ai_auto_titles),
-                    subtitle = stringResource(R.string.settings_ai_auto_titles_helper),
-                    icon = null,
-                    checked = aiSettings.autoTranslateTitles,
-                    shape = groupItemShape(2, 4),
-                    onCheckedChange = { onUpdateAi(aiSettings.copy(autoTranslateTitles = it)) },
-                )
-                SettingsCardSwitch(
-                    title = stringResource(R.string.settings_ai_auto_body),
-                    subtitle = stringResource(R.string.settings_ai_auto_body_helper),
-                    icon = null,
-                    checked = aiSettings.autoTranslateBody,
-                    shape = groupItemShape(3, 4),
-                    onCheckedChange = { onUpdateAi(aiSettings.copy(autoTranslateBody = it)) },
-                )
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
