@@ -656,7 +656,10 @@ private fun ChannelsAndGroupsSheet(
     var confirmUnsubscribeId by remember { mutableStateOf<String?>(null) }
     val localGroups = remember(groups) { mutableStateListOf<ChannelGroupInfo>().apply { addAll(groups) } }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()

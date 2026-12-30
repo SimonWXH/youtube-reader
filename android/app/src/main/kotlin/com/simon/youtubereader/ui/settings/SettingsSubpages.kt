@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -376,7 +377,7 @@ internal fun SyncSettingsSubpage(
     }
 }
 
-/** Subpage 3: Reading & Fonts */
+/** Subpage 3: Reading Fonts */
 @Composable
 internal fun ReadingSettingsSubpage(
     importedFonts: List<ImportedFont>,
@@ -388,37 +389,93 @@ internal fun ReadingSettingsSubpage(
     onRescanFolder: () -> Unit,
     onForgetFolder: () -> Unit,
 ) {
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+    val builtinFonts = listOf(
+        Triple(
+            "builtin:lxgw",
+            if (zh) "霞鹜文楷" else "LXGW WenKai",
+            if (zh) "温润手写楷体，适合长文慢读" else "Warm humanist kai typeface for calm long-form reading",
+        ),
+        Triple(
+            "builtin:sarasa",
+            if (zh) "更纱黑体" else "Sarasa Gothic",
+            if (zh) "清晰均衡的中英混排黑体" else "Crisp balanced CJK + Latin sans-serif",
+        ),
+        Triple(
+            "builtin:serif",
+            if (zh) "人文衬线" else "Humanist Serif",
+            if (zh) "经典纸书质感衬线字体" else "Classic print-like serif typeface",
+        ),
+        Triple(
+            "builtin:mono",
+            if (zh) "等宽排版" else "Monospace",
+            if (zh) "适合代码、摘录与技术文档" else "Best suited for code, excerpts, and technical docs",
+        ),
+    )
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
+            Column(verticalArrangement = Arrangement.spacedBy(SettingsGroupItemSpacing)) {
+                builtinFonts.forEachIndexed { idx, (id, label, desc) ->
+                    val selected = selectedFontId == id || (id == "builtin:lxgw" && selectedFontId.isEmpty())
+                    SettingsCardBlock(
+                        shape = groupItemShape(idx, builtinFonts.size),
+                        onClick = { onSelectFont(id) },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = SettingsRowMinHeight)
+                                .padding(horizontal = SettingsRowHorizontalPadding, vertical = SettingsRowVerticalPadding),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                                Text(
+                                    text = desc,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Filled.Check,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                text = if (zh) {
+                    "默认英文使用内置 Geist，中文优先霞鹜文楷 → 更纱黑体 → 系统字体；导入的 .ttf / .otf 字体同样保留该回落链，防止缺字。"
+                } else {
+                    "Latin uses bundled Geist; CJK falls back through LXGW WenKai → Sarasa Gothic → system font. Imported .ttf / .otf fonts preserve the same fallback chain."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
+        item {
             SettingsGroupSection(
-                title = stringResource(R.string.settings_reading),
-                icon = Icons.Outlined.FontDownload,
+                title = if (zh) "已导入字体" else "Imported fonts",
             ) {
                 SettingsCardBlock(shape = groupItemShape(0, 1)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                        Text(
-                            stringResource(R.string.settings_reading_font),
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        val selectedName = importedFonts.firstOrNull { it.id == selectedFontId }?.name
-                            ?: stringResource(R.string.settings_reading_font_default)
-                        Text(
-                            stringResource(R.string.settings_reading_font_current, selectedName),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        FontChoiceRow(
-                            label = stringResource(R.string.settings_reading_font_default),
-                            supporting = stringResource(R.string.settings_reading_font_builtin),
-                            selected = selectedFontId.isEmpty(),
-                            onClick = { onSelectFont("") },
-                        )
                         val groupedFonts = remember(importedFonts) {
                             importedFonts.groupBy { it.name.trim() }
                                 .entries
@@ -479,12 +536,6 @@ internal fun ReadingSettingsSubpage(
                                 }
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            stringResource(R.string.settings_font_helper),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                         fontImportStatus?.let { status ->
                             Spacer(Modifier.height(6.dp))
                             val failed = status.rememberFailed || status.rescanFailed
@@ -510,6 +561,7 @@ internal fun ReadingSettingsSubpage(
                 }
             }
         }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
