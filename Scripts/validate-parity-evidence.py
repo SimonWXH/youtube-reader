@@ -12,7 +12,10 @@ This is the automated merge gate for the UI parity rounds. It checks:
 * every covered row carries an existing side-by-side pair image whose MD5 is
   unique across all rows;
 * every motion item carries a recording, 0%/50%/100% frames that exist and are
-  not all identical, and a Reduce Motion evidence file.
+  not all identical, and a Reduce Motion evidence file;
+* every gesture motion item additionally names the matching touch gesture in
+  its matrix motion evidence and references the instrumented test that covers
+  it.
 
 Exit code 0 means the evidence passes the gate; 1 means at least one violation.
 Only the Python standard library is used so the gate also runs on CI runners.
@@ -101,6 +104,24 @@ REDUCE_MOTION_KEYS = (
     "reduced_motion_evidence",
 )
 FRAME_PERCENTS = (0, 50, 100)
+GESTURE_KEYS = ("gesture", "gestures", "gesture_kind", "touch_gesture")
+GESTURE_TEST_KEYS = (
+    "instrumented_test",
+    "instrumentedTest",
+    "android_test",
+    "test_case",
+    "test_method",
+)
+VALID_GESTURES = {
+    "double_click",
+    "long_press",
+    "swipe_left",
+    "swipe_right",
+    "swipe_up",
+    "swipe_down",
+    "drag",
+    "scroll",
+}
 
 
 class Gate:
@@ -378,6 +399,21 @@ def validate_checklist_match(checklist_path: Path, manifest_by_id: dict[str, dic
                 gate.error(
                     f"manifest: item {item_id} {field}={actual!r}, checklist says {expected!r}"
                 )
+        raw_gesture = entry.get("gesture")
+        gesture = normalize_gesture(raw_gesture) if raw_gesture is not None else ""
+        if raw_gesture is not None and not gesture:
+            gate.error(f"checklist: item {item_id} has empty gesture field")
+        if gesture:
+            if not entry.get("is_motion"):
+                gate.error(f"checklist: gesture item {item_id} must be is_motion")
+            if gesture not in VALID_GESTURES:
+                gate.error(f"checklist: item {item_id} has unknown gesture {raw_gesture!r}")
+            item["_checklist_gesture"] = gesture
+            manifest_gesture = normalize_gesture(item.get("gesture"))
+            if manifest_gesture and manifest_gesture != gesture:
+                gate.error(
+                    f"manifest: item {item_id} gesture={item.get('gesture')!r}, checklist says {raw_gesture!r}"
+                )
     gate.summary["checklist_items"] = len(checklist_by_id)
 
 
@@ -503,6 +539,41 @@ def path_from_value(value):
             found = path_from_value(item)
             if found:
                 return found
+    return None
+
+
+def normalize_gesture(value) -> str:
+    if not isinstance(value, str):
+        return ""
+    return value.strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def extract_gestures(row: dict) -> list[str]:
+    motion = nested(row, "motion")
+    motion_alt = nested(row, "motion_evidence") or nested(row, "motionEvidence")
+    found: list[str] = []
+    for source in (motion, motion_alt, row):
+        for key in GESTURE_KEYS:
+            value = source.get(key)
+            if isinstance(value, str):
+                token = normalize_gesture(value)
+                if token:
+                    found.append(token)
+            elif isinstance(value, list):
+                for entry in value:
+                    token = normalize_gesture(entry)
+                    if token:
+                        found.append(token)
+    return found
+
+
+def extract_gesture_test(row: dict):
+    motion = nested(row, "motion")
+    motion_alt = nested(row, "motion_evidence") or nested(row, "motionEvidence")
+    for source in (motion, motion_alt, row):
+        for key in GESTURE_TEST_KEYS:
+            if key in source and non_empty(source.get(key)):
+                return source.get(key)
     return None
 
 
@@ -772,6 +843,32 @@ def validate_rows(
                             f"row {row_id}: Reduce Motion evidence file not found or empty: {raw_reduce_path!r}"
                         )
 
+    gesture_rows_checked = 0
+    for row_id in row_order:
+        row, source = rows_by_id[row_id]
+        manifest_item = manifest_by_id.get(row_id)
+        if manifest_item is None:
+            continue
+        expected_gesture = str(manifest_item.get("_checklist_gesture", "")).strip()
+        if not expected_gesture:
+            continue
+        gesture_rows_checked += 1
+        if not manifest_item.get("is_motion"):
+            gate.error(f"row {row_id}: gesture row must be is_motion")
+        gestures = extract_gestures(row)
+        if not gestures:
+            gate.error(
+                f"row {row_id}: missing gesture evidence (expected {expected_gesture!r} in motion.gesture)"
+            )
+        elif expected_gesture not in gestures:
+            gate.error(
+                f"row {row_id}: gesture evidence {gestures!r} does not match checklist gesture {expected_gesture!r}"
+            )
+        if not extract_gesture_test(row):
+            gate.error(
+                f"row {row_id}: missing instrumented_test reference for gesture motion evidence"
+            )
+
     for digest, ids in pair_md5_to_rows.items():
         if len(ids) > 1:
             gate.error(
@@ -789,6 +886,7 @@ def validate_rows(
         "pairs_checked": pairs_checked,
         "unique_pair_md5": len(pair_md5_to_rows),
         "motion_rows_checked": motion_checked,
+        "gesture_rows_checked": gesture_rows_checked,
         "manifest_items": len(manifest_by_id),
         "required_items": len(manifest_by_id) - len(excluded_set),
     }

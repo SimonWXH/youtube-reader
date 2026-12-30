@@ -89,6 +89,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -570,6 +571,7 @@ fun ReadLaterScreen(
                                     )
                                     SwipeToDismissBox(
                                         state = dismissState,
+                                        modifier = Modifier.testTag("readlater-swipe-${item.id}"),
                                         backgroundContent = {
                                             val direction = dismissState.dismissDirection
                                             val bgColor = when (direction) {

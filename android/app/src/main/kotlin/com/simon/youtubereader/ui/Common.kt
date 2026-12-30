@@ -925,6 +925,10 @@ fun QuietRssCard(
  */
 @Composable
 fun DebugStatePreview(state: String) {
+    if (state.startsWith("gesture_")) {
+        GestureDebugPreview(state)
+        return
+    }
     val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
     Box(
         modifier = Modifier

@@ -32,6 +32,7 @@ type parityChecklistItem struct {
 	IsMotion           bool   `json:"is_motion"`
 	ExcludedForAndroid bool   `json:"excluded_for_android"`
 	ExclusionReason    string `json:"exclusion_reason"`
+	Gesture            string `json:"gesture,omitempty"`
 }
 
 func loadParityChecklist(t *testing.T) parityChecklistDoc {
@@ -89,12 +90,12 @@ func TestPrototypeChecklistCoversHighFrequencyRegressions(t *testing.T) {
 	}
 
 	wantCounts := map[string]int{
-		"total":                154,
+		"total":                160,
 		"macos":                76,
-		"android":              78,
-		"motion":               13,
+		"android":              84,
+		"motion":               19,
 		"macos_motion":         6,
-		"android_motion":       7,
+		"android_motion":       13,
 		"excluded_for_android": 1,
 	}
 	if len(doc.Items) != wantCounts["total"] {
@@ -127,7 +128,7 @@ func TestPrototypeChecklistCoversHighFrequencyRegressions(t *testing.T) {
 		"Android / 设置与二级子页":  8,
 		"Android / 底部工作表与菜单": 11,
 		"Android / 主题、语言与配色": 19,
-		"Android / 组件状态与动效":  7,
+		"Android / 组件状态与动效":  13,
 	}
 	for section, want := range wantSections {
 		if got := sectionCounts[section]; got != want {
@@ -176,10 +177,35 @@ func TestPrototypeChecklistCoversHighFrequencyRegressions(t *testing.T) {
 		"mac-motion-refresh", "mac-motion-ai-stream", "mac-motion-reduce",
 		"and-motion-refresh", "and-motion-ai-stream", "and-motion-reduce",
 		"and-motion-slowmo-035x",
+		// Gesture motion captures
+		"and-motion-gesture-dock", "and-motion-gesture-pager", "and-motion-gesture-topbar",
+		"and-motion-gesture-readlater", "and-motion-gesture-reorder", "and-motion-gesture-rail",
 	}
 	for _, id := range requiredIDs {
 		if _, ok := itemsByID[id]; !ok {
 			t.Fatalf("checklist is missing required item %q", id)
+		}
+	}
+
+	// Gesture motion rows must name the touch gesture the evidence gate checks.
+	wantGestures := map[string]string{
+		"and-motion-gesture-dock":      "double_click",
+		"and-motion-gesture-pager":     "swipe_left",
+		"and-motion-gesture-topbar":    "swipe_up",
+		"and-motion-gesture-readlater": "swipe_left",
+		"and-motion-gesture-reorder":   "drag",
+		"and-motion-gesture-rail":      "drag",
+	}
+	for id, want := range wantGestures {
+		item, ok := itemsByID[id]
+		if !ok {
+			t.Fatalf("checklist is missing gesture item %q", id)
+		}
+		if !item.IsMotion {
+			t.Fatalf("gesture item %q must be is_motion", id)
+		}
+		if item.Gesture != want {
+			t.Fatalf("gesture item %q gesture = %q, want %q", id, item.Gesture, want)
 		}
 	}
 

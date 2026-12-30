@@ -30,7 +30,19 @@ cd android
 
 `assembleDebug` writes `android/app/build/outputs/apk/debug/app-debug.apk`, lint writes `android/app/build/reports/lint-results-debug.html`, and the unit test report is at `android/app/build/reports/tests/testDebugUnitTest/index.html`. Install the APK on a running device or emulator with `"$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/debug/app-debug.apk`.
 
-There is no instrumentation (on-device) test yet, so nothing needs an emulator.
+### Instrumented gesture and motion tests
+
+`android/app/src/androidTest/kotlin/com/simon/youtubereader/ui/GestureMotionRegressionTest.kt` runs Compose UI tests on a device or emulator, driving `MainActivity` with deterministic `debug_state` gesture fixtures (`gesture_dock`, `gesture_videos`, `gesture_readlater`, `gesture_readlater_confirm`, `gesture_dock_customize`, `gesture_reader_rails`) and `performTouchInput` double-click / long-press / swipe / drag gestures. Assertions cover bottom-bar double-tap and long-press, sliding pill indicator, video pager left/right swipes, swipe-up/down top-chrome collapse with `mainClock` frozen at 0%/50%/100% of the 200ms animation, Read Later swipe actions, bottom-bar drag reorder, reader tick-rail drag, and a Reduce Motion variant.
+
+Run on a connected device (with animations enabled):
+
+```sh
+ANDROID_SERIAL=<serial> ./gradlew --no-daemon connectedDebugAndroidTest
+```
+
+Keep the device unlocked, leave system animations enabled, and accept any OEM per-install confirmation dialog (MIUI/HyperOS shows one for each USB install) while Gradle installs the app and test APKs. The tests launch each fixture with `am start` through `UiAutomation` because MIUI rejects activity starts initiated by the app's own instrumentation process.
+
+CI runs the same task in the independent `android-instrumented` job on an API 31 emulator; the required `android` job stays emulator-free.
 
 ## Versions
 
@@ -73,6 +85,7 @@ android/
       data/Ai*.kt               two providers, model lists, summary/translation cache
       ui/Theme.kt               MaterialExpressiveTheme + expressive/dark schemes + ExtendedColors
       ui/Motion.kt              press feedback, expressive content transitions
+      ui/GestureDebugPreview.kt deterministic gesture debug_state fixtures
       ui/FloatingBottomBar.kt   floating four-tab capsule bottom bar
       ui/BottomBarConfig.kt     four-tab order/visibility model + local store
       ui/AppRoot.kt             destination shell, per-workspace state, overlays
@@ -86,8 +99,9 @@ android/
     src/main/res/values-zh-rCN/ 简体中文 strings
     src/main/res/values-night/  dark theme window background
     src/test/kotlin/            JVM unit tests
+    src/androidTest/kotlin/     Compose instrumented gesture/motion tests
 ```
 
 ## Continuous integration
 
-[`.github/workflows/android.yml`](../.github/workflows/android.yml) runs `./gradlew --no-daemon lint testDebugUnitTest assembleDebug` on `ubuntu-latest` with JDK 21 for every pull request and reports the `android` check. It installs the SDK packages listed above itself, so it does not depend on what the runner image happens to carry. The macOS `verify` job in `ci.yml` is untouched and the two checks are independent.
+[`.github/workflows/android.yml`](../.github/workflows/android.yml) runs `./gradlew --no-daemon lint testDebugUnitTest assembleDebug` on `ubuntu-latest` with JDK 21 for every pull request and reports the `android` check. It installs the SDK packages listed above itself, so it does not depend on what the runner image happens to carry. A separate `android-instrumented` job boots an API 31 x86_64 emulator and runs `./gradlew --no-daemon connectedDebugAndroidTest` with animations enabled, in parallel with the fast job, so a gesture/motion regression is reported as its own `android-instrumented` check without slowing or blocking the main Android job. Add `android-instrumented` to the branch protection required checks to make it block merges. The macOS `verify` job in `ci.yml` is untouched and the three checks are independent.
