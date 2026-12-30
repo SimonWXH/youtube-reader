@@ -1052,7 +1052,7 @@ func (w *Window) rssEmptyState(c *ui.Context, t mui.Tokens) {
 				},
 			})
 			return
-		case destinationArticles == 0 && !searchActive && !unreadActive && w.app.Selected != todayDestination && w.app.Selected != "starred":
+		case destinationArticles == 0 && !searchActive && !unreadActive && (!hasFeeds || (w.app.Selected != todayDestination && w.app.Selected != "starred")):
 			unified := mui.CopyForEmptyIn(c.Locale(), mui.EmptyNoVideos)
 			unified.Symbol = "newspaper"
 			mui.EmptyPane(c, t, mui.EmptySpec{
