@@ -112,12 +112,11 @@ func (w *Window) readingAa() *readingAaState {
 }
 
 // readerSummaryEnabled reports the Aa popover's "AI Summary" switch; it
-// defaults to on so the assistant behaves as before until the reader turns it
-// off in the popover.
+// defaults to off to match the clean prototype until the reader turns it on.
 func (w *Window) readerSummaryEnabled() bool {
 	st := w.readingAa()
 	if !st.summarySet {
-		return true
+		return false
 	}
 	return st.summaryOn
 }
