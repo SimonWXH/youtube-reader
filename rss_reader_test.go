@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/simon/youtube-reader/ui/imgcache"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
+	"github.com/simon/youtube-reader/ui/imgcache"
 )
 
 // TestRSSListWidthBounds pins the article list's width contract: its default,
@@ -1039,7 +1039,7 @@ func TestRSSReaderViewRendersArticle(t *testing.T) {
 	for _, want := range []string{
 		"The Long Read",                               // feed source
 		"Ada Lovelace",                                // author
-		"8d ago",                                      // relative time against the fixed test clock
+		"8d",                                          // compact relative time against the fixed test clock
 		"The Quiet Return of the Open Feed",           // title
 		"The quiet return of the open feed",           // heading block
 		"Why the old protocol still fits",             // sub-heading block

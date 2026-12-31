@@ -851,7 +851,11 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 					if w.app != nil {
 						now = w.app.clockNow()
 					}
-					mui.Metadata.Apply(ui.Text(c, FormatArticleDate(art.PublishedAt, now))).
+					ageText := FormatArticleDate(art.PublishedAt, now)
+					if compact := compactRelativeAge(art.PublishedAt, now); compact != "" && (strings.HasSuffix(compact, "h") || strings.HasSuffix(compact, "m") || strings.HasSuffix(compact, "d")) {
+						ageText = compact
+					}
+					mui.Metadata.Apply(ui.Text(c, ageText)).
 						FontSize(11).TextColor(t.Muted).SingleLine().Shrink(0)
 				})
 
@@ -888,11 +892,7 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 
 				// Foot line: reading time + star.
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-					mins := rssArticleReadMinutes(art)
-					minutes := fmt.Sprintf("%d min", mins)
-					if zh {
-						minutes = fmt.Sprintf("%d 分钟", mins)
-					}
+					minutes := fmt.Sprintf("%d min", rssArticleReadMinutes(art))
 					mui.Metadata.Apply(ui.Text(c, minutes)).FontSize(11).TextColor(t.Muted).SingleLine()
 					if art.Starred {
 						ui.Row(c).Key("rss-starred-mark:" + art.ID).Shrink(0).AlignItems(ui.Center).

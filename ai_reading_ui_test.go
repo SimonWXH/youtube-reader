@@ -241,6 +241,7 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 		return ex, nil
 	}
 	w.selectWorkspace(WorkspaceReadLater)
+	w.aiTranslationOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	w.selectReadLaterItem(nil, item.ID)
 	tt.Frame()
@@ -459,6 +460,7 @@ func TestRSSReaderShowsSummaryAndTranslatedBody(t *testing.T) {
 	w.selectWorkspace(WorkspaceRSS)
 	w.readingAa().summarySet = true
 	w.readingAa().summaryOn = true
+	w.aiTranslationOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)
@@ -692,6 +694,7 @@ func TestRSSReaderSkipsTranslatingSimplifiedChineseArticleAndTitle(t *testing.T)
 	w.selectWorkspace(WorkspaceRSS)
 	w.readingAa().summarySet = true
 	w.readingAa().summaryOn = true
+	w.aiTranslationOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)
@@ -744,6 +747,7 @@ func TestRSSReaderSummaryAndTranslationFontSizesFollowSettings(t *testing.T) {
 	w.selectWorkspace(WorkspaceRSS)
 	w.readingAa().summarySet = true
 	w.readingAa().summaryOn = true
+	w.aiTranslationOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)
@@ -810,6 +814,7 @@ func TestRSSReaderShortArticleSkipsSummaryUntilAsked(t *testing.T) {
 	w.selectWorkspace(WorkspaceRSS)
 	w.readingAa().summarySet = true
 	w.readingAa().summaryOn = true
+	w.aiTranslationOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)
@@ -890,6 +895,7 @@ func TestRSSReaderCachedShortSummaryStaysHiddenUntilAsked(t *testing.T) {
 	w.selectWorkspace(WorkspaceRSS)
 	w.readingAa().summarySet = true
 	w.readingAa().summaryOn = true
+	w.aiTranslationOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)
@@ -942,6 +948,7 @@ func TestRSSReaderLongArticleAutoSummarizesAtThreshold(t *testing.T) {
 	w.selectWorkspace(WorkspaceRSS)
 	w.readingAa().summarySet = true
 	w.readingAa().summaryOn = true
+	w.aiTranslationOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)
@@ -997,6 +1004,7 @@ func TestRSSReaderFullTextCrossingThresholdAutoSummarizes(t *testing.T) {
 	w.selectWorkspace(WorkspaceRSS)
 	w.readingAa().summarySet = true
 	w.readingAa().summaryOn = true
+	w.aiTranslationOn = true
 	tt := ui.NewTester(w.shell, 1280, 808)
 	tt.Frame()
 	w.selectRSSArticle(art.ID)

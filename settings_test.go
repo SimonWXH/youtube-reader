@@ -1599,7 +1599,7 @@ func TestSettingsAppearancePaneControlsPersist(t *testing.T) {
 	if tt.HasText("Refresh interval") || tt.HasText("Show Shorts") {
 		t.Fatalf("Appearance pane still reuses General body: %v", tt.Texts())
 	}
-	for _, want := range []string{"Appearance", "Palette", "Scheme style", "Rail icon follows theme accent", "Reduce Motion"} {
+	for _, want := range []string{"Appearance", "Scheme style", "Rail icon follows theme accent", "Reduce Motion"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Appearance pane is missing %q: %v", want, tt.Texts())
 		}

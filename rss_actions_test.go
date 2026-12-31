@@ -84,7 +84,7 @@ func TestRSSReaderActionGroupIsSixIcons(t *testing.T) {
 		t.Fatal("the header draws no feed name in its metadata row")
 	}
 	if feed.Y <= area.Y+area.H {
-		t.Fatalf("the feed name at %v still sits on the action row; want it below the title", feed)
+		t.Fatalf("the feed name at %v still sits on the action row; want it in the kicker row below it", feed)
 	}
 	if feed.X <= header.Bounds.X || feed.X >= area.X+area.W {
 		t.Fatalf("the feed name at %v does not lead the metadata row inside %v", feed, header.Bounds)

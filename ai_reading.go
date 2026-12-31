@@ -79,19 +79,19 @@ type aiBodyState struct {
 // It is only touched on the thread that builds frames: workers return their
 // outcome through aiDeliver.
 type aiManagerState struct {
-	summaries       map[string]*aiSummaryEntry     // kind+"\x00"+source id
-	manualSummaries    map[string]bool // kind+"\x00"+id+"\x00"+content hash asked by hand
-	collapsedSummaries map[string]bool // kind+"\x00"+id collapsed by the user
-	streamCancels   map[string]context.CancelFunc  // kind+"\x00"+id active stream cancel funcs
-	translations    map[string]string              // promptHash+"\x00"+source text
-	titleChecked    map[string]bool                // promptHash+"\x00"+title looked up or requested
-	titleLoading    map[string]bool
-	titleFailed     map[string]bool
-	body            map[string]*aiBodyState        // kind+"\x00"+id+"\x00"+promptHash
-	aaOpen          bool                           // Aa typography popover open in reader
-	aaCopiedKey     string                         // summary key that was just copied
-	aaCopiedUntil   time.Time                      // deadline for "Copied" feedback
-	rlSourceFilter  string                         // active host filter in Read Later list
+	summaries          map[string]*aiSummaryEntry    // kind+"\x00"+source id
+	manualSummaries    map[string]bool               // kind+"\x00"+id+"\x00"+content hash asked by hand
+	collapsedSummaries map[string]bool               // kind+"\x00"+id collapsed by the user
+	streamCancels      map[string]context.CancelFunc // kind+"\x00"+id active stream cancel funcs
+	translations       map[string]string             // promptHash+"\x00"+source text
+	titleChecked       map[string]bool               // promptHash+"\x00"+title looked up or requested
+	titleLoading       map[string]bool
+	titleFailed        map[string]bool
+	body               map[string]*aiBodyState // kind+"\x00"+id+"\x00"+promptHash
+	aaOpen             bool                    // Aa typography popover open in reader
+	aaCopiedKey        string                  // summary key that was just copied
+	aaCopiedUntil      time.Time               // deadline for "Copied" feedback
+	rlSourceFilter     string                  // active host filter in Read Later list
 }
 
 func aiSourceKey(kind, id string) string { return kind + "\x00" + id }
@@ -110,7 +110,7 @@ func (w *Window) aiSettings() core.AISettings {
 // the reader's translation switch is off, otherwise the display preference
 // saved in Settings (bilingual by default, translated only when chosen there).
 func (w *Window) aiDisplayMode() aiTranslationMode {
-	if w.aiTranslationOff {
+	if !w.aiTranslationOn {
 		return aiTranslateOff
 	}
 	if w.aiSettings().TranslationOnly() {

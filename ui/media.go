@@ -36,17 +36,30 @@ func FeedIconSeededAccessible(c *ui.Context, tokens Tokens, url, seed, title, la
 }
 
 func feedIconElement(c *ui.Context, tokens Tokens, url, seed, title string, size float32) ui.Element {
+	// The clean prototype's subscription rows all show the same initial tile:
+	// a rounded square in a palette colour with the feed title's first
+	// character. Ignoring the fetched favicon keeps every source readable and
+	// identical between the sidebar, article thumbnails and the reader header.
 	radius := size / 4
-	if url != "" {
-		opts := imgcache.Options{MaxSide: int(size * 2)}
-		if src, _ := imgcache.Load(c, url, opts); src != nil {
-			return imgcache.Image(c, url, opts).Size(size, size).Radius(radius)
-		}
-	}
 	if strings.TrimSpace(seed) == "" {
 		seed = title
 	}
-	return GeometricIcon(c, tokens, seed, size, radius)
+	initial := "?"
+	if title != "" {
+		initial = string([]rune(strings.TrimSpace(title))[0])
+	}
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(seed))
+	bg := geometricPalette[int(h.Sum32())%len(geometricPalette)]
+	box := ui.Box(c).Size(size, size).Radius(radius).Clip().Center()
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(r, bg, radius)
+		p.Stroke(r, tokens.BorderSoft, radius, Hairline)
+	})
+	box.Children(func() {
+		Metadata.Apply(ui.Text(c, initial)).FontWeight(600).TextColor(ui.Hex("#FFFFFF"))
+	})
+	return box
 }
 
 // geometricPalette holds the generated feed icons' backgrounds. The colours

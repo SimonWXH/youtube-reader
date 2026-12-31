@@ -110,16 +110,16 @@ func (w *Window) sidebar(c *ui.Context, t mui.Tokens) {
 // clock stands still unless a test advances it, so every helper here reads
 // c.Now() and asks for frames while the motion is still running.
 type windowMotionState struct {
-	wsKey      string
-	wsStart    time.Time
-	wsSeen     bool
-	swapKey    string
-	swapStart  time.Time
-	expand     map[string]*expandMotionTrack
-	starStart  map[string]time.Time
-	ringStart  map[string]time.Time
-	shakeStart map[string]time.Time
-	copyStart  map[string]time.Time
+	wsKey         string
+	wsStart       time.Time
+	wsSeen        bool
+	swapKey       string
+	swapStart     time.Time
+	expand        map[string]*expandMotionTrack
+	starStart     map[string]time.Time
+	ringStart     map[string]time.Time
+	shakeStart    map[string]time.Time
+	copyStart     map[string]time.Time
 	nums          map[string]int
 	numStart      map[string]time.Time
 	numRising     map[string]bool
@@ -766,7 +766,7 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 		refreshing = w.app.Busy
 		hasError = w.app.BackfillErr != "" || len(w.app.settingsSnapshot().RecentFailures) > 0
 		counts := w.sidebarCounts()
-		countText = fmt.Sprintf("%d %s", counts.total, zhText(zh, "条", "items"))
+		countText = fmt.Sprintf("%d %s", counts.videos, zhText(zh, "条", "items"))
 		n := len(w.app.Channels)
 		subText = fmt.Sprintf("%d channel%s", n, plural(n))
 		if zh {
@@ -1909,7 +1909,8 @@ func sectionHeaderWithCount(c *ui.Context, t mui.Tokens, title, count string) {
 // applied on top of a destination, not part of it, so they never change a
 // count.
 type sidebarCounts struct {
-	total      int
+	total      int // unread videos, the All Videos row and footer refresh label
+	videos     int // every visible video, the sidebar status card's library size
 	favorites  int
 	perChannel map[string]int
 }
@@ -1925,6 +1926,7 @@ func (w *Window) sidebarCounts() sidebarCounts {
 		if !w.app.videoVisible(v, nil, showShorts) {
 			continue
 		}
+		counts.videos++
 		if !w.app.Sync.IsRead(v.ID) {
 			counts.total++
 			counts.perChannel[v.ChannelID]++

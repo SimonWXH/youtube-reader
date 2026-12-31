@@ -81,9 +81,9 @@ func runNotifyOnly(app *App) {
 }
 
 const (
-	defaultGoMemLimit    int64 = 128 << 20 // 128 MiB soft cap when GOMEMLIMIT is unset
-	idleReclaimDelay           = 3 * time.Second
-	idleImageTrimMaxAge        = 30 * time.Second
+	defaultGoMemLimit   int64 = 128 << 20 // 128 MiB soft cap when GOMEMLIMIT is unset
+	idleReclaimDelay          = 3 * time.Second
+	idleImageTrimMaxAge       = 30 * time.Second
 )
 
 // configureMemoryPolicy applies the default Go soft memory limit when the user
@@ -277,11 +277,12 @@ type Window struct {
 	rssFullText        rssFullTextStatus
 	rssFullTextFetcher *rssFullTextFetcher
 	// ai holds the reading assistant's this-session cache and request state;
-	// aiTranslationOff is the reader header's translation switch, off while
-	// articles show their original text.
-	ai               aiManagerState
-	aiTranslationOff bool
-	railShown        bool
+	// aiTranslationOn is the reader header's translation switch. It starts off,
+	// matching the prototype's readerTranslateOn: false, so an article shows its
+	// original text until the reader asks for translation.
+	ai              aiManagerState
+	aiTranslationOn bool
+	railShown       bool
 	// focusSearch asks the active workspace to take the keyboard focus on the
 	// next frame: RSS and Read Later focus their search fields and Videos
 	// opens the command palette; the rail search button sets it.

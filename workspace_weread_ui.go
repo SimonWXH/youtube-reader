@@ -11,9 +11,9 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
-	"github.com/simon/youtube-reader/ui/imgcache"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
+	"github.com/simon/youtube-reader/ui/imgcache"
 )
 
 const (
@@ -862,7 +862,7 @@ func (w *Window) wereadTodayView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 		ui.Row(c.Key("weread-continue-grid")).FillWidth().Gap(gap).AlignItems(ui.Start).Children(func() {
 			for _, b := range books {
 				b := b
-				btn := ui.ButtonBase(c.Key("weread-continue-book:"+b.BookID)).Width(cardW).Shrink(0).
+				btn := ui.ButtonBase(c.Key("weread-continue-book:" + b.BookID)).Width(cardW).Shrink(0).
 					Cursor(ui.CursorPointer).Label(wereadBookTitle(b)).
 					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 				btn.Children(func() {
@@ -1243,9 +1243,6 @@ func wereadNoteBookLabel(w *Window, n core.WereadNote) string {
 	if strings.TrimSpace(book.Author) != "" {
 		label += " · " + book.Author
 	}
-	if n.ChapterName != "" {
-		label += " · " + n.ChapterName
-	}
 	return label
 }
 
@@ -1597,7 +1594,7 @@ func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 			row.Children(func() {
 				for _, b := range chunk {
 					b := b
-					btn := ui.ButtonBase(c.Key("weread-book:"+b.BookID)).Width(cardW).Shrink(0).
+					btn := ui.ButtonBase(c.Key("weread-book:" + b.BookID)).Width(cardW).Shrink(0).
 						Cursor(ui.CursorPointer).Label(wereadBookTitle(b)).
 						FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 					btn.Children(func() {
@@ -2480,7 +2477,8 @@ func (w *Window) wereadStatsBars(c *ui.Context, t mui.Tokens, bars []wereadBar, 
 					bg = t.SurfaceAlt
 				}
 				ui.Box(c).FillWidth().MaxWidth(36).Height(barH).Radius(4).Background(bg)
-				if len(bars) <= 12 {
+				showLabel := len(bars) <= 12 || (len(bars) >= 28 && i <= 24 && i%4 == 0)
+				if showLabel {
 					ui.Text(c, b.Label).FontSize(10).TextColor(t.Muted).SingleLine()
 				}
 			})

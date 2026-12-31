@@ -111,12 +111,14 @@ func (w *Window) readingAa() *readingAaState {
 	return st
 }
 
-// readerSummaryEnabled reports the Aa popover's "AI Summary" switch; it
-// defaults to off to match the clean prototype until the reader turns it on.
+// readerSummaryEnabled reports the Aa popover's "AI Summary" switch and the
+// header pill. It defaults to on, matching the clean prototype's
+// readerSummaryOn: true, so an article long enough to summarize opens with its
+// summary card until the reader switches it off.
 func (w *Window) readerSummaryEnabled() bool {
 	st := w.readingAa()
 	if !st.summarySet {
-		return false
+		return true
 	}
 	return st.summaryOn
 }
@@ -359,13 +361,13 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 					w.invalidateMainWindow()
 				}
 			})
-			transOn := !w.aiTranslationOff
+			transOn := w.aiTranslationOn
 			transRow := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2))
 			transRow.Children(func() {
 				ui.Text(c, transLabel).FontSize(12.5).TextColor(t.Text).Grow(1).SingleLine()
 				sw := w.settingsSwitch(c, t, keyPrefix+"-aa-switch-translation", &transOn, transLabel)
 				if sw.Changed() {
-					w.aiTranslationOff = !transOn
+					w.aiTranslationOn = transOn
 					w.invalidateMainWindow()
 				}
 			})
@@ -758,16 +760,16 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 			ai := w.app.settingsSnapshot().AI
 			provider := aiProviderDisplayName(ai.ActiveProvider())
 			model := strings.TrimSpace(ai.ModelFor(ai.ActiveProvider()))
-			hint := "Follows prompt in Settings"
+			hint := "Sample summary · follows settings"
 			if zh {
-				hint = "跟随设置提示词"
+				hint = "示例摘要 · 跟随设置提示词"
 			}
 			metaRight := provider
 			if model != "" {
 				metaRight = provider + " · " + model
 			}
 			ui.Box(c).FillWidth().Height(1).Background(rt.AIDivider)
-			ui.Row(c.Key("ai-summary-footer:"+kind+":"+id)).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("ai-summary-footer:" + kind + ":" + id)).FillWidth().AlignItems(ui.Center).Children(func() {
 				mui.Metadata.Apply(ui.Text(c, hint)).FontSize(10.5).TextColor(rt.Muted).SingleLine()
 				ui.Spacer(c)
 				mui.Metadata.Apply(ui.Text(c, metaRight)).FontSize(10.5).TextColor(rt.Muted).SingleLine()
@@ -836,7 +838,7 @@ func (w *Window) aiTranslateToggle(c *ui.Context, t mui.Tokens) ui.Element {
 	if w.app == nil || !w.aiConfigured() {
 		return ui.Element{}
 	}
-	on := !w.aiTranslationOff
+	on := w.aiTranslationOn
 	label, tip := "Translation", "Show original"
 	if localeIsChinese(c.Locale()) {
 		label, tip = "翻译", "显示原文"
@@ -851,7 +853,7 @@ func (w *Window) aiTranslateToggle(c *ui.Context, t mui.Tokens) ui.Element {
 	el := w.rssHeaderAction(c, t, rssHeaderActionSpec{
 		key: "ai-translate-toggle", label: label, glyph: "translate", on: on, tooltip: tip,
 		onClick: func() {
-			w.aiTranslationOff = !w.aiTranslationOff
+			w.aiTranslationOn = !w.aiTranslationOn
 			w.invalidateMainWindow()
 		},
 	})
@@ -861,7 +863,7 @@ func (w *Window) aiTranslateToggle(c *ui.Context, t mui.Tokens) ui.Element {
 // aiTranslationBanner renders the compact warm rounded banner shown when
 // article translation is active (mac-rss-reader-tr-bilingual / tr-only).
 func (w *Window) aiTranslationBanner(c *ui.Context, t mui.Tokens) {
-	if w.app == nil || !w.aiConfigured() || w.aiTranslationOff {
+	if w.app == nil || !w.aiConfigured() || !w.aiTranslationOn {
 		return
 	}
 	mode := w.aiDisplayMode()
@@ -873,18 +875,19 @@ func (w *Window) aiTranslationBanner(c *ui.Context, t mui.Tokens) {
 	if lang == "" {
 		lang = core.DefaultTranslationLanguage
 	}
+	prefix := zhText(zh, "已开启翻译", "Translation active")
 	modeLabel := zhText(zh, "双语对照", "Bilingual")
 	if mode == aiTranslateOnly {
-		modeLabel = zhText(zh, "仅译文", "Translated only")
+		modeLabel = zhText(zh, "仅译文", "Translation only")
 	}
-	switchLabel := zhText(zh, "切换语言", "Switch language")
+	switchLabel := zhText(zh, "切换语言", "Switch lang")
 	banner := ui.Row(c.Key("ai-translation-banner")).FillWidth().Shrink(0).
 		Padding(7, 11).Radius(mui.RadiusNotice).
 		Background(t.WarningSoft).Border(mui.Hairline, t.Warning.Alpha(0.28)).
 		AlignItems(ui.Center).Gap(8)
 	banner.Children(func() {
 		sfsymbols.Symbol(c, "globe").Size(12).Color(t.Warning).Element.Role(ui.RoleNone)
-		ui.Text(c, modeLabel+" · "+lang).FontSize(11.5).FontWeight(500).TextColor(t.Warning).Grow(1).SingleLine()
+		ui.Text(c, prefix+" · "+lang+" ("+modeLabel+")").FontSize(11.5).FontWeight(500).TextColor(t.Warning).Grow(1).SingleLine()
 		btn := ui.ButtonBase(c.Key("ai-translation-switch-lang")).Height(22).Padding(0, 8).Shrink(0).
 			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Warning.Alpha(0.35)).
 			Cursor(ui.CursorPointer).Label(switchLabel)
