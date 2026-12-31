@@ -141,6 +141,20 @@ func (w *Window) gridArea(c *ui.Context, t mui.Tokens) {
 		// channels, and a history page belongs to one.
 		if channelID := destinationID(w.app.Selected, "channel:"); channelID != "" {
 			w.channelHistoryFooter(c, t, channelID, metrics.gridWidth(gap))
+		} else if len(videos) > 0 {
+			// Mixed destinations still offer history paging for the oldest
+			// visible channel that has not finished its archive.
+			backfillChannel := videos[len(videos)-1].ChannelID
+			for i := len(videos) - 1; i >= 0; i-- {
+				id := videos[i].ChannelID
+				if id != "" && !w.app.BackfillCursors[id].Complete() {
+					backfillChannel = id
+					break
+				}
+			}
+			if backfillChannel != "" {
+				w.channelHistoryFooter(c, t, backfillChannel, metrics.gridWidth(gap))
+			}
 		}
 	})
 }

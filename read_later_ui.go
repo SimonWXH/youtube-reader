@@ -244,6 +244,18 @@ func (w *Window) readLaterMainArea(c *ui.Context, t mui.Tokens, rowWidth float32
 	}
 	w.contentWidth = listWidth
 	w.gridAvailableWidth = listWidth
+	if w.app != nil && len(w.app.ReadLaterItems) == 0 && strings.TrimSpace(w.readLater.search) == "" && w.readLaterFilterKey() == "all" {
+		unified := mui.CopyForEmptyIn(c.Locale(), mui.EmptyNoVideos)
+		unified.Symbol = "bookmark"
+		mui.EmptyPane(c, t, mui.EmptySpec{
+			Key:  "read-later-page-empty",
+			Copy: unified,
+			OnAction: func() {
+				w.openAddLinkDialog()
+			},
+		})
+		return
+	}
 
 	ui.Row(c.Key("read-later-main")).Fill().AlignItems(ui.Stretch).Children(func() {
 		if !maximized {

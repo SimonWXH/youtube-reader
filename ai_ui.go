@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"strings"
 	"sync"
@@ -607,19 +608,38 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 			ui.Spacer(c)
 			switch {
 			case e.loading:
-				mui.Helper.Apply(ui.Text(c, regenerating)).TextColor(rt.Muted).SingleLine()
-				stopBtn := ui.ButtonBase(c.Key("ai-summary-stop")).Height(24).Padding(0, mui.Space(2)).
+				stopBtn := ui.ButtonBase(c.Key("ai-summary-stop")).Size(24, 24).Center().
 					Radius(mui.RadiusControl).Label(stopLabel).Tooltip(stopLabel).
-					Background(rt.Bg).Border(mui.Hairline, rt.AIBorder).TextColor(rt.AIAccent).
-					Cursor(ui.CursorPointer).Transition(mui.Fade)
+					Background(ui.Transparent).TextColor(rt.AIAccent).
+					Cursor(ui.CursorPointer).Transition(mui.Fade).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				stopBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if stopBtn.Hovered() || stopBtn.Pressed() {
+						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
+					}
+				})
 				stopBtn.Children(func() {
-					ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Children(func() {
-						sfsymbols.Symbol(c, "stop.fill").Size(9).Color(rt.AIAccent).Element.Role(ui.RoleNone)
-						mui.Helper.Apply(ui.Text(c, stopLabel)).TextColor(rt.AIAccent).SingleLine()
-					})
+					sfsymbols.Symbol(c, "stop.fill").Size(10).Color(rt.AIAccent).Element.Role(ui.RoleNone)
 				})
 				if stopBtn.Clicked() {
 					w.stopAISummary(kind, id)
+				}
+				collapseLabel := zhText(zh, "收起总结", "Collapse summary")
+				collapseBtn := ui.ButtonBase(c.Key("ai-summary-collapse-stream")).Size(24, 24).Center().
+					Radius(mui.RadiusControl).Label(collapseLabel).Tooltip(collapseLabel).
+					Background(ui.Transparent).TextColor(rt.Muted).
+					Cursor(ui.CursorPointer).Transition(mui.Fade).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				collapseBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if collapseBtn.Hovered() || collapseBtn.Pressed() {
+						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
+					}
+				})
+				collapseBtn.Children(func() {
+					sfsymbols.Symbol(c, "chevron.up").Size(11).Color(rt.Muted).Element.Role(ui.RoleNone)
+				})
+				if collapseBtn.Clicked() {
+					w.collapseAISummary(kind, id)
 				}
 			case e.text != "":
 				copyText := copyLabel
@@ -755,6 +775,16 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 			mui.Helper.Apply(ui.Text(c, failedLabel+": "+e.err)).TextColor(t.Danger).Wrap()
 		default:
 			mui.Helper.Apply(ui.Text(c, failedLabel)).TextColor(rt.Muted).SingleLine()
+		}
+		if e.loading {
+			ui.Box(c).FillWidth().Height(1).Background(rt.AIDivider)
+			status := zhText(zh, "正在流式生成 · 示例摘要", "Streaming · Sample summary")
+			ui.Row(c.Key("ai-summary-stream-footer:" + kind + ":" + id)).FillWidth().AlignItems(ui.Center).Children(func() {
+				mui.Metadata.Apply(ui.Text(c, status)).FontSize(10.5).TextColor(rt.Muted).SingleLine()
+				ui.Spacer(c)
+				mui.Metadata.Apply(ui.Text(c, fmt.Sprintf("%d tok", utf8.RuneCountInString(strings.TrimSpace(e.text))))).
+					FontSize(10.5).TextColor(rt.Muted).SingleLine()
+			})
 		}
 		if e.text != "" && !e.loading && w.app != nil {
 			ai := w.app.settingsSnapshot().AI

@@ -359,7 +359,7 @@ func (w *Window) wereadNotice(c *ui.Context, t mui.Tokens, zh bool, text string,
 
 func (w *Window) wereadEmptyState(c *ui.Context, t mui.Tokens, _ bool) {
 	unified := mui.CopyForEmptyIn(c.Locale(), mui.EmptyNoVideos)
-	unified.Symbol = "doc.text"
+	unified.Symbol = "laptopcomputer"
 	mui.EmptyPane(c, t, mui.EmptySpec{
 		Key:  "weread-empty",
 		Copy: unified,

@@ -480,6 +480,18 @@ func (w *Window) rssMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
 	w.rssLayout.readerWidth = max(rowWidth-listWidth-splitDividerWidth(), 0)
 	w.contentWidth = listWidth
 	w.gridAvailableWidth = listWidth
+	if w.app != nil && len(w.app.RSSFeeds) == 0 && len(w.app.RSSGroups) == 0 {
+		unified := mui.CopyForEmptyIn(c.Locale(), mui.EmptyNoVideos)
+		unified.Symbol = "newspaper"
+		mui.EmptyPane(c, t, mui.EmptySpec{
+			Key:  "rss-page-empty",
+			Copy: unified,
+			OnAction: func() {
+				w.openAddRSSDialog()
+			},
+		})
+		return
+	}
 
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		ui.Column(c).Width(listWidth).Shrink(0).MinWidth(0).Children(func() {
