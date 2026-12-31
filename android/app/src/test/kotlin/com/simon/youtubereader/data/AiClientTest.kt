@@ -249,10 +249,17 @@ class AiClientTest {
         assertTrue(sent.contains(traditional))
         assertTrue(sent.contains(english))
 
+        // A fully Simplified Chinese article pairs with an English alternate,
+        // matching the clean prototype's bilingual reader (and-translations).
         val before = requests.size
         val again = client.translateTexts(settings, null, listOf(simplified))
-        assertEquals(listOf(simplified), again)
-        assertEquals(before, requests.size)
+        assertEquals(listOf("译：$simplified"), again)
+        assertEquals(before + 1, requests.size)
+        val lastMessages = requests.last().getJSONArray("messages")
+        val englishPrompt = lastMessages.getJSONObject(0).getString("content")
+        val englishInput = lastMessages.getJSONObject(1).getString("content")
+        assertTrue(englishPrompt.contains("English"))
+        assertTrue(englishInput.contains(simplified))
     }
 
     @Test

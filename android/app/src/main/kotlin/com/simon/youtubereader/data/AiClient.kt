@@ -64,9 +64,9 @@ enum class AiProviderId(
     companion object {
         fun fromWireName(raw: String?): AiProviderId = when (raw?.trim()?.lowercase()) {
             DEEPSEEK.wireName -> DEEPSEEK
-            OPENAI.wireName -> OPENAI
+            OPENCODE_GO.wireName -> OPENCODE_GO
             GEMINI.wireName -> GEMINI
-            else -> OPENCODE_GO
+            else -> OPENAI
         }
     }
 }
@@ -108,14 +108,19 @@ enum class AiSummaryLength(
  * SharedPreferences and never written into `youtube-reader-sync.json` or logs.
  */
 data class AiSettings(
-    val provider: AiProviderId = AiProviderId.OPENCODE_GO,
+    val provider: AiProviderId = AiProviderId.OPENAI,
     val openCodeGoApiKey: String = "",
     val deepSeekApiKey: String = "",
     val openAiApiKey: String = "",
     val geminiApiKey: String = "",
+    val baseUrl: String = "",
     val translationPrompt: String = "",
     val autoTranslateTitles: Boolean = true,
-    val autoTranslateBody: Boolean = true,
+    val autoTranslateBody: Boolean = false,
+    val summaryEnabled: Boolean = true,
+    val summaryAutoLong: Boolean = false,
+    val translateEnabled: Boolean = true,
+    val translateMode: String = "bilingual",
     /** Model ids chosen in Settings from each provider's fetched list; empty uses the provider default. */
     val openCodeGoModel: String = "",
     val deepSeekModel: String = "",
@@ -152,9 +157,14 @@ class AiSettingsStore(context: Context) {
         deepSeekApiKey = prefs.getString(KEY_DEEPSEEK_KEY, "").orEmpty(),
         openAiApiKey = prefs.getString(KEY_OPENAI_KEY, "").orEmpty(),
         geminiApiKey = prefs.getString(KEY_GEMINI_KEY, "").orEmpty(),
+        baseUrl = prefs.getString(KEY_BASE_URL, "").orEmpty(),
         translationPrompt = prefs.getString(KEY_TRANSLATION_PROMPT, "").orEmpty(),
         autoTranslateTitles = prefs.getBoolean(KEY_AUTO_TRANSLATE_TITLES, true),
-        autoTranslateBody = prefs.getBoolean(KEY_AUTO_TRANSLATE_BODY, true),
+        autoTranslateBody = prefs.getBoolean(KEY_AUTO_TRANSLATE_BODY, false),
+        summaryEnabled = prefs.getBoolean(KEY_SUMMARY_ENABLED, true),
+        summaryAutoLong = prefs.getBoolean(KEY_SUMMARY_AUTO_LONG, false),
+        translateEnabled = prefs.getBoolean(KEY_TRANSLATE_ENABLED, true),
+        translateMode = prefs.getString(KEY_TRANSLATE_MODE, "bilingual") ?: "bilingual",
         openCodeGoModel = prefs.getString(KEY_OPENCODE_GO_MODEL, "").orEmpty(),
         deepSeekModel = prefs.getString(KEY_DEEPSEEK_MODEL, "").orEmpty(),
         openAiModel = prefs.getString(KEY_OPENAI_MODEL, "").orEmpty(),
@@ -173,9 +183,14 @@ class AiSettingsStore(context: Context) {
             .putString(KEY_DEEPSEEK_KEY, settings.deepSeekApiKey.trim())
             .putString(KEY_OPENAI_KEY, settings.openAiApiKey.trim())
             .putString(KEY_GEMINI_KEY, settings.geminiApiKey.trim())
+            .putString(KEY_BASE_URL, settings.baseUrl.trim())
             .putString(KEY_TRANSLATION_PROMPT, settings.translationPrompt)
             .putBoolean(KEY_AUTO_TRANSLATE_TITLES, settings.autoTranslateTitles)
             .putBoolean(KEY_AUTO_TRANSLATE_BODY, settings.autoTranslateBody)
+            .putBoolean(KEY_SUMMARY_ENABLED, settings.summaryEnabled)
+            .putBoolean(KEY_SUMMARY_AUTO_LONG, settings.summaryAutoLong)
+            .putBoolean(KEY_TRANSLATE_ENABLED, settings.translateEnabled)
+            .putString(KEY_TRANSLATE_MODE, settings.translateMode)
             .putString(KEY_OPENCODE_GO_MODEL, settings.openCodeGoModel.trim())
             .putString(KEY_DEEPSEEK_MODEL, settings.deepSeekModel.trim())
             .putString(KEY_OPENAI_MODEL, settings.openAiModel.trim())
@@ -193,9 +208,14 @@ class AiSettingsStore(context: Context) {
         private const val KEY_DEEPSEEK_KEY = "deepseek_api_key"
         private const val KEY_OPENAI_KEY = "openai_api_key"
         private const val KEY_GEMINI_KEY = "gemini_api_key"
+        private const val KEY_BASE_URL = "base_url"
         private const val KEY_TRANSLATION_PROMPT = "translation_prompt"
         private const val KEY_AUTO_TRANSLATE_TITLES = "auto_translate_titles"
         private const val KEY_AUTO_TRANSLATE_BODY = "auto_translate_body"
+        private const val KEY_SUMMARY_ENABLED = "summary_enabled"
+        private const val KEY_SUMMARY_AUTO_LONG = "summary_auto_long"
+        private const val KEY_TRANSLATE_ENABLED = "translate_enabled"
+        private const val KEY_TRANSLATE_MODE = "translate_mode"
         private const val KEY_OPENCODE_GO_MODEL = "opencode_go_model"
         private const val KEY_DEEPSEEK_MODEL = "deepseek_model"
         private const val KEY_OPENAI_MODEL = "openai_model"
@@ -209,13 +229,9 @@ class AiSettingsStore(context: Context) {
 /** Shared prompts, limits, and hashing functions matching `core/ai_reading.go`. */
 object AiReadingDefaults {
     const val DEFAULT_TRANSLATION_PROMPT =
-        "你是一名专业的科技文章译者，请把输入文本翻译成简体中文。要求：\n" +
-            "- 准确、忠实原文，不添加原文没有的信息，不遗漏句子；\n" +
-            "- 语气自然流畅，符合中文科技媒体的阅读习惯，避免机翻腔；\n" +
-            "- AI、API、GPU、Rust 这类常见技术术语与大写缩写保留英文原样，首次出现时可在中文后括号保留原文；\n" +
-            "- 人名、产品名、公司名保留原文；\n" +
-            "- 保留原有段落与标点，不翻译网址、邮箱和代码；\n" +
-            "- 只输出译文，不要解释。"
+        "请忠实、自然地翻译为目标语言，保留专有名词、代码与引用格式。"
+    const val DEFAULT_SUMMARY_PROMPT =
+        "请用简洁分点总结这篇文章的核心观点、关键论据与可执行结论，避免套话。"
 
     const val DEFAULT_TRANSLATION_LANGUAGE = "Simplified Chinese (简体中文)"
 
@@ -653,6 +669,11 @@ open class AiClient(
         AiProviderId.GEMINI -> geminiBaseUrl
     }.trimEnd('/')
 
+    // The API settings screen lets people edit Base URL for the active LLM
+    // provider; use it when present, falling back to the provider endpoint.
+    private fun runtimeBaseUrl(settings: AiSettings, provider: AiProviderId): String =
+        settings.baseUrl.trim().trimEnd('/').ifEmpty { baseUrlFor(provider) }
+
     private fun buildChatPayload(
         resolvedModel: String,
         messages: List<AiMessage>,
@@ -701,7 +722,7 @@ open class AiClient(
             .ifEmpty { settings.modelFor(provider) }
             .ifEmpty { provider.defaultModel }
         val payload = buildChatPayload(resolvedModel, messages, stream = false, temperature, maxTokens)
-        val endpoint = "${baseUrlFor(provider)}${provider.chatPath}"
+        val endpoint = "${runtimeBaseUrl(settings, provider)}${provider.chatPath}"
         val headers = buildAuthHeaders(provider, key)
 
         val result = try {
@@ -768,7 +789,7 @@ open class AiClient(
             .ifEmpty { settings.modelFor(provider) }
             .ifEmpty { provider.defaultModel }
         val payload = buildChatPayload(resolvedModel, messages, stream = true, temperature, maxTokens)
-        val endpoint = "${baseUrlFor(provider)}${provider.chatPath}"
+        val endpoint = "${runtimeBaseUrl(settings, provider)}${provider.chatPath}"
         val headers = buildAuthHeaders(provider, key)
 
         val content = StringBuilder()
@@ -845,7 +866,7 @@ open class AiClient(
         val provider = explicitProvider ?: settings.provider
         val key = settings.apiKeyFor(provider)
         if (key.isEmpty()) throw AiMissingKeyException(provider)
-        val endpoint = "${baseUrlFor(provider)}${provider.modelsPath}"
+        val endpoint = "${runtimeBaseUrl(settings, provider)}${provider.modelsPath}"
         val headers = LinkedHashMap<String, String>().apply {
             put("Authorization", "Bearer $key")
         }
@@ -1011,10 +1032,18 @@ open class AiClient(
         texts: List<String>,
     ): List<String> {
         if (texts.isEmpty()) return emptyList()
-        val prompt = AiReadingDefaults.resolveTranslationPrompt(settings.translationPrompt, settings.targetLanguage)
-        val promptHash = AiReadingDefaults.translationPromptHash(settings.translationPrompt, settings.targetLanguage)
+        // The reader's bilingual/target-only modes pair a Simplified Chinese
+        // article with its English alternate, matching the prototype's
+        // `sec.en` column instead of returning the source unchanged.
+        val simplifiedTarget = AiReadingDefaults.isSimplifiedChineseTarget(settings.targetLanguage)
+        val nonBlank = texts.filter { it.isNotBlank() }
+        val allSimplified = simplifiedTarget && nonBlank.isNotEmpty() &&
+            nonBlank.all { AiReadingDefaults.isSimplifiedChineseText(it) }
+        val effectiveTarget = if (allSimplified) "English" else settings.targetLanguage
+        val prompt = AiReadingDefaults.resolveTranslationPrompt(settings.translationPrompt, effectiveTarget)
+        val promptHash = AiReadingDefaults.translationPromptHash(settings.translationPrompt, effectiveTarget)
         val out = texts.toMutableList()
-        val skipSimplified = AiReadingDefaults.isSimplifiedChineseTarget(settings.targetLanguage)
+        val skipSimplified = simplifiedTarget && !allSimplified
         val skipped = BooleanArray(texts.size) { i ->
             skipSimplified && texts[i].isNotBlank() && AiReadingDefaults.isSimplifiedChineseText(texts[i])
         }

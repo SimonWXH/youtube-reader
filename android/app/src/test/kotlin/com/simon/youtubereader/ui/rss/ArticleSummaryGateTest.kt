@@ -210,4 +210,51 @@ class ArticleSummaryGateTest {
         assertFalse(ArticleSummaryGate.offersManualAction(true, short, isReadLater = true, manualRequested = false))
         assertFalse(ArticleSummaryGate.showsPanel(true, "   ", isReadLater = true, manualRequested = false))
     }
+
+    @Test
+    fun autoLongSettingGatesAutomaticPanelWhileManualToggleStillWorks() {
+        val longBody = "文".repeat(1200)
+        assertTrue(ArticleSummaryGate.autoSummarize(longBody, isReadLater = false))
+        assertFalse(ArticleSummaryGate.autoSummarize(longBody, isReadLater = false, autoLongEnabled = false))
+        assertFalse(
+            ArticleSummaryGate.showsPanel(
+                true,
+                longBody,
+                isReadLater = false,
+                manualRequested = false,
+                autoLongEnabled = false,
+            ),
+        )
+        assertTrue(
+            ArticleSummaryGate.showsPanel(
+                true,
+                longBody,
+                isReadLater = false,
+                manualRequested = true,
+                autoLongEnabled = false,
+            ),
+        )
+        assertFalse(
+            ArticleSummaryGate.shouldRequest(
+                true,
+                longBody,
+                false,
+                false,
+                force = false,
+                hasSummary = false,
+                autoLongEnabled = false,
+            ),
+        )
+        assertTrue(
+            ArticleSummaryGate.shouldRequest(
+                true,
+                longBody,
+                false,
+                true,
+                force = false,
+                hasSummary = false,
+                autoLongEnabled = false,
+            ),
+        )
+    }
 }

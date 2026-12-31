@@ -96,6 +96,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.AiReadingDefaults
 import com.simon.youtubereader.data.ReadLaterHighlight
@@ -462,7 +463,8 @@ fun ReadLaterScreen(
             else -> {
                 if (state.status == Status.Offline) {
                     OfflineBanner(
-                        message = stringResource(R.string.offline_banner_message),
+                        title = stringResource(R.string.offline_title),
+                        message = stringResource(R.string.offline_body),
                         retryLabel = stringResource(R.string.offline_banner_retry),
                         onRetry = onRefresh,
                     )
@@ -485,7 +487,7 @@ fun ReadLaterScreen(
                         icon = { Icon(Icons.Filled.BookmarkBorder, null, Modifier.size(32.dp)) },
                         title = stringResource(R.string.empty_read_later_title),
                         body = stringResource(R.string.empty_read_later_body),
-                        primaryLabel = stringResource(R.string.read_later_add_link),
+                        primaryLabel = stringResource(R.string.empty_read_later_btn),
                         onPrimary = {
                             linkInput = ""
                             linkError = ""
@@ -606,7 +608,28 @@ fun ReadLaterScreen(
                                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                         )
                                                     }
-                                                    SwipeToDismissBoxValue.EndToStart -> Unit
+                                                    SwipeToDismissBoxValue.EndToStart -> Surface(
+                                                        shape = CircleShape,
+                                                        color = MaterialTheme.colorScheme.error,
+                                                        contentColor = MaterialTheme.colorScheme.onError,
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.height(32.dp).padding(horizontal = 12.dp),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Filled.Delete,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(15.dp),
+                                                            )
+                                                            Text(
+                                                                text = stringResource(R.string.read_later_delete),
+                                                                style = MaterialTheme.typography.labelMedium,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                            )
+                                                        }
+                                                    }
                                                     SwipeToDismissBoxValue.Settled -> Unit
                                                 }
                                             }
@@ -979,70 +1002,47 @@ private fun ReadLaterItemCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                val (sourceContainer, sourceContent) = sourceBadgeColors(item.source)
-                Surface(
-                    shape = CircleShape,
-                    color = sourceContainer,
-                ) {
-                    Text(
-                        text = when (item.source.name.lowercase()) {
-                            "raindrop" -> "raindrop"
-                            "manual" -> "manual"
-                            else -> sourceLabel
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = sourceContent,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        maxLines = 1,
-                    )
-                }
+                MicroBadge(
+                    text = when (item.source.name.lowercase()) {
+                        "raindrop" -> "raindrop"
+                        "manual" -> "manual"
+                        else -> sourceLabel
+                    },
+                )
                 if (cachedOffline) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.read_later_cached_offline),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            maxLines = 1,
-                        )
-                    }
+                    MicroBadge(text = stringResource(R.string.read_later_cached_offline))
                 }
                 if (highlightCount > 0) {
-                    val dark = isSystemInDarkTheme()
-                    val hlContainer = if (dark) Color(0xFF3A2F12) else Color(0xFFFFF3D1)
-                    val hlContent = if (dark) Color(0xFFFFE14D) else Color(0xFF7B5200)
-                    Surface(
-                        shape = CircleShape,
-                        color = hlContainer,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Icon(
-                                Icons.Filled.EditNote,
-                                contentDescription = null,
-                                modifier = Modifier.size(12.dp),
-                                tint = hlContent,
-                            )
-                            Text(
-                                text = if (noteCount > 0) {
-                                    pluralStringResource(R.plurals.read_later_notes_count, noteCount, noteCount)
-                                } else {
-                                    stringResource(R.string.read_later_highlights_count, highlightCount)
-                                },
-                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                color = hlContent,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                    MicroBadge(
+                        text = if (noteCount > 0) {
+                            pluralStringResource(R.plurals.read_later_notes_count, noteCount, noteCount)
+                        } else {
+                            stringResource(R.string.read_later_highlights_count, highlightCount)
+                        },
+                        numeric = true,
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MicroBadge(text: String, numeric: Boolean = false) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                fontFeatureSettings = if (numeric) "tnum" else null,
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+            maxLines = 1,
+        )
     }
 }

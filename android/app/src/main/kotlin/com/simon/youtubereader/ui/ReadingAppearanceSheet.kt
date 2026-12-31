@@ -1,10 +1,12 @@
 package com.simon.youtubereader.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,9 +16,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -24,6 +28,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +69,12 @@ fun ReadingAppearanceSheet(
     minFontSizeSp: Int = ReadingThemePreset.MIN_FONT_SIZE_SP,
     maxFontSizeSp: Int = ReadingThemePreset.MAX_FONT_SIZE_SP,
     extraContent: @Composable ColumnScope.() -> Unit = {},
+    summaryEnabled: Boolean = true,
+    onSummaryEnabledChange: ((Boolean) -> Unit)? = null,
+    translateEnabled: Boolean = true,
+    onTranslateEnabledChange: ((Boolean) -> Unit)? = null,
+    translateMode: String = "bilingual",
+    onTranslateModeChange: ((String) -> Unit)? = null,
 ) {
     var showFontPicker by remember { mutableStateOf(false) }
     val selectedFont = importedFonts.firstOrNull { it.id == selectedFontId }
@@ -69,7 +82,11 @@ fun ReadingAppearanceSheet(
     val selectedFontName = selectedFont?.name ?: stringResource(R.string.reading_font_default_geist)
 
     val sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -94,7 +111,7 @@ fun ReadingAppearanceSheet(
                     text = stringResource(R.string.reading_appearance_sample),
                     fontFamily = previewFamily,
                     fontSize = fontSizeSp.sp,
-                    lineHeight = (fontSizeSp * 1.55f).sp,
+                    lineHeight = (fontSizeSp * 1.58f).sp,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 )
             }
@@ -199,7 +216,7 @@ fun ReadingAppearanceSheet(
                 presetFonts.forEach { (id, label) ->
                     FontOptionRow(
                         name = label,
-                        subtitle = if (id.isEmpty()) stringResource(R.string.reading_font_builtin) else "",
+                        subtitle = "",
                         selected = selectedFontId == id,
                         onClick = { onSelectFont(id) },
                     )
@@ -211,6 +228,91 @@ fun ReadingAppearanceSheet(
                         selected = selectedFontId == font.id,
                         onClick = { onSelectFont(font.id) },
                     )
+                }
+            }
+
+            if (onSummaryEnabledChange != null || onTranslateEnabledChange != null) {
+                val zhAssist = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+                Text(
+                    text = if (zhAssist) "阅读辅助" else "Reading Assist",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        if (onSummaryEnabledChange != null) {
+                            AssistSwitchRow(
+                                icon = Icons.Filled.AutoAwesome,
+                                label = stringResource(R.string.reader_summary_chip),
+                                checked = summaryEnabled,
+                                onCheckedChange = onSummaryEnabledChange,
+                            )
+                        }
+                        if (onTranslateEnabledChange != null) {
+                            if (onSummaryEnabledChange != null) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp)
+                                        .height(1.dp)
+                                        .clip(RoundedCornerShape(1.dp))
+                                        .then(Modifier.background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))),
+                                )
+                            }
+                            AssistSwitchRow(
+                                icon = Icons.Outlined.Translate,
+                                label = stringResource(R.string.reader_translate_chip),
+                                checked = translateEnabled,
+                                onCheckedChange = onTranslateEnabledChange,
+                            )
+                            if (translateEnabled && onTranslateModeChange != null) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = if (zhAssist) "显示模式" else "Display mode",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                                            .then(Modifier.padding(2.dp)),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        listOf(
+                                            "bilingual" to if (zhAssist) "双语" else "Dual",
+                                            "target" to if (zhAssist) "仅译文" else "Only",
+                                        ).forEach { (mode, label) ->
+                                            val active = translateMode == mode
+                                            Surface(
+                                                onClick = { onTranslateModeChange(mode) },
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                                                    color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -325,4 +427,49 @@ private fun themeLabelRes(preset: ReadingThemePreset): Int = when (preset) {
     ReadingThemePreset.SLATE -> R.string.reading_theme_slate
     ReadingThemePreset.INK -> R.string.reading_theme_ink
     ReadingThemePreset.NIGHT -> R.string.reading_theme_night
+}
+
+@Composable
+private fun AssistSwitchRow(
+    icon: ImageVector,
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(46.dp)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedBorderColor = Color.Transparent,
+            ),
+        )
+    }
 }

@@ -250,6 +250,14 @@ class SyncRepository(private val context: Context) {
     val hasPermission: Boolean
         get() = treeUri?.let { uri -> persisted(uri) || (sessionOnly && holdsTransientGrant(uri)) } ?: false
 
+    /** Display path of the sync file inside the granted tree, e.g. "folio/youtube-reader-sync.json". */
+    val syncPath: String
+        get() {
+            val segment = treeUri?.lastPathSegment ?: return ""
+            val folder = segment.substringAfter(':', segment).trim('/')
+            return if (folder.isEmpty()) SyncFile.SYNC_FILE_NAME else "$folder/${SyncFile.SYNC_FILE_NAME}"
+        }
+
     /** True when the folder was granted without a persistable grant, so it dies with this process. */
     val sessionOnly: Boolean
         get() = prefs.getBoolean(KEY_TREE_SESSION_ONLY, false)

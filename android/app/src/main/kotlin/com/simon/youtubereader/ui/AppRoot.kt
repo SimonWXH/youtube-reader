@@ -203,6 +203,7 @@ fun AppRoot(
     var feedFullTextState by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var status by remember { mutableStateOf(Status.Loading) }
     var snapshot by remember { mutableStateOf<SyncSnapshot?>(null) }
+    var syncUpdatedAt by remember { mutableStateOf(0L) }
     var reason by remember { mutableStateOf<String?>(null) }
     var sessionOnlyFolder by remember { mutableStateOf(false) }
     var videoQuery by rememberSaveable { mutableStateOf("") }
@@ -368,6 +369,7 @@ fun AppRoot(
                     feedFullTextState = m
                 }
                 snapshot = snap
+                syncUpdatedAt = result.file.updatedAt()
                 streamVideos = youTubeVideoStore.load()
                 historyByChannel = snap.channels.associate { it.id to historyStore.load(it.id) }
                 status = Status.Ready
@@ -904,6 +906,7 @@ fun AppRoot(
                 showSettings -> SettingsScreen(
                     repository = repository,
                     versionLabel = versionLabel,
+                    syncUpdatedAt = syncUpdatedAt,
                     onPickFolder = onPickFolder,
                     onRecreate = onRecreate,
                     onOpenCustomizeBottomBar = { showCustomize = true },
@@ -1215,6 +1218,49 @@ fun AppRoot(
                         aiCache = aiCacheStore,
                         translatedTitle = translatedTitles[openArticle.title].orEmpty(),
                         onRequestTitleTranslation = { title -> requestTitleTranslations(listOf(title)) },
+                        highlights = liveReadLaterHighlights.filter { it.itemId == openArticle.id },
+                        onSaveHighlight = { ranges, quote, color, note ->
+                            scope.launch {
+                                val res = repository.saveReadLaterHighlight(
+                                    itemId = openArticle.id,
+                                    ranges = ranges,
+                                    quote = quote,
+                                    color = color,
+                                )
+                                val saved = res.getOrNull()
+                                if (saved != null) {
+                                    if (note.isNotBlank()) readLaterRepository.saveLocalNote(saved.id, note)
+                                    reload()
+                                    snackbarHostState.showSnackbar(resources.getString(R.string.highlight_saved))
+                                } else {
+                                    snackbarHostState.showSnackbar(saveErrorLabel)
+                                }
+                            }
+                        },
+                        onUpdateHighlight = { hl, note, color ->
+                            scope.launch {
+                                var ok = true
+                                if (color != hl.color) {
+                                    val res = repository.updateReadLaterHighlightColor(hl.copy(note = ""), color)
+                                    ok = res.isSuccess
+                                }
+                                readLaterRepository.saveLocalNote(hl.id, note)
+                                reload()
+                                if (!ok) snackbarHostState.showSnackbar(saveErrorLabel)
+                            }
+                        },
+                        onDeleteHighlight = { hl ->
+                            scope.launch {
+                                val res = repository.deleteReadLaterHighlight(hl.copy(note = ""))
+                                readLaterRepository.saveLocalNote(hl.id, "")
+                                if (res.isSuccess) {
+                                    reload()
+                                    snackbarHostState.showSnackbar(resources.getString(R.string.highlight_removed))
+                                } else {
+                                    snackbarHostState.showSnackbar(saveErrorLabel)
+                                }
+                            }
+                        },
                         isSavedInReadLater = run {
                             val canonical = RssIdentity.canonicalUrl(openArticle.link)
                             if (canonical.isEmpty()) false else {

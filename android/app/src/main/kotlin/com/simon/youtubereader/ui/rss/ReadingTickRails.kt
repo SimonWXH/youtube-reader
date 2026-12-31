@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.simon.youtubereader.ui.LocalReduceMotion
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -183,8 +184,10 @@ fun BoxScope.ReadingTickRails(
     leftLabel: String,
     rightLabel: String,
     modifier: Modifier = Modifier,
+    forceVisible: Boolean = false,
 ) {
     val visibility = remember { TickRailVisibility() }
+    val reduceMotion = LocalReduceMotion.current
     var touched by remember { mutableStateOf(false) }
     var touchTick by remember { mutableIntStateOf(0) }
     var tipText by remember { mutableStateOf("") }
@@ -192,6 +195,15 @@ fun BoxScope.ReadingTickRails(
     var previewOutlineIndex by remember { mutableIntStateOf(-1) }
     var armedOutlineIndex by remember { mutableIntStateOf(-1) }
     var armedProgressKey by remember { mutableStateOf("") }
+
+    // Prototype briefly reveals both rails on open (2200ms) so users discover them.
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) {
+            visibility.onInteraction()
+            delay(2200L)
+            if (!isScrolling && !touched) visibility.onIdle()
+        }
+    }
 
     LaunchedEffect(isScrolling, touched) {
         if (isScrolling) {
@@ -286,17 +298,17 @@ fun BoxScope.ReadingTickRails(
 
     // Left rail (thumb zone): 9-tick progress scale + saved highlight marks.
     AnimatedVisibility(
-        visible = visibility.visible,
+        visible = visibility.visible || forceVisible,
         enter = fadeIn(effects) + scaleIn(initialScale = 0.94f),
         exit = fadeOut(effects) + scaleOut(targetScale = 0.94f),
         modifier = modifier
             .align(Alignment.BottomStart)
-            .padding(start = 8.dp, bottom = 96.dp),
+            .padding(start = 5.dp, bottom = 200.dp),
     ) {
         Box(
             modifier = Modifier
                 .width(28.dp)
-                .height(196.dp)
+                .height(210.dp)
                 .semantics { contentDescription = leftLabel }
                 .pointerInput(highlightTicks) {
                     awaitEachGesture {
@@ -374,17 +386,17 @@ fun BoxScope.ReadingTickRails(
     // Right rail (thumb zone): adaptive H2 outline headings.
     if (outlineTicks.isNotEmpty()) {
         AnimatedVisibility(
-            visible = visibility.visible,
+            visible = visibility.visible || forceVisible,
             enter = fadeIn(effects) + scaleIn(initialScale = 0.94f),
             exit = fadeOut(effects) + scaleOut(targetScale = 0.94f),
             modifier = modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 8.dp, bottom = 96.dp),
+                .padding(end = 5.dp, bottom = 200.dp),
         ) {
             Box(
                 modifier = Modifier
                     .width(28.dp)
-                    .height(196.dp)
+                    .height(210.dp)
                     .semantics { contentDescription = rightLabel }
                     .pointerInput(outlineTicks) {
                         awaitEachGesture {
@@ -451,15 +463,15 @@ fun BoxScope.ReadingTickRails(
     }
 
     AnimatedVisibility(
-        visible = visibility.visible && touched && tipText.isNotBlank(),
+        visible = (visibility.visible || forceVisible) && touched && tipText.isNotBlank(),
         enter = fadeIn(effects),
         exit = fadeOut(effects),
         modifier = Modifier
             .align(if (tipOnRight) Alignment.BottomEnd else Alignment.BottomStart)
             .padding(
-                start = if (tipOnRight) 0.dp else 38.dp,
-                end = if (tipOnRight) 38.dp else 0.dp,
-                bottom = 178.dp,
+                start = if (tipOnRight) 0.dp else 36.dp,
+                end = if (tipOnRight) 36.dp else 0.dp,
+                bottom = 292.dp,
             ),
     ) {
         Surface(

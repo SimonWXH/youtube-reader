@@ -7,6 +7,7 @@ data class YouTubeSettings(
     val apiKey: String = "",
     val refreshMinutes: Int = 360,
     val quotaPausedUntil: Long = 0L,
+    val quotaUsed: Int = 0,
     val lastRefresh: Long = 0L,
     val notifiedIds: Set<String> = emptySet(),
     val notificationChannelIds: Set<String> = emptySet(),
@@ -20,6 +21,7 @@ class YouTubeSettingsStore(context: Context) {
         apiKey = prefs.getString(KEY_API_KEY, "").orEmpty(),
         refreshMinutes = prefs.getInt(KEY_REFRESH_MINUTES, 360),
         quotaPausedUntil = prefs.getLong(KEY_QUOTA_PAUSED, 0L),
+        quotaUsed = prefs.getInt(KEY_QUOTA_USED, 0),
         lastRefresh = prefs.getLong(KEY_LAST_REFRESH, 0L),
         notifiedIds = prefs.getStringSet(KEY_NOTIFIED, emptySet()).orEmpty(),
         notificationChannelIds = prefs.getStringSet(KEY_NOTIFICATION_IDS, emptySet()).orEmpty(),
@@ -30,6 +32,7 @@ class YouTubeSettingsStore(context: Context) {
             .putString(KEY_API_KEY, settings.apiKey)
             .putInt(KEY_REFRESH_MINUTES, settings.refreshMinutes)
             .putLong(KEY_QUOTA_PAUSED, settings.quotaPausedUntil)
+            .putInt(KEY_QUOTA_USED, settings.quotaUsed)
             .putLong(KEY_LAST_REFRESH, settings.lastRefresh)
             .putStringSet(KEY_NOTIFIED, settings.notifiedIds)
             .putStringSet(KEY_NOTIFICATION_IDS, settings.notificationChannelIds)
@@ -40,6 +43,7 @@ class YouTubeSettingsStore(context: Context) {
         private const val KEY_API_KEY = "api_key"
         private const val KEY_REFRESH_MINUTES = "refresh_minutes"
         private const val KEY_QUOTA_PAUSED = "quota_paused_until"
+        private const val KEY_QUOTA_USED = "quota_used"
         private const val KEY_LAST_REFRESH = "last_refresh"
         private const val KEY_NOTIFIED = "notified_ids"
         private const val KEY_NOTIFICATION_IDS = "notification_channel_ids"

@@ -161,6 +161,7 @@ data class SyncSnapshot(
     val readLaterItemRecords: List<ReadLaterItem> = emptyList(),
     /** All Read Later highlight records including tombstones. */
     val readLaterHighlightRecords: List<ReadLaterHighlight> = emptyList(),
+    val updatedAt: Long = 0L,
 )
 
 /**
@@ -288,6 +289,7 @@ class SyncFile internal constructor(private val root: JSONObject) {
             readLaterHighlights = liveReadLaterHighlights,
             readLaterItemRecords = readLaterItemRecords,
             readLaterHighlightRecords = readLaterHighlightRecords,
+            updatedAt = updatedAt(),
         )
     }
 

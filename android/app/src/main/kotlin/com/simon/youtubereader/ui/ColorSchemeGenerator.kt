@@ -4,8 +4,10 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import com.simon.youtubereader.data.ColorPalettePreset
 import com.simon.youtubereader.data.ColorSchemeStyle
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.atan2
 import kotlin.math.cbrt
 import kotlin.math.cos
@@ -115,126 +117,87 @@ val FolioReadingThemes: List<FolioReadingThemeTokens> = listOf(
     ),
 )
 
-/**
- * Self-contained OKLch → OKLab → Linear sRGB → sRGB tonal palette generator
- * for the 8 preset color schemes and 4 scheme styles, aligned with
- * `folio-android-clean.html`. Includes gamut clamping to valid sRGB [0, 1].
- */
-fun buildFolioColorScheme(
-    seedColor: Color,
-    style: ColorSchemeStyle,
-    darkTheme: Boolean,
-    amoledPureBlack: Boolean,
-): ColorScheme {
-    val seed = colorToOklch(seedColor)
-    val baseHue = normalizeHue(seed.h)
-    val baseChroma = seed.c.coerceIn(0.03f, 0.24f)
+private data class HslPaletteSpec(val hue: Float, val sat: Float)
 
-    val profile = when (style) {
-        ColorSchemeStyle.TONAL_SPOT -> StyleProfile(
-            primaryChroma = baseChroma.coerceIn(0.06f, 0.14f),
-            secondaryChroma = (baseChroma * 0.42f).coerceIn(0.02f, 0.06f),
-            tertiaryHueShift = 60f,
-            neutralChroma = 0.010f,
-        )
-        ColorSchemeStyle.VIBRANT -> StyleProfile(
-            primaryChroma = (baseChroma * 1.25f).coerceIn(0.10f, 0.20f),
-            secondaryChroma = (baseChroma * 0.65f).coerceIn(0.04f, 0.10f),
-            tertiaryHueShift = 45f,
-            neutralChroma = 0.015f,
-        )
-        ColorSchemeStyle.EXPRESSIVE -> StyleProfile(
-            primaryChroma = (baseChroma * 1.15f).coerceIn(0.09f, 0.18f),
-            secondaryChroma = (baseChroma * 0.55f).coerceIn(0.035f, 0.09f),
-            tertiaryHueShift = 150f,
-            neutralChroma = 0.018f,
-        )
-        ColorSchemeStyle.NEUTRAL -> StyleProfile(
-            primaryChroma = (baseChroma * 0.35f).coerceIn(0.015f, 0.05f),
-            secondaryChroma = (baseChroma * 0.20f).coerceIn(0.01f, 0.03f),
-            tertiaryHueShift = 30f,
-            neutralChroma = 0.005f,
-        )
-    }
+private data class HslStyleSpec(
+    val pSatMul: Float,
+    val pMin: Float,
+    val pMax: Float,
+    val sMul: Float,
+    val nSat: Float,
+    val tShift: Float,
+)
 
-    val secondaryHue = normalizeHue(baseHue + if (style == ColorSchemeStyle.EXPRESSIVE) 24f else 15f)
-    val tertiaryHue = normalizeHue(baseHue + profile.tertiaryHueShift)
-
-    val scheme = if (darkTheme) {
-        darkColorScheme(
-            primary = oklchToColor(0.76f, profile.primaryChroma, baseHue),
-            onPrimary = oklchToColor(0.20f, profile.primaryChroma * 0.6f, baseHue),
-            primaryContainer = oklchToColor(0.39f, profile.primaryChroma * 0.62f, baseHue),
-            onPrimaryContainer = oklchToColor(0.92f, profile.primaryChroma * 0.5f, baseHue),
-            secondary = oklchToColor(0.76f, profile.secondaryChroma, secondaryHue),
-            onSecondary = oklchToColor(0.20f, profile.secondaryChroma * 0.6f, secondaryHue),
-            secondaryContainer = oklchToColor(0.32f, profile.secondaryChroma * 0.8f, secondaryHue),
-            onSecondaryContainer = oklchToColor(0.92f, profile.secondaryChroma * 0.5f, secondaryHue),
-            tertiary = oklchToColor(0.76f, profile.primaryChroma * 0.75f, tertiaryHue),
-            onTertiary = oklchToColor(0.20f, profile.primaryChroma * 0.5f, tertiaryHue),
-            tertiaryContainer = oklchToColor(0.32f, profile.primaryChroma * 0.7f, tertiaryHue),
-            onTertiaryContainer = oklchToColor(0.92f, profile.primaryChroma * 0.45f, tertiaryHue),
-            background = oklchToColor(0.205f, profile.neutralChroma * 0.65f, baseHue),
-            onBackground = oklchToColor(0.92f, profile.neutralChroma * 0.5f, baseHue),
-            surface = oklchToColor(0.205f, profile.neutralChroma * 0.65f, baseHue),
-            onSurface = oklchToColor(0.92f, profile.neutralChroma * 0.5f, baseHue),
-            surfaceVariant = oklchToColor(0.28f, profile.neutralChroma * 1.1f, baseHue),
-            onSurfaceVariant = oklchToColor(0.74f, profile.neutralChroma * 1.0f, baseHue),
-            surfaceContainerLowest = oklchToColor(0.242f, profile.neutralChroma * 0.7f, baseHue),
-            surfaceContainerLow = oklchToColor(0.212f, profile.neutralChroma * 0.65f, baseHue),
-            surfaceContainer = oklchToColor(0.258f, profile.neutralChroma * 0.75f, baseHue),
-            surfaceContainerHigh = oklchToColor(0.285f, profile.neutralChroma * 0.85f, baseHue),
-            surfaceContainerHighest = oklchToColor(0.32f, profile.neutralChroma * 0.95f, baseHue),
-            outline = oklchToColor(0.54f, profile.neutralChroma * 1.2f, baseHue),
-            outlineVariant = oklchToColor(0.32f, profile.neutralChroma * 1.0f, baseHue),
-        )
-    } else {
-        lightColorScheme(
-            primary = oklchToColor(0.50f, profile.primaryChroma, baseHue),
-            onPrimary = Color.White,
-            primaryContainer = oklchToColor(0.90f, profile.primaryChroma * 0.56f, baseHue),
-            onPrimaryContainer = oklchToColor(0.23f, profile.primaryChroma * 0.75f, baseHue),
-            secondary = oklchToColor(0.46f, profile.secondaryChroma, secondaryHue),
-            onSecondary = Color.White,
-            secondaryContainer = oklchToColor(0.91f, profile.secondaryChroma * 0.85f, secondaryHue),
-            onSecondaryContainer = oklchToColor(0.24f, profile.secondaryChroma * 1.1f, secondaryHue),
-            tertiary = oklchToColor(0.46f, profile.primaryChroma * 0.75f, tertiaryHue),
-            onTertiary = Color.White,
-            tertiaryContainer = oklchToColor(0.91f, profile.primaryChroma * 0.45f, tertiaryHue),
-            onTertiaryContainer = oklchToColor(0.25f, profile.primaryChroma * 0.65f, tertiaryHue),
-            background = oklchToColor(0.975f, profile.neutralChroma * 0.6f, baseHue),
-            onBackground = oklchToColor(0.20f, profile.neutralChroma * 1.4f, baseHue),
-            surface = oklchToColor(0.975f, profile.neutralChroma * 0.6f, baseHue),
-            onSurface = oklchToColor(0.20f, profile.neutralChroma * 1.4f, baseHue),
-            surfaceVariant = oklchToColor(0.91f, profile.neutralChroma * 1.2f, baseHue),
-            onSurfaceVariant = oklchToColor(0.45f, profile.neutralChroma * 1.8f, baseHue),
-            surfaceContainerLowest = Color.White,
-            surfaceContainerLow = oklchToColor(0.958f, profile.neutralChroma * 0.8f, baseHue),
-            surfaceContainer = oklchToColor(0.935f, profile.neutralChroma, baseHue),
-            surfaceContainerHigh = oklchToColor(0.91f, profile.neutralChroma * 1.2f, baseHue),
-            surfaceContainerHighest = oklchToColor(0.885f, profile.neutralChroma * 1.4f, baseHue),
-            outline = oklchToColor(0.58f, profile.neutralChroma * 2.0f, baseHue),
-            outlineVariant = oklchToColor(0.86f, profile.neutralChroma * 1.2f, baseHue),
-        )
-    }
-
-    return when {
-        darkTheme && amoledPureBlack -> scheme.withAmoledPureBlack()
-        !darkTheme && amoledPureBlack -> scheme.withAmoledPureWhite()
-        else -> scheme
-    }
+private fun hslPaletteSpec(preset: ColorPalettePreset): HslPaletteSpec = when (preset) {
+    ColorPalettePreset.MIDNIGHT -> HslPaletteSpec(231f, 0.48f)
+    ColorPalettePreset.NORDIC -> HslPaletteSpec(196f, 0.27f)
+    ColorPalettePreset.FOREST -> HslPaletteSpec(150f, 0.42f)
+    ColorPalettePreset.SUNSET -> HslPaletteSpec(14f, 0.55f)
+    ColorPalettePreset.ROSE -> HslPaletteSpec(343f, 0.43f)
+    ColorPalettePreset.LAVENDER -> HslPaletteSpec(253f, 0.30f)
+    ColorPalettePreset.SLATE -> HslPaletteSpec(209f, 0.18f)
+    ColorPalettePreset.OCEAN -> HslPaletteSpec(204f, 0.85f)
 }
 
+private fun hslStyleSpec(style: ColorSchemeStyle): HslStyleSpec = when (style) {
+    ColorSchemeStyle.TONAL_SPOT -> HslStyleSpec(1f, 0.42f, 0.68f, 0.42f, 0.08f, 60f)
+    ColorSchemeStyle.VIBRANT -> HslStyleSpec(1.25f, 0.60f, 0.90f, 0.65f, 0.12f, 45f)
+    ColorSchemeStyle.EXPRESSIVE -> HslStyleSpec(1.15f, 0.54f, 0.82f, 0.55f, 0.14f, 150f)
+    ColorSchemeStyle.NEUTRAL -> HslStyleSpec(0.35f, 0.10f, 0.28f, 0.20f, 0.04f, 30f)
+}
+
+/** CSS `hsl()` conversion matching the prototype's integer hue/saturation/lightness helpers. */
+fun hslToColor(h: Float, s: Float, l: Float, alpha: Float = 1f): Color {
+    val hue = ((h % 360f) + 360f) % 360f
+    val sat = s.coerceIn(0f, 1f)
+    val light = l.coerceIn(0f, 1f)
+    val c = (1f - kotlin.math.abs(2f * light - 1f)) * sat
+    val x = c * (1f - kotlin.math.abs((hue / 60f) % 2f - 1f))
+    val m = light - c / 2f
+    val (r1, g1, b1) = when {
+        hue < 60f -> Triple(c, x, 0f)
+        hue < 120f -> Triple(x, c, 0f)
+        hue < 180f -> Triple(0f, c, x)
+        hue < 240f -> Triple(0f, x, c)
+        hue < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    return Color(
+        red = (r1 + m).coerceIn(0f, 1f),
+        green = (g1 + m).coerceIn(0f, 1f),
+        blue = (b1 + m).coerceIn(0f, 1f),
+        alpha = alpha,
+    )
+}
+
+private fun HSL(h: Float, s: Float, l: Float): Color = hslToColor(h, s, l)
+
+/**
+ * The prototype passes hue/saturation/lightness through `Math.round` (whole
+ * degrees and whole percent) before CSS parses the color, so palette tokens
+ * must round the same way to match its rendered bytes exactly.
+ */
+private fun protoHsl(h: Float, s: Float, l: Float): Color {
+    val hue = (((h % 360f) + 360f) % 360f).roundToInt().toFloat()
+    val sat = (s.coerceIn(0f, 1f) * 100f).roundToInt() / 100f
+    val light = (l.coerceIn(0f, 1f) * 100f).roundToInt() / 100f
+    return HSL(hue, sat, light)
+}
+
+private fun interfaceName(preset: ColorPalettePreset): ColorPalettePreset = preset
+
+/** Pure-black tokens for AMOLED when the system dynamic palette supplies the base colors. */
 fun ColorScheme.withAmoledPureBlack(): ColorScheme = copy(
     background = Color.Black,
     surface = Color.Black,
-    surfaceContainerLowest = Color(0xFF0B0B0B),
+    surfaceContainerLowest = Color(0xFF0A0A0A),
     surfaceContainerLow = Color.Black,
     surfaceContainer = Color(0xFF0B0B0B),
     surfaceContainerHigh = Color(0xFF1A1A1A),
     surfaceContainerHighest = Color(0xFF222222),
 )
 
+/** Pure-white tokens for AMOLED light mode when the system dynamic palette supplies the base colors. */
 fun ColorScheme.withAmoledPureWhite(): ColorScheme = copy(
     background = Color.White,
     surface = Color.White,
@@ -244,6 +207,107 @@ fun ColorScheme.withAmoledPureWhite(): ColorScheme = copy(
     surfaceContainerHigh = Color.White,
     surfaceContainerHighest = Color.White,
 )
+
+/**
+ * HSL tonal palette matching the prototype's `applyColorScheme()` exactly:
+ * every surface derives from the palette hue and the style's neutral saturation
+ * (so light mode keeps a near-neutral #F4F5F5 canvas instead of an OKLch tint).
+ */
+fun buildFolioColorScheme(
+    seedColor: Color,
+    style: ColorSchemeStyle,
+    darkTheme: Boolean,
+    amoledPureBlack: Boolean,
+): ColorScheme = buildFolioColorScheme(
+    palette = ColorPalettePreset.entries.firstOrNull { Color(it.seedColorArgb) == seedColor } ?: ColorPalettePreset.NORDIC,
+    style = style,
+    darkTheme = darkTheme,
+    amoledPureBlack = amoledPureBlack,
+)
+
+fun buildFolioColorScheme(
+    palette: ColorPalettePreset,
+    style: ColorSchemeStyle,
+    darkTheme: Boolean,
+    amoledPureBlack: Boolean,
+): ColorScheme {
+    val p = hslPaletteSpec(palette)
+    val st = hslStyleSpec(style)
+    val h = p.hue
+    val baseSat = p.sat.coerceIn(0.18f, 0.85f)
+    val pSat = (baseSat * st.pSatMul).coerceIn(st.pMin, st.pMax)
+    val sSat = (baseSat * st.sMul).coerceIn(0.06f, 0.48f)
+    val nSat = st.nSat
+    val secH = (h + if (style == ColorSchemeStyle.EXPRESSIVE) 24f else 8f) % 360f
+    val terH = (h + st.tShift) % 360f
+
+    if (darkTheme) {
+        val amoled = amoledPureBlack
+        return darkColorScheme(
+            primary = protoHsl(h, pSat, 0.76f),
+            onPrimary = protoHsl(h, pSat, 0.16f),
+            primaryContainer = protoHsl(h, pSat * 0.85f, 0.26f),
+            onPrimaryContainer = protoHsl(h, pSat * 0.8f, 0.91f),
+            secondary = protoHsl(secH, sSat, 0.76f),
+            onSecondary = protoHsl(secH, sSat, 0.16f),
+            secondaryContainer = protoHsl(secH, sSat * 0.85f, 0.25f),
+            onSecondaryContainer = protoHsl(secH, sSat * 0.75f, 0.9f),
+            tertiary = protoHsl(terH, pSat * 0.7f, 0.76f),
+            onTertiary = protoHsl(terH, pSat * 0.7f, 0.16f),
+            tertiaryContainer = protoHsl(terH, pSat * 0.7f, 0.25f),
+            onTertiaryContainer = protoHsl(terH, pSat * 0.7f, 0.9f),
+            error = protoHsl(4f, 0.72f, 0.76f),
+            onError = protoHsl(4f, 0.72f, 0.16f),
+            errorContainer = protoHsl(4f, 0.48f, 0.24f),
+            onErrorContainer = protoHsl(4f, 0.70f, 0.92f),
+            background = if (amoled) Color.Black else protoHsl(h, nSat, 0.09f),
+            onBackground = protoHsl(h, nSat * 0.5f, 0.92f),
+            surface = if (amoled) Color(0xFF141414) else protoHsl(h, nSat, 0.155f),
+            onSurface = protoHsl(h, nSat * 0.5f, 0.92f),
+            surfaceVariant = if (amoled) Color(0xFF1D1D1D) else protoHsl(h, nSat, 0.195f),
+            onSurfaceVariant = protoHsl(h, nSat, 0.72f),
+            surfaceContainerLowest = if (amoled) Color(0xFF0A0A0A) else protoHsl(h, nSat, 0.125f),
+            surfaceContainerLow = if (amoled) Color.Black else protoHsl(h, nSat, 0.09f),
+            surfaceContainer = if (amoled) Color(0xFF141414) else protoHsl(h, nSat, 0.155f),
+            surfaceContainerHigh = if (amoled) Color(0xFF1D1D1D) else protoHsl(h, nSat, 0.195f),
+            surfaceContainerHighest = if (amoled) Color(0xFF262626) else protoHsl(h, nSat, 0.235f),
+            outline = protoHsl(h, nSat * 1.2f, 0.48f),
+            outlineVariant = if (amoled) Color(0xFF262626) else protoHsl(h, nSat * 1.2f, 0.26f),
+        )
+    }
+    val pureLight = amoledPureBlack
+    return lightColorScheme(
+        primary = protoHsl(h, pSat, 0.36f),
+        onPrimary = Color.White,
+        primaryContainer = protoHsl(h, pSat * 0.72f, 0.90f),
+        onPrimaryContainer = protoHsl(h, pSat * 0.9f, 0.16f),
+        secondary = protoHsl(secH, sSat, 0.46f),
+        onSecondary = Color.White,
+        secondaryContainer = protoHsl(secH, sSat * 0.8f, 0.90f),
+        onSecondaryContainer = protoHsl(secH, sSat * 0.9f, 0.17f),
+        tertiary = protoHsl(terH, pSat * 0.65f, 0.46f),
+        onTertiary = Color.White,
+        tertiaryContainer = protoHsl(terH, pSat * 0.65f, 0.90f),
+        onTertiaryContainer = protoHsl(terH, pSat * 0.8f, 0.17f),
+        error = protoHsl(4f, 0.66f, 0.42f),
+        onError = Color.White,
+        errorContainer = protoHsl(4f, 0.78f, 0.93f),
+        onErrorContainer = protoHsl(4f, 0.60f, 0.22f),
+        background = if (pureLight) Color.White else protoHsl(h, nSat * 0.7f, 0.96f),
+        onBackground = protoHsl(h, nSat, 0.12f),
+        surface = protoHsl(h, nSat * 0.9f, 0.93f),
+        onSurface = protoHsl(h, nSat, 0.12f),
+        surfaceVariant = protoHsl(h, nSat, 0.895f),
+        onSurfaceVariant = protoHsl(h, nSat * 1.1f, 0.36f),
+        surfaceContainerLowest = Color.White,
+        surfaceContainerLow = if (pureLight) Color.White else protoHsl(h, nSat * 0.7f, 0.96f),
+        surfaceContainer = protoHsl(h, nSat * 0.9f, 0.93f),
+        surfaceContainerHigh = protoHsl(h, nSat, 0.895f),
+        surfaceContainerHighest = protoHsl(h, nSat, 0.865f),
+        outline = protoHsl(h, nSat * 1.2f, 0.50f),
+        outlineVariant = protoHsl(h, nSat * 1.1f, 0.84f),
+    )
+}
 
 /**
  * Converts OKLch (`l` in 0..1, `c` >= 0, `h` in degrees) to sRGB [Color]

@@ -22,6 +22,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.border
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -72,6 +80,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import sh.calvin.reorderable.ReorderableColumn
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +101,7 @@ import com.simon.youtubereader.data.FeedError
 import com.simon.youtubereader.ui.LoadingSkeleton
 import com.simon.youtubereader.ui.LocalExtendedColors
 import com.simon.youtubereader.ui.OfflineBanner
+import com.simon.youtubereader.ui.QuietRssCard
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
 import com.simon.youtubereader.ui.WorkspaceUiState
@@ -336,38 +346,10 @@ fun RssScreen(
             },
         )
 
-        if (orderedGroups.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item(key = "group-all") {
-                    FilterChip(
-                        selected = activeGroupFilter.isEmpty(),
-                        onClick = { groupFilter = "" },
-                        shape = CircleShape,
-                        label = { Text(stringResource(R.string.filter_all)) },
-                        modifier = Modifier.height(40.dp),
-                    )
-                }
-                items(items = orderedGroups, key = { "group-${it.id}" }) { group ->
-                    FilterChip(
-                        selected = activeGroupFilter == group.id,
-                        onClick = {
-                            groupFilter = if (activeGroupFilter == group.id) "" else group.id
-                        },
-                        shape = CircleShape,
-                        label = { Text(group.name) },
-                        modifier = Modifier.height(40.dp),
-                    )
-                }
-            }
-        }
-
         if (state.status == Status.Offline && articles.isNotEmpty()) {
             OfflineBanner(
-                message = stringResource(R.string.offline_banner_message),
+                title = stringResource(R.string.offline_title),
+                message = stringResource(R.string.offline_body),
                 retryLabel = stringResource(R.string.offline_banner_retry),
                 onRetry = onRefresh,
             )
@@ -418,7 +400,13 @@ fun RssScreen(
             ) {
                 val unreadEmpty = state.query.isBlank() && state.unreadOnly
                 StatePane(
-                    icon = { Icon(Icons.AutoMirrored.Filled.Article, null, Modifier.size(32.dp)) },
+                    icon = {
+                        Icon(
+                            if (unreadEmpty) Icons.Filled.DoneAll else Icons.AutoMirrored.Filled.Article,
+                            null,
+                            Modifier.size(if (unreadEmpty) 30.dp else 32.dp),
+                        )
+                    },
                     title = stringResource(
                         if (unreadEmpty) R.string.empty_unread_rss_title else R.string.empty_filtered_rss_title,
                     ),
@@ -426,7 +414,7 @@ fun RssScreen(
                         if (unreadEmpty) R.string.empty_unread_rss_body else R.string.empty_filtered_rss_body,
                     ),
                     primaryLabel = stringResource(
-                        if (unreadEmpty) R.string.show_all_articles else R.string.clear_filters,
+                        if (unreadEmpty) R.string.empty_unread_rss_btn else R.string.clear_filters,
                     ),
                     onPrimary = onClearFilters,
                 )
@@ -469,19 +457,19 @@ fun RssScreen(
                             primaryLabel = stringResource(R.string.action_retry),
                             onPrimary = onRefresh,
                         )
-                        else -> StatePane(
-                            icon = { Icon(Icons.AutoMirrored.Filled.Article, null, Modifier.size(32.dp)) },
-                            title = stringResource(R.string.empty_rss_title),
-                            body = stringResource(R.string.empty_rss_body),
-                            primaryLabel = stringResource(R.string.action_refresh),
-                            onPrimary = onRefresh,
-                        )
+                        else -> QuietRssCard(onCheckNow = onRefresh)
                     }
                 } else if (visibleArticles.isEmpty()) {
                     val unreadOnlyView = smartFilter == SmartFeeds.ALL_UNREAD ||
                         (smartFilter == SmartFeeds.NONE && state.unreadOnly)
                     StatePane(
-                        icon = { Icon(Icons.AutoMirrored.Filled.Article, null, Modifier.size(32.dp)) },
+                        icon = {
+                            Icon(
+                                if (unreadOnlyView) Icons.Filled.DoneAll else Icons.AutoMirrored.Filled.Article,
+                                null,
+                                Modifier.size(if (unreadOnlyView) 30.dp else 32.dp),
+                            )
+                        },
                         title = stringResource(
                             if (unreadOnlyView) R.string.empty_unread_rss_title else R.string.empty_filtered_rss_title,
                         ),
@@ -531,195 +519,30 @@ fun RssScreen(
     }
 
     if (showFeeds) {
-        // The sheet holds groups and every subscription, so open it fully expanded and
-        // scroll through all rows instead of stopping at a half-height panel.
-        ModalBottomSheet(
-            onDismissRequest = { showFeeds = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        ) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 24.dp),
-            ) {
-                item(key = "feeds-title") {
-                    Text(stringResource(R.string.rss_subscriptions), style = MaterialTheme.typography.titleMedium)
-                }
-                item(key = "feeds-add") {
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = newFeedUrl,
-                            onValueChange = { newFeedUrl = it },
-                            placeholder = { Text(stringResource(R.string.rss_add_feed_hint)) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = {
-                                val url = newFeedUrl.trim()
-                                if (url.isNotEmpty()) {
-                                    onSubscribeFeed(url)
-                                    newFeedUrl = ""
-                                }
-                            },
-                            enabled = newFeedUrl.isNotBlank(),
-                        ) {
-                            Text(stringResource(R.string.rss_add_feed))
-                        }
-                    }
-                }
-                item(key = "groups-add") {
-                    Spacer(Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OutlinedTextField(
-                            value = newGroupName,
-                            onValueChange = { newGroupName = it },
-                            placeholder = { Text(stringResource(R.string.rss_new_group_hint)) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = {
-                                val name = newGroupName.trim()
-                                if (name.isNotEmpty()) {
-                                    onCreateGroup(name)
-                                    newGroupName = ""
-                                }
-                            },
-                            enabled = newGroupName.isNotBlank(),
-                        ) {
-                            Text(stringResource(R.string.rss_add_feed))
-                        }
-                    }
-                }
-                items(items = orderedGroups, key = { "group:${it.id}" }) { group ->
-                    val index = orderedGroups.indexOfFirst { it.id == group.id }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Filled.DragHandle,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(end = 8.dp).size(18.dp),
-                        )
-                        Text(group.name, modifier = Modifier.weight(1f))
-                        IconButton(
-                            onClick = {
-                                if (index > 0) {
-                                    val mutable = orderedGroups.map { it.id }.toMutableList()
-                                    val id = mutable.removeAt(index)
-                                    mutable.add(index - 1, id)
-                                    groupOrder = mutable
-                                }
-                            },
-                            enabled = index > 0,
-                        ) {
-                            Icon(Icons.Filled.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(
-                            onClick = {
-                                if (index >= 0 && index < orderedGroups.lastIndex) {
-                                    val mutable = orderedGroups.map { it.id }.toMutableList()
-                                    val id = mutable.removeAt(index)
-                                    mutable.add(index + 1, id)
-                                    groupOrder = mutable
-                                }
-                            },
-                            enabled = index >= 0 && index < orderedGroups.lastIndex,
-                        ) {
-                            Icon(Icons.Filled.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
-                        }
-                        IconButton(onClick = { onDeleteGroup(group) }) {
-                            Icon(Icons.Filled.Delete, stringResource(R.string.rss_delete_group))
-                        }
-                    }
-                }
-                item(key = "full-text-title") {
-                    Spacer(Modifier.height(12.dp))
-                    Text(stringResource(R.string.rss_feed_full_text_default), style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(12.dp))
-                }
-                val feeds = state.snapshot?.feeds.orEmpty()
-                if (feeds.isEmpty()) {
-                    item(key = "feeds-empty") {
-                        Text(
-                            stringResource(R.string.empty_rss_feeds_title),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                items(items = feeds, key = { "feed:${it.id}" }) { feed ->
-                    val feedUnread = articles.filter { it.feedId == feed.id && !readIds.contains(it.id) }.map { it.id }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(feed.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val currentGroup = groups.firstOrNull { it.feedIds.contains(feed.id) }
-                        var groupMenu by remember(feed.id) { mutableStateOf(false) }
-                        Box {
-                            IconButton(onClick = { groupMenu = true }) {
-                                Icon(
-                                    Icons.Filled.Folder,
-                                    currentGroup?.name ?: stringResource(R.string.rss_no_group),
-                                )
-                            }
-                            DropdownMenu(expanded = groupMenu, onDismissRequest = { groupMenu = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.rss_no_group)) },
-                                    onClick = {
-                                        groupMenu = false
-                                        onMoveFeedToGroup(feed.id, currentGroup?.id, null)
-                                    },
-                                )
-                                groups.forEach { group ->
-                                    DropdownMenuItem(
-                                        text = { Text(group.name) },
-                                        onClick = {
-                                            groupMenu = false
-                                            onMoveFeedToGroup(feed.id, currentGroup?.id, group.id)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        IconButton(
-                            onClick = { onMarkArticlesRead(feedUnread) },
-                            enabled = feedUnread.isNotEmpty(),
-                        ) {
-                            Icon(Icons.Filled.CheckCircle, stringResource(R.string.action_mark_all_read))
-                        }
-                        IconButton(
-                            onClick = { editingFeed = feed },
-                        ) {
-                            Icon(Icons.Filled.Edit, stringResource(R.string.rss_rename_feed))
-                        }
-                        IconButton(
-                            onClick = { onUnsubscribeFeed(feed) },
-                        ) {
-                            Icon(Icons.Filled.Delete, stringResource(R.string.rss_unsubscribe))
-                        }
-                        Switch(
-                            checked = feedFullTextEnabled(feed.id),
-                            onCheckedChange = { onToggleFeedFullText(feed.id, it) },
-                        )
-                    }
-                }
-            }
-        }
+        RssFeedsSheet(
+            orderedGroups = orderedGroups,
+            feeds = state.snapshot?.feeds.orEmpty(),
+            articles = articles,
+            readIds = readIds,
+            activeGroupFilter = activeGroupFilter,
+            newFeedUrl = newFeedUrl,
+            onNewFeedUrlChange = { newFeedUrl = it },
+            newGroupName = newGroupName,
+            onNewGroupNameChange = { newGroupName = it },
+            onDismiss = { showFeeds = false },
+            onSelectAll = {
+                groupFilter = ""
+                showFeeds = false
+            },
+            onSelectGroup = { group ->
+                groupFilter = if (groupFilter == group.id) "" else group.id
+                showFeeds = false
+            },
+            onSubscribeFeed = onSubscribeFeed,
+            onCreateGroup = onCreateGroup,
+            onReorderGroups = { ids -> groupOrder = ids },
+            onUnsubscribeFeed = onUnsubscribeFeed,
+        )
     }
     editingFeed?.let { feed ->
         var title by remember(feed.id) { mutableStateOf(feed.title) }
@@ -932,6 +755,401 @@ private fun ArticleRow(
                     feedTitle = sourceName,
                     size = 72.dp,
                 )
+            }
+        }
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RssFeedsSheet(
+    orderedGroups: List<com.simon.youtubereader.data.SyncedRssGroup>,
+    feeds: List<com.simon.youtubereader.data.SyncedFeed>,
+    articles: List<ArticleItem>,
+    readIds: Set<String>,
+    activeGroupFilter: String,
+    newFeedUrl: String,
+    onNewFeedUrlChange: (String) -> Unit,
+    newGroupName: String,
+    onNewGroupNameChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSelectAll: () -> Unit,
+    onSelectGroup: (com.simon.youtubereader.data.SyncedRssGroup) -> Unit,
+    onSubscribeFeed: (String) -> Unit,
+    onCreateGroup: (String) -> Unit,
+    onReorderGroups: (List<String>) -> Unit,
+    onUnsubscribeFeed: (com.simon.youtubereader.data.SyncedFeed) -> Unit,
+) {
+    val localGroups = remember {
+        androidx.compose.runtime.mutableStateListOf<com.simon.youtubereader.data.SyncedRssGroup>()
+    }
+    androidx.compose.runtime.LaunchedEffect(orderedGroups) {
+        localGroups.clear()
+        localGroups.addAll(orderedGroups)
+    }
+    var selectedGroupId by remember(orderedGroups) { mutableStateOf(orderedGroups.firstOrNull()?.id ?: NEW_GROUP_ID) }
+    var groupMenuOpen by remember { mutableStateOf(false) }
+    var confirmUnsubId by remember { mutableStateOf<String?>(null) }
+    val groupForFeed = remember(localGroups) {
+        buildMap {
+            localGroups.forEach { group -> group.feedIds.forEach { put(it, group.id) } }
+        }
+    }
+    val unreadByFeed = remember(articles, readIds) {
+        articles.filter { !readIds.contains(it.id) }.groupingBy { it.feedId }.eachCount()
+    }
+    val totalUnread = remember(articles, readIds) { articles.count { !readIds.contains(it.id) } }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+        ) {
+            Text(
+                stringResource(R.string.rss_feeds_manage_title),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
+            )
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.Add, null, Modifier.size(15.dp))
+                        Text(
+                            stringResource(R.string.sheet_add_subscription_title),
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                    RssSheetTextField(
+                        value = newFeedUrl,
+                        onValueChange = onNewFeedUrlChange,
+                        placeholder = stringResource(R.string.sheet_rss_input_placeholder),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            val selectedLabel = if (selectedGroupId == NEW_GROUP_ID) {
+                                stringResource(R.string.sheet_new_group_option)
+                            } else {
+                                localGroups.firstOrNull { it.id == selectedGroupId }?.name
+                                    ?: stringResource(R.string.sheet_new_group_option)
+                            }
+                            Surface(
+                                onClick = { groupMenuOpen = true },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth().height(38.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        selectedLabel,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(Icons.Filled.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            DropdownMenu(expanded = groupMenuOpen, onDismissRequest = { groupMenuOpen = false }) {
+                                localGroups.forEach { group ->
+                                    DropdownMenuItem(
+                                        text = { Text(group.name) },
+                                        onClick = {
+                                            selectedGroupId = group.id
+                                            groupMenuOpen = false
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.sheet_new_group_option)) },
+                                    onClick = {
+                                        selectedGroupId = NEW_GROUP_ID
+                                        groupMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                        androidx.compose.material3.Button(
+                            onClick = {
+                                val raw = newFeedUrl.trim()
+                                if (raw.isNotEmpty()) {
+                                    if (selectedGroupId == NEW_GROUP_ID) {
+                                        val gName = newGroupName.trim()
+                                        if (gName.isNotEmpty()) {
+                                            onCreateGroup(gName)
+                                            onNewGroupNameChange("")
+                                        }
+                                    }
+                                    onSubscribeFeed(raw)
+                                    onNewFeedUrlChange("")
+                                }
+                            },
+                            enabled = newFeedUrl.isNotBlank() && (selectedGroupId != NEW_GROUP_ID || newGroupName.isNotBlank()),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            modifier = Modifier.height(38.dp),
+                        ) {
+                            Text(stringResource(R.string.rss_add_feed), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                        }
+                    }
+                    if (selectedGroupId == NEW_GROUP_ID) {
+                        RssSheetTextField(
+                            value = newGroupName,
+                            onValueChange = onNewGroupNameChange,
+                            placeholder = stringResource(R.string.rss_new_group_hint),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            RssSheetRow(
+                label = stringResource(R.string.sheet_all),
+                count = totalUnread,
+                selected = activeGroupFilter.isEmpty(),
+                leading = {
+                    Icon(
+                        Icons.Filled.DoneAll,
+                        null,
+                        Modifier.size(18.dp),
+                        tint = if (activeGroupFilter.isEmpty()) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    )
+                },
+                onClick = onSelectAll,
+            )
+            RssSheetSectionHeader(title = stringResource(R.string.sheet_groups), hint = stringResource(R.string.sheet_drag_sort))
+            if (localGroups.isNotEmpty()) {
+                ReorderableColumn(
+                    list = localGroups,
+                    onSettle = { from, to ->
+                        if (from != to) {
+                            val moved = localGroups.removeAt(from)
+                            localGroups.add(to, moved)
+                            onReorderGroups(localGroups.map { it.id })
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) { _, group, _ ->
+                    androidx.compose.runtime.key(group.id) {
+                        ReorderableItem {
+                            val handleModifier = Modifier.draggableHandle()
+                            val groupUnread = group.feedIds.sumOf { unreadByFeed[it] ?: 0 }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Box(
+                                    modifier = handleModifier.size(28.dp, 40.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Filled.DragHandle,
+                                        stringResource(R.string.sheet_drag_sort),
+                                        Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                    )
+                                }
+                                RssSheetRow(
+                                    label = group.name,
+                                    count = groupUnread,
+                                    selected = activeGroupFilter == group.id,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onSelectGroup(group) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            RssSheetSectionHeader(title = stringResource(R.string.rss_feeds_section_title))
+            feeds.forEach { feed ->
+                val confirming = confirmUnsubId == feed.id
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    RssSheetRow(
+                        label = feed.title,
+                        count = unreadByFeed[feed.id] ?: 0,
+                        selected = false,
+                        leading = { FeedIcon(avatarUrl = "", seed = feed.id, title = feed.title, size = 18.dp) },
+                        modifier = Modifier.weight(1f),
+                        onClick = {},
+                    )
+                    if (confirming) {
+                        Surface(
+                            onClick = { confirmUnsubId = null },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.height(32.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.action_cancel),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                            )
+                        }
+                        Surface(
+                            onClick = {
+                                confirmUnsubId = null
+                                onUnsubscribeFeed(feed)
+                            },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.height(32.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.rss_unsubscribe),
+                                style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onError),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                            )
+                        }
+                    } else {
+                        Surface(
+                            onClick = { confirmUnsubId = feed.id },
+                            shape = CircleShape,
+                            color = androidx.compose.ui.graphics.Color.Transparent,
+                            modifier = Modifier.height(32.dp),
+                        ) {
+                            Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Filled.Delete,
+                                    stringResource(R.string.rss_unsubscribe),
+                                    Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val NEW_GROUP_ID = "__new__"
+
+@Composable
+private fun RssSheetTextField(value: String, onValueChange: (String) -> Unit, placeholder: String) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        modifier = Modifier.fillMaxWidth(),
+        decorationBox = { inner ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(10.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        placeholder,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                inner()
+            }
+        },
+    )
+}
+
+@Composable
+private fun RssSheetSectionHeader(title: String, hint: String? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (hint != null) {
+            Text(
+                hint,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun RssSheetRow(
+    label: String,
+    count: Int?,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = contentColor,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (leading != null) leading()
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (count != null) {
+                Text(
+                    count.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (selected) {
+                Icon(androidx.compose.material.icons.Icons.Filled.CheckCircle, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
     }

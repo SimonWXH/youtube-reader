@@ -22,6 +22,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import kotlin.math.roundToInt
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilterChip
@@ -52,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.WereadBook
 import com.simon.youtubereader.data.WereadNote
@@ -59,6 +74,7 @@ import com.simon.youtubereader.data.WereadNoteKind
 import com.simon.youtubereader.ui.COVER_MAX_IMAGE_DIMENSION_PX
 import com.simon.youtubereader.ui.FolioEaseOutEasing
 import com.simon.youtubereader.ui.FolioSpringSoftEasing
+import com.simon.youtubereader.ui.FolioSpringSpatialEasing
 import com.simon.youtubereader.ui.LocalReduceMotion
 import com.simon.youtubereader.ui.pressFeedback
 import com.simon.youtubereader.ui.rememberNetworkBitmap
@@ -96,8 +112,8 @@ fun WereadCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             content = content,
         )
     }
@@ -110,13 +126,13 @@ fun WereadHeroCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 17.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
             content = content,
         )
     }
@@ -124,10 +140,13 @@ fun WereadHeroCard(
 
 /** Small 11sp section label inside a card, matching the preview's card-label role. */
 @Composable
-fun WereadCardLabel(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
+fun WereadCardLabel(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.labelMedium.copy(
+            fontSize = 12.5.sp,
+            lineHeight = 16.sp,
+        ),
         color = color,
         fontWeight = FontWeight.SemiBold,
         modifier = modifier,
@@ -141,47 +160,66 @@ fun WereadSegmentedTabs(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val selectedIndex = tabs.indexOfFirst { it.first == selectedKey }.coerceAtLeast(0)
     Surface(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .padding(top = 2.dp, bottom = 12.dp),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            tabs.forEach { (key, label) ->
-                val selected = selectedKey == key
-                val interactionSource = remember { MutableInteractionSource() }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .pressFeedback(interactionSource)
-                        .clip(CircleShape)
-                        .background(
-                            if (selected) MaterialTheme.colorScheme.surfaceContainerLowest else Color.Transparent,
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+            val cellWidth = maxWidth / tabs.size.coerceAtLeast(1)
+            val indicatorOffset by animateDpAsState(
+                targetValue = cellWidth * selectedIndex,
+                animationSpec = tween(durationMillis = 260, easing = FolioSpringSpatialEasing),
+                label = "weread-tab-indicator",
+            )
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(indicatorOffset.roundToPx(), 0) }
+                    .width(cellWidth)
+                    .height(34.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEach { (key, label) ->
+                    val selected = selectedKey == key
+                    val interactionSource = remember { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .pressFeedback(interactionSource)
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                role = Role.Tab,
+                                onClick = { onSelect(key) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontSize = 12.5.sp,
+                                lineHeight = 16.sp,
+                            ),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
                         )
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            role = Role.Tab,
-                            onClick = { onSelect(key) },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                        maxLines = 1,
-                    )
+                    }
                 }
             }
         }
@@ -427,61 +465,90 @@ fun WereadRecallCard(
 ) {
     val currentOffset = offset
     val zh = rememberWereadChinese()
+    val locale = rememberWereadLocale()
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var flipped by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var copied by androidx.compose.runtime.saveable.rememberSaveable(currentOffset) { androidx.compose.runtime.mutableStateOf(false) }
     var starredKeys by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(setOf<String>()) }
 
+    // Prototype reunion-btn: 28dp outlined pills radius 8 with 5dp gap; icon-only ban action is 28 square.
+    @Composable
+    fun RecallAction(
+        label: String?,
+        icon: androidx.compose.ui.graphics.vector.ImageVector,
+        contentDescription: String?,
+        onClick: () -> Unit,
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier.height(28.dp),
+        ) {
+            Row(
+                modifier = if (label != null) Modifier.padding(horizontal = 8.dp) else Modifier.width(28.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(12.dp),
+                    tint = if (label != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (label != null) {
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+
     WereadCard(modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             WereadCardLabel(stringResource(R.string.weread_recall_title), modifier = Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Surface(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RecallAction(
+                    label = stringResource(R.string.weread_recall_next_quote),
+                    icon = androidx.compose.material.icons.Icons.Filled.Shuffle,
+                    contentDescription = null,
                     onClick = {
                         flipped = false
                         onNextQuote()
                     },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(
-                            androidx.compose.material.icons.Icons.Filled.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(12.dp),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            stringResource(R.string.weread_recall_next_quote),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-                Surface(
+                )
+                RecallAction(
+                    label = stringResource(R.string.weread_recall_next_book),
+                    icon = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.MenuBook,
+                    contentDescription = null,
                     onClick = {
                         flipped = false
                         onNextBook()
                     },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                ) {
-                    Text(
-                        stringResource(R.string.weread_recall_next_book),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
+                )
+                RecallAction(
+                    label = null,
+                    icon = androidx.compose.material.icons.Icons.Filled.Block,
+                    contentDescription = if (zh) "跳过此句" else "Skip quote",
+                    onClick = {
+                        flipped = false
+                        onNextQuote()
+                    },
+                )
             }
         }
         if (highlights.isEmpty()) {
@@ -541,7 +608,7 @@ fun WereadRecallCard(
                         alpha = bodyAlpha.value
                         translationY = bodyShiftY.value.dp.toPx()
                     },
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(13.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 WereadCover(
@@ -556,21 +623,86 @@ fun WereadRecallCard(
                             scaleY = coverScale.value
                             rotationZ = coverRotate.value
                         }
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable { flipped = !flipped },
                 )
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable { flipped = !flipped },
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        val day = com.simon.youtubereader.data.WereadTime.dayFromTimestamp(note.createTime)
+                        val dayText = if (day > 0) {
+                            wereadDayLabel(day, locale)
+                        } else ""
+                        val kindText = when (note.kind) {
+                            WereadNoteKind.HIGHLIGHT -> if (zh) "划线" else "Highlight"
+                            WereadNoteKind.THOUGHT -> if (zh) "想法" else "Thought"
+                            WereadNoteKind.REVIEW -> if (zh) "书评" else "Review"
+                        }
+                        Text(
+                            text = listOf(kindText, dayText).filter { it.isNotBlank() }.joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(quote))
+                                        copied = true
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    androidx.compose.material.icons.Icons.Filled.ContentCopy,
+                                    contentDescription = if (zh) "复制" else "Copy",
+                                    modifier = Modifier.size(12.dp),
+                                    tint = if (copied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        starredKeys = if (isStarred) starredKeys - note.id else starredKeys + note.id
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    androidx.compose.material.icons.Icons.Filled.StarBorder,
+                                    contentDescription = if (isStarred) (if (zh) "已收藏" else "Saved") else (if (zh) "收藏" else "Save"),
+                                    modifier = Modifier.size(12.dp),
+                                    tint = if (isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                     if (!flipped) {
                         Text(
                             text = "“${quote.ifEmpty { stringResource(R.string.weread_empty_highlight) }}”",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFamily = FontFamily.Serif,
+                                fontSize = 13.5.sp,
+                                lineHeight = 21.9.sp,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 4,
                             overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { flipped = !flipped },
                         )
                     } else {
                         Text(
@@ -578,75 +710,30 @@ fun WereadRecallCard(
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { flipped = !flipped },
                         )
-                        if (note.abstract.isNotBlank()) {
-                            Text(
-                                text = note.abstract.trim(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                    val meta = if (book != null) {
-                        wereadBookLabel(wereadBookTitle(book), book.author)
-                    } else {
-                        ""
-                    }
-                    if (meta.isNotEmpty()) {
                         Text(
-                            text = meta,
-                            style = MaterialTheme.typography.labelSmall,
+                            text = note.abstract.trim().ifEmpty { quote },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.clickable { flipped = !flipped },
+                        )
+                    }
+                    val source = if (book != null) {
+                        val title = wereadBookTitle(book)
+                        if (book.author.isNotBlank()) "《$title》 · ${book.author}" else "《$title》"
+                    } else ""
+                    if (source.isNotEmpty()) {
+                        Text(
+                            text = source,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                androidx.compose.material3.TextButton(
-                    onClick = { flipped = !flipped },
-                    modifier = Modifier.height(36.dp),
-                ) {
-                    Text(if (zh) (if (flipped) "看原句" else "翻转") else (if (flipped) "Quote" else "Flip"), style = MaterialTheme.typography.labelSmall)
-                }
-                androidx.compose.material3.TextButton(
-                    onClick = {
-                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(quote))
-                        copied = true
-                    },
-                    modifier = Modifier.height(36.dp),
-                ) {
-                    Text(if (zh) (if (copied) "已复制" else "复制") else (if (copied) "Copied" else "Copy"), style = MaterialTheme.typography.labelSmall)
-                }
-                androidx.compose.material3.TextButton(
-                    onClick = {
-                        starredKeys = if (isStarred) starredKeys - note.id else starredKeys + note.id
-                    },
-                    modifier = Modifier.height(36.dp),
-                ) {
-                    Text(
-                        if (zh) (if (isStarred) "已收藏" else "收藏") else (if (isStarred) "Saved" else "Save"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isStarred) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                androidx.compose.material3.TextButton(
-                    onClick = {
-                        flipped = false
-                        onNextQuote()
-                    },
-                    modifier = Modifier.height(36.dp),
-                ) {
-                    Text(if (zh) "跳过" else "Skip", style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

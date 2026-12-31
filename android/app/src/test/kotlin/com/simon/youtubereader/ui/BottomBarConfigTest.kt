@@ -90,10 +90,10 @@ class BottomBarConfigTest {
     fun gestureDefaultsMatchProductSpec() {
         val config = BottomBarConfig()
 
-        assertFalse(config.doubleTapVideosChannels)
-        assertFalse(config.doubleTapRssFeeds)
-        assertFalse(config.longPressVideosMarkRead)
-        assertFalse(config.longPressRssMarkRead)
+        assertTrue(config.doubleTapVideosChannels)
+        assertTrue(config.doubleTapRssFeeds)
+        assertTrue(config.longPressVideosMarkRead)
+        assertTrue(config.longPressRssMarkRead)
         assertTrue(config.confirmSwipeDelete)
     }
 

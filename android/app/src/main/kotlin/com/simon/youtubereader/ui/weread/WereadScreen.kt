@@ -400,7 +400,7 @@ fun WereadScreen(
                         primaryLabel = if (snapshot.loggedIn) {
                             stringResource(R.string.weread_sync)
                         } else {
-                            stringResource(R.string.weread_login_open)
+                            stringResource(R.string.weread_empty_btn)
                         },
                         onPrimary = {
                             if (snapshot.loggedIn) {

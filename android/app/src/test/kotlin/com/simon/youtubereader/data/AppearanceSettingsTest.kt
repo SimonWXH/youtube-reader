@@ -78,8 +78,8 @@ class AppearanceSettingsTest {
             amoledPureBlack = true,
         )
         assertEquals(Color.Black, amoled.background)
-        assertEquals(Color.Black, amoled.surface)
-        assertEquals(Color(0xFF0B0B0B), amoled.surfaceContainerLowest)
+        assertEquals(Color(0xFF141414), amoled.surface)
+        assertEquals(Color(0xFF0A0A0A), amoled.surfaceContainerLowest)
 
         val light = buildFolioColorScheme(
             seedColor = Color(ColorPalettePreset.SUNSET.seedColorArgb),

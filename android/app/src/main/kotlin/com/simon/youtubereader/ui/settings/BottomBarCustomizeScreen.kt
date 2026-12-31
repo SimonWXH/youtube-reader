@@ -26,8 +26,6 @@ import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.ui.BottomBarConfig
 import com.simon.youtubereader.ui.MainTab
@@ -72,7 +71,7 @@ fun BottomBarCustomizeScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+            .background(MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         SettingsTopBar(
             title = stringResource(R.string.bottom_bar_customize),
@@ -132,12 +131,12 @@ fun BottomBarCustomizeScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = stringResource(R.string.bottom_bar_customize_hint),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 16.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp),
+                modifier = Modifier.padding(horizontal = 8.dp),
             )
             if (config.visibleTabs.size == 1) {
                 Spacer(Modifier.height(6.dp))
@@ -148,7 +147,7 @@ fun BottomBarCustomizeScreen(
                     modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(28.dp))
             SettingsGroupSection(
                 title = stringResource(R.string.bottom_bar_gestures_section),
                 icon = Icons.Outlined.TouchApp,
@@ -194,7 +193,7 @@ fun BottomBarCustomizeScreen(
                     },
                 )
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(28.dp))
             SettingsGroupSection(
                 title = stringResource(R.string.bottom_bar_list_gestures_section),
                 icon = Icons.Outlined.BookmarkBorder,
@@ -241,10 +240,6 @@ private fun NavigationTabSwitchRow(
             MaterialTheme.colorScheme.surfaceContainerLowest
         },
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-        ),
         shadowElevation = elevation,
     ) {
         Row(
@@ -274,7 +269,11 @@ private fun NavigationTabSwitchRow(
             Spacer(Modifier.width(14.dp))
             Text(
                 text = tab.label(),
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 15.sp,
+                    lineHeight = 19.5.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
                 color = if (visible) {
                     MaterialTheme.colorScheme.onSurface
                 } else {
@@ -282,15 +281,11 @@ private fun NavigationTabSwitchRow(
                 },
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.width(12.dp))
-            Switch(
+            Spacer(Modifier.width(14.dp))
+            FolioSwitch(
                 checked = visible,
                 enabled = switchEnabled,
                 onCheckedChange = { onToggle() },
-                colors = SwitchDefaults.colors(
-                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                ),
             )
         }
     }
