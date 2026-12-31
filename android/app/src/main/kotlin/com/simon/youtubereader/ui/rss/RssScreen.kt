@@ -104,6 +104,7 @@ import com.simon.youtubereader.ui.OfflineBanner
 import com.simon.youtubereader.ui.QuietRssCard
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
+import com.simon.youtubereader.ui.LocalWorkspaceActive
 import com.simon.youtubereader.ui.WorkspaceUiState
 import com.simon.youtubereader.ui.folioFocusRing
 import com.simon.youtubereader.ui.folioStaggeredEnter
@@ -192,7 +193,9 @@ fun RssScreen(
         onUnreadOnlyChange(false)
     }
 
-    LaunchedEffect(visibleArticles, readIds) {
+    val workspaceActive = LocalWorkspaceActive.current
+    LaunchedEffect(visibleArticles, readIds, workspaceActive) {
+        if (!workspaceActive) return@LaunchedEffect
         val unreadCandidates = visibleArticles
             .asSequence()
             .filter { !readIds.contains(it.id) && it.title.isNotBlank() }

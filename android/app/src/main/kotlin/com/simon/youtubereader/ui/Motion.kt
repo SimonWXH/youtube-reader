@@ -43,6 +43,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,7 +78,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
@@ -150,6 +155,81 @@ fun folioCardStaggerDelayMs(index: Int, motionScale: Float = FolioMotionScaleNor
     val base = FolioCardStaggerDelaysMs[index.coerceIn(0, FolioCardStaggerDelaysMs.lastIndex)]
     if (motionScale <= 0f) return 0
     return (base / motionScale).toInt().coerceAtLeast(0)
+}
+
+/** Visual state of one staggered card at a point in the shared entrance clock. */
+data class FolioStaggerVisual(val alpha: Float, val shiftDp: Float)
+
+/**
+ * Samples the card entrance from a single elapsed-time value. The shared clock
+ * lets an already-composed workspace replay its entrance without recomposing
+ * or remeasuring its cards.
+ */
+fun folioStaggerVisual(
+    index: Int,
+    elapsedMs: Float,
+    reduceMotion: Boolean,
+    motionScale: Float = FolioMotionScaleNormal,
+): FolioStaggerVisual {
+    if (reduceMotion) {
+        val progress = (elapsedMs / FolioReduceMotionDetailFadeMs).coerceIn(0f, 1f)
+        return FolioStaggerVisual(
+            alpha = FolioReduceMotionCardStartAlpha + (1f - FolioReduceMotionCardStartAlpha) * progress,
+            shiftDp = 0f,
+        )
+    }
+    val delayMs = folioCardStaggerDelayMs(index, motionScale).toFloat()
+    val activeMs = (elapsedMs - delayMs).coerceAtLeast(0f)
+    val alpha = (activeMs / FolioCardAlphaDurationMs).coerceIn(0f, 1f)
+    val shiftProgress = (activeMs / FolioCardShiftDurationMs).coerceIn(0f, 1f)
+    val shiftDp = (1f - FolioSpatialDecelEasing.transform(shiftProgress)) * FolioCardShiftDistanceDp
+    return FolioStaggerVisual(alpha = alpha, shiftDp = shiftDp)
+}
+
+/**
+ * Drives every card entrance in one workspace from a single frame loop. Cards
+ * only read [elapsedMs] inside their graphics-layer block, so replaying an
+ * entrance invalidates layers without recomposing or remeasuring the list.
+ */
+@Stable
+class FolioEntranceClock(initialElapsedMs: Float = SETTLED_MS) {
+    var elapsedMs by mutableFloatStateOf(initialElapsedMs)
+        private set
+
+    private var job: Job? = null
+
+    fun restart(scope: CoroutineScope, totalMs: Int) {
+        job?.cancel()
+        elapsedMs = 0f
+        val total = totalMs.coerceAtLeast(1)
+        job = scope.launch {
+            val start = withFrameNanos { it }
+            var elapsed = 0f
+            while (elapsed < total) {
+                withFrameNanos { now ->
+                    elapsed = ((now - start) / 1_000_000f).coerceAtMost(total.toFloat())
+                    elapsedMs = elapsed
+                }
+            }
+            elapsedMs = SETTLED_MS
+        }
+    }
+
+    companion object {
+        const val SETTLED_MS = 10_000f
+    }
+}
+
+val LocalFolioEntranceClock = staticCompositionLocalOf<FolioEntranceClock?> { null }
+
+/** True for the workspace currently placed by the retained workspace host. */
+val LocalWorkspaceActive = staticCompositionLocalOf { true }
+
+/** Back handler that stays inert while its retained workspace is hidden. */
+@Composable
+fun WorkspaceBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    val active = LocalWorkspaceActive.current
+    androidx.activity.compose.BackHandler(enabled = enabled && active, onBack = onBack)
 }
 
 /** Press-and-hold duration for irreversible action confirmation. */
@@ -267,6 +347,21 @@ fun Modifier.folioStaggeredEnter(
     // Capture the entry mode per entrance rather than reacting to a later
     // animate=false, which only tells later lazy items to appear already settled.
     val animateOnEnter = remember(resetKey, reduceMotion) { animate }
+    val clock = LocalFolioEntranceClock.current
+    if (clock != null && onProgress == null) {
+        val latestReduceMotion by rememberUpdatedState(reduceMotion)
+        val latestMotionScale by rememberUpdatedState(motionScale)
+        return graphicsLayer {
+            if (!animateOnEnter) {
+                alpha = 1f
+                translationY = 0f
+            } else {
+                val sample = folioStaggerVisual(index, clock.elapsedMs, latestReduceMotion, latestMotionScale)
+                alpha = sample.alpha
+                translationY = sample.shiftDp * density
+            }
+        }
+    }
     val startAlpha = when {
         !animateOnEnter -> 1f
         reduceMotion -> FolioReduceMotionCardStartAlpha
@@ -340,22 +435,30 @@ fun Modifier.folioStaggeredEnter(
 fun rememberFolioStaggerActive(resetKey: Any? = Unit): Boolean {
     val reduceMotion = LocalReduceMotion.current
     val motionScale = LocalMotionScale.current
-    // A fresh token on every resetKey change makes the new entrance active
-    // during the same frame, before the delay coroutine can run, so cards
-    // recomposed for a new filter or tab still capture animate=true.
-    val resetToken = remember(resetKey) { Any() }
+    val workspaceActive = LocalWorkspaceActive.current
+    // A fresh token on every resetKey or visibility change makes the new
+    // entrance active during the same frame, before the delay coroutine can
+    // run, so cards composed on first placement or replayed on a tab switch
+    // still capture animate=true.
+    val resetToken = remember(resetKey, workspaceActive) { Any() }
     var settledToken by remember { mutableStateOf<Any?>(null) }
-    LaunchedEffect(resetToken, reduceMotion, motionScale) {
-        val settleMs = if (reduceMotion) {
-            FolioReduceMotionDetailFadeMs
-        } else {
-            folioCardStaggerDelayMs(FolioCardStaggerDelaysMs.lastIndex, motionScale) +
-                FolioCardShiftDurationMs
+    val clock = LocalFolioEntranceClock.current
+    val scope = rememberCoroutineScope()
+    val settleMs = if (reduceMotion) {
+        FolioReduceMotionDetailFadeMs
+    } else {
+        folioCardStaggerDelayMs(FolioCardStaggerDelaysMs.lastIndex, motionScale) +
+            FolioCardShiftDurationMs
+    }
+    LaunchedEffect(resetToken, workspaceActive, reduceMotion, motionScale) {
+        if (!workspaceActive) return@LaunchedEffect
+        if (clock != null) {
+            clock.restart(scope, settleMs)
         }
         delay(settleMs.toLong())
         settledToken = resetToken
     }
-    return settledToken !== resetToken
+    return workspaceActive && settledToken !== resetToken
 }
 
 /**

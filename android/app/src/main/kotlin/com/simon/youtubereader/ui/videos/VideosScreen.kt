@@ -1,6 +1,5 @@
 package com.simon.youtubereader.ui.videos
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -131,6 +130,7 @@ import com.simon.youtubereader.ui.ReadDot
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
 import com.simon.youtubereader.ui.VideoGridLoadingSkeleton
+import com.simon.youtubereader.ui.WorkspaceBackHandler
 import com.simon.youtubereader.ui.WorkspaceUiState
 import com.simon.youtubereader.ui.folioFocusRing
 import com.simon.youtubereader.ui.folioStaggeredEnter
@@ -247,7 +247,7 @@ fun VideosScreen(
         }
     }
 
-    BackHandler(enabled = searchOpen) {
+    WorkspaceBackHandler(enabled = searchOpen) {
         closeSearch()
     }
 

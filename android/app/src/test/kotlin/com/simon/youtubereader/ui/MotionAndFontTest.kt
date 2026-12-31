@@ -46,6 +46,35 @@ class MotionAndFontTest {
     }
 
     @Test
+    fun sharedStaggerSampleMatchesPrototypeDelaysAndReduceMotion() {
+        val waiting = folioStaggerVisual(index = 1, elapsedMs = 0f, reduceMotion = false)
+        assertEquals(0f, waiting.alpha, 0f)
+        assertEquals(FolioCardShiftDistanceDp, waiting.shiftDp, 0.001f)
+        assertEquals(waiting, folioStaggerVisual(index = 1, elapsedMs = 28f, reduceMotion = false))
+
+        val fading = folioStaggerVisual(index = 0, elapsedMs = 210f, reduceMotion = false)
+        assertEquals(1f, fading.alpha, 0.001f)
+        assert(fading.shiftDp > 0f && fading.shiftDp < FolioCardShiftDistanceDp)
+
+        for (index in 0..9) {
+            val settled = folioStaggerVisual(index = index, elapsedMs = 446f, reduceMotion = false)
+            assertEquals(1f, settled.alpha, 0.001f)
+            assertEquals(0f, settled.shiftDp, 0.001f)
+            val clockSettled = folioStaggerVisual(index = index, elapsedMs = FolioEntranceClock.SETTLED_MS, reduceMotion = false)
+            assertEquals(settled, clockSettled)
+        }
+
+        val reduceStart = folioStaggerVisual(index = 7, elapsedMs = 0f, reduceMotion = true)
+        assertEquals(FolioReduceMotionCardStartAlpha, reduceStart.alpha, 0.001f)
+        assertEquals(0f, reduceStart.shiftDp, 0f)
+        val reduceHalf = folioStaggerVisual(index = 7, elapsedMs = 70f, reduceMotion = true)
+        assertEquals(0.675f, reduceHalf.alpha, 0.01f)
+        assertEquals(0f, reduceHalf.shiftDp, 0f)
+        val reduceEnd = folioStaggerVisual(index = 7, elapsedMs = 140f, reduceMotion = true)
+        assertEquals(1f, reduceEnd.alpha, 0.001f)
+    }
+
+    @Test
     fun fontScaleResolvesNormalAndLarge() {
         assertEquals(1f, resolveFolioFontScale(fontScale13 = false), 0f)
         assertEquals(1.3f, resolveFolioFontScale(fontScale13 = true), 0f)

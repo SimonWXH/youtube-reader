@@ -43,6 +43,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.layout.Layout
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -125,6 +128,55 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
 enum class Destination { Videos, Rss, ReadLater, WeRead }
+
+/**
+ * Keeps each workspace composed after warm-up and places only the active one.
+ * Rebuilding a workspace inside AnimatedContent on every tab tap cost 40-60 ms
+ * of main-thread measure plus a full-screen transition layer; the retained host
+ * drops that layer and lets only the active workspace measure. Hidden screens
+ * skip title-translation requests until activation, and their lazy items replay
+ * the card entrance through the shared layer-only clock on first placement.
+ */
+@Composable
+private fun RetainedWorkspaceHost(
+    current: Destination,
+    modifier: Modifier = Modifier,
+    content: @Composable (Destination) -> Unit,
+) {
+    val clocks = remember {
+        Destination.entries.associateWith { dest ->
+            FolioEntranceClock(
+                initialElapsedMs = if (dest == current) 0f else FolioEntranceClock.SETTLED_MS,
+            )
+        }
+    }
+    var warmed by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        warmed = true
+    }
+    val order = if (warmed) Destination.entries else listOf(current)
+    Layout(modifier = modifier.fillMaxSize(), content = {
+        order.forEach { dest ->
+            key(dest) {
+                CompositionLocalProvider(
+                    LocalWorkspaceActive provides (dest == current),
+                    LocalFolioEntranceClock provides clocks.getValue(dest),
+                ) {
+                    content(dest)
+                }
+            }
+        }
+    }) { measurables, constraints ->
+        val placeables = measurables.map { measurable -> measurable.measure(constraints) }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            val activeIndex = order.indexOf(current)
+            if (activeIndex in placeables.indices) {
+                placeables[activeIndex].place(0, 0)
+            }
+        }
+    }
+}
 
 private fun MainTab.toDestination(): Destination = when (this) {
     MainTab.Videos -> Destination.Videos
@@ -942,10 +994,9 @@ fun AppRoot(
                         }
                     },
                 )
-                else -> ExpressiveAnimatedContent(
-                    targetState = destination,
+                else -> RetainedWorkspaceHost(
+                    current = destination,
                     modifier = Modifier.fillMaxSize(),
-                    label = "primary-destination",
                 ) { target ->
                     val state = workspaceState(target)
                     when (target) {

@@ -104,6 +104,7 @@ import com.simon.youtubereader.ui.FolioReduceMotionDetailFadeMs
 import com.simon.youtubereader.ui.LoadingSkeleton
 import com.simon.youtubereader.ui.LocalReduceMotion
 import com.simon.youtubereader.ui.LocalExtendedColors
+import com.simon.youtubereader.ui.LocalWorkspaceActive
 import com.simon.youtubereader.ui.OfflineBanner
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
@@ -241,7 +242,9 @@ fun ReadLaterScreen(
         ReadLaterListUi.filterItems(items, highlightsByItem, filter, query, translatedTitles)
     }
 
-    LaunchedEffect(visibleItems) {
+    val workspaceActive = LocalWorkspaceActive.current
+    LaunchedEffect(visibleItems, workspaceActive) {
+        if (!workspaceActive) return@LaunchedEffect
         val candidates = visibleItems.asSequence()
             .map { it.title }
             .filter { it.isNotBlank() }

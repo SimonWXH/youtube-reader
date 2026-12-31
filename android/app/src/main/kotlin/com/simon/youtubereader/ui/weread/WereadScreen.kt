@@ -1,6 +1,5 @@
 package com.simon.youtubereader.ui.weread
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -75,6 +74,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
+import com.simon.youtubereader.ui.WorkspaceBackHandler
 import com.simon.youtubereader.data.QuickShelveUndo
 import com.simon.youtubereader.data.ReadingAppearanceStore
 import com.simon.youtubereader.data.ReadingFontStore
@@ -282,7 +282,7 @@ fun WereadScreen(
         }
     }
 
-    BackHandler(enabled = showLogin || (tab == TAB_SHELF && detailBookId != null)) {
+    WorkspaceBackHandler(enabled = showLogin || (tab == TAB_SHELF && detailBookId != null)) {
         if (showLogin) {
             showLogin = false
             loginError = null
