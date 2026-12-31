@@ -912,15 +912,21 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 		})
 		if !isRead {
 			markBtn.OnClick(func() {
+				markedToast := "Marked as watched"
+				if zh {
+					markedToast = "已标记为已看"
+				}
 				if w.app.UnreadOnly {
 					w.startCollapse(c, "vid-card:"+v.ID, func() {
 						w.app.MarkRead(v)
+						w.toast(c, markedToast, false)
 						w.invalidateMainWindow()
 					})
 					c.Invalidate()
 					return
 				}
 				w.app.MarkRead(v)
+				w.toast(c, markedToast, false)
 				w.invalidateMainWindow()
 			})
 		}

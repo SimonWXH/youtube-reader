@@ -9,21 +9,21 @@ import (
 // stays at each call site, which reads the setting through the window, so the
 // curves here stay pure and testable.
 const (
-	MotionWsEnter       = 240 * time.Millisecond
-	MotionWsFade        = 180 * time.Millisecond
-	MotionReaderSwapIn  = 200 * time.Millisecond
-	MotionReaderFadeIn  = 160 * time.Millisecond
-	MotionSbChildIn     = 190 * time.Millisecond
-	MotionFavPop        = 280 * time.Millisecond
-	MotionCardIn        = 280 * time.Millisecond
-	MotionProgressCycle = 1150 * time.Millisecond
-	MotionSpin          = 900 * time.Millisecond
-	MotionBtnSpin       = 720 * time.Millisecond
-	MotionCheckDraw     = 320 * time.Millisecond
-	MotionCheckDelay    = 60 * time.Millisecond
-	MotionErrShake      = 320 * time.Millisecond
-	MotionNumRoll       = 240 * time.Millisecond
-	MotionRingConfirm   = 400 * time.Millisecond
+	MotionWsEnter           = 240 * time.Millisecond
+	MotionWsFade            = 180 * time.Millisecond
+	MotionReaderSwapIn      = 200 * time.Millisecond
+	MotionReaderFadeIn      = 160 * time.Millisecond
+	MotionSbChildIn         = 190 * time.Millisecond
+	MotionFavPop            = 280 * time.Millisecond
+	MotionCardIn            = 280 * time.Millisecond
+	MotionProgressCycle     = 1150 * time.Millisecond
+	MotionSpin              = 900 * time.Millisecond
+	MotionBtnSpin           = 720 * time.Millisecond
+	MotionCheckDraw         = 320 * time.Millisecond
+	MotionCheckDelay        = 60 * time.Millisecond
+	MotionErrShake          = 320 * time.Millisecond
+	MotionNumRoll           = 240 * time.Millisecond
+	MotionRingConfirm       = 400 * time.Millisecond
 	MotionAIPanelIn         = 240 * time.Millisecond
 	MotionDotPulse          = 900 * time.Millisecond
 	MotionCaretBlink        = 720 * time.Millisecond
@@ -40,6 +40,8 @@ const (
 	MotionCopyReset         = 1400 * time.Millisecond
 	MotionSidebarToggle     = 220 * time.Millisecond
 	MotionSidebarOpacity    = 140 * time.Millisecond
+	MotionToastFade         = 170 * time.Millisecond
+	MotionToastJelly        = 260 * time.Millisecond
 )
 
 // WsEnter offsets and fade the incoming workspace: translateY 6px→0 over
@@ -450,4 +452,19 @@ func SidebarToggleMotion(elapsed time.Duration, opening, reduce bool) (widthFrac
 		return wP, oP, true
 	}
 	return 1 - wP, 1 - oP, true
+}
+
+// ToastMotion is the notice's entrance: opacity 0→1 over 170ms and a jelly
+// scale 0.95→1 with translateY 14pt→0 over 260ms.
+func ToastMotion(elapsed time.Duration, reduce bool) (scale, dy, opacity float32) {
+	if reduce || elapsed >= MotionToastJelly {
+		return 1, 0, 1
+	}
+	elapsed = max(elapsed, 0)
+	fade := float32(elapsed) / float32(MotionToastFade)
+	if fade > 1 {
+		fade = 1
+	}
+	p := EaseProgress(EaseJelly, float32(elapsed)/float32(MotionToastJelly))
+	return Lerp(0.95, 1, p), Lerp(14, 0, p), fade
 }

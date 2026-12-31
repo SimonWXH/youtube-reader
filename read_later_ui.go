@@ -950,6 +950,14 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 		// time, right maximize + Aa typography popover toggle.
 		ui.Row(c).Key("read-later-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
 			AlignItems(ui.Center).Role(ui.RoleGroup).Label(rssHeaderActionsLabel(zh)).Children(func() {
+			if w.readLater.maximized {
+				w.rssHeaderAction(c, t, rssHeaderActionSpec{
+					key: "read-later-unmaximize", label: words.restore, glyph: "arrow.down.right.and.arrow.up.left",
+					onClick: func() {
+						w.toggleReadLaterMaximize(c)
+					},
+				})
+			}
 			starLabel := words.star
 			if item.Starred {
 				starLabel = words.unstar

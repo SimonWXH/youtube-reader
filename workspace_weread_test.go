@@ -306,11 +306,11 @@ func TestWereadHeatmapLevelsAndColors(t *testing.T) {
 		tokens := mui.NewTokens(nil, dark)
 		ramp := wereadHeatmapColors(tokens)
 		want := [5]ui.Color{
-			tokens.SurfaceAlt.Mix(tokens.Text, 0.06),
-			tokens.SurfaceAlt.Mix(tokens.Accent, 0.24),
-			tokens.SurfaceAlt.Mix(tokens.Accent, 0.46),
-			tokens.SurfaceAlt.Mix(tokens.Accent, 0.70),
-			tokens.Accent.Mix(tokens.Text, 0.06),
+			mui.MixOklch(tokens.Text, tokens.SurfaceAlt, 0.06),
+			mui.MixOklch(tokens.Accent, tokens.SurfaceAlt, 0.24),
+			mui.MixOklch(tokens.Accent, tokens.SurfaceAlt, 0.46),
+			mui.MixOklch(tokens.Accent, tokens.SurfaceAlt, 0.70),
+			mui.MixOklch(tokens.Accent, tokens.Text, 0.94),
 		}
 		if ramp != want {
 			t.Fatalf("dark=%v: ramp = %+v, want prototype blends %+v", dark, ramp, want)

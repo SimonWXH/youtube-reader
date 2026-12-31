@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
@@ -158,5 +159,112 @@ func TestSplitAISummaryPointsSeparatesLeadAndBullets(t *testing.T) {
 	lead, points = splitAISummaryPoints("这是测试摘要：核心观点与关键事实。")
 	if lead != "这是测试摘要：核心观点与关键事实。" || len(points) != 0 {
 		t.Fatalf("single-paragraph summary = %q, %q", lead, points)
+	}
+}
+
+// TestToastEntranceMatchesPrototypeJelly pins the notice entrance: 170ms fade
+// plus a 260ms jelly scale from 0.95 and 14pt rise, suppressed under Reduce Motion.
+func TestToastEntranceMatchesPrototypeJelly(t *testing.T) {
+	scale, dy, op := mui.ToastMotion(0, false)
+	if scale != 0.95 || dy != 14 || op != 0 {
+		t.Fatalf("toast at t=0 = scale %v dy %v op %v, want 0.95/14/0", scale, dy, op)
+	}
+	midScale, midDy, midOp := mui.ToastMotion(170*time.Millisecond, false)
+	if midOp != 1 {
+		t.Fatalf("toast opacity at 170ms = %v, want 1", midOp)
+	}
+	if midScale <= 0.95 || midScale > 1 || midDy < 0 || midDy >= 14 {
+		t.Fatalf("toast mid jelly = scale %v dy %v, want scale in (0.95,1] and dy in [0,14)", midScale, midDy)
+	}
+	if scale, dy, op := mui.ToastMotion(260*time.Millisecond, false); scale != 1 || dy != 0 || op != 1 {
+		t.Fatalf("toast settled = %v/%v/%v, want 1/0/1", scale, dy, op)
+	}
+	if scale, dy, op := mui.ToastMotion(0, true); scale != 1 || dy != 0 || op != 1 {
+		t.Fatalf("reduce motion toast = %v/%v/%v, want 1/0/1", scale, dy, op)
+	}
+}
+
+// TestWereadStatsAllAveragesAcrossReadDays pins the all-time average to the
+// active reading days rather than the span since the first read day.
+func TestWereadStatsAllAveragesAcrossReadDays(t *testing.T) {
+	t.Setenv("FOLIO_NOW", "2026-12-25T19:20:00+08:00")
+	a, w := sidebarFooterApp(t, 0)
+	a.WereadBooks = []core.WereadBook{{BookID: "b1", Title: "Book One", Category: "历史"}}
+	a.WereadReadDays = []core.WereadReadingDay{
+		{BookID: "b1", Day: 20190419, Seconds: 600},
+		{BookID: "未知", Day: 20261224, Seconds: 1200},
+	}
+	a.WereadAllNotes = nil
+	summary, _, top, _, _ := w.wereadStatsData("all", true)
+	if summary.ReadDays != 2 || summary.TotalSeconds != 1800 || summary.AverageSeconds != 900 {
+		t.Fatalf("all summary = %+v, want readDays=2 total=1800 avg=900", summary)
+	}
+	if len(top) != 1 || top[0].BookID != "b1" {
+		t.Fatalf("all-time top = %+v, want only identifiable book b1", top)
+	}
+	// Week/month keep the unknown bucket; year drops it.
+	a.WereadReadDays = []core.WereadReadingDay{
+		{BookID: "b1", Day: 20261224, Seconds: 600},
+		{BookID: "未知", Day: 20261225, Seconds: 1200},
+	}
+	_, _, yearTop, _, _ := w.wereadStatsData("year", true)
+	for _, b := range yearTop {
+		if b.BookID == "未知" {
+			t.Fatalf("year top included unknown bucket: %+v", yearTop)
+		}
+	}
+	_, _, weekTop, _, _ := w.wereadStatsData("week", true)
+	foundUnknown := false
+	for _, b := range weekTop {
+		foundUnknown = foundUnknown || b.BookID == "未知"
+	}
+	if !foundUnknown {
+		t.Fatalf("week top should keep unknown bucket: %+v", weekTop)
+	}
+}
+
+// TestFOLIO_NOWPinsAppClock pins the reproducible screenshot clock override.
+func TestFOLIO_NOWPinsAppClock(t *testing.T) {
+	t.Setenv("FOLIO_NOW", "2026-12-25T19:20:00+08:00")
+	a := &App{}
+	if got := a.clockNow().Format(time.RFC3339); got != "2026-12-25T19:20:00+08:00" {
+		t.Fatalf("clockNow = %q, want fixed 2026-12-25T19:20:00+08:00", got)
+	}
+	t.Setenv("FOLIO_NOW", "")
+	if got := a.clockNow(); time.Since(got) > time.Minute {
+		t.Fatalf("clockNow without FOLIO_NOW = %v, want near now", got)
+	}
+}
+
+// TestWereadReviewInitialLimitMatchesDesign keeps the review grid at the
+// prototype's two rows of two quote cards before Load more expands it.
+func TestWereadReviewInitialLimitMatchesDesign(t *testing.T) {
+	if wereadReviewInitial != 4 {
+		t.Fatalf("wereadReviewInitial = %d, want 4", wereadReviewInitial)
+	}
+}
+
+// TestStatusPopoverHealthyCopyAndOffscreenFallback pins the design's Synced
+// heading/clock, unread tiles and the menu-bar fallback corner.
+func TestStatusPopoverHealthyCopyAndOffscreenFallback(t *testing.T) {
+	now := time.Date(2026, 12, 25, 19, 14, 0, 0, time.FixedZone("CST", 8*3600))
+	m := deriveStatus(statusInput{
+		Now: now, Locale: "zh-Hans", Online: true,
+		Settings: core.Settings{APIKey: "key", LastRefresh: now.Add(-2 * time.Minute).Format(time.RFC3339)},
+		Channels: 8, UnreadVideos: 18, UnreadArticles: 20, HasCounts: true,
+	})
+	if m.Title != "已同步" || m.Body != "所有订阅已是最新" || m.Clock != "19:14" {
+		t.Fatalf("healthy copy = %q / %q / clock %q", m.Title, m.Body, m.Clock)
+	}
+	if len(m.Details) != 2 || m.Details[0].Value != "18" || m.Details[1].Value != "20" {
+		t.Fatalf("healthy tiles = %+v, want 18/20 unread counts", m.Details)
+	}
+	s := &statusBar{}
+	work := mygo.Rectangle{X: 0, Y: 32, Width: 1440, Height: 868}
+	if s.trayOnWorkArea(mygo.Rectangle{X: 1340, Y: 0, Width: 81, Height: 24}, work) != true {
+		t.Fatal("right-side menu bar item should count as on-screen")
+	}
+	if s.trayOnWorkArea(mygo.Rectangle{X: 0, Y: 34, Width: 284, Height: 24}, work) {
+		t.Fatal("off-screen/leading edge item should trigger the corner fallback")
 	}
 }

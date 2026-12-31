@@ -1327,16 +1327,8 @@ func (w *Window) customToastStack(c *ui.Context, t mui.Tokens) {
 		Gap(8).AlignItems(ui.End).IgnoreInput(true).ZIndex(90).
 		Role(ui.RoleStatus).Children(func() {
 		for _, it := range items {
-			elapsed := now.Sub(it.start)
-			op := float32(1)
-			dy := float32(0)
-			if !reduce && elapsed < 170*time.Millisecond {
-				p := float32(elapsed) / float32(170*time.Millisecond)
-				if p < 0 {
-					p = 0
-				}
-				op = p
-				dy = (1 - p) * 10
+			scale, dy, op := mui.ToastMotion(now.Sub(it.start), reduce)
+			if !reduce && now.Sub(it.start) < mui.MotionToastJelly {
 				c.AnimationFrame()
 			}
 			bg := ui.Hex("#1f2023")
@@ -1350,6 +1342,9 @@ func (w *Window) customToastStack(c *ui.Context, t mui.Tokens) {
 				MaxWidth(284).Padding(9, 13).Radius(mui.RadiusNotice).
 				Background(bg).Shadow(0, 8, 22, -4, ui.RGBA(0, 0, 0, 0.30)).
 				AlignItems(ui.Center).Gap(8).Opacity(op)
+			if scale != 1 {
+				card.Scale(scale, scale)
+			}
 			if dy != 0 {
 				card.Translate(0, dy)
 			}
