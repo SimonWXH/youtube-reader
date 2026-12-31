@@ -273,23 +273,14 @@ func TestStage4AaPopoverTypographyAndSwitches(t *testing.T) {
 		t.Fatalf("picking Night saved %q, want night", got)
 	}
 
-	// Summary switch starts off (prototype default), turns the AI card on and back off.
-	if w.readerSummaryEnabled() {
-		t.Fatal("summary switch should default to off to match prototype")
+	// Summary switch starts on (prototype default), turns the AI card off and back on.
+	if !w.readerSummaryEnabled() {
+		t.Fatal("summary switch should default to on to match prototype")
 	}
 	sw, ok := tt.AccessByRole(ui.RoleSwitch, "AI summary panel")
 	if !ok {
 		t.Fatalf("summary switch missing: %v", tt.AccessAll())
 	}
-	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
-	tt.Frame()
-	if !w.readerSummaryEnabled() {
-		t.Fatal("summary switch did not turn the assistant panel on")
-	}
-	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI Summary"); !ok {
-		t.Fatal("summary card was missing after switching it on")
-	}
-	sw, _ = tt.AccessByRole(ui.RoleSwitch, "AI summary panel")
 	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
 	tt.Frame()
 	if w.readerSummaryEnabled() {
@@ -298,22 +289,34 @@ func TestStage4AaPopoverTypographyAndSwitches(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI Summary"); ok {
 		t.Fatal("summary card stayed visible after switching it off")
 	}
+	sw, _ = tt.AccessByRole(ui.RoleSwitch, "AI summary panel")
+	tt.ClickAt(sw.Bounds.X+sw.Bounds.W/2, sw.Bounds.Y+sw.Bounds.H/2)
+	tt.Frame()
+	if !w.readerSummaryEnabled() {
+		t.Fatal("summary switch did not turn the assistant panel back on")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI Summary"); !ok {
+		t.Fatal("summary card was missing after switching it on")
+	}
 
-	// Translation switch toggles the reader's translation off and on.
+	// Translation switch starts off and toggles the reader's translation on and off.
+	if w.aiTranslationOn {
+		t.Fatal("translation should default to off to match prototype")
+	}
 	tr, ok := tt.AccessByRole(ui.RoleSwitch, "Article translation")
 	if !ok {
 		t.Fatalf("translation switch missing: %v", tt.AccessAll())
 	}
 	tt.ClickAt(tr.Bounds.X+tr.Bounds.W/2, tr.Bounds.Y+tr.Bounds.H/2)
 	tt.Frame()
-	if !w.aiTranslationOff {
-		t.Fatal("translation switch did not turn translation off")
+	if !w.aiTranslationOn {
+		t.Fatal("translation switch did not turn translation on")
 	}
 	tr, _ = tt.AccessByRole(ui.RoleSwitch, "Article translation")
 	tt.ClickAt(tr.Bounds.X+tr.Bounds.W/2, tr.Bounds.Y+tr.Bounds.H/2)
 	tt.Frame()
-	if w.aiTranslationOff {
-		t.Fatal("translation switch did not turn translation back on")
+	if w.aiTranslationOn {
+		t.Fatal("translation switch did not turn translation back off")
 	}
 
 	// Close animates over 130ms; Reduce Motion snaps it away.

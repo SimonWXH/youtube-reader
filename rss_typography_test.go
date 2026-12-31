@@ -314,13 +314,8 @@ func TestRSSHeaderKeepsActionsAndMetadataInsideTheReader(t *testing.T) {
 				t.Fatalf("the action pill %v overhangs the header's content box %v..%v", actions, contentLeft, contentRight)
 			}
 
-			title, ok := rssHeaderNode(t, tt, header.Bounds, "The Quiet Return of the Open Feed")
-			if !ok {
+			if _, ok := rssHeaderNode(t, tt, header.Bounds, "The Quiet Return of the Open Feed"); !ok {
 				t.Fatal("the header draws no title")
-			}
-			icon, ok := rssHeaderNode(t, tt, header.Bounds, "Feed icon")
-			if !ok {
-				t.Fatal("the header draws no feed icon")
 			}
 			feed, ok := rssHeaderNode(t, tt, header.Bounds, "The Long Read")
 			if !ok {
@@ -330,19 +325,16 @@ func TestRSSHeaderKeepsActionsAndMetadataInsideTheReader(t *testing.T) {
 			if !ok {
 				t.Fatal("the header draws no author")
 			}
-			relative, ok := rssHeaderNode(t, tt, header.Bounds, "8d ago")
+			relative, ok := rssHeaderNode(t, tt, header.Bounds, "8d")
 			if !ok {
 				t.Fatal("the header draws no relative time")
 			}
-			for _, box := range []ui.Rect{icon, feed, author, relative} {
-				if box.Y < title.Y {
-					t.Fatalf("metadata %v sits above the title %v", box, title)
-				}
+			for _, box := range []ui.Rect{feed, relative, author} {
 				if box.X < contentLeft || box.X+box.W > contentRight {
 					t.Fatalf("metadata %v overhangs the header's content box %v..%v", box, contentLeft, contentRight)
 				}
 			}
-			order := []ui.Rect{icon, feed, author, relative}
+			order := []ui.Rect{feed, relative, author}
 			for i := 1; i < len(order); i++ {
 				prev, cur := order[i-1], order[i]
 				if cur.Y > prev.Y+prev.H {
@@ -409,8 +401,8 @@ func TestRSSHeaderShortFeedTitleDrawsSnug(t *testing.T) {
 	if !ok {
 		t.Fatal("the narrow header draws no article title")
 	}
-	if narrowTitle.Y < narrowArticleTitle.Y {
-		t.Fatalf("the short feed name at %v sits above the title %v", narrowTitle, narrowArticleTitle)
+	if narrowTitle.Y >= narrowArticleTitle.Y {
+		t.Fatalf("the short feed name at %v should lead the kicker above the title %v", narrowTitle, narrowArticleTitle)
 	}
 	if narrowTitle.W >= 56 {
 		t.Fatalf("the narrow header's short feed name is %v wide, want its own text width", narrowTitle.W)

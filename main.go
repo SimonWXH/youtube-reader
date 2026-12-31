@@ -81,9 +81,9 @@ func runNotifyOnly(app *App) {
 }
 
 const (
-	defaultGoMemLimit    int64 = 128 << 20 // 128 MiB soft cap when GOMEMLIMIT is unset
-	idleReclaimDelay           = 3 * time.Second
-	idleImageTrimMaxAge        = 30 * time.Second
+	defaultGoMemLimit   int64 = 128 << 20 // 128 MiB soft cap when GOMEMLIMIT is unset
+	idleReclaimDelay          = 3 * time.Second
+	idleImageTrimMaxAge       = 30 * time.Second
 )
 
 // configureMemoryPolicy applies the default Go soft memory limit when the user
@@ -277,11 +277,12 @@ type Window struct {
 	rssFullText        rssFullTextStatus
 	rssFullTextFetcher *rssFullTextFetcher
 	// ai holds the reading assistant's this-session cache and request state;
-	// aiTranslationOff is the reader header's translation switch, off while
-	// articles show their original text.
-	ai               aiManagerState
-	aiTranslationOff bool
-	railShown        bool
+	// aiTranslationOn is the reader header's translation switch. It starts off,
+	// matching the prototype's readerTranslateOn: false, so an article shows its
+	// original text until the reader asks for translation.
+	ai              aiManagerState
+	aiTranslationOn bool
+	railShown       bool
 	// focusSearch asks the active workspace to take the keyboard focus on the
 	// next frame: RSS and Read Later focus their search fields and Videos
 	// opens the command palette; the rail search button sets it.
@@ -914,30 +915,17 @@ const (
 // the status copy and the Cancel that ends the load, so the skeleton itself
 // stays free of controls and spinners.
 func (w *Window) loadingPane(c *ui.Context, t mui.Tokens) {
-	gap := c.Theme().Space(2)
-	padding := mui.Space(4)
+	gap := gridGap
+	padding := gridOuterPadding
 	metrics := gridCardMetrics(w.gridContentWidth(padding)-gridScrollbarReserve, gap, w.app.settingsSnapshot().MaxGridColumns)
-	locale := c.Locale()
-	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Start).Children(func() {
-		status := ui.Row(c.Key("loading-status-bar")).Height(loadingBarHeight).Shrink(0).FillWidth().
-			Padding(mui.Space(3), mui.Space(6), 0, mui.Space(4)).AlignItems(ui.Center).Gap(mui.Space(2))
-		status.Children(func() {
-			ui.Spinner(c).Size(loadingSpinnerSize, loadingSpinnerSize).TextColor(t.Muted).
-				Label(loadingStatusLabel(locale))
-			mui.Secondary.Apply(ui.Text(c, loadingStatusLabel(locale))).FontWeight(int(mui.Medium)).
-				TextColor(t.Muted).SingleLine()
-			ui.Spacer(c)
-			mui.PaneAction(c, t, "loading-cancel", mui.LoadingCancelLabelIn(locale), false, false, "", w.cancelRefreshRun)
-		})
-		ui.Column(c).Grow(1).FillWidth().Padding(padding).AlignItems(ui.Start).Children(func() {
-			mui.SkeletonGrid(c, t, mui.SkeletonSpec{
-				Count:       mui.SkeletonCards,
-				Columns:     metrics.Columns,
-				CardWidth:   metrics.Width,
-				CardHeight:  metrics.Height,
-				ThumbHeight: metrics.Width * gridThumbAspect,
-				Gap:         gap,
-			})
+	ui.Column(c).Grow(1).FillWidth().Padding(padding, padding, 0, padding).AlignItems(ui.Start).Children(func() {
+		mui.SkeletonGrid(c, t, mui.SkeletonSpec{
+			Count:       mui.SkeletonCards,
+			Columns:     metrics.Columns,
+			CardWidth:   metrics.Width,
+			CardHeight:  metrics.Height,
+			ThumbHeight: metrics.Width * gridThumbAspect,
+			Gap:         gap,
 		})
 	})
 }

@@ -770,7 +770,7 @@ func TestRSSScenariosEndToEnd(t *testing.T) {
 			t.Errorf("expected the feeds with unread articles to be visible on line 1")
 		}
 
-		if !tt.HasText("15m ago") || !tt.HasText("Aug 14, 2025") {
+		if !tt.HasText("15m") || !tt.HasText("Aug 14, 2025") {
 			t.Errorf("expected formatted dates on line 1: texts = %v", tt.Texts())
 		}
 

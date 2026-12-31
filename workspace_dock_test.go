@@ -465,7 +465,9 @@ func TestThreeColumnResizableLayoutOnVideoAndRSS(t *testing.T) {
 		t.Fatalf("dragging sidebar divider did not change SidebarWidth from %v", defaultSidebarWidth)
 	}
 
-	// Switch to RSS page:
+	// Switch to RSS page: seed a feed and article so the list and reader
+	// columns, and their divider, are present.
+	seedRSSArticle(t, a, core.RSSArticle{ID: "art-layout", FeedID: "feed-layout", Title: "Layout Read", Link: "https://feeds.example.com/layout", ContentHTML: "<p>Body</p>", IsFullText: true})
 	w.selectWorkspace(WorkspaceRSS)
 	tt.Frame()
 

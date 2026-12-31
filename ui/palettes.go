@@ -364,3 +364,9 @@ func srgbContrast(fg, bg ui.Color) float64 {
 	}
 	return (l1 + 0.05) / (l2 + 0.05)
 }
+
+// MixOklch exposes CSS color-mix(in oklch, a pctA%, b) so app rendering uses
+// the same hue interpolation as the design prototype's token blends.
+func MixOklch(a, b ui.Color, pctA float64) ui.Color {
+	return mixOklch(a, b, pctA)
+}

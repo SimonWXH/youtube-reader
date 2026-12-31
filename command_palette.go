@@ -286,7 +286,7 @@ func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 	}
 	overlay.Material(scrimMaterial{
 		blur:       10 * p,
-		scrim:      t.ModalScrim.Alpha(float32(t.ModalScrim.A) / 255 * p),
+		scrim:      t.ModalScrim.Alpha(p),
 		reduceMove: reduce,
 		reduceTran: c.Preferences().ReduceTransparency,
 	})
@@ -341,7 +341,8 @@ func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 					placeholder = "搜索视频、RSS 文章、书籍，或输入命令…"
 				}
 				input := ui.TextInput(c.Key("cmd-palette-input"), &st.query).
-					Grow(1).Placeholder(placeholder).FontSize(14).TextColor(t.Text)
+					Grow(1).Placeholder(placeholder).FontSize(14).TextColor(t.Text).
+					Background(ui.Color{}).Border(0, ui.Color{}).Radius(0).Padding(0)
 				if st.focusInput {
 					input.Focus()
 					st.focusInput = false

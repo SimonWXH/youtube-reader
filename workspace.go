@@ -480,6 +480,26 @@ func (w *Window) rssMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
 	w.rssLayout.readerWidth = max(rowWidth-listWidth-splitDividerWidth(), 0)
 	w.contentWidth = listWidth
 	w.gridAvailableWidth = listWidth
+	if w.app != nil && w.app.Busy && len(w.app.RSSArticles) == 0 && len(w.app.RSSFeeds) > 0 {
+		ui.Column(c.Key("rss-loading-skeleton")).Fill().Padding(24, 22, 0, 22).Gap(14).Role(ui.RoleGroup).Label("Loading RSS").Children(func() {
+			for i := 0; i < 6; i++ {
+				ui.Box(c.Key(fmt.Sprintf("rss-skeleton-%d", i))).FillWidth().Height(56).Radius(12).Background(t.SurfaceAlt)
+			}
+		})
+		return
+	}
+	if w.app != nil && len(w.app.RSSFeeds) == 0 && len(w.app.RSSGroups) == 0 {
+		unified := mui.CopyForEmptyIn(c.Locale(), mui.EmptyNoVideos)
+		unified.Symbol = "newspaper"
+		mui.EmptyPane(c, t, mui.EmptySpec{
+			Key:  "rss-page-empty",
+			Copy: unified,
+			OnAction: func() {
+				w.openAddRSSDialog()
+			},
+		})
+		return
+	}
 
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		ui.Column(c).Width(listWidth).Shrink(0).MinWidth(0).Children(func() {
@@ -851,7 +871,11 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 					if w.app != nil {
 						now = w.app.clockNow()
 					}
-					mui.Metadata.Apply(ui.Text(c, FormatArticleDate(art.PublishedAt, now))).
+					ageText := FormatArticleDate(art.PublishedAt, now)
+					if compact := compactRelativeAge(art.PublishedAt, now); compact != "" && (strings.HasSuffix(compact, "h") || strings.HasSuffix(compact, "m") || strings.HasSuffix(compact, "d")) {
+						ageText = compact
+					}
+					mui.Metadata.Apply(ui.Text(c, ageText)).
 						FontSize(11).TextColor(t.Muted).SingleLine().Shrink(0)
 				})
 
@@ -888,11 +912,7 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 
 				// Foot line: reading time + star.
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-					mins := rssArticleReadMinutes(art)
-					minutes := fmt.Sprintf("%d min", mins)
-					if zh {
-						minutes = fmt.Sprintf("%d 分钟", mins)
-					}
+					minutes := fmt.Sprintf("%d min", rssArticleReadMinutes(art))
 					mui.Metadata.Apply(ui.Text(c, minutes)).FontSize(11).TextColor(t.Muted).SingleLine()
 					if art.Starred {
 						ui.Row(c).Key("rss-starred-mark:" + art.ID).Shrink(0).AlignItems(ui.Center).

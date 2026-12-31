@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/simon/youtube-reader/ui/imgcache"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
+	"github.com/simon/youtube-reader/ui/imgcache"
 )
 
 // TestRSSListWidthBounds pins the article list's width contract: its default,
@@ -1019,12 +1019,6 @@ func TestRSSReaderViewRendersArticle(t *testing.T) {
 	}
 	saveRSSReaderScreenshot(t, tt, "04-reader-empty.png")
 
-	refetched := make(chan string, 1)
-	w.onRefetchRSSArticle = func(ctx context.Context, articleID string) (core.RSSArticle, error) {
-		refetched <- articleID
-		return rssReaderTestArticle(), nil
-	}
-
 	// Choosing the article in the middle list opens it in the reader.
 	row, ok := tt.Find("The Quiet Return of the Open Feed")
 	if !ok {
@@ -1039,7 +1033,7 @@ func TestRSSReaderViewRendersArticle(t *testing.T) {
 	for _, want := range []string{
 		"The Long Read",                               // feed source
 		"Ada Lovelace",                                // author
-		"8d ago",                                      // relative time against the fixed test clock
+		"8d",                                          // compact relative time against the fixed test clock
 		"The Quiet Return of the Open Feed",           // title
 		"The quiet return of the open feed",           // heading block
 		"Why the old protocol still fits",             // sub-heading block
@@ -1056,17 +1050,16 @@ func TestRSSReaderViewRendersArticle(t *testing.T) {
 	if tt.HasText("Showing the feed's summary") {
 		t.Error("a full-text article must not show the summary notice")
 	}
-	// The action group is NetNewsWire's six icons, in its order: the read
-	// action, the star, the original/full-text toggle, share, open in browser,
-	// and the refresh. Opening marked the article read, and the read action
-	// still offers the one way forward.
+	// The action group is the prototype's four icons, in its order: the read
+	// action, the star, send to Read Later, and open in browser. Opening marked
+	// the article read, and the read action still offers the one way forward.
 	if got, want := rssHeaderActionNames(t, tt), []string{
-		"Star article (S)", "Mark as Read (M)", "Show Original", "Share", "Open in Browser", "Refetch",
+		"Mark as Read (M)", "Star article (S)", "Send to Read Later", "Open in Browser",
 	}; !slices.Equal(got, want) {
 		t.Fatalf("header actions = %q, want %q", got, want)
 	}
-	if got := rssHeaderAction(t, tt, "Share").Bounds.W; got != 24 {
-		t.Fatalf("an action box is %v pt wide, want the reference's 24 pt box", got)
+	if got := rssHeaderAction(t, tt, "Open in Browser").Bounds.W; got != 28 {
+		t.Fatalf("an action box is %v pt wide, want the reference's 28 pt box", got)
 	}
 	// The rail marks the article's one level-2 heading, but the article's top
 	// is still its lead, above that heading, so no section is current.
@@ -1113,16 +1106,6 @@ func TestRSSReaderViewRendersArticle(t *testing.T) {
 	tt.SetDark(false)
 	tt.Frame()
 
-	// Refetch asks for the open article's full text.
-	clickRSSHeaderAction(t, tt, "Refetch")
-	select {
-	case id := <-refetched:
-		if id != "art-reader" {
-			t.Fatalf("refetched = %q, want art-reader", id)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("Refetch did not reach the app")
-	}
 }
 
 // TestRSSReaderSummarizesWhenExtractionFails covers the graceful fallback: the
@@ -1153,12 +1136,6 @@ func TestRSSReaderSummarizesWhenExtractionFails(t *testing.T) {
 	}
 	if tt.HasText("Showing the feed's summary. Open the original article in your browser for the full text.") {
 		t.Fatalf("a failed fetch still offers the browser's call to action, texts = %v", tt.Texts())
-	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Retry Full Text"); !ok {
-		t.Fatalf("the body toggle is not a retry after a failure, actions = %v", rssHeaderActionNames(t, tt))
-	}
-	if got := rssHeaderAction(t, tt, "Refetch").Description; got != "Retry Full Text" {
-		t.Fatalf("the refresh action's tooltip = %q, want the retry", got)
 	}
 	if !tt.HasText("Read the original article") {
 		t.Fatalf("original article link missing, texts = %v", tt.Texts())
@@ -2458,7 +2435,7 @@ func TestRSSReaderBilingualHeader(t *testing.T) {
 		t.Errorf("Chinese reader is missing the original link, texts = %v", tt.Texts())
 	}
 	if got, want := rssHeaderActionNames(t, tt), []string{
-		"标星 (S)", "标记为已读 (M)", "显示原文", "分享", "在浏览器中打开", "重新抓取",
+		"标记为已读 (M)", "标星 (S)", "发送到稍后读", "在浏览器中打开",
 	}; !slices.Equal(got, want) {
 		t.Fatalf("Chinese header actions = %q, want %q", got, want)
 	}
@@ -2466,7 +2443,7 @@ func TestRSSReaderBilingualHeader(t *testing.T) {
 	tt.SetLocale("en")
 	tt.Frame()
 	if got, want := rssHeaderActionNames(t, tt), []string{
-		"Star article (S)", "Mark as Read (M)", "Show Original", "Share", "Open in Browser", "Refetch",
+		"Mark as Read (M)", "Star article (S)", "Send to Read Later", "Open in Browser",
 	}; !slices.Equal(got, want) {
 		t.Fatalf("reader did not return to English: actions = %q, want %q", got, want)
 	}

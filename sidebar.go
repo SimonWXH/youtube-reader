@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
@@ -110,16 +111,16 @@ func (w *Window) sidebar(c *ui.Context, t mui.Tokens) {
 // clock stands still unless a test advances it, so every helper here reads
 // c.Now() and asks for frames while the motion is still running.
 type windowMotionState struct {
-	wsKey      string
-	wsStart    time.Time
-	wsSeen     bool
-	swapKey    string
-	swapStart  time.Time
-	expand     map[string]*expandMotionTrack
-	starStart  map[string]time.Time
-	ringStart  map[string]time.Time
-	shakeStart map[string]time.Time
-	copyStart  map[string]time.Time
+	wsKey         string
+	wsStart       time.Time
+	wsSeen        bool
+	swapKey       string
+	swapStart     time.Time
+	expand        map[string]*expandMotionTrack
+	starStart     map[string]time.Time
+	ringStart     map[string]time.Time
+	shakeStart    map[string]time.Time
+	copyStart     map[string]time.Time
 	nums          map[string]int
 	numStart      map[string]time.Time
 	numRising     map[string]bool
@@ -766,7 +767,7 @@ func (w *Window) sidebarStatusFooter(c *ui.Context, t mui.Tokens) {
 		refreshing = w.app.Busy
 		hasError = w.app.BackfillErr != "" || len(w.app.settingsSnapshot().RecentFailures) > 0
 		counts := w.sidebarCounts()
-		countText = fmt.Sprintf("%d %s", counts.total, zhText(zh, "条", "items"))
+		countText = fmt.Sprintf("%d %s", counts.videos, zhText(zh, "条", "items"))
 		n := len(w.app.Channels)
 		subText = fmt.Sprintf("%d channel%s", n, plural(n))
 		if zh {
@@ -1326,16 +1327,8 @@ func (w *Window) customToastStack(c *ui.Context, t mui.Tokens) {
 		Gap(8).AlignItems(ui.End).IgnoreInput(true).ZIndex(90).
 		Role(ui.RoleStatus).Children(func() {
 		for _, it := range items {
-			elapsed := now.Sub(it.start)
-			op := float32(1)
-			dy := float32(0)
-			if !reduce && elapsed < 170*time.Millisecond {
-				p := float32(elapsed) / float32(170*time.Millisecond)
-				if p < 0 {
-					p = 0
-				}
-				op = p
-				dy = (1 - p) * 10
+			scale, dy, op := mui.ToastMotion(now.Sub(it.start), reduce)
+			if !reduce && now.Sub(it.start) < mui.MotionToastJelly {
 				c.AnimationFrame()
 			}
 			bg := ui.Hex("#1f2023")
@@ -1349,6 +1342,9 @@ func (w *Window) customToastStack(c *ui.Context, t mui.Tokens) {
 				MaxWidth(284).Padding(9, 13).Radius(mui.RadiusNotice).
 				Background(bg).Shadow(0, 8, 22, -4, ui.RGBA(0, 0, 0, 0.30)).
 				AlignItems(ui.Center).Gap(8).Opacity(op)
+			if scale != 1 {
+				card.Scale(scale, scale)
+			}
 			if dy != 0 {
 				card.Translate(0, dy)
 			}
@@ -1394,13 +1390,16 @@ func (w *Window) renderChannelRow(c *ui.Context, t mui.Tokens, nav *sidebarNav, 
 		c.After(wait)
 	}
 	var row ui.Element
-	var unsubBtn ui.Element
 	w.noteNumRoll(c, "ch-count:"+ch.ID, count)
 	cntDY, cntOp, cntRoll := w.numRollMotion(c, "ch-count:"+ch.ID)
+	countText := fmt.Sprintf("%d", count)
+	if showUnsub {
+		countText = ""
+	}
 	slot.Children(func() {
 		row = nav.row(c, t, mui.SidebarRow{
 			Key: rowKey, Label: ch.Title, Channel: true, Avatar: ch.AvatarURL,
-			Count:        fmt.Sprintf("%d", count),
+			Count:        countText,
 			CountRoll:    cntRoll,
 			CountDY:      cntDY,
 			CountOpacity: cntOp,
@@ -1423,25 +1422,24 @@ func (w *Window) renderChannelRow(c *ui.Context, t mui.Tokens, nav *sidebarNav, 
 			chDrag.channelID = ch.ID
 			row.Opacity(0.4)
 		}
-		if hovered {
-			grip := ui.Box(c.Key(rowKey+":grip")).
-				Absolute().Right(mui.Space(2)).Top((mui.SidebarChannelRowHeight+2-14)/2).
-				Size(12, 14).ZIndex(2).IgnoreInput(true)
-			grip.Draw(func(p *ui.Painter, r ui.Rect) {
-				dot := t.Muted.Alpha(0.75)
-				for row := 0; row < 3; row++ {
-					for col := 0; col < 2; col++ {
-						cx := r.X + 3 + float32(col)*5
-						cy := r.Y + 2 + float32(row)*5
-						p.Fill(ui.Rect{X: cx - 1, Y: cy - 1, W: 2, H: 2}, dot, 1)
-					}
-				}
+		if showUnsub {
+			label := "Unsubscribe"
+			if localeIsChinese(c.Locale()) {
+				label = "取消订阅"
+			}
+			unsubBtn := ui.ButtonBase(c.Key(rowKey+":unsub")).Absolute().Right(5).
+				Top((mui.SidebarChannelRowHeight+2-22)/2).Size(22, 22).Radius(6).
+				Background(ui.Color{}).Border(0, ui.Color{}).ZIndex(3).
+				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label)
+			unsubBtn.Children(func() {
+				sfsymbols.Symbol(c, "trash").Size(13).Color(t.Danger).Element.Role(ui.RoleNone)
+			})
+			unsubBtn.OnClick(func() {
+				w.confirmUnsubscribeChannel(c, ch)
 			})
 		}
 	})
 	rowFocused := row.Focused()
-	_ = unsubBtn
-	_ = showUnsub
 	_ = wait
 	if rowFocused {
 		slot.ZIndex(1)
@@ -1909,7 +1907,8 @@ func sectionHeaderWithCount(c *ui.Context, t mui.Tokens, title, count string) {
 // applied on top of a destination, not part of it, so they never change a
 // count.
 type sidebarCounts struct {
-	total      int
+	total      int // unread videos, the All Videos row and footer refresh label
+	videos     int // every visible video, the sidebar status card's library size
 	favorites  int
 	perChannel map[string]int
 }
@@ -1925,6 +1924,7 @@ func (w *Window) sidebarCounts() sidebarCounts {
 		if !w.app.videoVisible(v, nil, showShorts) {
 			continue
 		}
+		counts.videos++
 		if !w.app.Sync.IsRead(v.ID) {
 			counts.total++
 			counts.perChannel[v.ChannelID]++

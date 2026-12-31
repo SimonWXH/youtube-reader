@@ -244,6 +244,18 @@ func (w *Window) readLaterMainArea(c *ui.Context, t mui.Tokens, rowWidth float32
 	}
 	w.contentWidth = listWidth
 	w.gridAvailableWidth = listWidth
+	if w.app != nil && len(w.app.ReadLaterItems) == 0 && strings.TrimSpace(w.readLater.search) == "" && w.readLaterFilterKey() == "all" {
+		unified := mui.CopyForEmptyIn(c.Locale(), mui.EmptyNoVideos)
+		unified.Symbol = "bookmark"
+		mui.EmptyPane(c, t, mui.EmptySpec{
+			Key:  "read-later-page-empty",
+			Copy: unified,
+			OnAction: func() {
+				w.openAddLinkDialog()
+			},
+		})
+		return
+	}
 
 	ui.Row(c.Key("read-later-main")).Fill().AlignItems(ui.Stretch).Children(func() {
 		if !maximized {
@@ -412,17 +424,11 @@ func (w *Window) readLaterListColumn(c *ui.Context, t mui.Tokens) {
 func readLaterSourceBadge(source core.ReadLaterSource, zh bool) string {
 	switch source {
 	case core.ReadLaterSourceRaindrop:
-		return "Raindrop"
+		return "raindrop"
 	case core.ReadLaterSourceRSS:
-		if zh {
-			return "来自 RSS"
-		}
-		return "RSS"
+		return "rss"
 	default:
-		if zh {
-			return "手动"
-		}
-		return "Manual"
+		return "manual"
 	}
 }
 
@@ -944,6 +950,14 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 		// time, right maximize + Aa typography popover toggle.
 		ui.Row(c).Key("read-later-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
 			AlignItems(ui.Center).Role(ui.RoleGroup).Label(rssHeaderActionsLabel(zh)).Children(func() {
+			if w.readLater.maximized {
+				w.rssHeaderAction(c, t, rssHeaderActionSpec{
+					key: "read-later-unmaximize", label: words.restore, glyph: "arrow.down.right.and.arrow.up.left",
+					onClick: func() {
+						w.toggleReadLaterMaximize(c)
+					},
+				})
+			}
 			starLabel := words.star
 			if item.Starred {
 				starLabel = words.unstar
@@ -951,7 +965,7 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 			starKey := "rl-star:" + item.ID
 			w.rssHeaderAction(c, t, rssHeaderActionSpec{
 				key: "read-later-star", label: starLabel, glyph: starGlyph(item.Starred),
-				color: readLaterStarColor(t, item.Starred), popKey: starKey,
+				color: readLaterStarColor(t, item.Starred), on: item.Starred, popKey: starKey,
 				onClick: func() {
 					w.startFavPop(c, starKey)
 					if err := w.app.SetReadLaterStarred(item.ID, !item.Starred); err != nil {
@@ -960,40 +974,18 @@ func (w *Window) readLaterReaderHeader(c *ui.Context, t mui.Tokens, item core.Re
 					w.invalidateMainWindow()
 				},
 			})
-			if w.aiConfigured() {
-				w.aiTranslateToggle(c, t)
-			}
+			w.rssHeaderAction(c, t, rssHeaderActionSpec{
+				key: "read-later-delete", label: words.delete, glyph: "trash",
+				onClick: func() {
+					w.deleteReadLaterItem(c, item.ID)
+				},
+			})
 			w.rssHeaderAction(c, t, rssHeaderActionSpec{
 				key: "read-later-open", label: words.open, glyph: "safari",
 				onClick: func() {
 					if item.URL != "" {
 						c.OpenURL(item.URL)
 					}
-				},
-			})
-			w.rssHeaderAction(c, t, rssHeaderActionSpec{
-				key: "read-later-refetch", label: words.refetch, glyph: "arrow.clockwise",
-				busy: w.readLater.fetching[item.ID],
-				onClick: func() {
-					w.retryReadLaterFetch(c, item.ID)
-				},
-			})
-			highlights := w.app.ReadLaterHighlightsFor(item.ID)
-			if len(highlights) > 0 {
-				label := fmt.Sprintf("%s (%d)", words.highlights, len(highlights))
-				w.rssHeaderAction(c, t, rssHeaderActionSpec{
-					key: "read-later-highlights", label: label, glyph: "highlighter",
-					color: t.Accent, on: w.readLater.highlightsOpen,
-					onClick: func() {
-						w.readLater.highlightsOpen = !w.readLater.highlightsOpen
-						w.invalidateMainWindow()
-					},
-				})
-			}
-			w.rssHeaderAction(c, t, rssHeaderActionSpec{
-				key: "read-later-delete", label: words.delete, glyph: "trash",
-				onClick: func() {
-					w.deleteReadLaterItem(c, item.ID)
 				},
 			})
 		})
@@ -1156,50 +1148,107 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 				scroll.Children(func() {
 					ui.Column(c.Key("read-later-content:" + item.ID)).FillWidth().Gap(scale.BlockGap).Children(func() {
 						host := readLaterHost(item.URL)
+						kickerParts := make([]string, 0, 3)
 						if host != "" {
-							mui.Metadata.Apply(ui.Text(c, strings.ToUpper(host))).TextColor(t.Muted).SingleLine()
+							kickerParts = append(kickerParts, host)
+						}
+						if item.CreatedAt > 0 {
+							if age := compactRelativeAge(time.UnixMilli(item.CreatedAt).UTC().Format(time.RFC3339), now); age != "" {
+								kickerParts = append(kickerParts, age)
+							}
+						}
+						if words := readLaterWordCount(ex); words > 0 {
+							minutes := ReadLaterReadingMinutes(words)
+							if zh {
+								kickerParts = append(kickerParts, fmt.Sprintf("%d 分钟阅读", minutes))
+							} else {
+								kickerParts = append(kickerParts, fmt.Sprintf("%d min read", minutes))
+							}
+						}
+						if len(kickerParts) > 0 {
+							ui.Row(c.Key("read-later-kicker:" + item.ID)).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
+								mui.Metadata.Apply(ui.Text(c, strings.Join(kickerParts, " · "))).FontSize(11.5).TextColor(t.Muted).SingleLine()
+								ui.Row(c.Key("read-later-source-badge:"+item.ID)).Height(16).Padding(0, 5).Radius(4).Background(t.SurfaceAlt).AlignItems(ui.Center).Children(func() {
+									ui.Text(c, readLaterSourceBadge(item.Source, zh)).FontSize(10).FontWeight(600).TextColor(t.Muted).SingleLine()
+								})
+							})
 						}
 						scale.Title.Apply(ui.Text(c, title)).TextColor(t.Text).Wrap()
 						if titleTranslation != "" && titleTranslation != item.Title {
 							ui.Text(c, titleTranslation).FontSize(15).TextColor(t.Muted).Wrap()
 						}
-						if dek := strings.TrimSpace(ex.Dek); dek != "" {
-							mui.Secondary.Apply(ui.Text(c, dek)).TextColor(t.Muted).Wrap()
-						}
-						metaParts := make([]string, 0, 3)
-						if author := strings.TrimSpace(ex.Author); author != "" {
-							metaParts = append(metaParts, author)
-						}
-						if date := readLaterDisplayDate(ex.DatePublished, now); date != "" {
-							metaParts = append(metaParts, date)
-						} else if item.CreatedAt > 0 {
-							metaParts = append(metaParts, formatArticleDay(time.UnixMilli(item.CreatedAt), now))
-						}
-						if words := readLaterWordCount(ex); words > 0 {
-							minutes := ReadLaterReadingMinutes(words)
-							if zh {
-								metaParts = append(metaParts, fmt.Sprintf("预估 %d 分钟", minutes))
-							} else {
-								metaParts = append(metaParts, fmt.Sprintf("%d min read", minutes))
-							}
-						}
-						if len(metaParts) > 0 {
-							mui.Metadata.Apply(ui.Text(c, strings.Join(metaParts, " · "))).TextColor(t.Muted).Wrap()
-						}
 						colNote := "36 em comfortable reading column · hidden system scrollbar"
 						if zh {
 							colNote = "36 em 舒适阅读列宽 · 隐藏系统滚动条"
 						}
-						mui.Metadata.Apply(ui.Text(c, colNote)).FontSize(11).TextColor(t.Muted).Opacity(0.75).SingleLine()
-
-						if w.app != nil && w.aiConfigured() {
-							ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(mui.Space(1), 0, mui.Space(1), 0).Children(func() {
-								if w.readerSummaryEnabled() && w.aiManualSummary(aiSourceReadLater, item.ID, title, bodyText) {
-									w.aiSummaryCard(c, t, aiSourceReadLater, item.ID, title, bodyText)
-								} else {
-									w.aiSummaryTriggerPill(c, t, aiSourceReadLater, item.ID, title, bodyText)
+						showSummaryCard := w.app != nil && w.aiConfigured() && w.readerSummaryEnabled() &&
+							w.aiManualSummary(aiSourceReadLater, item.ID, title, bodyText)
+						ui.Row(c.Key("read-later-meta-row:" + item.ID)).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
+							mui.Metadata.Apply(ui.Text(c, colNote)).FontSize(11).TextColor(t.Muted).Opacity(0.75).SingleLine().Grow(1).MinWidth(0)
+							if w.app != nil && w.aiConfigured() {
+								ui.Row(c.Key("read-later-inline-tools:" + item.ID)).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
+									w.readerPillToggle(c, t, "read-later-sum-pill", zhText(zh, "AI 总结", "Summary"), "sparkles", showSummaryCard, func() {
+										st := w.readingAa()
+										if showSummaryCard {
+											st.summarySet = true
+											st.summaryOn = false
+											w.collapseAISummary(aiSourceReadLater, item.ID)
+										} else {
+											w.requestManualAISummary(aiSourceReadLater, item.ID, title, bodyText)
+										}
+										w.invalidateMainWindow()
+									})
+									w.readerPillToggle(c, t, "read-later-tr-pill", zhText(zh, "翻译", "Translate"), "translate", w.aiTranslationOn, func() {
+										w.aiTranslationOn = !w.aiTranslationOn
+										w.invalidateMainWindow()
+									})
+								})
+							}
+						})
+						if w.app != nil && w.aiConfigured() && w.aiTranslationOn {
+							trMode := core.TranslationDisplayBilingual
+							if w.app.settingsSnapshot().AI.TranslationDisplay == core.TranslationDisplayTranslatedOnly {
+								trMode = core.TranslationDisplayTranslatedOnly
+							}
+							modeLabel, onlyLabel := "Bilingual", "Translated"
+							if zh {
+								modeLabel, onlyLabel = "双语", "译文"
+							}
+							ui.Row(c.Key("read-later-inline-tr-seg")).AlignItems(ui.Center).Gap(2).Padding(2).Radius(6).
+								Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Children(func() {
+								for _, opt := range []struct{ mode, label string }{
+									{core.TranslationDisplayBilingual, modeLabel},
+									{core.TranslationDisplayTranslatedOnly, onlyLabel},
+								} {
+									opt := opt
+									active := trMode == opt.mode
+									bg, fg := ui.Transparent, t.Muted
+									if active {
+										bg, fg = t.Surface, t.Text
+									}
+									b := ui.ButtonBase(c.Key("read-later-tr-mode:"+opt.mode)).Height(20).Padding(0, 8).
+										Radius(4).Background(bg).Cursor(ui.CursorPointer).Label(opt.label)
+									b.Children(func() {
+										ui.Text(c, opt.label).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
+									})
+									if b.Clicked() && !active {
+										w.saveSettings(func(s *core.Settings) bool {
+											if s.AI.TranslationDisplay == opt.mode {
+												return false
+											}
+											s.AI.TranslationDisplay = opt.mode
+											return true
+										})
+										w.invalidateMainWindow()
+									}
 								}
 							})
+						}
+						if showSummaryCard {
+							w.aiSummaryCard(c, t, aiSourceReadLater, item.ID, title, bodyText)
+						}
+						if w.aiConfigured() && w.aiTranslationOn {
+							w.aiTranslationBanner(c, t)
 						}
 						w.aiTranslateErrorNotice(c, t, aiSourceReadLater, item.ID)
 
@@ -1571,7 +1620,7 @@ func (w *Window) addLinkDialogBody(c *ui.Context, t mui.Tokens) {
 	panel := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		backdrop.Material(scrimMaterial{
 			blur:       10 * p,
-			scrim:      t.ModalScrim.Alpha(float32(t.ModalScrim.A) / 255 * p),
+			scrim:      t.ModalScrim.Alpha(p),
 			reduceMove: reduce,
 			reduceTran: c.Preferences().ReduceTransparency,
 		})

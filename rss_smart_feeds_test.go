@@ -278,17 +278,25 @@ func TestRSSArticleRowDateFollowsTheClock(t *testing.T) {
 	if err := tt.Click("The Daily Feed"); err != nil {
 		t.Fatalf("open the feed: %v", err)
 	}
+	hasExact := func(want string) bool {
+		for _, txt := range tt.Texts() {
+			if txt == want {
+				return true
+			}
+		}
+		return false
+	}
 	tt.Frame()
-	if !tt.HasText("1h ago") {
+	if !hasExact("1h") {
 		t.Fatalf("the row date does not follow the pinned clock: %v", tt.Texts())
 	}
 
 	a.now = func() time.Time { return rssTodayClock.Add(2 * time.Hour) }
 	tt.Frame()
-	if !tt.HasText("3h ago") {
+	if !hasExact("3h") {
 		t.Fatalf("the row date did not follow the moved clock: %v", tt.Texts())
 	}
-	if tt.HasText("1h ago") {
+	if hasExact("1h") {
 		t.Fatalf("the row date kept the clock reading from before the move: %v", tt.Texts())
 	}
 }
@@ -451,13 +459,13 @@ func TestRSSAllUnreadEmptyStateSaysUpToDate(t *testing.T) {
 	}{
 		{
 			locale: "en", row: "All Unread", title: "You are up to date",
-			sentence: "New articles will appear here when your feeds publish them.",
+			sentence:     "New articles will appear here when your feeds publish them.",
 			genericTitle: "No Articles", searchTitle: "No Matching Articles",
 			feedSearchSentence: "Try clearing the search term.",
 		},
 		{
 			locale: "zh", row: "全部订阅", title: "已无未读",
-			sentence: "订阅源更新后，新文章会出现在这里。",
+			sentence:     "订阅源更新后，新文章会出现在这里。",
 			genericTitle: "暂无文章", searchTitle: "无匹配文章",
 			feedSearchSentence: "尝试清除搜索词。",
 		},
@@ -693,13 +701,13 @@ func TestRSSTodayEmptyStateFollowsTheWindow(t *testing.T) {
 		locale, windowTitle, windowSentence, noMatchTitle string
 	}{
 		{
-			locale: "en",
+			locale:         "en",
 			windowTitle:    "No Articles in the Last 24 Hours",
 			windowSentence: "New articles will appear here as your feeds publish them.",
 			noMatchTitle:   "No Matching Articles",
 		},
 		{
-			locale: "zh",
+			locale:         "zh",
 			windowTitle:    "最近 24 小时没有文章",
 			windowSentence: "订阅源更新后，新文章会出现在这里。",
 			noMatchTitle:   "无匹配文章",

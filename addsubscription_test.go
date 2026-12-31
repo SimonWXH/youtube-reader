@@ -648,3 +648,20 @@ func TestAddDialogEditingWhileResolvingStartsOver(t *testing.T) {
 		t.Fatalf("the abandoned lookup still landed: state %v channel %q", w.addDialog.state, w.addDialog.channel.ID)
 	}
 }
+
+// The overflow menu is the populated window's visible way into the Add
+// YouTube Channel sheet; the rail no longer carries a Quick Add button.
+func TestOverflowAddSubscriptionOpensDialog(t *testing.T) {
+	w := chromeWindow(t)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.Frame()
+	if err := tt.Click("More"); err != nil {
+		t.Fatalf("open overflow menu: %v", err)
+	}
+	if err := tt.ChooseMenuItem("Add Subscription…"); err != nil {
+		t.Fatalf("choose Add Subscription…: %v", err)
+	}
+	if !w.addDialog.open {
+		t.Fatal("Add Subscription… did not open the add dialog")
+	}
+}

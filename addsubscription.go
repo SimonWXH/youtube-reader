@@ -214,7 +214,13 @@ func (w *Window) repaintDialog(c *ui.Context) {
 // videos, Favorites, a channel, and a group another device removed all fall
 // back to ungrouped rather than to a group that is not there.
 func (w *Window) defaultAddGroup() string {
-	id := destinationID(w.app.Selected, "group:")
+	selected := w.app.Selected
+	if w.activeWorkspaceName() != WorkspaceVideos {
+		if st := w.workspaceStates[WorkspaceVideos]; st != nil && st.Selected != "" {
+			selected = st.Selected
+		}
+	}
+	id := destinationID(selected, "group:")
 	if id == "" {
 		return ""
 	}
@@ -1073,9 +1079,9 @@ func (w *Window) addDialogNewGroupField(c *ui.Context, t mui.Tokens, words addDi
 			Label(words.newGroupPlaceholder).Placeholder(words.newGroupPlaceholder).MinWidth(0).
 			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 		mui.Control.Apply(field)
-	if dx := w.errShakeX(c, "add-dialog"); dx != 0 {
-		field.Translate(dx, 0)
-	}
+		if dx := w.errShakeX(c, "add-dialog"); dx != 0 {
+			field.Translate(dx, 0)
+		}
 		if a.focusNewGroup {
 			a.focusNewGroup = false
 			field.Focus()

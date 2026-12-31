@@ -145,6 +145,9 @@ type status struct {
 	// Title is the 13 pt Semibold heading, Body the 12 pt line under it.
 	Title string
 	Body  string
+	// Clock replaces Title on the heading's trailing edge when the healthy
+	// state shows the current time there instead.
+	Clock string
 	// Details are the key/value rows between the heading and the actions.
 	Details []statusDetail
 	// Primary is the filled button and Secondary the outlined one, if the state
@@ -173,10 +176,10 @@ type status struct {
 type statusInput struct {
 	Now time.Time
 	// Locale is the interface language the copy is written in; empty is English.
-	Locale     string
-	Online     bool
-	Refreshing bool
-	Started    time.Time // when the refresh in flight began, zero when none is
+	Locale         string
+	Online         bool
+	Refreshing     bool
+	Started        time.Time // when the refresh in flight began, zero when none is
 	Settings       core.Settings
 	Channels       int
 	Videos         []core.Video
@@ -316,11 +319,12 @@ func deriveStatusIn(in statusInput) status {
 		m.Details = append(m.Details, statusDetail{Symbol: "arrow.triangle.2.circlepath", Label: statusDetailLabel(in.Locale, "Channels"), Value: fmt.Sprintf("%d", in.Channels)})
 
 	default:
-		m.Title = "Up to date"
-		m.Body = "Last refresh " + relativeTime(in.Now, last)
+		m.Title = "Synced"
+		m.Body = "All subscriptions are up to date"
+		m.Clock = in.Now.Local().Format("15:04")
 		if zh {
-			m.Title = "已是最新"
-			m.Body = "上次刷新 " + relativeTimeIn(in.Locale, in.Now, last)
+			m.Title = "已同步"
+			m.Body = "所有订阅已是最新"
 		}
 		if in.HasCounts {
 			m.Details = append(m.Details,
@@ -652,16 +656,30 @@ func statusPanelView(m status, actions statusActions, arrow float32) func(*ui.Co
 					// aligned under the title.
 					ui.Column(c).Padding(mui.Space(3.5)).Children(func() {
 						ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-							glyph := sfsymbols.Symbol(c, statusSymbol(m.State)).Size(18).
-								Color(statusGlyphColor(m.State, tokens)).Element.Role(ui.RoleNone)
-							if m.State == statusRefreshing && !prefersReducedMotion(c, appearance) {
-								glyph = glyph.Rotate(glyph.Loop("status-refreshing", time.Second, ui.Linear) * 360)
+							if m.State == statusUpToDate {
+								if img := mui.FolioIcon(); img != nil {
+									ui.Image(c, img).Key("status-panel-icon").Size(22, 22).Radius(6).Shrink(0)
+								}
+							} else {
+								glyph := sfsymbols.Symbol(c, statusSymbol(m.State)).Size(18).
+									Color(statusGlyphColor(m.State, tokens)).Element.Role(ui.RoleNone)
+								if m.State == statusRefreshing && !prefersReducedMotion(c, appearance) {
+									glyph = glyph.Rotate(glyph.Loop("status-refreshing", time.Second, ui.Linear) * 360)
+								}
 							}
 							ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 								ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(6).Children(func() {
 									mui.PopoverTitle.Apply(ui.Text(c, "folio")).FontWeight(600).TextColor(tokens.Text).SingleLine()
 									ui.Spacer(c)
-									mui.Metadata.Apply(ui.Text(c, m.Title)).FontSize(11).TextColor(statusGlyphColor(m.State, tokens)).SingleLine()
+									meta := m.Title
+									if m.Clock != "" {
+										meta = m.Clock
+									}
+									metaColor := statusGlyphColor(m.State, tokens)
+									if m.Clock != "" {
+										metaColor = tokens.Muted
+									}
+									mui.Metadata.Apply(ui.Text(c, meta)).FontSize(11).TextColor(metaColor).SingleLine()
 								})
 								mui.PopoverBody.Apply(ui.Text(c, m.Body)).TextColor(tokens.Muted).MaxLines(4).Wrap()
 							})
@@ -952,7 +970,7 @@ func (s *statusBar) actions() statusActions {
 // refresh brings the menu bar item up to date and raises the quota warning when
 // a pause begins. It runs on the main thread.
 func (s *statusBar) refresh() {
-	m := s.model(time.Now())
+	m := s.model(s.w.app.clockNow())
 	s.w.syncRefreshMenu()
 	if blocked := s.w.app.refreshBlocked(time.Now()); blocked != s.blocked {
 		s.blocked = blocked
@@ -1049,9 +1067,46 @@ func (s *statusBar) toggle() {
 	s.panel = panel
 	panel.OnClosed(func() { s.panel = nil })
 	panel.Show()
-	s.placeArrow()
+	s.placePanel()
 	panel.OnMove(s.placeArrow)
-	panel.OnResize(s.placeArrow)
+	// FitContent resizes the panel after its first frame and re-anchors it to
+	// the tray; re-apply the corner fallback after any resize.
+	panel.OnResize(func() {
+		s.placePanel()
+		s.placeArrow()
+	})
+}
+
+// trayOnWorkArea reports whether the menu bar item is on a visible display.
+// Some hosts hide the menu bar or place the item off-screen; the popover then
+// falls back to the display's top-right corner instead of opening at (0, 0).
+func (s *statusBar) trayOnWorkArea(item mygo.Rectangle, work mygo.Rectangle) bool {
+	if item.Width <= 0 || work.Width <= 0 || work.Height <= 0 {
+		return false
+	}
+	// macOS menu-bar items live on the trailing half of the menu bar; an item
+	// reported at the leading edge or off-screen means the host does not show
+	// it, and the panel uses the fallback corner.
+	return item.X >= work.X+work.Width/2 && item.Y >= work.Y-48 &&
+		item.X+item.Width <= work.X+work.Width && item.Y+item.Height <= work.Y+work.Height
+}
+
+// placePanel keeps the panel under the menu bar item, falling back to the
+// work area's top-right corner when the item itself is off-screen.
+func (s *statusBar) placePanel() {
+	if s.panel == nil || s.tray == nil {
+		return
+	}
+	work := mygo.Screen.PrimaryDisplay().WorkArea
+	item := s.tray.Bounds()
+	if s.trayOnWorkArea(item, work) {
+		return
+	}
+	display := mygo.Screen.PrimaryDisplay()
+	y := max(work.Y+2, display.Bounds.Y+34)
+	s.panel.SetPosition(work.X+work.Width-int(statusPopoverWidth)-8, y)
+	s.arrowX = statusPopoverWidth - 28
+	s.panel.Invalidate()
 }
 
 // placeArrow keeps the arrow on the item: AppKit centres the panel under it
@@ -1061,9 +1116,13 @@ func (s *statusBar) placeArrow() {
 	if s.panel == nil || s.tray == nil {
 		return
 	}
+	work := mygo.Screen.PrimaryDisplay().WorkArea
 	item, panel := s.tray.Bounds(), s.panel.Bounds()
 	inset := float32(mui.RadiusWindow + mui.Space(1))
-	x := clamp(float32(item.X+item.Width/2-panel.X), inset, statusPopoverWidth-inset)
+	x := float32(statusPopoverWidth - 28)
+	if s.trayOnWorkArea(item, work) {
+		x = clamp(float32(item.X+item.Width/2-panel.X), inset, statusPopoverWidth-inset)
+	}
 	if x == s.arrowX {
 		return
 	}
@@ -1074,7 +1133,7 @@ func (s *statusBar) placeArrow() {
 // content builds one frame of the popover from the state of the moment, so a
 // refresh that ends while it is open shows as soon as the frame is asked for.
 func (s *statusBar) content(c *ui.Context) {
-	statusPanelView(s.model(time.Now()), s.actions(), s.arrowX)(c)
+	statusPanelView(s.model(s.w.app.clockNow()), s.actions(), s.arrowX)(c)
 }
 
 func (s *statusBar) close() {

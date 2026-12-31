@@ -500,6 +500,9 @@ func (w *Window) overflowMenuIn(locale string, m *ui.Menu) {
 	if m.Item(words.settings).Shortcut(ui.Cmd, ui.KeyComma).Chosen() {
 		w.openSettingsWindow()
 	}
+	if m.Item(sidebarMenuCopy(locale).addSubscription).Chosen() {
+		w.openAddDialog()
+	}
 	m.Separator()
 	if m.Item(words.importOPML).Chosen() {
 		if w.activeWorkspaceName() == WorkspaceRSS {

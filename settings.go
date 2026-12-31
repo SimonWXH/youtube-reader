@@ -1724,10 +1724,10 @@ func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Setti
 			})
 		})
 
-		// 4-column palette tile grid (.pal-tile) inset in the card.
+		// 4-column palette tile grid (.pal-tile) inset in the card; the
+		// prototype has no separate heading above it.
 		w.settingsRowNode(c, t, "settings-row-palette", true, func() {
 			ui.Column(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).Gap(8).Children(func() {
-				ui.Text(c, words.appearancePalette).FontSize(settingsRowTitleSize).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
 				for rowStart := 0; rowStart < len(mui.PresetPalettes); rowStart += 4 {
 					end := rowStart + 4
 					if end > len(mui.PresetPalettes) {

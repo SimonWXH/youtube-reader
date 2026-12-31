@@ -1855,6 +1855,14 @@ func (a *App) clockNow() time.Time {
 	if a.now != nil {
 		return a.now()
 	}
+	// FOLIO_NOW pins the clock for reproducible screenshot fixtures so
+	// date-relative views (week ranges, heatmaps, sync age) match a captured
+	// design; unset, the app uses the wall clock.
+	if raw := strings.TrimSpace(os.Getenv("FOLIO_NOW")); raw != "" {
+		if fixed, err := time.Parse(time.RFC3339, raw); err == nil {
+			return fixed
+		}
+	}
 	return time.Now()
 }
 

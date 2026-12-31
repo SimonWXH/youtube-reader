@@ -168,41 +168,32 @@ func TestEmptyCenterStatesInTheWindow(t *testing.T) {
 	})
 }
 
-// TestInitialLoadSkeletonAndCancel covers the first load: a compact status row
-// at the top of the grid with one spinner, status copy and a working Cancel,
-// over 12 neutral skeleton cards.
+// TestInitialLoadSkeletonAndCancel covers the first load: 12 neutral skeleton
+// cards straight from the grid origin, with no separate status row or copy.
 func TestInitialLoadSkeletonAndCancel(t *testing.T) {
 	a := statesTestApp(t)
 	a.Videos = nil
 	a.Busy = true
-	cancelled := false
 	w := &Window{app: a, selectedIndex: new(int)}
-	w.cancelRefresh = func() { cancelled = true }
 	tt := statesTester(t, w)
 
 	if got := refreshingControls(tt); got != 1 {
 		t.Fatalf("the first load shows %d refreshing controls, want the toolbar's one", got)
 	}
-	if got := standaloneProgress(tt); got != 1 {
-		t.Fatalf("the content pane draws %d progress indicators, want the status row's one", got)
+	if got := standaloneProgress(tt); got != 0 {
+		t.Fatalf("the content pane draws %d progress indicators, want only the toolbar's", got)
 	}
-	if !tt.HasText("Loading videos…") {
-		t.Fatalf("the loading status row has no status copy: %q", tt.Texts())
+	if tt.HasText("Loading videos…") {
+		t.Fatalf("the first load still carries a status row: %q", tt.Texts())
 	}
 	if _, ok := tt.Find(mui.LoadingGridLabel); !ok {
 		t.Fatalf("the first load draws no skeleton: %q", tt.Texts())
 	}
-	if !tt.HasText(mui.LoadingCancelLabel) {
-		t.Fatalf("the first load offers no Cancel: %q", tt.Texts())
+	if tt.HasText(mui.LoadingCancelLabel) {
+		t.Fatalf("the first load still offers Cancel: %q", tt.Texts())
 	}
 	if tt.HasText("No videos yet") {
 		t.Fatal("the first load fell through to the empty state")
-	}
-	if err := tt.Click(mui.LoadingCancelLabel); err != nil {
-		t.Fatalf("click Cancel: %v", err)
-	}
-	if !cancelled {
-		t.Fatal("Cancel did not cancel the refresh context")
 	}
 }
 

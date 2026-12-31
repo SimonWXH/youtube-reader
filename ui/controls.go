@@ -228,7 +228,7 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 					}
 					SidebarGroupLabel.Apply(ui.Text(c, r.Label)).TextColor(textColor).SingleLine().Grow(1)
 					if r.Grip && !r.Renaming && !r.DropHover {
-						grip := ui.Row(c.Key(r.Key+":grip")).Width(14).Height(20).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
+						grip := ui.Row(c.Key(r.Key + ":grip")).Width(14).Height(20).AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
 						grip.Children(func() {
 							ui.Icon(c, IconGrip).Size(12, 12).TextColor(tokens.Muted).Opacity(0.28).Role(ui.RoleNone)
 						})
@@ -350,9 +350,9 @@ func (r SidebarRow) Build(c *ui.Context, tokens Tokens) ui.Element {
 			Control.Apply(ui.Text(c, r.Label)).SingleLine().Grow(1)
 		}
 		if r.Error {
-			errIcon := sfsymbols.Symbol(c, "exclamationmark.triangle.fill").Size(12).Color(tokens.Warning).Element.Role(ui.RoleNone)
+			dot := ui.Box(c).Size(6, 6).Radius(3).Background(tokens.Danger).Shrink(0).Role(ui.RoleImage).Label("Feed error")
 			if r.ErrorTooltip != "" {
-				errIcon.Tooltip(r.ErrorTooltip)
+				dot.Tooltip(r.ErrorTooltip)
 			}
 		}
 		if r.Count != "" {

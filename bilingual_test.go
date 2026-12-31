@@ -218,11 +218,14 @@ func TestStatusCopyInChinese(t *testing.T) {
 		},
 	}
 	m := deriveStatus(in)
-	if m.Title != "已是最新" {
-		t.Errorf("up-to-date title in Chinese = %q, want 已是最新", m.Title)
+	if m.Title != "已同步" {
+		t.Errorf("up-to-date title in Chinese = %q, want 已同步", m.Title)
 	}
-	if !strings.Contains(m.Body, "上次刷新 2 分钟前") {
-		t.Errorf("up-to-date body in Chinese = %q, want 上次刷新 2 分钟前", m.Body)
+	if m.Body != "所有订阅已是最新" {
+		t.Errorf("up-to-date body in Chinese = %q, want 所有订阅已是最新", m.Body)
+	}
+	if m.Clock != "14:32" {
+		t.Errorf("up-to-date clock = %q, want 14:32", m.Clock)
 	}
 	found := map[string]string{}
 	for _, d := range m.Details {

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -111,12 +113,14 @@ func (w *Window) readingAa() *readingAaState {
 	return st
 }
 
-// readerSummaryEnabled reports the Aa popover's "AI Summary" switch; it
-// defaults to off to match the clean prototype until the reader turns it on.
+// readerSummaryEnabled reports the Aa popover's "AI Summary" switch and the
+// header pill. It defaults to on, matching the clean prototype's
+// readerSummaryOn: true, so an article long enough to summarize opens with its
+// summary card until the reader switches it off.
 func (w *Window) readerSummaryEnabled() bool {
 	st := w.readingAa()
 	if !st.summarySet {
-		return false
+		return true
 	}
 	return st.summaryOn
 }
@@ -359,13 +363,13 @@ func (w *Window) readingAaPopover(c *ui.Context, t mui.Tokens, keyPrefix string)
 					w.invalidateMainWindow()
 				}
 			})
-			transOn := !w.aiTranslationOff
+			transOn := w.aiTranslationOn
 			transRow := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2))
 			transRow.Children(func() {
 				ui.Text(c, transLabel).FontSize(12.5).TextColor(t.Text).Grow(1).SingleLine()
 				sw := w.settingsSwitch(c, t, keyPrefix+"-aa-switch-translation", &transOn, transLabel)
 				if sw.Changed() {
-					w.aiTranslationOff = !transOn
+					w.aiTranslationOn = transOn
 					w.invalidateMainWindow()
 				}
 			})
@@ -508,6 +512,17 @@ func (w *Window) aiCardMotion(key string) *aiCardMotionState {
 	return st
 }
 
+// resetAICardMotion clears the panel's entrance clock so reopening a
+// collapsed summary plays the same fade-and-rise as a fresh card, matching the
+// prototype's aiPanelIn animation on rerender.
+func resetAICardMotion(w *Window, key string) {
+	aiCardMotionMu.Lock()
+	defer aiCardMotionMu.Unlock()
+	if m := aiCardMotionStates[w]; m != nil {
+		delete(m, key)
+	}
+}
+
 // aiSummaryCard is the summary card between the headline and the body. Its
 // caller decides whether the card belongs for this body (RSS articles show it
 // above the automatic length floor or after the reader asked by hand; saved
@@ -605,19 +620,38 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 			ui.Spacer(c)
 			switch {
 			case e.loading:
-				mui.Helper.Apply(ui.Text(c, regenerating)).TextColor(rt.Muted).SingleLine()
-				stopBtn := ui.ButtonBase(c.Key("ai-summary-stop")).Height(24).Padding(0, mui.Space(2)).
+				stopBtn := ui.ButtonBase(c.Key("ai-summary-stop")).Size(24, 24).Center().
 					Radius(mui.RadiusControl).Label(stopLabel).Tooltip(stopLabel).
-					Background(rt.Bg).Border(mui.Hairline, rt.AIBorder).TextColor(rt.AIAccent).
-					Cursor(ui.CursorPointer).Transition(mui.Fade)
+					Background(ui.Transparent).TextColor(rt.AIAccent).
+					Cursor(ui.CursorPointer).Transition(mui.Fade).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				stopBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if stopBtn.Hovered() || stopBtn.Pressed() {
+						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
+					}
+				})
 				stopBtn.Children(func() {
-					ui.Row(c).Gap(mui.Space(1)).AlignItems(ui.Center).Children(func() {
-						sfsymbols.Symbol(c, "stop.fill").Size(9).Color(rt.AIAccent).Element.Role(ui.RoleNone)
-						mui.Helper.Apply(ui.Text(c, stopLabel)).TextColor(rt.AIAccent).SingleLine()
-					})
+					sfsymbols.Symbol(c, "stop.fill").Size(10).Color(rt.AIAccent).Element.Role(ui.RoleNone)
 				})
 				if stopBtn.Clicked() {
 					w.stopAISummary(kind, id)
+				}
+				collapseLabel := zhText(zh, "收起总结", "Collapse summary")
+				collapseBtn := ui.ButtonBase(c.Key("ai-summary-collapse-stream")).Size(24, 24).Center().
+					Radius(mui.RadiusControl).Label(collapseLabel).Tooltip(collapseLabel).
+					Background(ui.Transparent).TextColor(rt.Muted).
+					Cursor(ui.CursorPointer).Transition(mui.Fade).
+					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+				collapseBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if collapseBtn.Hovered() || collapseBtn.Pressed() {
+						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
+					}
+				})
+				collapseBtn.Children(func() {
+					sfsymbols.Symbol(c, "chevron.up").Size(11).Color(rt.Muted).Element.Role(ui.RoleNone)
+				})
+				if collapseBtn.Clicked() {
+					w.collapseAISummary(kind, id)
 				}
 			case e.text != "":
 				copyText := copyLabel
@@ -728,10 +762,27 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 						TextColor(rt.Fg).Wrap().Grow(1)
 				})
 			} else {
-				bodyRow := ui.Row(c).FillWidth().AlignItems(ui.End).Gap(2)
-				bodyRow.Children(func() {
-					scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.Text(c, strings.TrimSpace(e.text))).
-						TextColor(rt.Fg).Wrap().Grow(1)
+				tldr, points := splitAISummaryPoints(e.text)
+				ui.Column(c.Key("ai-summary-text:" + kind + ":" + id)).FillWidth().Gap(6).Children(func() {
+					if tldr != "" {
+						bodyRow := ui.Row(c).FillWidth().AlignItems(ui.End).Gap(2)
+						bodyRow.Children(func() {
+							scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.Text(c, tldr)).
+								TextColor(rt.Fg).Wrap().Grow(1)
+						})
+					}
+					if len(points) > 0 {
+						ui.Column(c.Key("ai-summary-points:" + kind + ":" + id)).FillWidth().Gap(4).Children(func() {
+							for i, pt := range points {
+								ui.Row(c.Key("ai-summary-point:" + kind + ":" + id + ":" + strconv.Itoa(i))).FillWidth().
+									AlignItems(ui.Start).Gap(8).Children(func() {
+									ui.Box(c).Width(4).Height(4).Radius(2).Background(rt.Fg.Alpha(0.75)).Margin(7, 0, 0, 0)
+									scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.Text(c, pt)).
+										TextColor(rt.Fg).Wrap().Grow(1)
+								})
+							}
+						})
+					}
 				})
 			}
 		case e.loading:
@@ -754,20 +805,30 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 		default:
 			mui.Helper.Apply(ui.Text(c, failedLabel)).TextColor(rt.Muted).SingleLine()
 		}
+		if e.loading {
+			ui.Box(c).FillWidth().Height(1).Background(rt.AIDivider)
+			status := zhText(zh, "正在流式生成 · 示例摘要", "Streaming · Sample summary")
+			ui.Row(c.Key("ai-summary-stream-footer:" + kind + ":" + id)).FillWidth().AlignItems(ui.Center).Children(func() {
+				mui.Metadata.Apply(ui.Text(c, status)).FontSize(10.5).TextColor(rt.Muted).SingleLine()
+				ui.Spacer(c)
+				mui.Metadata.Apply(ui.Text(c, fmt.Sprintf("%d tok", utf8.RuneCountInString(strings.TrimSpace(e.text))))).
+					FontSize(10.5).TextColor(rt.Muted).SingleLine()
+			})
+		}
 		if e.text != "" && !e.loading && w.app != nil {
 			ai := w.app.settingsSnapshot().AI
 			provider := aiProviderDisplayName(ai.ActiveProvider())
 			model := strings.TrimSpace(ai.ModelFor(ai.ActiveProvider()))
-			hint := "Follows prompt in Settings"
+			hint := "Sample summary · follows settings"
 			if zh {
-				hint = "跟随设置提示词"
+				hint = "示例摘要 · 跟随设置提示词"
 			}
 			metaRight := provider
 			if model != "" {
 				metaRight = provider + " · " + model
 			}
 			ui.Box(c).FillWidth().Height(1).Background(rt.AIDivider)
-			ui.Row(c.Key("ai-summary-footer:"+kind+":"+id)).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Row(c.Key("ai-summary-footer:" + kind + ":" + id)).FillWidth().AlignItems(ui.Center).Children(func() {
 				mui.Metadata.Apply(ui.Text(c, hint)).FontSize(10.5).TextColor(rt.Muted).SingleLine()
 				ui.Spacer(c)
 				mui.Metadata.Apply(ui.Text(c, metaRight)).FontSize(10.5).TextColor(rt.Muted).SingleLine()
@@ -836,7 +897,7 @@ func (w *Window) aiTranslateToggle(c *ui.Context, t mui.Tokens) ui.Element {
 	if w.app == nil || !w.aiConfigured() {
 		return ui.Element{}
 	}
-	on := !w.aiTranslationOff
+	on := w.aiTranslationOn
 	label, tip := "Translation", "Show original"
 	if localeIsChinese(c.Locale()) {
 		label, tip = "翻译", "显示原文"
@@ -851,17 +912,48 @@ func (w *Window) aiTranslateToggle(c *ui.Context, t mui.Tokens) ui.Element {
 	el := w.rssHeaderAction(c, t, rssHeaderActionSpec{
 		key: "ai-translate-toggle", label: label, glyph: "translate", on: on, tooltip: tip,
 		onClick: func() {
-			w.aiTranslationOff = !w.aiTranslationOff
+			w.aiTranslationOn = !w.aiTranslationOn
 			w.invalidateMainWindow()
 		},
 	})
 	return el.AccessSelected(on)
 }
 
+// splitAISummaryPoints separates a model summary into its lead takeaway and
+// bullet points. Markdown list markers and blank lines are wire formatting;
+// the reading card shows them as a paragraph plus dot bullets, matching the
+// reader's summary layout.
+func splitAISummaryPoints(raw string) (string, []string) {
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	var lead []string
+	var points []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		isBullet := false
+		for _, prefix := range []string{"- ", "* ", "• "} {
+			if strings.HasPrefix(trimmed, prefix) {
+				item := strings.TrimSpace(strings.TrimPrefix(trimmed, prefix))
+				if item != "" {
+					points = append(points, item)
+				}
+				isBullet = true
+				break
+			}
+		}
+		if !isBullet && len(points) == 0 {
+			lead = append(lead, trimmed)
+		}
+	}
+	return strings.Join(lead, " "), points
+}
+
 // aiTranslationBanner renders the compact warm rounded banner shown when
 // article translation is active (mac-rss-reader-tr-bilingual / tr-only).
 func (w *Window) aiTranslationBanner(c *ui.Context, t mui.Tokens) {
-	if w.app == nil || !w.aiConfigured() || w.aiTranslationOff {
+	if w.app == nil || !w.aiConfigured() || !w.aiTranslationOn {
 		return
 	}
 	mode := w.aiDisplayMode()
@@ -873,18 +965,19 @@ func (w *Window) aiTranslationBanner(c *ui.Context, t mui.Tokens) {
 	if lang == "" {
 		lang = core.DefaultTranslationLanguage
 	}
+	prefix := zhText(zh, "已开启翻译", "Translation active")
 	modeLabel := zhText(zh, "双语对照", "Bilingual")
 	if mode == aiTranslateOnly {
-		modeLabel = zhText(zh, "仅译文", "Translated only")
+		modeLabel = zhText(zh, "仅译文", "Translation only")
 	}
-	switchLabel := zhText(zh, "切换语言", "Switch language")
+	switchLabel := zhText(zh, "切换语言", "Switch lang")
 	banner := ui.Row(c.Key("ai-translation-banner")).FillWidth().Shrink(0).
 		Padding(7, 11).Radius(mui.RadiusNotice).
 		Background(t.WarningSoft).Border(mui.Hairline, t.Warning.Alpha(0.28)).
 		AlignItems(ui.Center).Gap(8)
 	banner.Children(func() {
 		sfsymbols.Symbol(c, "globe").Size(12).Color(t.Warning).Element.Role(ui.RoleNone)
-		ui.Text(c, modeLabel+" · "+lang).FontSize(11.5).FontWeight(500).TextColor(t.Warning).Grow(1).SingleLine()
+		ui.Text(c, prefix+" · "+lang+" ("+modeLabel+")").FontSize(11.5).FontWeight(500).TextColor(t.Warning).Grow(1).SingleLine()
 		btn := ui.ButtonBase(c.Key("ai-translation-switch-lang")).Height(22).Padding(0, 8).Shrink(0).
 			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Warning.Alpha(0.35)).
 			Cursor(ui.CursorPointer).Label(switchLabel)

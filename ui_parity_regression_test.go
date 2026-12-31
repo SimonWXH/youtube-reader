@@ -248,7 +248,7 @@ func TestReadLaterReaderDrawsLeftProgressTickRailAndHeaderLayout(t *testing.T) {
 	if maximize.X <= header.X+header.W/2 {
 		t.Fatalf("Maximize action at X=%v sits in the left half of header %v", maximize.X, header)
 	}
-	for _, name := range []string{"Open in Browser", "Refetch", "Delete"} {
+	for _, name := range []string{"Open in Browser", "Delete"} {
 		if _, ok := findInHeader(name); !ok {
 			t.Fatalf("header missing %q action; names=%v", name, namesInRect(tt, header))
 		}
