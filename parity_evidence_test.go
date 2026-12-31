@@ -184,6 +184,10 @@ func newParityFixture(t *testing.T) *parityFixture {
 				"id":           "mac-rl-all",
 				"platform":     "macOS",
 				"status":       "verified",
+				"diff":         false,
+				"diffs":        []any{},
+				"diff_count":   0,
+				"notes":        "macOS 稍后读全部未读并排核对：图标、行高与留白一致，无差异。",
 				"pair_image":   "pairs/mac-rl-all-pair.png",
 				"design_image": "screenshots/mac-rl-all.png",
 			},
@@ -192,6 +196,10 @@ func newParityFixture(t *testing.T) *parityFixture {
 				"platform":     "macOS",
 				"is_motion":    true,
 				"status":       "verified_live_pair",
+				"diff":         false,
+				"diffs":        []any{},
+				"diff_count":   0,
+				"notes":        "macOS 动效 0%/50%/100% 三帧与 Reduce Motion 对照一致，无差异。",
 				"pair_image":   "pairs/mac-toast-pair.png",
 				"design_image": "screenshots/mac-toast.png",
 				"motion": map[string]any{
@@ -464,6 +472,108 @@ func TestParityEvidenceGateRejectsEachViolation(t *testing.T) {
 				})
 			},
 			contains: []string{"mac-unknown", "not present in the prototype manifest"},
+		},
+		{
+			name: "passing row with diff true",
+			mutate: func(f *parityFixture) {
+				f.row("mac-rl-all")["diff"] = true
+			},
+			contains: []string{"mac-rl-all", "diff", "contradictory"},
+		},
+		{
+			name: "passing row with non-empty diffs",
+			mutate: func(f *parityFixture) {
+				f.row("mac-rl-all")["diffs"] = []any{"图标偏移 1 px"}
+			},
+			contains: []string{"mac-rl-all", "diffs", "non-empty"},
+		},
+		{
+			name: "passing row with non-empty findings",
+			mutate: func(f *parityFixture) {
+				f.row("mac-rl-all")["findings"] = []any{"button gap mismatch"}
+			},
+			contains: []string{"mac-rl-all", "findings", "non-empty"},
+		},
+		{
+			name: "passing row with positive diff_count",
+			mutate: func(f *parityFixture) {
+				f.row("mac-rl-all")["diff_count"] = 1
+			},
+			contains: []string{"mac-rl-all", "diff_count", "must be 0"},
+		},
+		{
+			name: "passing row diff_count mismatches diffs length",
+			mutate: func(f *parityFixture) {
+				row := f.row("mac-rl-all")
+				row["diff_count"] = 0
+				row["diffs"] = []any{"图标偏移 1 px"}
+			},
+			contains: []string{"mac-rl-all", "diff_count", "does not match diffs length"},
+		},
+		{
+			name: "passing row contradicting verdict",
+			mutate: func(f *parityFixture) {
+				f.row("mac-rl-all")["verdict"] = "差异"
+			},
+			contains: []string{"mac-rl-all", "verdict", "contradicts passing status"},
+		},
+		{
+			name: "passing row missing notes",
+			mutate: func(f *parityFixture) {
+				delete(f.row("mac-rl-all"), "notes")
+			},
+			contains: []string{"mac-rl-all", "notes must not be empty"},
+		},
+		{
+			name: "passing row blank notes",
+			mutate: func(f *parityFixture) {
+				f.row("mac-rl-all")["notes"] = "   "
+			},
+			contains: []string{"mac-rl-all", "notes must not be empty"},
+		},
+		{
+			name: "all rows reuse identical template notes",
+			mutate: func(f *parityFixture) {
+				template := "已逐项并排核对，无差异。"
+				f.row("mac-rl-all")["notes"] = template
+				f.row("mac-toast")["notes"] = template
+			},
+			contains: []string{"reuse identical template notes"},
+		},
+		{
+			name: "matrix level positive diff_count",
+			mutate: func(f *parityFixture) {
+				f.matrix["diff_count"] = 1
+			},
+			contains: []string{"matrix", "diff_count", "must be 0"},
+		},
+		{
+			name: "design screenshot file missing",
+			mutate: func(f *parityFixture) {
+				f.row("mac-rl-all")["design_image"] = "screenshots/not-there.png"
+			},
+			contains: []string{"mac-rl-all", "design screenshot not found"},
+		},
+		{
+			name: "design screenshot mismatches manifest screenshot",
+			mutate: func(f *parityFixture) {
+				f.row("mac-rl-all")["design_image"] = "screenshots/mac-toast.png"
+			},
+			contains: []string{"mac-rl-all", "design screenshot md5", "does not match manifest"},
+		},
+		{
+			name: "actual screenshot file missing",
+			mutate: func(f *parityFixture) {
+				f.row("mac-rl-all")["actual_image"] = "screenshots/missing-actual.png"
+			},
+			contains: []string{"mac-rl-all", "actual screenshot not found"},
+		},
+		{
+			name: "checklist counts mismatch",
+			mutate: func(f *parityFixture) {
+				f.checklist["counts"].(map[string]any)["total"] = 99
+			},
+			contains: []string{"checklist: counts.total", "99", "computed 3"},
 		},
 	}
 	for _, tc := range cases {

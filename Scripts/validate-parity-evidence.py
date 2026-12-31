@@ -123,6 +123,12 @@ VALID_GESTURES = {
     "scroll",
     "back",
 }
+DIFF_BOOL_KEYS = ("diff", "has_diff", "has_difference")
+DIFF_LIST_KEYS = ("diffs", "diff_items")
+FINDING_KEYS = ("findings",)
+DIFF_COUNT_KEYS = ("diff_count", "diffCount")
+NOTE_KEYS = ("notes", "note")
+TRUE_FLAG_TEXTS = {"true", "yes", "y", "1", "diff", "difference", "different", "有差异"}
 
 
 class Gate:
@@ -216,6 +222,82 @@ def non_empty(value) -> bool:
     return bool(value)
 
 
+def is_true_flag(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in TRUE_FLAG_TEXTS
+    if isinstance(value, (int, float)):
+        return value != 0
+    return False
+
+
+def value_length(value):
+    if isinstance(value, (list, tuple, set, dict, str)):
+        return len(value)
+    return None
+
+
+def check_diff_contradictions(label: str, record: dict, gate: Gate):
+    """Reject passing records that still carry unresolved diff evidence."""
+    for key in DIFF_BOOL_KEYS:
+        if is_true_flag(record.get(key)):
+            gate.error(f"{label}: contradictory {key} = {record.get(key)!r}")
+    for key in DIFF_LIST_KEYS + FINDING_KEYS:
+        if non_empty(record.get(key)):
+            gate.error(f"{label}: non-empty {key} on a passing record: {record.get(key)!r}")
+    for key in DIFF_COUNT_KEYS:
+        if key not in record or record.get(key) is None:
+            continue
+        raw = record.get(key)
+        if isinstance(raw, bool):
+            gate.error(f"{label}: {key} must be a non-negative integer, got {raw!r}")
+            break
+        try:
+            if isinstance(raw, (int, float)):
+                count = int(raw)
+            elif isinstance(raw, str) and raw.strip():
+                count = int(float(raw.strip()))
+            else:
+                raise ValueError
+        except ValueError:
+            gate.error(f"{label}: {key} must be a non-negative integer, got {raw!r}")
+            break
+        if count < 0:
+            gate.error(f"{label}: {key} = {count} must be non-negative")
+        if count > 0:
+            gate.error(f"{label}: pass status contradicts {key} = {count} (must be 0)")
+        diffs_value = None
+        for diffs_key in DIFF_LIST_KEYS:
+            if diffs_key in record and record.get(diffs_key) is not None:
+                diffs_value = record.get(diffs_key)
+                break
+        if diffs_value is not None:
+            length = value_length(diffs_value)
+            if length is not None and count != length:
+                gate.error(
+                    f"{label}: {key} = {count} does not match diffs length {length}"
+                )
+        break
+
+
+def note_text_of(row: dict) -> str:
+    for key in NOTE_KEYS:
+        if key not in row or row.get(key) is None:
+            continue
+        value = row.get(key)
+        if isinstance(value, str):
+            return value.strip()
+        if isinstance(value, (list, tuple)):
+            return " ".join(str(entry).strip() for entry in value if str(entry).strip())
+        return str(value).strip()
+    return ""
+
+
+def normalize_note(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
 def manifest_items(doc, gate: Gate):
     if not isinstance(doc, dict):
         gate.error("manifest: top-level JSON must be an object")
@@ -305,6 +387,8 @@ def validate_manifest(doc, manifest_path: Path, checklist_path, gate: Gate):
                 f"manifest: item {item_id} bytes {item['bytes']} does not match file size {size}"
             )
         actual_md5 = md5_file(resolved)
+        item["_resolved_file"] = str(resolved)
+        item["_actual_md5"] = actual_md5
         declared_md5 = str(item.get("md5", "")).strip().lower()
         if declared_md5 and declared_md5 != actual_md5:
             gate.error(
@@ -415,6 +499,32 @@ def validate_checklist_match(checklist_path: Path, manifest_by_id: dict[str, dic
                 gate.error(
                     f"manifest: item {item_id} gesture={item.get('gesture')!r}, checklist says {raw_gesture!r}"
                 )
+    declared_counts = checklist.get("counts")
+    if isinstance(declared_counts, dict):
+        computed_counts = {
+            "total": len(items),
+            "macos": sum(1 for e in items if isinstance(e, dict) and e.get("platform") == "macOS"),
+            "android": sum(1 for e in items if isinstance(e, dict) and e.get("platform") == "Android"),
+            "motion": sum(1 for e in items if isinstance(e, dict) and e.get("is_motion")),
+            "macos_motion": sum(
+                1
+                for e in items
+                if isinstance(e, dict) and e.get("is_motion") and e.get("platform") == "macOS"
+            ),
+            "android_motion": sum(
+                1
+                for e in items
+                if isinstance(e, dict) and e.get("is_motion") and e.get("platform") == "Android"
+            ),
+            "excluded_for_android": sum(
+                1 for e in items if isinstance(e, dict) and e.get("excluded_for_android")
+            ),
+        }
+        for key, actual in computed_counts.items():
+            if key in declared_counts and declared_counts.get(key) != actual:
+                gate.error(
+                    f"checklist: counts.{key} = {declared_counts.get(key)!r}, computed {actual}"
+                )
     gate.summary["checklist_items"] = len(checklist_by_id)
 
 
@@ -486,6 +596,7 @@ def matrix_meta_violations(source: Path, doc, gate: Gate):
         for key in ("blocked", "unverified", "difference", "diff", "pending"):
             if isinstance(counts.get(key), (int, float)) and counts[key] > 0:
                 gate.error(f"matrix {source.name}: counts.{key} = {counts[key]} (must be 0)")
+    check_diff_contradictions(f"matrix {source.name}", doc, gate)
 
 
 def row_id_of(row: dict) -> str:
@@ -709,6 +820,8 @@ def validate_rows(
     pairs_checked = 0
     motion_checked = 0
     excluded_set = set(excluded_ids)
+    notes_by_row: dict[str, str] = {}
+    required_motion_count = 0
 
     for source, doc, rows in matrices:
         matrix_meta_violations(source, doc, gate)
@@ -724,6 +837,12 @@ def validate_rows(
                 continue
             rows_by_id[row_id] = (row, source)
             row_order.append(row_id)
+
+    for item in manifest_by_id.values():
+        if item.get("excluded_for_android"):
+            continue
+        if item.get("is_motion"):
+            required_motion_count += 1
 
     for row_id in row_order:
         row, source = rows_by_id[row_id]
@@ -763,6 +882,22 @@ def validate_rows(
             )
         if status_key and status_key != "status":
             gate.notes.append(f"row {row_id}: status read from '{status_key}'")
+        for key in ("status", "verdict", "result"):
+            if key not in row or row.get(key) is None:
+                continue
+            other_normalized = str(row.get(key)).strip().lower()
+            if other_normalized not in PASS_STATUSES:
+                if key == status_key:
+                    continue
+                gate.error(
+                    f"row {row_id}: {key} {row.get(key)!r} contradicts passing status {status_value!r}"
+                )
+        check_diff_contradictions(f"row {row_id}", row, gate)
+        note_text = note_text_of(row)
+        if not note_text:
+            gate.error(f"row {row_id}: notes must not be empty")
+        else:
+            notes_by_row[row_id] = normalize_note(note_text)
 
         if "platform" in row and row.get("platform") != manifest_item.get("platform"):
             gate.error(
@@ -779,6 +914,7 @@ def validate_rows(
 
         # ---- side-by-side pair image ----
         evidence = nested(row, "evidence")
+        pair_md5 = None
         raw_pair = first_path_from_candidates([row, evidence], PAIR_KEYS)
         if not raw_pair:
             gate.error(f"row {row_id}: missing pair image")
@@ -792,15 +928,33 @@ def validate_rows(
                 pairs_checked += 1
                 if image_dimensions(pair_path) is None:
                     gate.error(f"row {row_id}: pair image is not a readable PNG/JPEG: {pair_path}")
-                for keys, label in ((DESIGN_KEYS, "design"), (ACTUAL_KEYS, "actual")):
-                    raw_other = first_path_from_candidates([row, evidence], keys)
-                    if not raw_other:
-                        continue
-                    other_path = resolver.resolve(raw_other)
-                    if other_path and other_path.is_file() and md5_file(other_path) == pair_md5:
-                        gate.error(
-                            f"row {row_id}: pair image is identical to its {label} screenshot (not a side-by-side composite)"
-                        )
+
+        # ---- row design/actual screenshot references ----
+        for keys, label in ((DESIGN_KEYS, "design"), (ACTUAL_KEYS, "actual")):
+            raw_other = first_path_from_candidates([row, evidence], keys)
+            if not raw_other:
+                continue
+            other_path = resolver.resolve(raw_other)
+            if not other_path or not other_path.is_file():
+                gate.error(f"row {row_id}: {label} screenshot not found: {raw_other!r}")
+                continue
+            if image_dimensions(other_path) is None:
+                gate.error(
+                    f"row {row_id}: {label} screenshot is not a readable PNG/JPEG: {other_path}"
+                )
+            other_md5 = md5_file(other_path)
+            if label == "design":
+                manifest_md5 = str(
+                    manifest_item.get("_actual_md5") or manifest_item.get("md5") or ""
+                ).strip().lower()
+                if manifest_md5 and other_md5 != manifest_md5:
+                    gate.error(
+                        f"row {row_id}: design screenshot md5 {other_md5} does not match manifest screenshot {manifest_md5}"
+                    )
+            if pair_md5 and other_md5 == pair_md5:
+                gate.error(
+                    f"row {row_id}: pair image is identical to its {label} screenshot (not a side-by-side composite)"
+                )
 
         # ---- motion evidence ----
         if manifest_item.get("is_motion"):
@@ -876,11 +1030,31 @@ def validate_rows(
                 "duplicate pair image MD5 %s shared by rows %s" % (digest, ", ".join(ids))
             )
 
-    for item_id, item in manifest_by_id.items():
-        if item.get("excluded_for_android"):
-            continue
+    if len(notes_by_row) > 1 and len(set(notes_by_row.values())) == 1:
+        gate.error(
+            "matrix: all %d rows reuse identical template notes: %r"
+            % (len(notes_by_row), next(iter(notes_by_row.values())))
+        )
+
+    required_ids = [
+        item_id
+        for item_id, item in manifest_by_id.items()
+        if not item.get("excluded_for_android")
+    ]
+    for item_id in required_ids:
         if item_id not in rows_by_id:
             gate.error(f"coverage: manifest item {item_id} has no matrix row")
+    covered_required = len([item_id for item_id in required_ids if item_id in rows_by_id])
+    if covered_required != len(required_ids):
+        gate.error(
+            "coverage: matrix covers %d of %d required R3 rows"
+            % (covered_required, len(required_ids))
+        )
+    if motion_checked != required_motion_count:
+        gate.error(
+            "coverage: matrix checked %d motion rows, R3 requires %d"
+            % (motion_checked, required_motion_count)
+        )
 
     gate.summary["matrix"] = {
         "rows": len(rows_by_id),
@@ -889,7 +1063,8 @@ def validate_rows(
         "motion_rows_checked": motion_checked,
         "gesture_rows_checked": gesture_rows_checked,
         "manifest_items": len(manifest_by_id),
-        "required_items": len(manifest_by_id) - len(excluded_set),
+        "required_items": len(required_ids),
+        "required_motion_rows": required_motion_count,
     }
 
 

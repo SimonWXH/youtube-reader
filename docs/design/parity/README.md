@@ -16,6 +16,8 @@
 | 主题色板、阅读主题、语言、字体缩放与 Reduce Motion 覆盖不全 | 清单固定 macOS 7 套配色、4 套阅读主题、中英切换、Reduce Motion；Android 7 套配色、4 套阅读主题、3 套 Material 风格、AMOLED 深浅色、语言、1.3x 字体、Reduce Motion |
 | 动效只看终态截图，没有 0%/50%/100% 三连帧与 Reduce Motion 对照 | `Scripts/validate-parity-evidence.py` 对每个动效行强制检查录屏文件、0%/50%/100% 三帧均存在且可读、三帧不全相同、Reduce Motion 证据文件存在；清单还单独固定 `mac-motion-*` / `and-motion-*` 与 `and-motion-slowmo-035x`（唯一 `excluded_for_android` 例外）。手势动效行（清单带 `gesture` 字段的 `and-motion-refresh` 与 `and-motion-gesture-*`，覆盖双击、滑动、拖拽与系统返回）还必须由 `GestureMotionRegressionTest` 这类 Compose instrumented 测试通过 `performTouchInput` 驱动（固定时长动画冻结 `mainClock` 在 0%/50%/100% 断点采样）：校验器要求行矩阵的 `motion.gesture` 与清单 `gesture` 一致，且填写 `instrumented_test` 指向覆盖测试 |
 | 证据矩阵字段不统一、差异项/待办被当作已核对混过去 | 校验器兼容 `status` / `verdict` / `result` 字段名，只接受 `verified`、`verified_live`、`verified_live_pair`、`verified_live_paired`、`consistent`；拒绝 `blocked`、未解决 `follow_up*`、矩阵级 `open_followups` / `blocked_count`、未在清单标记的 `excluded` 行、缺失行、重复行 |
+| 全行标一致却仍带 `diff_count`、非空 `diffs`/`findings` 或所有行复制同一句模板 `notes`，差异被通过状态掩盖 | 通过类行（以及矩阵顶层）不得出现矛盾差异记录：`diff` 不能为 true、`diffs` / `findings` 必须为空、`diff_count` 必须为 0 且与 `diffs` 长度一致；同时任一 `status` / `verdict` / `result` 非通过值即阻断。每个通过行必须有非空 `notes`，且不能所有行复用同一句（仅空白差异视为同一句）模板备注 |
+| 矩阵行截图指向缺失或与 manifest 不匹配的文件，行数/动效数被悄悄缩水 | 行内 `design_image` / `actual_image` 必须存在且可解码，`design_image` 的 MD5 必须与 manifest 对应截图一致；矩阵必须覆盖清单全部非例外条目（当前 R3 为 161 行）及全部非例外动效行（当前 R3 为 20 行），清单 `counts` 与实际条目计数不一致也会被拒绝 |
 | 并排图重复使用同一张截图冒充多项 | 清单 manifest 与矩阵并排图分别做全量 MD5 去重；校验器同时检查 manifest 文件存在、MD5 / 字节数 / 宽高一致，并拒绝「并排图等于单张设计稿截图」的假并排 |
 | 不可触发状态没有稳定夹具，截图只能靠手工偶遇 | 清单的 `trigger` 列记录每个状态的触发方式；原型侧用 `setViewState('empty'|'quiet'|'loading'|'error'|'offline')`、`openSheet(...)`、`setTopbarHidden` 等钩子驱动；Android 调试夹具通过 `MainActivity` 的 `debug_state` intent extra 进入 `DebugStatePreview`（如 `empty_rl`、`ai_stream`），取证时逐条按 trigger 执行而不是手点碰运气 |
 
@@ -79,10 +81,13 @@
 
    规则：
    - 每个非例外清单条目必须恰好有一行；不允许缺失行、重复 `id` 或清单之外的行。
-   - `status` 只能是 `verified` / `verified_live` / `verified_live_pair` / `verified_live_paired` / `consistent`；`差异`、`待验证`、`blocked` 等一律阻断。
+   - `status` 只能是 `verified` / `verified_live` / `verified_live_pair` / `verified_live_paired` / `consistent`；`差异`、`待验证`、`blocked` 等一律阻断；同时存在多个 `status` / `verdict` / `result` 字段时，任一字段不是通过类值也会阻断。
+   - 通过类行不得自相矛盾：`diff` 不能为 true，`diffs` / `findings` 必须为空，`diff_count` 必须为 0 且与 `diffs` 长度一致；矩阵顶层出现同类差异字段也会被拒绝。
+   - 每个通过类行必须带非空 `notes`（字符串或字符串列表），且不允许所有行复用同一句模板备注（仅空白/大小写差异视为同一句）。
    - 不允许未解决的 follow-up：行上的 `follow_up` / `follow_up_task` / `blocked_reason` / `follow_ups` / `blocked: true`，以及矩阵级 `open_followups` / `blocked_count` / `counts.blocked` 都会失败。
    - 例外条目只有在 manifest 的 `excluded_for_android` 为真且行标记 `excluded` 或 `status: excluded` 时允许缺省并排图与动效证据。
-   - 每行并排图必须存在、可解码为 PNG/JPEG，且 MD5 在全矩阵内唯一；同时提供 `design_image` 或 `actual_image` 时，并排图不得与它们字节相同。
+   - 每行并排图必须存在、可解码为 PNG/JPEG，且 MD5 在全矩阵内唯一；同时提供 `design_image` 或 `actual_image` 时，该文件必须存在且可解码，`design_image` 的 MD5 必须与 manifest 中该条目的截图一致，并排图不得与它们字节相同。
+   - 矩阵必须覆盖清单全部非例外条目（当前 R3 共 162 条、1 条 Android 例外，因此 161 行）以及全部非例外动效行（当前 R3 共 21 条动效、含 1 条例外，因此 20 行动效）；清单 `counts` 与条目实际计数不一致时同样阻断。
    - 动效行（manifest `is_motion: true`）必须有录屏、0%/50%/100% 三帧与 Reduce Motion 证据文件，三帧不能全相同。
    - 手势动效行（清单条目的 `gesture` 非空）还必须在 `motion` 对象里写 `"gesture"`（`double_click` / `long_press` / `swipe_left` / `swipe_right` / `swipe_up` / `swipe_down` / `drag` / `scroll` / `back`，与清单一致）和 `"instrumented_test"`（覆盖它的 Compose androidTest 方法名，例如 `GestureMotionRegressionTest.readLaterSwipeRightTogglesReadAndSwipeLeftDeletes`）；缺任意一项或 gesture 不一致都会被校验器拒绝。
 
@@ -117,7 +122,7 @@ make test
 `go vet ./...` 与 `go test ./...` 会运行：
 
 - `prototype_checklist_test.go`：清单计数/必查条目、全部选择器钩子对原型 DOM 的校验、原型本地素材与字体存在性、前两轮高发陷阱钩子的反向钉住。
-- `parity_evidence_test.go`：通过真实子进程调用 `Scripts/validate-parity-evidence.py`，先验证完整夹具通过，再逐项注入违规（缺行、差异状态、blocked、follow-up、并排图重复/缺失/假并排、动效缺帧/帧相同/缺录屏/缺 Reduce Motion、manifest 缺条目/截图重复/尺寸不符/缺文件/汇总不符、非法例外行、清单外行）确认每种违规都被拒绝。
+- `parity_evidence_test.go`：通过真实子进程调用 `Scripts/validate-parity-evidence.py`，先验证完整夹具通过，再逐项注入违规（缺行、差异状态、blocked、follow-up、并排图重复/缺失/假并排、动效缺帧/帧相同/缺录屏/缺 Reduce Motion、manifest 缺条目/截图重复/尺寸不符/缺文件/汇总不符、非法例外行、清单外行、通过行矛盾 `diff`/`diffs`/`findings`/`diff_count`/`verdict`、缺失或空白 `notes`、所有行复用同一句模板 `notes`、缺失或与 manifest 不匹配的 `design_image`/`actual_image`、清单计数不符）确认每种违规都被拒绝。
 - `ui_parity_regression_test.go`：macOS 阅读器左刻度轨像素级回归、RSS 与稍后读双阅读器左轨存在性与位置、阅读器顶栏 42 pt 布局与最大化切换、自动隐藏/上滑恢复/顶部窥视。
 
 Android 侧：
