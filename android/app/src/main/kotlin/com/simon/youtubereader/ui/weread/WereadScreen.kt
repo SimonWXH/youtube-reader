@@ -1,6 +1,18 @@
 package com.simon.youtubereader.ui.weread
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -62,6 +74,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
+import com.simon.youtubereader.ui.WorkspaceBackHandler
 import com.simon.youtubereader.data.QuickShelveUndo
 import com.simon.youtubereader.data.ReadingAppearanceStore
 import com.simon.youtubereader.data.ReadingFontStore
@@ -71,8 +84,20 @@ import com.simon.youtubereader.data.WereadLocalPrefsStore
 import com.simon.youtubereader.data.WereadPopularResult
 import com.simon.youtubereader.data.WereadRepository
 import com.simon.youtubereader.data.WereadSyncResult
+import com.simon.youtubereader.ui.FolioAcceleratedExitEasing
+import com.simon.youtubereader.ui.FolioDrawerEasing
+import com.simon.youtubereader.ui.FolioEaseOutEasing
+import com.simon.youtubereader.ui.FolioFastDurationMs
+import com.simon.youtubereader.ui.FolioMicroDurationMs
+import com.simon.youtubereader.ui.FolioPageExitDurationMs
+import com.simon.youtubereader.ui.FolioPageInDurationMs
+import com.simon.youtubereader.ui.FolioReduceMotionDetailFadeMs
+import com.simon.youtubereader.ui.LocalMotionScale
+import com.simon.youtubereader.ui.LocalReduceMotion
 import com.simon.youtubereader.ui.ReadingAppearanceSheet
 import com.simon.youtubereader.ui.StatePane
+import com.simon.youtubereader.ui.folioFocusRing
+import com.simon.youtubereader.ui.folioScaledDurationMs
 import com.simon.youtubereader.ui.pressFeedback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -257,7 +282,7 @@ fun WereadScreen(
         }
     }
 
-    BackHandler(enabled = showLogin || (tab == TAB_SHELF && detailBookId != null)) {
+    WorkspaceBackHandler(enabled = showLogin || (tab == TAB_SHELF && detailBookId != null)) {
         if (showLogin) {
             showLogin = false
             loginError = null
@@ -268,6 +293,8 @@ fun WereadScreen(
         }
     }
 
+    val reduceMotion = LocalReduceMotion.current
+    val motionScale = LocalMotionScale.current
     val topBarScroll = com.simon.youtubereader.ui.rememberFolioTopBarScrollState()
     Column(modifier = modifier.fillMaxSize()) {
         com.simon.youtubereader.ui.FolioCollapsibleTopChrome(
@@ -292,6 +319,7 @@ fun WereadScreen(
                                 }
                             },
                             enabled = !syncing,
+                            modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
                         ) {
                             if (syncing) {
                                 CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -299,14 +327,37 @@ fun WereadScreen(
                                 Icon(Icons.Filled.Refresh, stringResource(R.string.weread_sync))
                             }
                         }
-                        IconButton(onClick = onOpenSettings) {
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                        ) {
                             Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
                         }
                     },
                 )
             },
-            filterBar = if (showLogin) null else {
-                {
+            filterBar = {
+                AnimatedVisibility(
+                    visible = !showLogin,
+                    enter = if (reduceMotion) {
+                        fadeIn(tween(durationMillis = FolioReduceMotionDetailFadeMs, easing = LinearEasing))
+                    } else {
+                        fadeIn(tween(durationMillis = 160, easing = FolioEaseOutEasing)) +
+                            expandVertically(
+                                animationSpec = tween(durationMillis = 200, easing = FolioEaseOutEasing),
+                                expandFrom = Alignment.Top,
+                            )
+                    },
+                    exit = if (reduceMotion) {
+                        fadeOut(tween(durationMillis = FolioReduceMotionDetailFadeMs, easing = LinearEasing))
+                    } else {
+                        fadeOut(tween(durationMillis = 140, easing = FolioEaseOutEasing)) +
+                            shrinkVertically(
+                                animationSpec = tween(durationMillis = 200, easing = FolioEaseOutEasing),
+                                shrinkTowards = Alignment.Top,
+                            )
+                    },
+                ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = syncing)
                         WereadSegmentedTabs(
@@ -323,153 +374,192 @@ fun WereadScreen(
             },
         )
 
-        if (showLogin) {
-            com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = syncing)
-            WereadLoginPanel(
-                repository = repository,
-                loggedIn = snapshot.loggedIn,
-                syncing = syncing,
-                loginTab = loginTab,
-                onLoginTabChange = { loginTab = it },
-                onPairBusyChange = { syncing = it },
-                onPairSynced = { result ->
-                    snapshot = result.snapshot
-                    notice = WereadNotice(syncDoneLabel, isError = false)
-                    popularError = null
-                    loginError = null
-                    cookieInput = ""
-                    showCookie = false
-                },
-                onPairDone = {
-                    showLogin = false
-                },
-                cookieInput = cookieInput,
-                onCookieChange = {
-                    cookieInput = it
-                    if (loginError == WereadErrorKind.INVALID_COOKIE) loginError = null
-                },
-                showCookie = showCookie,
-                onToggleShowCookie = { showCookie = !showCookie },
-                errorMessage = loginError?.let(::messageFor),
-                onCancel = {
-                    showLogin = false
-                    loginError = null
-                    cookieInput = ""
-                    showCookie = false
-                },
-                onSubmit = { syncNow(login = true, rawCookie = cookieInput) },
-                onSignOut = { signOut() },
-            )
-        } else {
-            notice?.takeIf { it.isError }?.let { current ->
-                WereadNoticeBanner(
-                    notice = current,
-                    canRelogin = snapshot.loggedIn,
-                    onRelogin = {
-                        loginError = null
-                        cookieInput = ""
-                        showLogin = true
-                    },
-                    onDismiss = { notice = null },
-                )
-            }
-            LaunchedEffect(notice) {
-                val current = notice
-                if (current != null && !current.isError) {
-                    kotlinx.coroutines.delay(2200L)
-                    if (notice == current) notice = null
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .nestedScroll(topBarScroll.nestedScrollConnection),
-            ) {
-                val showEmpty = snapshot.books.isEmpty() && (tab == TAB_TODAY || tab == TAB_SHELF)
-                if (showEmpty) {
-                    StatePane(
-                        icon = {
-                            Icon(
-                                Icons.AutoMirrored.Outlined.MenuBook,
-                                contentDescription = null,
-                                modifier = Modifier.size(32.dp),
-                            )
-                        },
-                        title = stringResource(R.string.weread_empty_title),
-                        body = stringResource(R.string.weread_empty_body),
-                        primaryLabel = if (snapshot.loggedIn) {
-                            stringResource(R.string.weread_sync)
-                        } else {
-                            stringResource(R.string.weread_empty_btn)
-                        },
-                        onPrimary = {
-                            if (snapshot.loggedIn) {
-                                syncNow(login = false)
-                            } else {
-                                loginError = null
-                                showLogin = true
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                    )
+        AnimatedContent(
+            targetState = showLogin,
+            transitionSpec = {
+                if (reduceMotion) {
+                    fadeIn(tween(durationMillis = FolioReduceMotionDetailFadeMs, easing = LinearEasing)) togetherWith
+                        fadeOut(tween(durationMillis = FolioReduceMotionDetailFadeMs, easing = LinearEasing))
                 } else {
-                    when (tab) {
-                        TAB_REVIEW -> WereadReviewTab(snapshot = snapshot)
-                        TAB_SHELF -> WereadShelfTab(
-                            snapshot = snapshot,
-                            syncing = syncing,
-                            uiState = uiState,
-                            readingTheme = readingTheme,
-                            readingFontSizeSp = readingFontSizeSp,
-                            selectedFont = selectedFont,
-                            detailBookId = detailBookId,
-                            popularLoadingFor = popularLoadingFor,
-                            popularError = popularError,
-                            onOpenDetail = { id -> detailBookId = id },
-                            onCloseDetail = { detailBookId = null },
-                            onSyncNotes = { bookId -> syncNow(login = false, targetBookId = bookId) },
-                            onLoadPopular = { id -> loadPopular(id) },
-                            onOpenShelvesVisibility = { showShelvesSheet = true },
-                            onOpenListsForBook = { bookId ->
-                                listsTargetBookId = bookId
-                                showListsSheet = true
+                    val enterTransform = folioScaledDurationMs(FolioPageInDurationMs, motionScale, reduceMotion = false)
+                    val exitTransform = folioScaledDurationMs(FolioPageExitDurationMs, motionScale, reduceMotion = false)
+                    val enterFade = folioScaledDurationMs(FolioFastDurationMs, motionScale, reduceMotion = false)
+                    val exitFade = folioScaledDurationMs(FolioMicroDurationMs, motionScale, reduceMotion = false)
+                    (fadeIn(tween(durationMillis = enterFade, easing = LinearEasing)) +
+                        slideInVertically(
+                            animationSpec = tween(durationMillis = enterTransform, easing = FolioDrawerEasing),
+                            initialOffsetY = { height -> height / 8 },
+                        ) +
+                        scaleIn(
+                            animationSpec = tween(durationMillis = enterTransform, easing = FolioDrawerEasing),
+                            initialScale = 0.96f,
+                        )) togetherWith
+                        (fadeOut(tween(durationMillis = exitFade, easing = FolioAcceleratedExitEasing)) +
+                            slideOutVertically(
+                                animationSpec = tween(durationMillis = exitTransform, easing = FolioAcceleratedExitEasing),
+                                targetOffsetY = { height -> height / 8 },
+                            ) +
+                            scaleOut(
+                                animationSpec = tween(durationMillis = exitTransform, easing = FolioAcceleratedExitEasing),
+                                targetScale = 0.96f,
+                            ))
+                }
+            },
+            label = "weread-login-transition",
+            modifier = Modifier.fillMaxSize(),
+        ) { loginVisible ->
+            if (loginVisible) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = syncing)
+                    WereadLoginPanel(
+                        repository = repository,
+                        loggedIn = snapshot.loggedIn,
+                        syncing = syncing,
+                        loginTab = loginTab,
+                        onLoginTabChange = { loginTab = it },
+                        onPairBusyChange = { syncing = it },
+                        onPairSynced = { result ->
+                            snapshot = result.snapshot
+                            notice = WereadNotice(syncDoneLabel, isError = false)
+                            popularError = null
+                            loginError = null
+                            cookieInput = ""
+                            showCookie = false
+                        },
+                        onPairDone = {
+                            showLogin = false
+                        },
+                        cookieInput = cookieInput,
+                        onCookieChange = {
+                            cookieInput = it
+                            if (loginError == WereadErrorKind.INVALID_COOKIE) loginError = null
+                        },
+                        showCookie = showCookie,
+                        onToggleShowCookie = { showCookie = !showCookie },
+                        errorMessage = loginError?.let(::messageFor),
+                        onCancel = {
+                            showLogin = false
+                            loginError = null
+                            cookieInput = ""
+                            showCookie = false
+                        },
+                        onSubmit = { syncNow(login = true, rawCookie = cookieInput) },
+                        onSignOut = { signOut() },
+                    )
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    notice?.takeIf { it.isError }?.let { current ->
+                        WereadNoticeBanner(
+                            notice = current,
+                            canRelogin = snapshot.loggedIn,
+                            onRelogin = {
+                                loginError = null
+                                cookieInput = ""
+                                showLogin = true
                             },
-                            onOpenNewList = {
-                                listsTargetBookId = null
-                                showListsSheet = true
-                            },
-                            onDeleteList = { listId ->
-                                updateUiState(WereadLocalLogic.deleteList(uiState, listId))
-                            },
-                            onOpenQuickShelve = { showQuickShelve = true },
-                            onOpenAppearance = { showAppearanceSheet = true },
-                            onAddLocalNote = { bookId, content ->
-                                scope.launch {
-                                    snapshot = withContext(Dispatchers.IO) {
-                                        repository.addLocalNote(bookId, content)
+                            onDismiss = { notice = null },
+                        )
+                    }
+                    LaunchedEffect(notice) {
+                        val current = notice
+                        if (current != null && !current.isError) {
+                            kotlinx.coroutines.delay(2200L)
+                            if (notice == current) notice = null
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(topBarScroll.nestedScrollConnection),
+                    ) {
+                        val showEmpty = snapshot.books.isEmpty() && (tab == TAB_TODAY || tab == TAB_SHELF)
+                        if (showEmpty) {
+                            StatePane(
+                                icon = {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.MenuBook,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(32.dp),
+                                    )
+                                },
+                                title = stringResource(R.string.weread_empty_title),
+                                body = stringResource(R.string.weread_empty_body),
+                                primaryLabel = if (snapshot.loggedIn) {
+                                    stringResource(R.string.weread_sync)
+                                } else {
+                                    stringResource(R.string.weread_empty_btn)
+                                },
+                                onPrimary = {
+                                    if (snapshot.loggedIn) {
+                                        syncNow(login = false)
+                                    } else {
+                                        loginError = null
+                                        showLogin = true
                                     }
-                                }
-                            },
-                            onDeleteLocalNote = { id ->
-                                scope.launch {
-                                    snapshot = withContext(Dispatchers.IO) {
-                                        repository.deleteLocalNote(id)
-                                    }
-                                }
-                            },
-                        )
-                        TAB_STATS -> WereadStatsTab(
-                            snapshot = snapshot,
-                            metricToggles = uiState.metrics,
-                        )
-                        else -> WereadTodayTab(
-                            snapshot = snapshot,
-                            metricToggles = uiState.metrics,
-                            onOpenBook = { bookId ->
-                                detailBookId = bookId
-                                tab = TAB_SHELF
-                            },
-                        )
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            when (tab) {
+                                TAB_REVIEW -> WereadReviewTab(snapshot = snapshot)
+                                TAB_SHELF -> WereadShelfTab(
+                                    snapshot = snapshot,
+                                    syncing = syncing,
+                                    uiState = uiState,
+                                    readingTheme = readingTheme,
+                                    readingFontSizeSp = readingFontSizeSp,
+                                    selectedFont = selectedFont,
+                                    detailBookId = detailBookId,
+                                    popularLoadingFor = popularLoadingFor,
+                                    popularError = popularError,
+                                    onOpenDetail = { id -> detailBookId = id },
+                                    onCloseDetail = { detailBookId = null },
+                                    onSyncNotes = { bookId -> syncNow(login = false, targetBookId = bookId) },
+                                    onLoadPopular = { id -> loadPopular(id) },
+                                    onOpenShelvesVisibility = { showShelvesSheet = true },
+                                    onOpenListsForBook = { bookId ->
+                                        listsTargetBookId = bookId
+                                        showListsSheet = true
+                                    },
+                                    onOpenNewList = {
+                                        listsTargetBookId = null
+                                        showListsSheet = true
+                                    },
+                                    onDeleteList = { listId ->
+                                        updateUiState(WereadLocalLogic.deleteList(uiState, listId))
+                                    },
+                                    onOpenQuickShelve = { showQuickShelve = true },
+                                    onOpenAppearance = { showAppearanceSheet = true },
+                                    onAddLocalNote = { bookId, content ->
+                                        scope.launch {
+                                            snapshot = withContext(Dispatchers.IO) {
+                                                repository.addLocalNote(bookId, content)
+                                            }
+                                        }
+                                    },
+                                    onDeleteLocalNote = { id ->
+                                        scope.launch {
+                                            snapshot = withContext(Dispatchers.IO) {
+                                                repository.deleteLocalNote(id)
+                                            }
+                                        }
+                                    },
+                                )
+                                TAB_STATS -> WereadStatsTab(
+                                    snapshot = snapshot,
+                                    metricToggles = uiState.metrics,
+                                )
+                                else -> WereadTodayTab(
+                                    snapshot = snapshot,
+                                    metricToggles = uiState.metrics,
+                                    onOpenBook = { bookId ->
+                                        detailBookId = bookId
+                                        tab = TAB_SHELF
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
             }

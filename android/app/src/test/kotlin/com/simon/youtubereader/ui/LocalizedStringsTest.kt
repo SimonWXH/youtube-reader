@@ -361,4 +361,16 @@ class LocalizedStringsTest {
         assertTrue(chinese["settings_dock_follow_theme_subtitle"]?.contains("配色方案和风格") == true)
         assertTrue(chinese["empty_filtered_videos_body"]?.contains("未看") == true)
     }
+
+    @Test
+    fun bulkMarkReadToastStringsMatchThePrototypeInBothLanguages() {
+        val english = values("src/main/res/values/strings.xml")
+        val chinese = values("src/main/res/values-zh-rCN/strings.xml")
+        assertTrue(english["toast_all_watched"]?.isNotBlank() == true)
+        assertTrue(english["toast_all_read_rss"]?.isNotBlank() == true)
+        assertTrue(english["action_read_done"]?.isNotBlank() == true)
+        assertTrue(chinese["toast_all_watched"] == "已全部标记为已看")
+        assertTrue(chinese["toast_all_read_rss"] == "已将当前列表标为已读")
+        assertTrue(chinese["action_read_done"] == "已在本机标记已读")
+    }
 }

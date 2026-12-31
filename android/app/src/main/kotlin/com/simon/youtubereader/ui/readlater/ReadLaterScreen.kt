@@ -3,13 +3,10 @@ package com.simon.youtubereader.ui.readlater
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -103,12 +100,18 @@ import com.simon.youtubereader.data.ReadLaterHighlight
 import com.simon.youtubereader.data.ReadLaterIdentity
 import com.simon.youtubereader.data.ReadLaterItem
 import com.simon.youtubereader.data.ReadLaterSource
+import com.simon.youtubereader.ui.FolioReduceMotionDetailFadeMs
 import com.simon.youtubereader.ui.LoadingSkeleton
+import com.simon.youtubereader.ui.LocalReduceMotion
 import com.simon.youtubereader.ui.LocalExtendedColors
+import com.simon.youtubereader.ui.LocalWorkspaceActive
 import com.simon.youtubereader.ui.OfflineBanner
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
 import com.simon.youtubereader.ui.WorkspaceUiState
+import com.simon.youtubereader.ui.folioFocusRing
+import com.simon.youtubereader.ui.folioStaggeredEnter
+import com.simon.youtubereader.ui.rememberFolioStaggerActive
 import com.simon.youtubereader.ui.pressFeedback
 import com.simon.youtubereader.ui.relativeTime
 import com.simon.youtubereader.ui.rss.ArticleThumbnail
@@ -192,7 +195,9 @@ fun ReadLaterScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val topBarScroll = com.simon.youtubereader.ui.rememberFolioTopBarScrollState()
     val listState = rememberLazyListState()
+    val reduceMotion = LocalReduceMotion.current
     var filter by rememberSaveable { mutableStateOf(ReadLaterFilter.ALL) }
+    val staggerActive = rememberFolioStaggerActive(resetKey = filter)
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var showAddSheet by remember { mutableStateOf(false) }
     var linkInput by remember { mutableStateOf("") }
@@ -237,7 +242,9 @@ fun ReadLaterScreen(
         ReadLaterListUi.filterItems(items, highlightsByItem, filter, query, translatedTitles)
     }
 
-    LaunchedEffect(visibleItems) {
+    val workspaceActive = LocalWorkspaceActive.current
+    LaunchedEffect(visibleItems, workspaceActive) {
+        if (!workspaceActive) return@LaunchedEffect
         val candidates = visibleItems.asSequence()
             .map { it.title }
             .filter { it.isNotBlank() }
@@ -262,17 +269,27 @@ fun ReadLaterScreen(
                 TopAppBar(
                     title = { Text(stringResource(R.string.title_read_later)) },
                     actions = {
-                        IconButton(onClick = {
-                            linkInput = ""
-                            linkError = ""
-                            showAddSheet = true
-                        }) {
+                        IconButton(
+                            onClick = {
+                                linkInput = ""
+                                linkError = ""
+                                showAddSheet = true
+                            },
+                            modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                        ) {
                             Icon(Icons.Filled.Add, stringResource(R.string.read_later_add_link))
                         }
-                        IconButton(onClick = onRefresh, enabled = !refreshing) {
+                        IconButton(
+                            onClick = onRefresh,
+                            enabled = !refreshing,
+                            modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                        ) {
                             Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
                         }
-                        IconButton(onClick = onOpenSettings) {
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                        ) {
                             Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
                         }
                     },
@@ -419,7 +436,10 @@ fun ReadLaterScreen(
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = if (query.isNotEmpty()) {
                     {
-                        IconButton(onClick = { onQueryChange("") }) {
+                        IconButton(
+                            onClick = { onQueryChange("") },
+                            modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                        ) {
                             Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
                         }
                     }
@@ -519,38 +539,18 @@ fun ReadLaterScreen(
                                 val itemHighlights = highlightsByItem[item.id].orEmpty()
                                 val isCollapsing = collapsingIds.contains(item.id)
                                 val indexInList = visibleItems.indexOf(item).coerceAtMost(9)
-                                val cardAlpha = remember(item.id) { Animatable(0f) }
-                                val cardShift = remember(item.id) { Animatable(10f) }
-                                LaunchedEffect(item.id) {
-                                    val delayMs = indexInList * 28
-                                    launch {
-                                        cardAlpha.animateTo(
-                                            targetValue = 1f,
-                                            animationSpec = tween(
-                                                durationMillis = 200,
-                                                delayMillis = delayMs,
-                                                easing = LinearEasing,
-                                            ),
-                                        )
-                                    }
-                                    launch {
-                                        cardShift.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = tween(
-                                                durationMillis = 280,
-                                                delayMillis = delayMs,
-                                                easing = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f),
-                                            ),
-                                        )
-                                    }
-                                }
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = !isCollapsing,
-                                    exit = shrinkVertically() + fadeOut(),
-                                    modifier = Modifier.graphicsLayer {
-                                        alpha = cardAlpha.value
-                                        translationY = cardShift.value * density
+                                    exit = if (reduceMotion) {
+                                        fadeOut(tween(durationMillis = FolioReduceMotionDetailFadeMs, easing = LinearEasing))
+                                    } else {
+                                        shrinkVertically() + fadeOut()
                                     },
+                                    modifier = Modifier.folioStaggeredEnter(
+                                        index = indexInList,
+                                        resetKey = filter to item.id,
+                                        animate = staggerActive && query.isBlank(),
+                                    ),
                                 ) {
                                     val dismissState = rememberSwipeToDismissBoxState(
                                         confirmValueChange = { value ->

@@ -2,13 +2,17 @@ package com.simon.youtubereader.ui
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,7 +40,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -47,12 +54,21 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.simon.youtubereader.R
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** Capsule proportions and motion timing aligned with folio-android-clean.html. */
 internal val DockCapsuleHeight = 66.dp
@@ -284,13 +300,135 @@ private object FolioNavIcons {
     }
 }
 
+
+/**
+ * Dock tab gesture that fires a single tap on finger-up without waiting for
+ * the double-tap timeout, while still recognizing double taps and long presses.
+ * A drag beyond touch slop cancels the tap, matching the prototype dock.
+ */
+@Composable
+private fun Modifier.folioDockTabGesture(
+    interactionSource: MutableInteractionSource,
+    onClick: () -> Unit,
+    onDoubleClick: (() -> Unit)?,
+    onLongClick: (() -> Unit)?,
+): Modifier {
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnDoubleClick by rememberUpdatedState(onDoubleClick)
+    val currentOnLongClick by rememberUpdatedState(onLongClick)
+    val scope = rememberCoroutineScope()
+    return this
+        .semantics(mergeDescendants = true) {
+            role = Role.Tab
+            onClick {
+                currentOnClick()
+                true
+            }
+            if (currentOnLongClick != null) {
+                onLongClick {
+                    currentOnLongClick?.invoke()
+                    true
+                }
+            }
+        }
+        .pointerInput(interactionSource) {
+            var lastTapUptime = 0L
+            var lastTapPosition = Offset.Unspecified
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val press = PressInteraction.Press(down.position)
+                interactionSource.tryEmit(press)
+                var released = false
+                var cancelled = false
+                var moved = false
+                var longPressed = false
+                var upChange: PointerInputChange? = null
+                fun finishPress() {
+                    if (released) return
+                    released = true
+                    interactionSource.tryEmit(
+                        if (cancelled) PressInteraction.Cancel(press) else PressInteraction.Release(press),
+                    )
+                }
+                val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+                val longPressJob = if (currentOnLongClick != null) {
+                    scope.launch {
+                        delay(longPressTimeout)
+                        if (!released && !moved && !cancelled) {
+                            longPressed = true
+                            currentOnLongClick?.invoke()
+                        }
+                    }
+                } else {
+                    null
+                }
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            cancelled = true
+                            break
+                        }
+                        if (change.changedToUpIgnoreConsumed()) {
+                            upChange = change
+                            break
+                        }
+                        if (!change.pressed) {
+                            cancelled = true
+                            break
+                        }
+                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                            moved = true
+                        }
+                        change.consume()
+                    }
+                } finally {
+                    longPressJob?.cancel()
+                }
+                if (cancelled || upChange == null) {
+                    cancelled = true
+                    finishPress()
+                    lastTapUptime = 0L
+                    lastTapPosition = Offset.Unspecified
+                    return@awaitEachGesture
+                }
+                val up = upChange
+                finishPress()
+                if (longPressed || moved) {
+                    lastTapUptime = 0L
+                    lastTapPosition = Offset.Unspecified
+                    return@awaitEachGesture
+                }
+                val doubleTap = currentOnDoubleClick
+                val isDoubleTap = doubleTap != null &&
+                    lastTapUptime > 0L &&
+                    up.uptimeMillis - lastTapUptime <= viewConfiguration.doubleTapTimeoutMillis &&
+                    (up.position - lastTapPosition).getDistance() <= viewConfiguration.touchSlop * 2f
+                if (isDoubleTap) {
+                    lastTapUptime = 0L
+                    lastTapPosition = Offset.Unspecified
+                    doubleTap.invoke()
+                } else {
+                    if (doubleTap != null) {
+                        lastTapUptime = up.uptimeMillis
+                        lastTapPosition = up.position
+                    } else {
+                        lastTapUptime = 0L
+                        lastTapPosition = Offset.Unspecified
+                    }
+                    currentOnClick()
+                }
+            }
+        }
+}
+
 /**
  * Floating capsule bottom bar with continuous sliding selection pill,
  * `dockIconBounce` feedback on selection, optional theme-accent styling,
  * bottom fade scrim, drag-reorder visual feedback, and double-tap /
  * long-press gesture callbacks.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FloatingBottomBar(
     tabs: List<MainTab>,
@@ -329,9 +467,23 @@ fun FloatingBottomBar(
             ) {
                 val count = tabs.size.coerceAtLeast(1)
                 val tabWidth = (maxWidth - DockTabGap * (count - 1)) / count
+                val motionScale = LocalMotionScale.current
                 val indicatorOffset by animateDpAsState(
                     targetValue = (tabWidth + DockTabGap) * selectedIndex,
-                    animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                    // The prototype uses one fixed 280ms spring-spatial transition
+                    // for every travel distance, and snaps immediately under Reduce Motion.
+                    animationSpec = if (reduceMotion) {
+                        snap()
+                    } else {
+                        tween(
+                            durationMillis = folioScaledDurationMs(
+                                FolioMedDurationMs,
+                                motionScale,
+                                reduceMotion = false,
+                            ),
+                            easing = FolioSpringSpatialEasing,
+                        )
+                    },
                     label = "dock-indicator-offset",
                 )
                 if (selected != null && tabs.isNotEmpty()) {
@@ -388,13 +540,21 @@ fun FloatingBottomBar(
                                 }
                             }
                             val dragScale by animateFloatAsState(
-                                targetValue = if (isDragging) 1.06f else 1f,
-                                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                                targetValue = if (!reduceMotion && isDragging) 1.06f else 1f,
+                                animationSpec = if (reduceMotion) {
+                                    snap()
+                                } else {
+                                    MaterialTheme.motionScheme.fastSpatialSpec()
+                                },
                                 label = "dock-drag-scale",
                             )
                             val dragAlpha by animateFloatAsState(
                                 targetValue = if (draggingTab != null && !isDragging) 0.58f else 1f,
-                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                animationSpec = if (reduceMotion) {
+                                    tween(durationMillis = 140, easing = LinearEasing)
+                                } else {
+                                    MaterialTheme.motionScheme.fastEffectsSpec()
+                                },
                                 label = "dock-drag-alpha",
                             )
                             val labelColor by animateColorAsState(
@@ -403,7 +563,11 @@ fun FloatingBottomBar(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                animationSpec = if (reduceMotion) {
+                                    tween(durationMillis = 140, easing = LinearEasing)
+                                } else {
+                                    MaterialTheme.motionScheme.fastEffectsSpec()
+                                },
                                 label = "tab-label",
                             )
                             val iconColor by animateColorAsState(
@@ -417,7 +581,11 @@ fun FloatingBottomBar(
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },
-                                animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                animationSpec = if (reduceMotion) {
+                                    tween(durationMillis = 140, easing = LinearEasing)
+                                } else {
+                                    MaterialTheme.motionScheme.fastEffectsSpec()
+                                },
                                 label = "tab-icon",
                             )
                             Column(
@@ -432,10 +600,8 @@ fun FloatingBottomBar(
                                     }
                                     .pressFeedback(interactionSource, pressedScale = 0.92f)
                                     .clip(CircleShape)
-                                    .combinedClickable(
+                                    .folioDockTabGesture(
                                         interactionSource = interactionSource,
-                                        indication = null,
-                                        role = Role.Tab,
                                         onClick = { onSelect(tab) },
                                         onDoubleClick = onDoubleTap?.let { handler -> { handler(tab) } },
                                         onLongClick = onLongPress?.let { handler -> { handler(tab) } },

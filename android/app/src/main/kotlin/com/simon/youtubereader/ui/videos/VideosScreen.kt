@@ -1,6 +1,8 @@
 package com.simon.youtubereader.ui.videos
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -94,6 +96,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -117,15 +120,21 @@ import com.simon.youtubereader.data.ChannelInfo
 import com.simon.youtubereader.data.VideoItem
 import com.simon.youtubereader.data.youTubeThumbnailFallbacks
 import com.simon.youtubereader.ui.ChannelAvatar
+import com.simon.youtubereader.ui.FolioEaseOutEasing
+import com.simon.youtubereader.ui.FolioEffectsFastEasing
 import com.simon.youtubereader.ui.LoadingSkeleton
+import com.simon.youtubereader.ui.LocalReduceMotion
 import com.simon.youtubereader.ui.NetworkThumbnail
 import com.simon.youtubereader.ui.OfflineBanner
 import com.simon.youtubereader.ui.ReadDot
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
 import com.simon.youtubereader.ui.VideoGridLoadingSkeleton
+import com.simon.youtubereader.ui.WorkspaceBackHandler
 import com.simon.youtubereader.ui.WorkspaceUiState
 import com.simon.youtubereader.ui.folioFocusRing
+import com.simon.youtubereader.ui.folioStaggeredEnter
+import com.simon.youtubereader.ui.rememberFolioStaggerActive
 import com.simon.youtubereader.ui.formatDuration
 import com.simon.youtubereader.ui.relativeTime
 import sh.calvin.reorderable.ReorderableColumn
@@ -188,6 +197,8 @@ fun VideosScreen(
         else -> TAB_ALL
     }
     val pagerState = rememberPagerState(initialPage = initialTab, pageCount = { 3 })
+    val staggerResetKey = Triple(pagerState.currentPage, videoDestination, state.unreadOnly)
+    val staggerActive = rememberFolioStaggerActive(resetKey = staggerResetKey)
 
     LaunchedEffect(openChannelsSheetRequest) {
         if (openChannelsSheetRequest) {
@@ -236,7 +247,7 @@ fun VideosScreen(
         }
     }
 
-    BackHandler(enabled = searchOpen) {
+    WorkspaceBackHandler(enabled = searchOpen) {
         closeSearch()
     }
 
@@ -282,7 +293,9 @@ fun VideosScreen(
                                     ) {
                                         IconButton(
                                             onClick = { closeSearch() },
-                                            modifier = Modifier.size(36.dp),
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .folioFocusRing(RoundedCornerShape(percent = 50)),
                                         ) {
                                             Icon(
                                                 Icons.AutoMirrored.Filled.ArrowBack,
@@ -323,7 +336,9 @@ fun VideosScreen(
                                                     onQueryChange("")
                                                     searchFocusRequester.requestFocus()
                                                 },
-                                                modifier = Modifier.size(36.dp),
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .folioFocusRing(RoundedCornerShape(percent = 50)),
                                             ) {
                                                 Icon(
                                                     Icons.Filled.Clear,
@@ -341,17 +356,30 @@ fun VideosScreen(
                         navigationIcon = {},
                         actions = {
                             if (!searchOpen) {
-                                IconButton(onClick = { searchOpen = true }) {
+                                IconButton(
+                                    onClick = { searchOpen = true },
+                                    modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                                ) {
                                     Icon(Icons.Filled.Search, stringResource(R.string.action_search))
                                 }
-                                IconButton(onClick = onMarkAllRead) {
+                                IconButton(
+                                    onClick = onMarkAllRead,
+                                    modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                                ) {
                                     Icon(Icons.Filled.DoneAll, stringResource(R.string.action_mark_all_read))
                                 }
-                                IconButton(onClick = { sheetOpen = true }) {
+                                IconButton(
+                                    onClick = { sheetOpen = true },
+                                    modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                                ) {
                                     Icon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.sheet_channels_groups))
                                 }
                                 val refreshLabel = stringResource(R.string.action_refresh)
-                                IconButton(onClick = onRefresh, enabled = !refreshing) {
+                                IconButton(
+                                    onClick = onRefresh,
+                                    enabled = !refreshing,
+                                    modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                                ) {
                                     if (refreshing) {
                                         CircularProgressIndicator(
                                             modifier = Modifier
@@ -363,7 +391,10 @@ fun VideosScreen(
                                         Icon(Icons.Filled.Refresh, refreshLabel)
                                     }
                                 }
-                                IconButton(onClick = onOpenSettings) {
+                                IconButton(
+                                    onClick = onOpenSettings,
+                                    modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                                ) {
                                     Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
                                 }
                             }
@@ -617,6 +648,13 @@ fun VideosScreen(
                                             favorite = favoriteIds.contains(video.id),
                                             onClick = { onOpenVideo(video.id) },
                                             onOpenChannel = { onOpenChannel(video.channelId) },
+                                            modifier = Modifier
+                                                .testTag("video-card-${video.id}")
+                                                .folioStaggeredEnter(
+                                                    index = index,
+                                                    resetKey = staggerResetKey,
+                                                    animate = staggerActive && state.query.isBlank(),
+                                                ),
                                         )
                                     }
                                     if (selectedChannelId != null) {
@@ -1087,24 +1125,39 @@ internal fun VideoCard(
 ) {
     // Match folio-android-clean.html .video-card: 20dp radius, surfaceLowest, subtle shadow,
     // no whole-card alpha dimming (only title weight/color changes when read).
+    // Hover only fires for pointer devices, matching the prototype's
+    // @media (hover: hover) and (pointer: fine) block: shadow + thumbnail 1.03 scale.
     val hoverSource = remember { MutableInteractionSource() }
     val isHovered by hoverSource.collectIsHoveredAsState()
+    val hoverShadow by animateDpAsState(
+        targetValue = if (isHovered) 6.dp else 1.dp,
+        animationSpec = tween(durationMillis = 160, easing = FolioEffectsFastEasing),
+        label = "video-card-hover-shadow",
+    )
+    val thumbScale by animateFloatAsState(
+        targetValue = if (isHovered) 1.03f else 1f,
+        animationSpec = tween(durationMillis = 280, easing = FolioEaseOutEasing),
+        label = "video-card-thumb-hover",
+    )
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        shadowElevation = 1.dp,
-        border = if (isHovered) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+        shadowElevation = hoverShadow,
         modifier = modifier
             .fillMaxWidth()
             .hoverable(hoverSource)
             .folioFocusRing(RoundedCornerShape(20.dp)),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            Box {
+            Box(modifier = Modifier.clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))) {
                 NetworkThumbnail(
                     url = video.thumbnailUrl,
                     fallbackUrls = youTubeThumbnailFallbacks(video.id),
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = thumbScale
+                        scaleY = thumbScale
+                    },
                 )
                 if (favorite) {
                     Surface(
