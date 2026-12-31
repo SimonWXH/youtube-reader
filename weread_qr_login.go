@@ -387,7 +387,9 @@ func (w *Window) wereadLoginModal(c *ui.Context, t mui.Tokens) {
 	panel := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		backdrop.Background(t.ModalScrim)
 		panel.Width(wereadLoginModalWidth).MaxWidth(wereadLoginModalWidth).Shrink(0).
-			Padding(mui.Space(4.5), mui.Space(5)).Gap(mui.Space(2.5)).
+			// 17 pt is the prototype sheet-body's 16 px padding plus its 1 px
+			// border, so the 426 pt tab track matches the rendered prototype.
+			Padding(mui.Space(4.5), 17).Gap(mui.Space(2.5)).
 			Radius(mui.RadiusWindow).Background(t.Surface).Label(title)
 		panel.Shadow(0, mui.ElevationModalOffsetY, mui.ElevationModalBlur, mui.ElevationModalSpread, t.ModalShadow)
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {

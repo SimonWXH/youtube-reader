@@ -35,6 +35,29 @@ func TestWereadLoginModalKeepsOneWidthAcrossTabs(t *testing.T) {
 		}
 		if label == "" {
 			first = panel.Bounds
+			qr, qrOK := tt.AccessByRole(ui.RoleRadio, "QR Scan")
+			manual, manualOK := tt.AccessByRole(ui.RoleRadio, "Manual")
+			pair, pairOK := tt.AccessByRole(ui.RoleRadio, "LAN Pair")
+			if !qrOK || !manualOK || !pairOK {
+				t.Fatalf("login tabs missing: qr=%v manual=%v pair=%v texts=%v", qrOK, manualOK, pairOK, tt.Texts())
+			}
+			// Prototype sheet-body inset 16 px + 1 px border = 17 pt, plus the
+			// track border 1 pt and padding 2 pt: the 426 pt track holds three
+			// 138.67 pt tabs, matching the rendered prototype's 139 px thumb.
+			inset := qr.Bounds.X - panel.Bounds.X
+			if inset < 19.5 || inset > 20.5 {
+				t.Fatalf("first tab inset = %v, want 20 (17 sheet + 1 track border + 2 track padding)", inset)
+			}
+			span := pair.Bounds.X + pair.Bounds.W - qr.Bounds.X
+			if span < 419.5 || span > 420.5 {
+				t.Fatalf("tab strip inner span = %v, want 420 (prototype 426 pt track minus border and padding)", span)
+			}
+			wantSegW := (wereadLoginModalWidth - 2*17 - 2 - 4 - 4) / 3
+			for _, seg := range []ui.Rect{qr.Bounds, manual.Bounds, pair.Bounds} {
+				if seg.W < wantSegW-0.5 || seg.W > wantSegW+0.5 {
+					t.Fatalf("tab width = %v, want %v", seg.W, wantSegW)
+				}
+			}
 			continue
 		}
 		if panel.Bounds.X != first.X {
