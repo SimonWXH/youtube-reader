@@ -247,7 +247,6 @@ fun AppRoot(
     var rssRefreshing by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val readDoneLabel = stringResource(R.string.action_read_done)
     val saveErrorLabel = stringResource(R.string.error_save_read)
     val syncUnreadableLabel = stringResource(R.string.error_sync_unreadable)
     val rssCacheErrorLabel = stringResource(R.string.error_rss_cache)
@@ -564,10 +563,14 @@ fun AppRoot(
         return if (status == Status.Ready && total > 0 && matching == 0) state.copy(status = Status.FilteredEmpty) else state
     }
 
-    suspend fun reportRead(result: Result<Unit>, confirm: Boolean) {
+    suspend fun reportRead(
+        result: Result<Unit>,
+        confirm: Boolean,
+        successLabel: Int = R.string.action_read_done,
+    ) {
         if (result.isSuccess) {
             reload()
-            if (confirm) snackbarHostState.showSnackbar(readDoneLabel)
+            if (confirm) snackbarHostState.showSnackbar(resources.getString(successLabel))
         } else {
             val label = if (result.exceptionOrNull() is SyncFileUnreadableException) {
                 syncUnreadableLabel
@@ -589,7 +592,13 @@ fun AppRoot(
 
     fun markVideosRead(ids: List<String>) {
         if (ids.isEmpty()) return
-        scope.launch { reportRead(repository.markVideosRead(ids), confirm = true) }
+        scope.launch {
+            reportRead(
+                repository.markVideosRead(ids),
+                confirm = true,
+                successLabel = R.string.toast_all_watched,
+            )
+        }
     }
 
     fun unreadVideoIdsForBulkRead(): List<String> {
@@ -666,7 +675,13 @@ fun AppRoot(
 
     fun markArticlesRead(ids: List<String>) {
         if (ids.isEmpty()) return
-        scope.launch { reportRead(repository.markArticlesRead(ids), confirm = true) }
+        scope.launch {
+            reportRead(
+                repository.markArticlesRead(ids),
+                confirm = true,
+                successLabel = R.string.toast_all_read_rss,
+            )
+        }
     }
 
     fun closeArticle() {

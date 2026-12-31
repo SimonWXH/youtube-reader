@@ -46,6 +46,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +65,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +75,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 /**
@@ -127,6 +132,25 @@ const val FolioPageExitDurationMs = 190
 
 /** Quick cross-fade preserved when Reduce Motion is enabled. */
 const val FolioReduceMotionFadeDurationMs = 90
+
+/** Card entrance timing matching `.animate-in > *` in folio-android-clean.html. */
+const val FolioCardShiftDurationMs = 280
+const val FolioCardAlphaDurationMs = 210
+const val FolioCardShiftDistanceDp = 10f
+
+/** Reduce Motion card entrance: `detailFade 140ms` from opacity 0.35, no shift or stagger. */
+const val FolioReduceMotionDetailFadeMs = 140
+const val FolioReduceMotionCardStartAlpha = 0.35f
+
+/** Per-card entrance delays from `.animate-in > *:nth-child(2..10)`. */
+val FolioCardStaggerDelaysMs = intArrayOf(0, 28, 52, 74, 94, 112, 128, 142, 154, 166)
+
+/** Resolves the entrance delay for a list index, scaling with the app motion speed. */
+fun folioCardStaggerDelayMs(index: Int, motionScale: Float = FolioMotionScaleNormal): Int {
+    val base = FolioCardStaggerDelaysMs[index.coerceIn(0, FolioCardStaggerDelaysMs.lastIndex)]
+    if (motionScale <= 0f) return 0
+    return (base / motionScale).toInt().coerceAtLeast(0)
+}
 
 /** Press-and-hold duration for irreversible action confirmation. */
 const val FolioHoldToConfirmDurationMs = 1500
@@ -203,19 +227,135 @@ fun Modifier.pressFeedback(
     interactionSource: MutableInteractionSource,
     enabled: Boolean = true,
     pressedScale: Float = 0.97f,
+    onScale: ((Float) -> Unit)? = null,
 ): Modifier {
     val reduceMotion = LocalReduceMotion.current
-    if (reduceMotion) return this
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (enabled && pressed) pressedScale else 1f,
-        animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+        // Press feedback is a direct manipulation response, so it stays under
+        // Reduce Motion and snaps to the pressed scale instead of easing.
+        animationSpec = if (reduceMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "press-scale",
     )
+    val currentOnScale by rememberUpdatedState(onScale)
+    if (onScale != null) {
+        LaunchedEffect(scale) { currentOnScale?.invoke(scale) }
+    }
     return graphicsLayer {
         scaleX = scale
         scaleY = scale
     }
+}
+
+/**
+ * Card/list entrance matching `.animate-in > *` in the clean prototype:
+ * a 10dp rise over 280ms and an alpha fade over 210ms, delayed by
+ * [folioCardStaggerDelayMs] for each item in the list. Under Reduce Motion
+ * the same item fades from 0.35 to 1 over 140ms with no shift and no stagger.
+ * Pass a [resetKey] to replay the entrance when the visible page changes.
+ */
+@Composable
+fun Modifier.folioStaggeredEnter(
+    index: Int,
+    resetKey: Any? = Unit,
+    animate: Boolean = true,
+    onProgress: ((alpha: Float, translationY: Float) -> Unit)? = null,
+): Modifier {
+    val reduceMotion = LocalReduceMotion.current
+    val motionScale = LocalMotionScale.current
+    // Capture the entry mode per entrance rather than reacting to a later
+    // animate=false, which only tells later lazy items to appear already settled.
+    val animateOnEnter = remember(resetKey, reduceMotion) { animate }
+    val startAlpha = when {
+        !animateOnEnter -> 1f
+        reduceMotion -> FolioReduceMotionCardStartAlpha
+        else -> 0f
+    }
+    val startShift = if (!animateOnEnter || reduceMotion) 0f else FolioCardShiftDistanceDp
+    val alphaAnim = remember(resetKey, reduceMotion) { Animatable(startAlpha) }
+    val shiftAnim = remember(resetKey, reduceMotion) { Animatable(startShift) }
+    val currentOnProgress by rememberUpdatedState(onProgress)
+    if (onProgress != null) {
+        LaunchedEffect(alphaAnim, shiftAnim) {
+            snapshotFlow { alphaAnim.value to shiftAnim.value }.collect { (alphaValue, shiftValue) ->
+                currentOnProgress?.invoke(alphaValue, shiftValue)
+            }
+        }
+    }
+    LaunchedEffect(resetKey, reduceMotion) {
+        if (!animateOnEnter) {
+            alphaAnim.snapTo(1f)
+            shiftAnim.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (reduceMotion) {
+            alphaAnim.snapTo(FolioReduceMotionCardStartAlpha)
+            shiftAnim.snapTo(0f)
+            alphaAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = FolioReduceMotionDetailFadeMs,
+                    easing = LinearEasing,
+                ),
+            )
+        } else {
+            val delayMs = folioCardStaggerDelayMs(index, motionScale)
+            alphaAnim.snapTo(0f)
+            shiftAnim.snapTo(FolioCardShiftDistanceDp)
+            launch {
+                alphaAnim.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = FolioCardAlphaDurationMs,
+                        delayMillis = delayMs,
+                        easing = LinearEasing,
+                    ),
+                )
+            }
+            launch {
+                shiftAnim.animateTo(
+                    targetValue = 0f,
+                    animationSpec = tween(
+                        durationMillis = FolioCardShiftDurationMs,
+                        delayMillis = delayMs,
+                        easing = FolioSpatialDecelEasing,
+                    ),
+                )
+            }
+        }
+    }
+    return graphicsLayer {
+        alpha = alphaAnim.value
+        translationY = shiftAnim.value * density
+    }
+}
+
+/**
+ * True only during the initial entrance window of a list/page. Items composed
+ * after the window (for example, scrolled in later from a lazy list) pass
+ * animate=false so they appear settled like the prototype's DOM nodes.
+ */
+@Composable
+fun rememberFolioStaggerActive(resetKey: Any? = Unit): Boolean {
+    val reduceMotion = LocalReduceMotion.current
+    val motionScale = LocalMotionScale.current
+    // A fresh token on every resetKey change makes the new entrance active
+    // during the same frame, before the delay coroutine can run, so cards
+    // recomposed for a new filter or tab still capture animate=true.
+    val resetToken = remember(resetKey) { Any() }
+    var settledToken by remember { mutableStateOf<Any?>(null) }
+    LaunchedEffect(resetToken, reduceMotion, motionScale) {
+        val settleMs = if (reduceMotion) {
+            FolioReduceMotionDetailFadeMs
+        } else {
+            folioCardStaggerDelayMs(FolioCardStaggerDelaysMs.lastIndex, motionScale) +
+                FolioCardShiftDurationMs
+        }
+        delay(settleMs.toLong())
+        settledToken = resetToken
+    }
+    return settledToken !== resetToken
 }
 
 /**

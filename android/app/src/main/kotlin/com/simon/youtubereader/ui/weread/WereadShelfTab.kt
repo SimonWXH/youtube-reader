@@ -80,7 +80,9 @@ import com.simon.youtubereader.data.WereadShelfStatus
 import com.simon.youtubereader.data.WereadSnapshot
 import com.simon.youtubereader.data.WereadTime
 import com.simon.youtubereader.data.WereadUiState
+import com.simon.youtubereader.ui.folioStaggeredEnter
 import com.simon.youtubereader.ui.pressFeedback
+import com.simon.youtubereader.ui.rememberFolioStaggerActive
 import com.simon.youtubereader.ui.readingFontFamily
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -187,6 +189,8 @@ private fun WereadShelfOverview(
     val booksById = remember(books) { books.associateBy { it.bookId } }
     val readingCount = remember(books) { books.count { !it.finished && it.readingProgress > 0 } }
     val finishedCount = remember(books) { books.count { it.finished } }
+    val staggerResetKey = "weread-shelf"
+    val staggerActive = rememberFolioStaggerActive(resetKey = staggerResetKey)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -237,10 +241,15 @@ private fun WereadShelfOverview(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                row.forEach { book ->
+                row.forEachIndexed { col, book ->
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .folioStaggeredEnter(
+                                index = rowIdx * 4 + col,
+                                resetKey = staggerResetKey,
+                                animate = staggerActive && search.isBlank(),
+                            )
                             .clickable { onOpenDetail(book.bookId) },
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {

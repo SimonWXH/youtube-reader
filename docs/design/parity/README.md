@@ -134,12 +134,12 @@ cd android
 
 已有 `TopBarScrollBoundaryTest` 与 `ReadingTickRailRegressionTest`，分别覆盖滚动隐藏顶栏阈值边界与 9 档刻度轨/高亮容差。
 
-手势与交互动效的回归测试在 `android/app/src/androidTest/kotlin/com/simon/youtubereader/ui/GestureMotionRegressionTest.kt`，通过 `MainActivity` 的 `debug_state` 预览夹具（`gesture_dock`、`gesture_videos`、`gesture_readlater`、`gesture_readlater_confirm`、`gesture_dock_customize`、`gesture_reader_rails`）在真实应用组件上注入 `performTouchInput` 的 `doubleClick` / `longClick` / `swipeLeft` / `swipeRight` / `swipeUp` / `swipeDown` 与拖拽，覆盖当前代码实际存在的手势：
+手势与交互动效的回归测试在 `android/app/src/androidTest/kotlin/com/simon/youtubereader/ui/GestureMotionRegressionTest.kt`，通过 `MainActivity` 的 `debug_state` 预览夹具（`gesture_dock`、`gesture_videos`、`gesture_readlater`、`gesture_readlater_confirm`、`gesture_dock_customize`、`gesture_reader_rails`、`gesture_motion`、`gesture_press`）在真实应用组件上注入 `performTouchInput` 的 `doubleClick` / `longClick` / `swipeLeft` / `swipeRight` / `swipeUp` / `swipeDown` 与拖拽，覆盖当前代码实际存在的手势：
 
-- 底部胶囊 `FloatingBottomBar`：`combinedClickable` 的单次点击、双击、长按（`onDoubleTap` / `onLongPress`），选中 pill 指示器的 `animateDpAsState` 滑动与 340ms `dockIconBounce` 关键帧。代码里没有“视频卡片双击点赞”，双击实际命中底栏 tab。
+- 底部胶囊 `FloatingBottomBar`：自建 `pointerInput` 手势在抬手时立即触发单击切换（不等双击超时），同时保留双击、长按与滑动取消（`onDoubleTap` / `onLongPress`）；选中 pill 指示器的 `animateDpAsState` 280ms 滑动（Reduce Motion 下即时跳转）与 340ms `dockIconBounce` 关键帧，按压缩放在 Reduce Motion 下保留。代码里没有“视频卡片双击点赞”，双击实际命中底栏 tab。
 - 视频/RSS `HorizontalPager`：左右滑动切换“全部 / 未看 / 收藏”分页，顶栏下方 tab 指示器跟随 `currentPageOffsetFraction` 移动；本次 instrumented 用例驱动视频分页，RSS 复用同一 `HorizontalPager` 结构。
 - 列表滚动隐藏/恢复顶栏（`FolioCollapsibleTopChrome` + `FolioTopBarScrollState`）：视频网格 `swipeUp` 超过 18dp 积累与 28dp 偏移后 200ms 折叠隐藏，`swipeDown` 超过 14dp 恢复；RSS 与稍后读列表共用同一实现。
-- 稍后读 `SwipeToDismissBox`：右滑（`StartToEnd`）切换已读，左滑（`EndToStart`）按 `confirmSwipeDelete` 打开删除确认或走 220ms 收起后删除；`PullToRefreshBox` 在列表顶部下拉触发刷新；删除确认 `ModalBottomSheet` 通过下滑关闭且不删除；另有卡片入场 `cardAlpha` / `cardShift`。
+- 稍后读 `SwipeToDismissBox`：右滑（`StartToEnd`）切换已读，左滑（`EndToStart`）按 `confirmSwipeDelete` 打开删除确认或走 220ms 收起后删除；`PullToRefreshBox` 在列表顶部下拉触发刷新；删除确认 `ModalBottomSheet` 通过下滑关闭且不删除。稍后读、视频、RSS 与微信读书列表统一用 `folioStaggeredEnter` 错峰入场（0–166ms 延迟、280ms 位移、210ms 淡入；Reduce Motion 为 140ms 淡入、无位移无错峰）。
 - 底栏自定义 `ReorderableColumn` 的拖拽手柄（`draggableHandle` / `longPressDraggableHandle`）上下拖动重排四项底栏。
 - 阅读器双侧 `ReadingTickRails` 的 `pointerInput` 按住拖动跳转进度/大纲。
 - 视频顶栏搜索展开时按系统返回键（`BackHandler`）关闭搜索；设置子页返回与根级预测返回沿用同一套 `BackHandler` / `PredictiveBackHandler` 机制。

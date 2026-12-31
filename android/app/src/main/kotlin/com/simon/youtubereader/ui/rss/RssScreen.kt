@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -105,7 +105,10 @@ import com.simon.youtubereader.ui.QuietRssCard
 import com.simon.youtubereader.ui.StatePane
 import com.simon.youtubereader.ui.Status
 import com.simon.youtubereader.ui.WorkspaceUiState
+import com.simon.youtubereader.ui.folioFocusRing
+import com.simon.youtubereader.ui.folioStaggeredEnter
 import com.simon.youtubereader.ui.pressFeedback
+import com.simon.youtubereader.ui.rememberFolioStaggerActive
 import com.simon.youtubereader.ui.relativeTime
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -174,6 +177,8 @@ fun RssScreen(
     }
     val visibleArticles = SmartFeeds.filter(groupedArticles, smartFilter, smartIds)
     val bulkIds = smartIds.forFilter(smartFilter)
+    val staggerResetKey = activeTabFilter to activeGroupFilter
+    val staggerActive = rememberFolioStaggerActive(resetKey = staggerResetKey)
 
     LaunchedEffect(openFeedsSheetRequest) {
         if (openFeedsSheetRequest) {
@@ -225,7 +230,10 @@ fun RssScreen(
                 TopAppBar(
                     title = { Text(stringResource(R.string.title_rss)) },
                     actions = {
-                        IconButton(onClick = { searchExpanded = !searchExpanded }) {
+                        IconButton(
+                            onClick = { searchExpanded = !searchExpanded },
+                            modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                        ) {
                             Icon(
                                 imageVector = if (searchExpanded) Icons.Filled.Clear else Icons.Filled.Search,
                                 contentDescription = stringResource(R.string.rss_search_hint),
@@ -234,19 +242,30 @@ fun RssScreen(
                         IconButton(
                             onClick = { onMarkArticlesRead(bulkIds) },
                             enabled = bulkIds.isNotEmpty(),
+                            modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
                         ) {
                             Icon(Icons.Filled.DoneAll, stringResource(R.string.action_mark_all_read))
                         }
-                        IconButton(onClick = { showFeeds = true }) {
+                        IconButton(
+                            onClick = { showFeeds = true },
+                            modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                        ) {
                             Icon(
                                 Icons.Filled.RssFeed,
                                 stringResource(R.string.rss_feed_full_text_default),
                             )
                         }
-                        IconButton(onClick = onRefresh, enabled = !state.rssRefreshing) {
+                        IconButton(
+                            onClick = onRefresh,
+                            enabled = !state.rssRefreshing,
+                            modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                        ) {
                             Icon(Icons.Filled.Refresh, stringResource(R.string.action_refresh))
                         }
-                        IconButton(onClick = onOpenSettings) {
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                        ) {
                             Icon(Icons.Filled.Settings, stringResource(R.string.nav_settings))
                         }
                     },
@@ -268,7 +287,10 @@ fun RssScreen(
                             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                             trailingIcon = if (state.query.isNotEmpty()) {
                                 {
-                                    IconButton(onClick = { onQueryChange("") }) {
+                                    IconButton(
+                                        onClick = { onQueryChange("") },
+                                        modifier = Modifier.folioFocusRing(RoundedCornerShape(percent = 50)),
+                                    ) {
                                         Icon(Icons.Filled.Clear, stringResource(R.string.clear_search))
                                     }
                                 }
@@ -501,13 +523,18 @@ fun RssScreen(
                                 )
                             }
                         }
-                        items(items = visibleArticles, key = { it.id }) { article ->
+                        itemsIndexed(items = visibleArticles, key = { _, article -> article.id }) { index, article ->
                             ArticleRow(
                                 article = article,
                                 read = readIds.contains(article.id),
                                 starred = starredIds.contains(article.id),
                                 translatedTitle = translatedTitles[article.title].orEmpty(),
                                 onClick = { onOpenArticle(article.id) },
+                                modifier = Modifier.folioStaggeredEnter(
+                                    index = index,
+                                    resetKey = staggerResetKey,
+                                    animate = staggerActive && state.query.isBlank(),
+                                ),
                             )
                         }
                         item { Spacer(Modifier.height(16.dp)) }

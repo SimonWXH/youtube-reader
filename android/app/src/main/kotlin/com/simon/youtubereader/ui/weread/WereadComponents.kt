@@ -2,6 +2,7 @@ package com.simon.youtubereader.ui.weread
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -74,8 +75,11 @@ import com.simon.youtubereader.data.WereadNoteKind
 import com.simon.youtubereader.ui.COVER_MAX_IMAGE_DIMENSION_PX
 import com.simon.youtubereader.ui.FolioEaseOutEasing
 import com.simon.youtubereader.ui.FolioSpringSoftEasing
+import com.simon.youtubereader.ui.FolioMedDurationMs
 import com.simon.youtubereader.ui.FolioSpringSpatialEasing
+import com.simon.youtubereader.ui.LocalMotionScale
 import com.simon.youtubereader.ui.LocalReduceMotion
+import com.simon.youtubereader.ui.folioScaledDurationMs
 import com.simon.youtubereader.ui.pressFeedback
 import com.simon.youtubereader.ui.rememberNetworkBitmap
 import kotlinx.coroutines.launch
@@ -169,11 +173,20 @@ fun WereadSegmentedTabs(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainer,
     ) {
+        val reduceMotion = LocalReduceMotion.current
+        val motionScale = LocalMotionScale.current
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
             val cellWidth = maxWidth / tabs.size.coerceAtLeast(1)
             val indicatorOffset by animateDpAsState(
                 targetValue = cellWidth * selectedIndex,
-                animationSpec = tween(durationMillis = 260, easing = FolioSpringSpatialEasing),
+                animationSpec = if (reduceMotion) {
+                    snap()
+                } else {
+                    tween(
+                        durationMillis = folioScaledDurationMs(FolioMedDurationMs, motionScale, reduceMotion = false),
+                        easing = FolioSpringSpatialEasing,
+                    )
+                },
                 label = "weread-tab-indicator",
             )
             Box(

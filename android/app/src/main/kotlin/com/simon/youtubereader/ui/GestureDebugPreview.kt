@@ -1,9 +1,12 @@
 package com.simon.youtubereader.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +31,7 @@ import com.simon.youtubereader.ui.settings.BottomBarCustomizeScreen
 import com.simon.youtubereader.ui.videos.VIDEO_DEST_ALL
 import com.simon.youtubereader.ui.videos.VIDEO_DEST_FAVORITES
 import com.simon.youtubereader.ui.videos.VideosScreen
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -49,6 +53,8 @@ fun GestureDebugPreview(state: String) {
             "gesture_readlater_confirm" -> GestureReadLaterPreview(confirmDelete = true)
             "gesture_dock_customize" -> GestureDockCustomizePreview()
             "gesture_reader_rails" -> GestureReaderRailsPreview()
+            "gesture_motion" -> GestureMotionPreview()
+            "gesture_press" -> GesturePressPreview()
         }
     }
 }
@@ -289,6 +295,77 @@ private fun GestureReaderRailsPreview() {
             GestureStatus(
                 "fraction=${(fraction * 100f).roundToInt()} jumps=$jumps last=$lastJump",
             )
+        }
+    }
+}
+
+@Composable
+private fun GestureMotionPreview() {
+    val reduceMotion = LocalReduceMotion.current
+    var minAlpha by remember { mutableStateOf(1f) }
+    var maxShift by remember { mutableStateOf(0f) }
+    var finalAlpha by remember { mutableStateOf(1f) }
+    val observer: (Float, Float) -> Unit = remember {
+        { alpha, shift ->
+            if (alpha < minAlpha) minAlpha = alpha
+            if (shift > maxShift) maxShift = shift
+            finalAlpha = alpha
+        }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .padding(top = 110.dp)
+                .align(Alignment.TopCenter)
+                .size(120.dp)
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .folioStaggeredEnter(
+                    index = 4,
+                    resetKey = "gesture-motion",
+                    animate = true,
+                    onProgress = observer,
+                ),
+        )
+        Box(modifier = Modifier.align(Alignment.TopCenter)) {
+            GestureStatus(
+                String.format(
+                    Locale.US,
+                    "minAlpha=%.2f maxShift=%.2f finalAlpha=%.2f reduce=%s",
+                    minAlpha,
+                    maxShift,
+                    finalAlpha,
+                    reduceMotion,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GesturePressPreview() {
+    val interaction = remember { MutableInteractionSource() }
+    var latestScale by remember { mutableStateOf(1f) }
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .padding(top = 110.dp)
+                .align(Alignment.TopCenter)
+                .size(120.dp)
+                .pressFeedback(
+                    interactionSource = interaction,
+                    pressedScale = 0.92f,
+                    onScale = { latestScale = it },
+                )
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    onClick = {},
+                )
+                .testTag("press-probe"),
+        )
+        Box(modifier = Modifier.align(Alignment.TopCenter)) {
+            GestureStatus(String.format(Locale.US, "scale=%.2f", latestScale))
         }
     }
 }

@@ -198,22 +198,6 @@ internal fun DebugStatePreviewV2(state: String) {
                 onDismiss = {},
             )
         }
-        "toast" -> DebugToastPreview(zh)
-    }
-}
-
-@Composable
-private fun DebugToastPreview(zh: Boolean) {
-    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
-    LaunchedEffect(Unit) {
-        snackbarHostState.showSnackbar(if (zh) "已全部标记为已看" else "All marked watched")
-    }
-    androidx.compose.material3.Scaffold(
-        snackbarHost = { FolioSnackbarHost(snackbarHostState) },
-    ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
-            DebugWorkspaceFrame(DebugWorkspace.VIDEOS, selectedTab = 0) {}
-        }
     }
 }
 

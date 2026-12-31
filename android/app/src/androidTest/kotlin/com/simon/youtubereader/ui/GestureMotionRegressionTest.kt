@@ -3,8 +3,14 @@ package com.simon.youtubereader.ui
 import android.content.Context
 import android.os.ParcelFileDescriptor
 import android.content.res.Configuration
+import android.os.SystemClock
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import android.graphics.Color
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -15,6 +21,8 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
@@ -46,11 +54,15 @@ class GestureMotionRegressionTest {
     // (MIUILOG Permission Denied Activity), so the debug activity is launched
     // through the shell uid, which is always allowed to start it.
     private fun launchGesture(state: String, reduceMotion: Boolean = false) {
-        val command = "am start -n com.simon.youtubereader/.MainActivity " +
+        val command = "am start -W -n com.simon.youtubereader/.MainActivity " +
             "-f 0x10008000 --es debug_state $state --ez debug_reduce_motion $reduceMotion"
         val result = InstrumentationRegistry.getInstrumentation()
             .uiAutomation.executeShellCommand(command)
-        result.close()
+        ParcelFileDescriptor.AutoCloseInputStream(result).use { stream ->
+            while (stream.read() != -1) {
+                // Drain `am start -W` output so the launch has fully settled.
+            }
+        }
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodesWithTag("gesture-status").fetchSemanticsNodes().isNotEmpty()
         }
@@ -80,15 +92,22 @@ class GestureMotionRegressionTest {
         return context.createConfigurationContext(config)
     }
 
-    private fun pressSystemBack() {
+    private fun pressKeyEvent(code: String) {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val result = automation.executeShellCommand("input keyevent KEYCODE_BACK")
+        val result = automation.executeShellCommand("input keyevent $code")
         ParcelFileDescriptor.AutoCloseInputStream(result).use { stream ->
             while (stream.read() != -1) {
-                // Wait for the synthetic back key to be delivered.
+                // Wait for the synthetic key event to be delivered.
             }
         }
     }
+
+    private fun isFocusedContentDescription(label: String): Boolean =
+        composeRule.onAllNodesWithContentDescription(label)
+            .fetchSemanticsNodes()
+            .any { it.config.contains(SemanticsProperties.Focused) && it.config[SemanticsProperties.Focused] }
+
+    private fun pressSystemBack() = pressKeyEvent("KEYCODE_BACK")
 
     @Test
     fun dockDoubleTapAndLongPressFireGestureCallbacks() {
@@ -400,5 +419,102 @@ class GestureMotionRegressionTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("folio-top-bar").assertExists()
+    }
+
+    @Test
+    fun dockSingleTapSelectsWithoutWaitingForDoubleTapTimeout() {
+        launchGesture("gesture_dock")
+        val started = SystemClock.uptimeMillis()
+        composeRule.onNodeWithTag("dock-tab-rss").performTouchInput { click() }
+        composeRule.waitUntil(timeoutMillis = 350) {
+            statusText().contains("selected=rss")
+        }
+        val elapsed = SystemClock.uptimeMillis() - started
+        assertTrue("single tap should switch within 350ms, took ${elapsed}ms", elapsed < 350)
+    }
+
+    @Test
+    fun cardStaggerReportsShiftAndFadeInNormalMotion() {
+        launchGesture("gesture_motion")
+        composeRule.waitUntil(timeoutMillis = 2_000) {
+            statusText().contains("finalAlpha=1.00")
+        }
+        assertStatusContains("minAlpha=0.00", "maxShift=10.00", "finalAlpha=1.00", "reduce=false")
+    }
+
+    @Test
+    fun cardEntranceUnderReduceMotionFadesFromThirtyFivePercentWithoutShift() {
+        launchGesture("gesture_motion", reduceMotion = true)
+        composeRule.waitUntil(timeoutMillis = 2_000) {
+            statusText().contains("finalAlpha=1.00")
+        }
+        assertStatusContains("minAlpha=0.35", "maxShift=0.00", "finalAlpha=1.00", "reduce=true")
+    }
+
+    @Test
+    fun reduceMotionKeepsPressScaleFeedback() {
+        launchGesture("gesture_press", reduceMotion = true)
+        assertStatusContains("scale=1.00")
+        composeRule.onNodeWithTag("press-probe").performTouchInput { down(center) }
+        composeRule.waitUntil(timeoutMillis = 2_000) {
+            statusText().contains("scale=0.92")
+        }
+        composeRule.onNodeWithTag("press-probe").performTouchInput { up() }
+        composeRule.waitUntil(timeoutMillis = 2_000) {
+            statusText().contains("scale=1.00")
+        }
+    }
+
+    @Test
+    fun videoCardHoverChangesDrawingWithMousePointer() {
+        launchGesture("gesture_videos")
+        val card = composeRule.onNodeWithTag("video-card-gv-1")
+        val before = card.captureToImage().asAndroidBitmap()
+        card.performMouseInput { moveTo(center) }
+        composeRule.waitForIdle()
+        val after = card.captureToImage().asAndroidBitmap()
+        assertTrue("mouse hover should update the video card shadow and thumbnail", !before.sameAs(after))
+    }
+
+    @Test
+    fun topBarIconButtonShowsFocusRingWhenFocused() {
+        launchGesture("gesture_videos")
+        val searchLabel = englishContext().getString(R.string.action_search)
+        val search = composeRule.onNodeWithContentDescription(searchLabel)
+        runCatching { search.performSemanticsAction(SemanticsActions.RequestFocus) }
+        composeRule.waitForIdle()
+        var focused = runCatching {
+            composeRule.waitUntil(timeoutMillis = 1_000) { isFocusedContentDescription(searchLabel) }
+            search.assertIsFocused()
+        }.isSuccess
+        if (!focused) {
+            repeat(24) {
+                if (!focused) {
+                    pressKeyEvent("KEYCODE_TAB")
+                    composeRule.waitForIdle()
+                    focused = runCatching {
+                        composeRule.waitUntil(timeoutMillis = 350) {
+                            isFocusedContentDescription(searchLabel)
+                        }
+                        search.assertIsFocused()
+                    }.isSuccess
+                }
+            }
+        }
+        assertTrue("focus request or Tab traversal should focus the search button", focused)
+        val focusedImage = search.captureToImage().asAndroidBitmap()
+        var ringPixels = 0
+        val band = 5
+        for (x in 0 until focusedImage.width) {
+            for (y in 0 until focusedImage.height) {
+                if (x < band || y < band || x >= focusedImage.width - band || y >= focusedImage.height - band) {
+                    val pixel = focusedImage.getPixel(x, y)
+                    val max = maxOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel))
+                    val min = minOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel))
+                    if (max - min > 0.12f) ringPixels++
+                }
+            }
+        }
+        assertTrue("focused top-bar button should draw a colored 2dp focus ring on its edge, got $ringPixels edge pixels", ringPixels > 40)
     }
 }

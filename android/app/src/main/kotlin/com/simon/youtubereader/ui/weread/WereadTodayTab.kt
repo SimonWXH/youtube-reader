@@ -36,6 +36,8 @@ import com.simon.youtubereader.data.WereadNoteKind
 import com.simon.youtubereader.data.WereadSnapshot
 import com.simon.youtubereader.data.WereadStats
 import com.simon.youtubereader.data.WereadTime
+import com.simon.youtubereader.ui.folioStaggeredEnter
+import com.simon.youtubereader.ui.rememberFolioStaggerActive
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -72,6 +74,8 @@ fun WereadTodayTab(
         pluralStringResource(R.plurals.weread_today_thoughts, summary.todayThoughts, summary.todayThoughts),
         summary.streakDays.takeIf { it > 0 }?.let { stringResource(R.string.weread_today_streak, it) },
     )
+    val staggerResetKey = "weread-today"
+    val staggerActive = rememberFolioStaggerActive(resetKey = staggerResetKey)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -79,7 +83,13 @@ fun WereadTodayTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "today-hero") {
-            WereadHeroCard {
+            WereadHeroCard(
+                modifier = Modifier.folioStaggeredEnter(
+                    index = 0,
+                    resetKey = staggerResetKey,
+                    animate = staggerActive,
+                ),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -125,17 +135,30 @@ fun WereadTodayTab(
                 offset = recallOffset,
                 onNextQuote = { recallOffset++ },
                 onNextBook = { recallOffset = nextBookRecallOffset(highlights, recallOffset) },
+                modifier = Modifier.folioStaggeredEnter(
+                    index = 1,
+                    resetKey = staggerResetKey,
+                    animate = staggerActive,
+                ),
             )
         }
 
         item(key = "today-book") {
             val book = summary.openedBook
             WereadCard(
-                modifier = if (book != null) {
-                    Modifier.clickable { onOpenBook(book.bookId) }
-                } else {
-                    Modifier
-                },
+                modifier = Modifier
+                    .folioStaggeredEnter(
+                        index = 2,
+                        resetKey = staggerResetKey,
+                        animate = staggerActive,
+                    )
+                    .then(
+                        if (book != null) {
+                            Modifier.clickable { onOpenBook(book.bookId) }
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -197,7 +220,13 @@ fun WereadTodayTab(
 
         if (summary.todayNotes.isNotEmpty()) {
             item(key = "today-traces") {
-                WereadCard {
+                WereadCard(
+                    modifier = Modifier.folioStaggeredEnter(
+                        index = 3,
+                        resetKey = staggerResetKey,
+                        animate = staggerActive,
+                    ),
+                ) {
                     WereadCardLabel(stringResource(R.string.weread_today_traces))
                     val booksById = remember(snapshot.books) { snapshot.books.associateBy { it.bookId } }
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
