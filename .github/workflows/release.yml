@@ -1,7 +1,7 @@
 # Release for folio (youtube-reader).
 #
 # A release tag must be exactly "v" plus the matching version in both mygo.json
-# and android/app/build.gradle.kts (for example v0.1.0-beta.1 for 0.1.0-beta.1).
+# and android/app/build.gradle.kts (for example v0.1.0-beta.2 for 0.1.0-beta.2).
 # macOS (arm64 DMG) and Android (R8-minified APK signed with the debug keystore)
 # build in parallel; the release job uploads both assets to a GitHub prerelease.
 # Every GitHub release created here is deliberately marked prerelease; there is

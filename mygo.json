@@ -2,7 +2,7 @@
   "name": "folio",
   "slug": "youtube-reader",
   "identifier": "com.simon.youtubereader",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0-beta.2",
   "icon": "resources/icon.png",
   "macos": {
     "signingIdentity": "-"

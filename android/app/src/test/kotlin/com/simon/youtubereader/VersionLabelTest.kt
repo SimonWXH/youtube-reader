@@ -7,7 +7,7 @@ class VersionLabelTest {
 
     @Test
     fun joinsNameAndVersion() {
-        assertEquals("folio 0.1.0", versionLabel("folio", "0.1.0"))
+        assertEquals("folio 0.1.0-beta.2", versionLabel("folio", "0.1.0-beta.2"))
     }
 
     @Test
@@ -22,6 +22,6 @@ class VersionLabelTest {
 
     @Test
     fun trimsTheVersion() {
-        assertEquals("folio 0.1.0", versionLabel("folio", " 0.1.0 "))
+        assertEquals("folio 0.1.0-beta.2", versionLabel("folio", " 0.1.0-beta.2 "))
     }
 }
