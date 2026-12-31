@@ -347,8 +347,8 @@ type dockItemMeta struct {
 }
 
 // dockMeta names one dock entrance. Its title is the workspace's name in the
-// active locale and is also all its tooltip says: the dock carries no unread
-// count, so no tooltip adds one.
+// active locale (RSS stays RSS in both), used as the accessible label and as
+// the base of the tooltip that also names the slot's shortcut.
 func dockMeta(locale, id string) dockItemMeta {
 	zh := strings.HasPrefix(strings.ToLower(locale), "zh")
 	switch id {
@@ -359,11 +359,7 @@ func dockMeta(locale, id string) dockItemMeta {
 		}
 		return dockItemMeta{Icon: mui.WorkspaceIconVideos, Title: title}
 	case WorkspaceRSS:
-		title := "RSS"
-		if zh {
-			title = "RSS 文章"
-		}
-		return dockItemMeta{Icon: mui.WorkspaceIconRSS, Title: title}
+		return dockItemMeta{Icon: mui.WorkspaceIconRSS, Title: "RSS"}
 	case WorkspaceReadLater:
 		title := "Read Later"
 		if zh {

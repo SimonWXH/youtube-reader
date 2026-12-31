@@ -434,9 +434,6 @@ type settingsWords struct {
 	refreshInterval, refreshManualHelper                                         string
 	showShorts, gridColumns, gridColumnsHelper                                   string
 	language, languageHelper                                                     string
-	backgroundHelper                                                             string
-	helperWhileInterval, helperInstalledManual, helperChooseInterval             string
-	installHelper, uninstallHelper, helperInstalled, helperNotInstalled          string
 	subscriptions, importOPML, subscriptionsHelper                               string
 	backupFile, choose, chooseBackupFile, favoritesBackup                        string
 	exportFavorites, restoreFavorites                                            string
@@ -487,11 +484,6 @@ func settingsCopy(locale string) settingsWords {
 			refreshInterval: "自动刷新间隔", refreshManualHelper: "仅在点按「刷新」时刷新。",
 			showShorts: "显示 Shorts 短视频", gridColumns: "每行显示列数", gridColumnsHelper: "%d 到 %d 列",
 			language: "界面语言", languageHelper: "「跟随系统」使用这台 Mac 的语言；系统语言不是中文或英文时显示英文。",
-			backgroundHelper:      "后台助手",
-			helperWhileInterval:   "应用关闭时仍刷新订阅。会安装一个登录项，可随时移除。",
-			helperInstalledManual: "设置间隔时安装。手动模式不运行后台助手。",
-			helperChooseInterval:  "在上方选择刷新间隔，应用关闭时后台助手会运行。",
-			installHelper:         "安装助手…", uninstallHelper: "卸载助手…", helperInstalled: "已安装", helperNotInstalled: "未安装",
 			subscriptions: "导入或导出 OPML 订阅清单", importOPML: "导入…", subscriptionsHelper: "",
 			backupFile: "备份文件", choose: "选择…", chooseBackupFile: "选择备份文件", favoritesBackup: "收藏备份",
 			exportFavorites: "导出收藏…", restoreFavorites: "恢复收藏…",
@@ -575,11 +567,6 @@ func settingsCopy(locale string) settingsWords {
 		refreshInterval: "Refresh interval", refreshManualHelper: "Refreshes only when you choose Refresh.",
 		showShorts: "Show Shorts", gridColumns: "Grid columns", gridColumnsHelper: "%d to %d columns",
 		language: "Language", languageHelper: "System follows this Mac's language. A system asking for neither language reads English.",
-		backgroundHelper:      "Background helper",
-		helperWhileInterval:   "Refreshes subscriptions while the app is closed. Installs a login item you can remove at any time.",
-		helperInstalledManual: "Installed while an interval was set. Manual runs no background helper.",
-		helperChooseInterval:  "Choose a refresh interval above to run the helper while the app is closed.",
-		installHelper:         "Install helper…", uninstallHelper: "Uninstall helper…", helperInstalled: "Installed", helperNotInstalled: "Not installed",
 		subscriptions: "Import or export OPML", importOPML: "Import…", subscriptionsHelper: "",
 		backupFile: "Backup file", choose: "Choose…", chooseBackupFile: "Choose backup file", favoritesBackup: "Favorites backup",
 		exportFavorites: "Export favorites…", restoreFavorites: "Restore favorites…",
@@ -1386,9 +1373,9 @@ func (w *Window) fontPickerDialog(c *ui.Context, t mui.Tokens) {
 	})
 }
 
-// generalPane holds the refresh schedule, the grid, the language, the
-// background helper, and the subscription import, as the board's A4 General
-// pane draws it. Every API credential lives in the API pane.
+// generalPane holds the refresh schedule, the grid, the language, and the
+// subscription import, as the board's A4 General pane draws it. Every API
+// credential lives in the API pane.
 func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
 	words := settingsCopy(c.Locale())
 	zh := localeIsChinese(c.Locale())
@@ -1510,49 +1497,6 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 		})
 	})
 
-	installed := helperInstalled()
-	helperText := words.helperChooseInterval
-	switch {
-	case settings.RefreshMinutes > 0:
-		helperText = words.helperWhileInterval
-	case installed:
-		helperText = words.helperInstalledManual
-	}
-	helperState := words.helperNotInstalled
-	if installed {
-		helperState = words.helperInstalled
-	}
-	w.settingsGroupCard(c, t, "general-extensions", groupTitleText(zh, "Extensions", "扩展"), func() {
-		w.settingsRowNode(c, t, "settings-row-helper", true, func() {
-			ui.Column(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).Gap(8).Children(func() {
-				ui.Text(c, words.backgroundHelper).FontSize(settingsRowTitleSize).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
-				ui.Text(c, helperText).FontSize(settingsRowDescSize).TextColor(t.Muted).Wrap()
-				if installed || settings.RefreshMinutes > 0 {
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-						label := words.installHelper
-						if installed {
-							label = words.uninstallHelper
-						}
-						w.settingsCompactButton(c, t, "settings-helper", label, nil, settingsButtonSecondary, true, func() {
-							var err error
-							if installed {
-								err = uninstallHelper()
-							} else {
-								err = installHelper(settings.RefreshMinutes)
-							}
-							if err != nil {
-								w.toast(c, "Helper: "+err.Error(), true)
-								return
-							}
-							w.refreshSettingsWindow()
-							w.invalidateMainWindow()
-						})
-						ui.Text(c, helperState).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
-					})
-				}
-			})
-		})
-	})
 }
 
 // groupTitleText picks the Chinese copy when the reader's language is Chinese.

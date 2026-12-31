@@ -91,8 +91,8 @@ func TestWorkspaceDockRendersFourEntrances(t *testing.T) {
 	if metaZhVideos.Title != "视频" {
 		t.Fatalf("zh videos title = %q, want 视频", metaZhVideos.Title)
 	}
-	if metaZhRSS.Title != "RSS 文章" {
-		t.Fatalf("zh rss title = %q, want RSS 文章", metaZhRSS.Title)
+	if metaZhRSS.Title != "RSS" {
+		t.Fatalf("zh rss title = %q, want RSS", metaZhRSS.Title)
 	}
 	if metaZhReadLater.Title != "稍后读" {
 		t.Fatalf("zh read later title = %q, want 稍后读", metaZhReadLater.Title)

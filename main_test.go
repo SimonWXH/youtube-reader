@@ -213,8 +213,9 @@ func TestToolbarChrome(t *testing.T) {
 }
 
 // TestRailSearchExpandsSidebarAndFocusesSearch checks the rail's search
-// shortcut on Videos brings a folded sidebar back and puts the keyboard focus
-// in the sidebar's search field.
+// shortcut on Videos brings a folded sidebar back, mounts and focuses the
+// in-place grid search field instead of opening the command palette, and
+// filters the grid to the prototype's empty state.
 func TestRailSearchExpandsSidebarAndFocusesSearch(t *testing.T) {
 	w := chromeWindow(t)
 	w.sidebarHidden = true
@@ -226,15 +227,28 @@ func TestRailSearchExpandsSidebarAndFocusesSearch(t *testing.T) {
 	if err := tt.Click("Search"); err != nil {
 		t.Fatalf("click rail search: %v", err)
 	}
+	tt.Advance(mui.MotionSidebarToggle + 20*time.Millisecond)
 	tt.Frame()
 	if w.sidebarHidden {
 		t.Fatal("rail search did not expand the folded sidebar")
 	}
-	if !w.cmdPalette().open {
-		t.Fatal("rail search on Videos did not open the command palette")
+	if w.cmdPalette().open {
+		t.Fatal("rail search on Videos opened the command palette instead of in-place search")
 	}
 	if w.focusSearch {
 		t.Fatal("focusSearch was not consumed by the Videos sidebar")
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Search videos")
+	if !ok || !field.Focused {
+		t.Fatalf("video search field = %+v (ok=%v), want a focused text field", field, ok)
+	}
+	tt.Type("zzz")
+	tt.Frame()
+	if tt.HasText("First video") || tt.HasText("Second video") || tt.HasText("Third video") {
+		t.Fatalf("the video grid did not filter in place: %q", tt.Texts())
+	}
+	if !tt.HasText("No matching videos") || !tt.HasText("Try changing the filter or clearing your search.") {
+		t.Fatalf("filtered grid lost the prototype's empty copy: %q", tt.Texts())
 	}
 }
 

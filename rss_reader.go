@@ -769,12 +769,29 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 				mui.Metadata.Apply(ui.Text(c, author)).TextColor(t.Muted).SingleLine().Shrink(1)
 			}
 		})
-		w.readingType().Title.Apply(ui.Text(c, art.Title)).TextColor(t.Text).MaxLines(3).Wrap()
+		trActive := w.aiConfigured() && w.aiTranslationOn
+		trMode := core.TranslationDisplayBilingual
+		if trActive && w.app != nil && w.app.settingsSnapshot().AI.TranslationDisplay == core.TranslationDisplayTranslatedOnly {
+			trMode = core.TranslationDisplayTranslatedOnly
+		}
+		titleText := art.Title
+		translatedTitle := ""
 		if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
 			w.ensureAITitleTranslations(c, []aiTitleCandidate{{ID: art.ID, Title: art.Title}})
 			if tr := w.aiLookupTranslation(w.aiCurrentPromptHash(), art.Title); tr != "" && tr != art.Title {
-				mui.Secondary.Apply(ui.Text(c, tr)).TextColor(t.Muted).Wrap()
+				// In translated-only mode the prototype replaces the headline with
+				// the target-language title; in bilingual mode it keeps the original
+				// headline alone and translates only the body blocks.
+				if trActive && trMode == core.TranslationDisplayTranslatedOnly {
+					titleText = tr
+				} else if !trActive {
+					translatedTitle = tr
+				}
 			}
+		}
+		w.readingType().Title.Apply(ui.Text(c, titleText)).TextColor(t.Text).MaxLines(3).Wrap()
+		if translatedTitle != "" {
+			mui.Secondary.Apply(ui.Text(c, translatedTitle)).TextColor(t.Muted).Wrap()
 		}
 		meta := ui.Row(c.Key("rss-reader-meta-row:" + art.ID)).FillWidth().AlignItems(ui.Center).Gap(8)
 		meta.Children(func() {
@@ -803,11 +820,7 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 					w.invalidateMainWindow()
 				})
 			}
-			if w.aiConfigured() && w.aiTranslationOn {
-				trMode := core.TranslationDisplayBilingual
-				if w.app != nil && w.app.settingsSnapshot().AI.TranslationDisplay == core.TranslationDisplayTranslatedOnly {
-					trMode = core.TranslationDisplayTranslatedOnly
-				}
+			if trActive {
 				modeLabel, onlyLabel := "Bilingual", "Translated"
 				if zh {
 					modeLabel, onlyLabel = "双语", "译文"

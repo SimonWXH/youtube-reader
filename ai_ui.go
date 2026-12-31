@@ -961,10 +961,7 @@ func (w *Window) aiTranslationBanner(c *ui.Context, t mui.Tokens) {
 		return
 	}
 	zh := localeIsChinese(c.Locale())
-	lang := strings.TrimSpace(w.app.settingsSnapshot().AI.TranslationLanguage)
-	if lang == "" {
-		lang = core.DefaultTranslationLanguage
-	}
+	lang := core.NormalizeTranslationLanguage(w.app.settingsSnapshot().AI.TranslationLanguage)
 	prefix := zhText(zh, "已开启翻译", "Translation active")
 	modeLabel := zhText(zh, "双语对照", "Bilingual")
 	if mode == aiTranslateOnly {
@@ -986,11 +983,11 @@ func (w *Window) aiTranslationBanner(c *ui.Context, t mui.Tokens) {
 		})
 		if btn.Clicked() {
 			w.saveSettings(func(s *core.Settings) bool {
-				if strings.EqualFold(s.AI.TranslationLanguage, "English") {
-					s.AI.TranslationLanguage = core.DefaultTranslationLanguage
-				} else {
-					s.AI.TranslationLanguage = "English"
+				next := core.NextTranslationLanguage(s.AI.TranslationLanguage)
+				if strings.TrimSpace(s.AI.TranslationLanguage) == next {
+					return false
 				}
+				s.AI.TranslationLanguage = next
 				return true
 			})
 			w.invalidateMainWindow()
@@ -1071,7 +1068,7 @@ func (w *Window) aiTranslateErrorNotice(c *ui.Context, t mui.Tokens, kind, id st
 			mui.Helper.Apply(ui.Text(c, retry)).TextColor(t.Accent).SingleLine()
 		})
 		if btn.Clicked() {
-			w.retryAIBodyTranslation(kind, id, w.aiSettings().TranslationPrompt)
+			w.retryAIBodyTranslation(kind, id)
 			w.invalidateMainWindow()
 		}
 	})

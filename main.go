@@ -284,9 +284,13 @@ type Window struct {
 	aiTranslationOn bool
 	railShown       bool
 	// focusSearch asks the active workspace to take the keyboard focus on the
-	// next frame: RSS and Read Later focus their search fields and Videos
-	// opens the command palette; the rail search button sets it.
+	// next frame: RSS and Read Later focus their search fields and Videos opens
+	// its in-place grid search field; the rail search button sets it.
 	focusSearch bool
+	// videoSearchOpen keeps the Videos sidebar's inline search field mounted
+	// after the rail search button or focusSearch asked for it, so typing
+	// filters the grid in place without a centered command palette.
+	videoSearchOpen bool
 	// readLater holds the saved pages view's search text, loaded bodies and
 	// in-flight fetch state; the Add link panel is the rail quick add's modal.
 	readLater      readLaterUIState

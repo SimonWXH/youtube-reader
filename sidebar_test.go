@@ -1220,8 +1220,9 @@ func TestSidebarSearchPinnedBetweenLibraryAndAllVideos(t *testing.T) {
 }
 
 // TestSidebarSearchConsumesFocusAndFiltersVideos checks that focusSearch on
-// Videos is consumed by opening the command palette, and that the Chinese
-// sidebar displays the prototype headings.
+// Videos mounts and focuses the in-place grid search field (never the command
+// palette), filters the videos live, shows the prototype's filtered empty
+// copy in both locales, and keeps the prototype headings in the sidebar.
 func TestSidebarSearchConsumesFocusAndFiltersVideos(t *testing.T) {
 	a := sidebarTestApp(t, false)
 	a.Videos = append(a.Videos, core.Video{ID: "video-2", ChannelID: "ch-a", ChannelTitle: "Card channel", Title: "Second episode"})
@@ -1229,11 +1230,26 @@ func TestSidebarSearchConsumesFocusAndFiltersVideos(t *testing.T) {
 	tt := ui.NewTester(w.view, 1280, 808)
 	tt.Frame()
 
-	if !w.cmdPalette().open {
-		t.Fatal("focusSearch on Videos did not open the command palette")
+	if w.cmdPalette().open {
+		t.Fatal("focusSearch on Videos opened the command palette instead of in-place search")
 	}
 	if w.focusSearch {
 		t.Fatal("focusSearch was not consumed by the Videos sidebar")
+	}
+	if !w.videoSearchOpen {
+		t.Fatal("focusSearch did not mount the Videos search field")
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, "Search videos")
+	if !ok || !field.Focused {
+		t.Fatalf("Video search field = %+v (ok=%v), want focused", field, ok)
+	}
+	tt.Type("zzz")
+	tt.Frame()
+	if tt.HasText("Episode") || tt.HasText("Second episode") {
+		t.Fatalf("video search did not filter the grid live: %q", tt.Texts())
+	}
+	if !tt.HasText("No matching videos") || !tt.HasText("Try changing the filter or clearing your search.") {
+		t.Fatalf("filtered state texts = %q", tt.Texts())
 	}
 
 	zh := ui.NewTester(w.view, 1280, 808)
@@ -1242,7 +1258,10 @@ func TestSidebarSearchConsumesFocusAndFiltersVideos(t *testing.T) {
 	if !zh.HasText("视频订阅") || !zh.HasText("收藏视频") || !zh.HasText("频道分组") {
 		t.Fatalf("Chinese sidebar lacks prototype headings: %q", zh.Texts())
 	}
-	if zh.HasText("搜索视频") {
-		t.Fatalf("Chinese sidebar still renders removed search field: %q", zh.Texts())
+	if _, ok := zh.AccessByRole(ui.RoleTextField, "搜索视频"); !ok {
+		t.Fatalf("Chinese video search field missing: %q", zh.Texts())
+	}
+	if !zh.HasText("没有匹配的视频") || !zh.HasText("试试切换上方筛选条件或清空搜索词。") {
+		t.Fatalf("Chinese filtered state texts = %q", zh.Texts())
 	}
 }

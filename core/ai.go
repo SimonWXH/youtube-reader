@@ -135,6 +135,13 @@ func (s AISettings) EffectiveSummaryLength() string {
 	}
 }
 
+// EffectiveTranslationLanguage returns the normalized target language label
+// for the reader's translation banner, prompt and cache namespace. An empty
+// setting falls back to DefaultTranslationLanguage.
+func (s AISettings) EffectiveTranslationLanguage() string {
+	return NormalizeTranslationLanguage(s.TranslationLanguage)
+}
+
 // TranslationOnly reports whether translated paragraphs replace the original
 // while translation is on; an unset or unknown preference means bilingual.
 func (s AISettings) TranslationOnly() bool {

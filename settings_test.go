@@ -439,24 +439,37 @@ func TestSettingsTabOrderFollowsVisualOrder(t *testing.T) {
 		tt.Frame()
 		observe("Tab step " + strconv.Itoa(i))
 	}
-	for _, want := range []string{"General", "15 min", "Show Shorts", "Grid columns", "Install helper…"} {
+	for _, want := range []string{"General", "15 min", "Show Shorts", "Grid columns"} {
 		if !seen[want] {
 			t.Errorf("Tab never reached %q", want)
 		}
 	}
 }
 
-// TestSettingsManualOffersNoHelper keeps Manual from installing a login item
-// that would refresh without the user asking.
-func TestSettingsManualOffersNoHelper(t *testing.T) {
+// TestSettingsGeneralHasNoExtensionsGroup keeps the General pane aligned with
+// the prototype, which ends after OPML and never shows an Extensions or
+// background-helper group in either language.
+func TestSettingsGeneralHasNoExtensionsGroup(t *testing.T) {
 	a := settingsTestApp(t)
-	a.Settings.RefreshMinutes = 0
+	a.Settings.RefreshMinutes = 15
 	_, tt := settingsTester(t, a, settingsGeneral)
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Install helper…"); ok {
-		t.Fatal("Manual still offers to install the background helper")
+	for _, gone := range []string{"Extensions", "Background helper", "Install helper…", "Uninstall helper…", "Installed", "Not installed"} {
+		if tt.HasText(gone) {
+			t.Fatalf("General pane still renders removed extensions copy %q: %q", gone, tt.Texts())
+		}
 	}
-	if !tt.HasText("Choose a refresh interval above to run the helper while the app is closed.") {
-		t.Fatal("the pane does not explain why the helper is unavailable")
+	if !tt.HasText("Refresh & Sync") || !tt.HasText("Video Grid") {
+		t.Fatalf("General pane lost the prototype groups: %q", tt.Texts())
+	}
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	for _, gone := range []string{"扩展", "后台助手", "安装助手…", "卸载助手…", "已安装", "未安装"} {
+		if tt.HasText(gone) {
+			t.Fatalf("通用设置仍渲染已移除的扩展文案 %q: %q", gone, tt.Texts())
+		}
+	}
+	if !tt.HasText("刷新与同步") || !tt.HasText("视频网格") {
+		t.Fatalf("通用设置缺少设计稿分组: %q", tt.Texts())
 	}
 }
 

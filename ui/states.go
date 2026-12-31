@@ -199,13 +199,28 @@ func CopyForEmpty(v EmptyVariant) EmptyStateCopy {
 }
 
 // CopyForEmptyIn is CopyForEmpty in the reader's language. The empty channel
-// state's words already follow the language through ChannelEmptyCopy.
+// state's words already follow the language through ChannelEmptyCopy, and the
+// filtered video state matches the prototype's search-flavoured state pane.
 func CopyForEmptyIn(locale string, v EmptyVariant) EmptyStateCopy {
 	if v == EmptyChannel {
 		if !strings.HasPrefix(strings.ToLower(locale), "zh") {
 			return ChannelEmptyCopy("en", false)
 		}
 		return ChannelEmptyCopy(locale, false)
+	}
+	if v == EmptyFiltered {
+		if strings.HasPrefix(strings.ToLower(locale), "zh") {
+			return EmptyStateCopy{
+				Symbol:   "magnifyingglass",
+				Title:    "没有匹配的视频",
+				Sentence: "试试切换上方筛选条件或清空搜索词。",
+			}
+		}
+		return EmptyStateCopy{
+			Symbol:   "magnifyingglass",
+			Title:    "No matching videos",
+			Sentence: "Try changing the filter or clearing your search.",
+		}
 	}
 	if strings.HasPrefix(strings.ToLower(locale), "zh") {
 		return emptyCopyUnifiedZH
@@ -329,7 +344,10 @@ func StateCopy() []string {
 	}
 	for _, v := range []EmptyVariant{EmptySetup, EmptyImportChannels, EmptyNoVideos, EmptyChannel, EmptyFavorites, EmptyFiltered} {
 		c := CopyForEmpty(v)
-		out = append(out, c.Title, c.Sentence, c.Action)
+		out = append(out, c.Title, c.Sentence)
+		if c.Action != "" {
+			out = append(out, c.Action)
+		}
 	}
 	for _, cause := range []ErrorCause{CauseConnection, CauseRejectedKey, CauseQuota, CauseQuotaExpired} {
 		title, sentence := RefreshErrorCopy(cause)

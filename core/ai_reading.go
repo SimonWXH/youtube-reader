@@ -23,16 +23,24 @@ import (
 const (
 	// DefaultTranslationPrompt is the built-in technology-article translator
 	// instruction. The reader can replace it in Settings with their own
-	// prompt; an empty custom prompt selects this one.
-	DefaultTranslationPrompt = "你是一名专业的科技文章译者，请把输入文本翻译成简体中文。要求：\n" +
+	// prompt; an empty custom prompt selects this one. The target language is
+	// appended by ResolveTranslationPromptFor, so the base prompt stays
+	// language-neutral instead of pulling every request back to Chinese.
+	DefaultTranslationPrompt = "你是一名专业的科技文章译者，请把输入文本翻译成指定的目标语言。要求：\n" +
 		"- 准确、忠实原文，不添加原文没有的信息，不遗漏句子；\n" +
-		"- 语气自然流畅，符合中文科技媒体的阅读习惯，避免机翻腔；\n" +
-		"- AI、API、GPU、Rust 这类常见技术术语与大写缩写保留英文原样，首次出现时可在中文后括号保留原文；\n" +
+		"- 语气自然流畅，符合目标语言读者的阅读习惯，避免机翻腔；\n" +
+		"- AI、API、GPU、Rust 这类常见技术术语与大写缩写保留原文；\n" +
 		"- 人名、产品名、公司名保留原文；\n" +
 		"- 保留原有段落与标点，不翻译网址、邮箱和代码；\n" +
 		"- 只输出译文，不要解释。"
-	// DefaultTranslationLanguage is the language translations are produced in.
-	DefaultTranslationLanguage = "English"
+	// Translation target labels match the reader prototype's language cycle.
+	TranslationLanguageEnglish            = "English"
+	TranslationLanguageJapanese           = "日本語"
+	TranslationLanguageTraditionalChinese = "繁體中文"
+	TranslationLanguageSimplifiedChinese  = "简体中文"
+	// DefaultTranslationLanguage is the fallback target language when the
+	// setting is empty, matching the prototype's readerTargetLang default.
+	DefaultTranslationLanguage = TranslationLanguageEnglish
 
 	translationOutputRule = "\n\n输出格式：输入是一个 JSON 字符串数组；请逐项翻译，按相同顺序返回一个 JSON 字符串数组，元素个数必须与输入完全一致，不要输出数组以外的任何文字、代码块标记或解释。"
 	// summaryInstruction follows MrRSS's Chinese default summary prompt: lead
@@ -133,23 +141,85 @@ func AISummaryContentHash(title, body string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// ResolveTranslationPrompt returns the instruction used for translation:
+// TranslationLanguageCycle is the order the reader's banner "Switch lang"
+// control cycles through, matching the prototype's en → ja → zh-TW → zh-CN.
+var TranslationLanguageCycle = []string{
+	TranslationLanguageEnglish,
+	TranslationLanguageJapanese,
+	TranslationLanguageTraditionalChinese,
+	TranslationLanguageSimplifiedChinese,
+}
+
+// NormalizeTranslationLanguage maps empty, legacy and short language values
+// to the user-facing labels shared by the banner, prompt and cache key.
+func NormalizeTranslationLanguage(language string) string {
+	s := strings.TrimSpace(language)
+	if s == "" {
+		return DefaultTranslationLanguage
+	}
+	lower := strings.ToLower(s)
+	switch {
+	case lower == "en" || lower == "english":
+		return TranslationLanguageEnglish
+	case lower == "ja" || lower == "japanese" || s == TranslationLanguageJapanese:
+		return TranslationLanguageJapanese
+	case lower == "zh-tw" || s == TranslationLanguageTraditionalChinese ||
+		strings.Contains(s, "繁體") || strings.Contains(s, "繁体"):
+		return TranslationLanguageTraditionalChinese
+	case lower == "zh-cn" || lower == "zh-hans" || lower == "zh" || s == TranslationLanguageSimplifiedChinese ||
+		strings.Contains(s, "简体") || strings.Contains(s, "簡體"):
+		return TranslationLanguageSimplifiedChinese
+	}
+	return s
+}
+
+// NextTranslationLanguage returns the next target in the prototype's cycle.
+// An empty or unknown value starts at the default so the control always moves
+// to a different language instead of writing the default back onto itself.
+func NextTranslationLanguage(current string) string {
+	cur := NormalizeTranslationLanguage(current)
+	for i, lang := range TranslationLanguageCycle {
+		if lang == cur {
+			return TranslationLanguageCycle[(i+1)%len(TranslationLanguageCycle)]
+		}
+	}
+	return DefaultTranslationLanguage
+}
+
+// TargetsSimplifiedChinese reports whether text already written in Simplified
+// Chinese can be left untouched for this target language.
+func TargetsSimplifiedChinese(language string) bool {
+	return NormalizeTranslationLanguage(language) == TranslationLanguageSimplifiedChinese
+}
+
+// ResolveTranslationPromptFor returns the instruction used for translation:
 // the reader's custom prompt when one is set, otherwise the built-in
-// technology translator. The target language and output rule follow it, so a
-// custom prompt keeps the structured per-paragraph answer the reader needs.
-func ResolveTranslationPrompt(custom string) string {
+// technology translator, followed by the requested target language and the
+// structured per-paragraph output rule.
+func ResolveTranslationPromptFor(custom, language string) string {
 	base := strings.TrimSpace(custom)
 	if base == "" {
 		base = DefaultTranslationPrompt
 	}
-	return base + "\n\n目标语言：" + DefaultTranslationLanguage + "。" + translationOutputRule
+	return base + "\n\n目标语言：" + NormalizeTranslationLanguage(language) + "。" + translationOutputRule
 }
 
-// TranslationPromptHash fingerprints the resolved prompt so a changed custom
-// prompt starts a fresh translation instead of showing old output.
-func TranslationPromptHash(custom string) string {
-	h := sha256.Sum256([]byte(ResolveTranslationPrompt(custom)))
+// ResolveTranslationPrompt returns the instruction for the default target.
+func ResolveTranslationPrompt(custom string) string {
+	return ResolveTranslationPromptFor(custom, DefaultTranslationLanguage)
+}
+
+// TranslationPromptHashFor fingerprints the resolved prompt for a target
+// language so a changed prompt or target starts a fresh translation cache
+// namespace instead of showing output for another language.
+func TranslationPromptHashFor(custom, language string) string {
+	h := sha256.Sum256([]byte(ResolveTranslationPromptFor(custom, language)))
 	return hex.EncodeToString(h[:])
+}
+
+// TranslationPromptHash fingerprints the resolved prompt for the default target.
+func TranslationPromptHash(custom string) string {
+	return TranslationPromptHashFor(custom, DefaultTranslationLanguage)
 }
 
 // AITranslationKey is the cache row key for one source paragraph under one
@@ -341,17 +411,23 @@ func (s *Store) SaveAITranslations(ctx context.Context, promptHash string, pairs
 // length and order.
 func TranslateTexts(ctx context.Context, client *AIClient, store *Store, settings AISettings, customPrompt string, texts []string) ([]string, error) {
 	out := make([]string, len(texts))
-	// A paragraph already written in Simplified Chinese needs no translation;
-	// it is returned as it stands and never reaches the provider or the cache.
+	language := settings.EffectiveTranslationLanguage()
+	skipSimplified := TargetsSimplifiedChinese(language)
+	// A paragraph already written in the target language (Simplified Chinese
+	// here) needs no translation; it is returned unchanged and never reaches
+	// the provider or the cache. A Chinese source bound for English is not
+	// skipped, otherwise the translated-only reader would show the original.
 	skipped := make([]bool, len(texts))
-	for i, text := range texts {
-		if strings.TrimSpace(text) != "" && IsSimplifiedChineseText(text) {
-			out[i] = text
-			skipped[i] = true
+	if skipSimplified {
+		for i, text := range texts {
+			if strings.TrimSpace(text) != "" && IsSimplifiedChineseText(text) {
+				out[i] = text
+				skipped[i] = true
+			}
 		}
 	}
-	prompt := ResolveTranslationPrompt(customPrompt)
-	promptHash := TranslationPromptHash(customPrompt)
+	prompt := ResolveTranslationPromptFor(customPrompt, language)
+	promptHash := TranslationPromptHashFor(customPrompt, language)
 
 	var missing []int
 	if store != nil {

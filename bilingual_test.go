@@ -142,8 +142,6 @@ func TestSettingsWordsAndPanesInBothLanguages(t *testing.T) {
 		{en.showShorts, zh.showShorts},
 		{en.gridColumns, zh.gridColumns},
 		{en.language, zh.language},
-		{en.backgroundHelper, zh.backgroundHelper},
-		{en.installHelper, zh.installHelper},
 		{en.subscriptions, zh.subscriptions},
 		{en.backupFile, zh.backupFile},
 		{en.exportFavorites, zh.exportFavorites},
