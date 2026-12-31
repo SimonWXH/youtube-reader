@@ -915,30 +915,17 @@ const (
 // the status copy and the Cancel that ends the load, so the skeleton itself
 // stays free of controls and spinners.
 func (w *Window) loadingPane(c *ui.Context, t mui.Tokens) {
-	gap := c.Theme().Space(2)
-	padding := mui.Space(4)
+	gap := gridGap
+	padding := gridOuterPadding
 	metrics := gridCardMetrics(w.gridContentWidth(padding)-gridScrollbarReserve, gap, w.app.settingsSnapshot().MaxGridColumns)
-	locale := c.Locale()
-	ui.Column(c).Grow(1).FillWidth().AlignItems(ui.Start).Children(func() {
-		status := ui.Row(c.Key("loading-status-bar")).Height(loadingBarHeight).Shrink(0).FillWidth().
-			Padding(mui.Space(3), mui.Space(6), 0, mui.Space(4)).AlignItems(ui.Center).Gap(mui.Space(2))
-		status.Children(func() {
-			ui.Spinner(c).Size(loadingSpinnerSize, loadingSpinnerSize).TextColor(t.Muted).
-				Label(loadingStatusLabel(locale))
-			mui.Secondary.Apply(ui.Text(c, loadingStatusLabel(locale))).FontWeight(int(mui.Medium)).
-				TextColor(t.Muted).SingleLine()
-			ui.Spacer(c)
-			mui.PaneAction(c, t, "loading-cancel", mui.LoadingCancelLabelIn(locale), false, false, "", w.cancelRefreshRun)
-		})
-		ui.Column(c).Grow(1).FillWidth().Padding(padding).AlignItems(ui.Start).Children(func() {
-			mui.SkeletonGrid(c, t, mui.SkeletonSpec{
-				Count:       mui.SkeletonCards,
-				Columns:     metrics.Columns,
-				CardWidth:   metrics.Width,
-				CardHeight:  metrics.Height,
-				ThumbHeight: metrics.Width * gridThumbAspect,
-				Gap:         gap,
-			})
+	ui.Column(c).Grow(1).FillWidth().Padding(padding, padding, 0, padding).AlignItems(ui.Start).Children(func() {
+		mui.SkeletonGrid(c, t, mui.SkeletonSpec{
+			Count:       mui.SkeletonCards,
+			Columns:     metrics.Columns,
+			CardWidth:   metrics.Width,
+			CardHeight:  metrics.Height,
+			ThumbHeight: metrics.Width * gridThumbAspect,
+			Gap:         gap,
 		})
 	})
 }

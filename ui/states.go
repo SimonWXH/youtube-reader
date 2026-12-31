@@ -731,15 +731,9 @@ func SkeletonGrid(c *ui.Context, tokens Tokens, spec SkeletonSpec) ui.Element {
 // skeletonCard is one neutral card: a 16:9 surface where the thumbnail will
 // be, and the text block's two lines as neutral bars.
 func skeletonCard(c *ui.Context, tokens Tokens, spec SkeletonSpec) ui.Element {
-	card := ui.Column(c).Width(spec.CardWidth).Height(spec.CardHeight).Shrink(0).
-		Radius(RadiusCard).Background(tokens.Surface).Clip()
-	// The outline paints over the thumbnail band, so the card keeps one rounded
-	// silhouette instead of the band's square corners cutting through it.
-	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		p.Stroke(r, tokens.BorderSoft, RadiusCard, Hairline)
-	})
+	card := ui.Column(c).Width(spec.CardWidth).Height(spec.CardHeight).Shrink(0)
 	card.Children(func() {
-		ui.Row(c).Height(spec.ThumbHeight).FillWidth().Background(tokens.SurfaceAlt)
+		ui.Box(c).Height(spec.ThumbHeight).FillWidth().Radius(RadiusCard).Background(tokens.SurfaceAlt)
 		ui.Row(c).Grow(1).Padding(Space(2)).Gap(Space(2)).AlignItems(ui.Start).Children(func() {
 			ui.Box(c).Width(24).Height(24).Radius(12).Background(tokens.SurfaceAlt).Shrink(0)
 			textW := max(spec.CardWidth-2*Space(2)-32, 24)

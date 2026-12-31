@@ -480,6 +480,14 @@ func (w *Window) rssMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
 	w.rssLayout.readerWidth = max(rowWidth-listWidth-splitDividerWidth(), 0)
 	w.contentWidth = listWidth
 	w.gridAvailableWidth = listWidth
+	if w.app != nil && w.app.Busy && len(w.app.RSSArticles) == 0 && len(w.app.RSSFeeds) > 0 {
+		ui.Column(c.Key("rss-loading-skeleton")).Fill().Padding(24, 22, 0, 22).Gap(14).Role(ui.RoleGroup).Label("Loading RSS").Children(func() {
+			for i := 0; i < 6; i++ {
+				ui.Box(c.Key(fmt.Sprintf("rss-skeleton-%d", i))).FillWidth().Height(56).Radius(12).Background(t.SurfaceAlt)
+			}
+		})
+		return
+	}
 	if w.app != nil && len(w.app.RSSFeeds) == 0 && len(w.app.RSSGroups) == 0 {
 		unified := mui.CopyForEmptyIn(c.Locale(), mui.EmptyNoVideos)
 		unified.Symbol = "newspaper"

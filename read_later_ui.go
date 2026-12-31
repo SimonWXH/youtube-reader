@@ -1583,7 +1583,7 @@ func (w *Window) addLinkDialogBody(c *ui.Context, t mui.Tokens) {
 	panel := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		backdrop.Material(scrimMaterial{
 			blur:       10 * p,
-			scrim:      t.ModalScrim.Alpha(float32(t.ModalScrim.A) / 255 * p),
+			scrim:      t.ModalScrim.Alpha(p),
 			reduceMove: reduce,
 			reduceTran: c.Preferences().ReduceTransparency,
 		})

@@ -286,7 +286,7 @@ func (w *Window) commandPaletteModal(c *ui.Context, t mui.Tokens) {
 	}
 	overlay.Material(scrimMaterial{
 		blur:       10 * p,
-		scrim:      t.ModalScrim.Alpha(float32(t.ModalScrim.A) / 255 * p),
+		scrim:      t.ModalScrim.Alpha(p),
 		reduceMove: reduce,
 		reduceTran: c.Preferences().ReduceTransparency,
 	})

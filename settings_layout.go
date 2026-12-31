@@ -633,7 +633,7 @@ func (w *Window) settingsModal(c *ui.Context, t mui.Tokens) {
 			p = 0
 		}
 	}
-	scrim := t.ModalScrim.Alpha(float32(t.ModalScrim.A) / 255 * p)
+	scrim := t.ModalScrim.Alpha(p)
 	open := true
 	var sheet ui.Element
 	sheet = ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {

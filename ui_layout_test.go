@@ -427,8 +427,8 @@ func TestLoadingSkeletonStartsAtGridOrigin(t *testing.T) {
 	if !ok {
 		t.Fatalf("the first load draws no skeleton: %q", tt.Texts())
 	}
-	if want := defaultSidebarWidth + splitDividerWidth() + 16; abs(skeleton.X-want) > 1.5 {
-		t.Fatalf("the skeleton starts at %v; want the grid's 16 pt leading padding at %v", skeleton.X, want)
+	if want := defaultSidebarWidth + splitDividerWidth() + gridOuterPadding; abs(skeleton.X-want) > 1.5 {
+		t.Fatalf("the skeleton starts at %v; want the grid's 21 pt leading padding at %v", skeleton.X, want)
 	}
 }
 
