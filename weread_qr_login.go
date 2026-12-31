@@ -16,8 +16,7 @@ const (
 	wereadLoginTabQR         = "qr"
 	wereadLoginTabManual     = "manual"
 	wereadLoginTabPair       = "pair"
-	wereadLoginModalQRWidth  = float32(480)
-	wereadLoginModalManWidth = float32(460)
+	wereadLoginModalWidth    = float32(460)
 	wereadLoginWebViewHeight = float32(380)
 	wereadQRChildWidth       = 520
 	wereadQRChildHeight      = 640
@@ -95,6 +94,7 @@ func extractWereadCookieHeader(cookies []mygo.Cookie) (string, bool) {
 }
 
 func (w *Window) openWereadLogin() {
+	resetSegThumb(wereadLoginTabsKey)
 	w.wereadLoginOpen = true
 	w.wereadLoginErr = ""
 	w.wereadQRErr = ""
@@ -383,15 +383,10 @@ func (w *Window) wereadLoginModal(c *ui.Context, t mui.Tokens) {
 	if zh {
 		title = "微信读书登录与配对"
 	}
-	modalWidth := wereadLoginModalManWidth
-	if tab == wereadLoginTabQR || tab == wereadLoginTabPair {
-		modalWidth = wereadLoginModalQRWidth
-	}
-
 	open := true
 	panel := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		backdrop.Background(t.ModalScrim)
-		panel.Width(modalWidth).MaxWidth(modalWidth).Shrink(0).
+		panel.Width(wereadLoginModalWidth).MaxWidth(wereadLoginModalWidth).Shrink(0).
 			Padding(mui.Space(4.5), mui.Space(5)).Gap(mui.Space(2.5)).
 			Radius(mui.RadiusWindow).Background(t.Surface).Label(title)
 		panel.Shadow(0, mui.ElevationModalOffsetY, mui.ElevationModalBlur, mui.ElevationModalSpread, t.ModalShadow)
@@ -441,6 +436,8 @@ func (w *Window) wereadLoginModal(c *ui.Context, t mui.Tokens) {
 	}
 }
 
+const wereadLoginTabsKey = "weread-login-tabs"
+
 func (w *Window) wereadLoginTabSwitch(c *ui.Context, t mui.Tokens, zh bool, tab string) {
 	selected := 0
 	switch tab {
@@ -453,26 +450,69 @@ func (w *Window) wereadLoginTabSwitch(c *ui.Context, t mui.Tokens, zh bool, tab 
 	if zh {
 		labels = [3]string{"扫码登录", "手动 Cookie", "局域网配对"}
 	}
-	parts := ui.SegmentedBase(c.Key("weread-login-tabs"), &selected, 3)
+	parts := ui.SegmentedBase(c.Key(wereadLoginTabsKey), &selected, 3)
 	track := parts.Track.FillWidth().Height(30).Padding(2).Gap(2).
 		Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
 		AlignItems(ui.Center).Label("Login method")
+	segEls := make([]ui.Element, len(labels))
 	track.Children(func() {
 		for i, label := range labels {
 			seg := parts.Segment(i).Grow(1).Height(24).Radius(4).Center().
+				Background(ui.Transparent).Transition(mui.Fade).
 				Cursor(ui.CursorPointer).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			segEls[i] = seg
+			color := t.Muted
 			if i == selected {
-				seg.Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
-				seg.Children(func() {
-					mui.Secondary.Apply(ui.Text(c, label)).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
-				})
+				color = t.Text
+			}
+			seg.Children(func() {
+				mui.Secondary.Apply(ui.Text(c, label)).FontWeight(int(mui.Medium)).TextColor(color).SingleLine()
+			})
+		}
+	})
+	st := segThumbFor(wereadLoginTabsKey)
+	reduce := w.effectiveReduceMotion(c)
+	track.Draw(func(p *ui.Painter, box ui.Rect) {
+		if selected < 0 || selected >= len(segEls) {
+			return
+		}
+		target := segEls[selected].LayoutBounds()
+		if target.W <= 0 {
+			return
+		}
+		relX := target.X - box.X
+		now := c.Now()
+		if !st.init || reduce {
+			st.init = true
+			st.selIdx = selected
+			st.fromX, st.fromW = relX, target.W
+			st.toX, st.toW = relX, target.W
+			st.curX, st.curW = relX, target.W
+			st.start = time.Time{}
+		} else if st.selIdx != selected {
+			st.fromX, st.fromW = st.curX, st.curW
+			st.toX, st.toW = relX, target.W
+			st.selIdx = selected
+			st.start = now
+		} else if st.start.IsZero() {
+			st.toX, st.toW = relX, target.W
+			st.curX, st.curW = relX, target.W
+		}
+		if !st.start.IsZero() {
+			elapsed := now.Sub(st.start)
+			if elapsed >= segThumbDuration {
+				st.curX, st.curW = st.toX, st.toW
+				st.start = time.Time{}
 			} else {
-				seg.Background(t.SurfaceAlt)
-				seg.Children(func() {
-					mui.Secondary.Apply(ui.Text(c, label)).TextColor(t.Muted).SingleLine()
-				})
+				prog := float32(elapsed) / float32(segThumbDuration)
+				st.curX = mui.Lerp(st.fromX, st.toX, mui.EaseProgress(mui.EaseJelly, prog))
+				st.curW = mui.Lerp(st.fromW, st.toW, mui.EaseProgress(mui.EaseDrawer, prog))
+				c.AnimationFrame()
 			}
 		}
+		thumb := ui.Rect{X: box.X + st.curX, Y: box.Y + 2, W: st.curW, H: box.H - 4}
+		p.Fill(thumb, t.Surface, 6)
+		p.Stroke(thumb, t.BorderSoft, 6, mui.Hairline)
 	})
 	if track.Changed() {
 		switch selected {
