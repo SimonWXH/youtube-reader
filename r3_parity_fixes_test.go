@@ -253,8 +253,8 @@ func TestStatusPopoverHealthyCopyAndOffscreenFallback(t *testing.T) {
 		Settings: core.Settings{APIKey: "key", LastRefresh: now.Add(-2 * time.Minute).Format(time.RFC3339)},
 		Channels: 8, UnreadVideos: 18, UnreadArticles: 20, HasCounts: true,
 	})
-	if m.Title != "已同步" || m.Body != "所有订阅已是最新" || m.Clock != "19:14" {
-		t.Fatalf("healthy copy = %q / %q / clock %q", m.Title, m.Body, m.Clock)
+	if wantClock := now.Local().Format("15:04"); m.Title != "已同步" || m.Body != "所有订阅已是最新" || m.Clock != wantClock {
+		t.Fatalf("healthy copy = %q / %q / clock %q, want clock %q", m.Title, m.Body, m.Clock, wantClock)
 	}
 	if len(m.Details) != 2 || m.Details[0].Value != "18" || m.Details[1].Value != "20" {
 		t.Fatalf("healthy tiles = %+v, want 18/20 unread counts", m.Details)
