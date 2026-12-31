@@ -1093,7 +1093,7 @@ func (w *Window) rssStarAction(c *ui.Context, t mui.Tokens, art core.RSSArticle)
 	}
 	popKey := "rss-star:" + art.ID
 	el := w.rssHeaderAction(c, t, rssHeaderActionSpec{
-		key: "rss-reader-star", label: label, glyph: glyph, color: color, popKey: popKey,
+		key: "rss-reader-star", label: label, glyph: glyph, color: color, on: art.Starred, popKey: popKey,
 		onClick: func() {
 			w.startFavPop(c, popKey)
 			w.toggleRSSArticleStar(c, art)
