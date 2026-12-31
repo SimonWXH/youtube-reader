@@ -290,7 +290,7 @@ func TestOverflowMenuMirrorsToolbarCommands(t *testing.T) {
 		t.Fatalf("open overflow menu: %v", err)
 	}
 	items := tt.Menu()
-	for _, want := range []string{"Refresh", "Settings…", "Import OPML…", "Export Favorites…", "Restore Favorites…"} {
+	for _, want := range []string{"Refresh", "Settings…", "Add Subscription…", "Import OPML…", "Export Favorites…", "Restore Favorites…"} {
 		if !slices.Contains(items, want) {
 			t.Fatalf("overflow menu %q has no %q", items, want)
 		}
