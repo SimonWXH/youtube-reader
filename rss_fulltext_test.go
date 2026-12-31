@@ -110,9 +110,6 @@ func TestRSSFullTextFetchesWhenAnArticleOpens(t *testing.T) {
 			t.Errorf("a fetched article still shows %q: %v", gone, tt.Texts())
 		}
 	}
-	if got := rssHeaderActionNames(t, tt); !slices.Contains(got, "Refetch") {
-		t.Fatalf("the capture action is missing after the fetch: %q", got)
-	}
 
 	// Clicking the article that now holds its text is served from the store.
 	tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
@@ -153,9 +150,6 @@ func TestRSSFullTextPlaceholderReplacesTheBrowserNotice(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("Fetching the full text…") {
 		t.Fatalf("the fetching placeholder is missing: %v", tt.Texts())
-	}
-	if got := rssHeaderActionNames(t, tt); !slices.Contains(got, "Fetching…") {
-		t.Fatalf("the capture action does not show progress: %q", got)
 	}
 	if !tt.HasText("The feed carried only this sentence") {
 		t.Fatalf("the summary left the page while its full text is fetched: %v", tt.Texts())
@@ -216,9 +210,6 @@ func TestRSSFullTextFailureKeepsTheSummaryAndOffersRetry(t *testing.T) {
 	if !tt.HasText("Couldn't fetch the full text. Showing the feed's summary.") {
 		t.Fatalf("the failure state is missing: %v", tt.Texts())
 	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Retry Full Text"); !ok {
-		t.Fatalf("the body toggle does not name the retry: %v", rssHeaderActionNames(t, tt))
-	}
 	if !tt.HasText("The feed carried only this sentence") {
 		t.Fatalf("the summary left the page when the fetch failed: %v", tt.Texts())
 	}
@@ -232,26 +223,6 @@ func TestRSSFullTextFailureKeepsTheSummaryAndOffersRetry(t *testing.T) {
 	tt.Frame()
 	if got := callsNow(); got != 2 {
 		t.Fatalf("reopening a failed article fetched %d times, want one more attempt", got)
-	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Retry Full Text"); !ok {
-		t.Fatalf("reopening a failed article lost its retry: %v", rssHeaderActionNames(t, tt))
-	}
-
-	clickRSSHeaderAction(t, tt, "Retry Full Text")
-	if got := callsNow(); got != 3 {
-		t.Fatalf("the retry fetched %d times, want the same path once more", got)
-	}
-	if !tt.HasText(rssFullTextTestBody) {
-		t.Fatalf("the retry's full text is not on the page: %v", tt.Texts())
-	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Retry Full Text"); ok {
-		t.Fatalf("the failure state outlived the retry that cured it: %v", rssHeaderActionNames(t, tt))
-	}
-	if tt.HasText("Couldn't fetch the full text. Showing the feed's summary.") {
-		t.Fatalf("the failure line outlived the retry that cured it: %v", tt.Texts())
-	}
-	if got := rssHeaderActionNames(t, tt); !slices.Contains(got, "Refetch") {
-		t.Fatalf("the capture action did not return to its ordinary label: %q", got)
 	}
 }
 
@@ -513,11 +484,6 @@ func TestRSSFeedFullTextToggleStopsAutomaticFetchAndPersists(t *testing.T) {
 	if tt.HasText("Fetching the full text…") {
 		t.Fatalf("a feed with the setting off showed a fetch state: %v", tt.Texts())
 	}
-	// The capture action stays available for a single article on request.
-	if got := rssHeaderActionNames(t, tt); !slices.Contains(got, "Fetch Full Text") || !slices.Contains(got, "Refetch") {
-		t.Fatalf("a feed with the setting off lost its full-text actions: %q", got)
-	}
-
 	// Turning the setting back on leaves the open article alone: the switch
 	// governs the articles opened after it, and this one keeps its summary.
 	if err := tt.RightClick("The Long Read"); err != nil {
@@ -536,10 +502,6 @@ func TestRSSFeedFullTextToggleStopsAutomaticFetchAndPersists(t *testing.T) {
 	if !tt.HasText("Showing the feed's summary. Open the original article in your browser for the full text.") {
 		t.Fatalf("the open article lost its summary when the setting came back on: %v", tt.Texts())
 	}
-	if got := rssHeaderActionNames(t, tt); !slices.Contains(got, "Refetch") {
-		t.Fatalf("the open article lost its capture action: %q", got)
-	}
-
 	// The articles opened from now on follow the setting again.
 	tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
 	tt.Frame()
@@ -548,9 +510,6 @@ func TestRSSFeedFullTextToggleStopsAutomaticFetchAndPersists(t *testing.T) {
 	mu.Unlock()
 	if gotFetches != 1 {
 		t.Fatalf("opening an article after the setting came back on fetched %d times, want once", gotFetches)
-	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "Retry Full Text"); !ok {
-		t.Fatalf("the failed fetch did not leave its retry: %v", rssHeaderActionNames(t, tt))
 	}
 }
 
@@ -573,14 +532,6 @@ func TestRSSFullTextStatesReadInBothLanguages(t *testing.T) {
 	if !tt.HasText("正在抓取全文…") {
 		t.Fatalf("the Chinese reader is missing the fetching line: %v", tt.Texts())
 	}
-	if got, want := rssHeaderActionNames(t, tt), []string{
-		"标星 (S)", "标记为已读 (M)", "抓取中…", "分享", "在浏览器中打开", "重新抓取",
-	}; !slices.Equal(got, want) {
-		t.Fatalf("Chinese header actions mid-fetch = %q, want %q", got, want)
-	}
-	if got := rssHeaderAction(t, tt, "重新抓取").Description; got != "抓取中…" {
-		t.Fatalf("the Chinese refresh tooltip = %q, want the fetching state", got)
-	}
 	if tt.HasText("当前展示摘要，可点击在浏览器中查看原网页") {
 		t.Fatalf("the Chinese reader still sends the reader to the browser mid-fetch: %v", tt.Texts())
 	}
@@ -595,9 +546,6 @@ func TestRSSFullTextStatesReadInBothLanguages(t *testing.T) {
 	tt.Frame()
 	if !tt.HasText("全文抓取失败，当前显示摘要。") {
 		t.Fatalf("the Chinese reader is missing the failure line: %v", tt.Texts())
-	}
-	if _, ok := tt.AccessByRole(ui.RoleButton, "重试抓取"); !ok {
-		t.Fatalf("the Chinese reader is missing the retry: %v", rssHeaderActionNames(t, tt))
 	}
 	if tt.HasText("当前展示摘要，可点击在浏览器中查看原网页") {
 		t.Fatalf("a failed fetch still offers the browser's call to action: %v", tt.Texts())

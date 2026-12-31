@@ -1249,8 +1249,7 @@ func (a *App) publishSubscriptionChange() {
 // SendRSSArticleToReadLater saves one RSS article as a read-later item and
 // publishes the item's metadata to the shared sync file, so the saved page
 // reaches other devices with its URL, title, source and star. The reader's
-// button is not part of this action yet: it lands with the read-later
-// workspace's interface design, and calls this data-layer action.
+// bookmark action calls it and then reloads the read-later list.
 func (a *App) SendRSSArticleToReadLater(articleID string) (*core.ReadLaterItem, error) {
 	if a.Store == nil {
 		return nil, errors.New("store not initialized")

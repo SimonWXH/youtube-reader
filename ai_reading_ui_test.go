@@ -468,7 +468,7 @@ func TestRSSReaderShowsSummaryAndTranslatedBody(t *testing.T) {
 	tt.Frame()
 
 	for _, want := range []string{
-		"AI Summary",
+		"Summary",
 		stub.summaryText,
 		"Most apps do not fail because they are broken.",
 		"大多数应用并不是因为坏了才失败。",
@@ -482,9 +482,9 @@ func TestRSSReaderShowsSummaryAndTranslatedBody(t *testing.T) {
 	if err != nil || rec == nil || rec.Summary != stub.summaryText {
 		t.Fatalf("cached RSS summary = %+v, %v", rec, err)
 	}
-	// With AI configured, the RSS header pill holds seven 24 pt actions with
-	// Translation in position 4 (after Read, Star, and body toggle).
-	wantActions := []string{"Star article (S)", "Mark as Read (M)", "Show Original", "Translation", "Share", "Open in Browser", "Refetch"}
+	// The RSS top bar keeps the prototype's four icon actions even when AI is
+	// configured; Summary and Translate live in the meta row's pills.
+	wantActions := []string{"Mark as Read (M)", "Star article (S)", "Send to Read Later", "Open in Browser"}
 	gotActions := rssHeaderActionNames(t, tt)
 	if len(gotActions) != len(wantActions) {
 		t.Fatalf("RSS header actions = %q, want %q", gotActions, wantActions)
@@ -494,8 +494,8 @@ func TestRSSReaderShowsSummaryAndTranslatedBody(t *testing.T) {
 			t.Fatalf("RSS header actions = %q, want %q", gotActions, wantActions)
 		}
 	}
-	if err := tt.Click("Translation"); err != nil {
-		t.Fatalf("click RSS Translation toggle off: %v", err)
+	if err := tt.Click("Translate"); err != nil {
+		t.Fatalf("click RSS Translate pill off: %v", err)
 	}
 	tt.Frame()
 	if tt.HasText("大多数应用并不是因为坏了才失败。") {
@@ -830,15 +830,18 @@ func TestRSSReaderShortArticleSkipsSummaryUntilAsked(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI Summary"); ok {
 		t.Fatal("short article shows the AI summary card without being asked")
 	}
-	action := rssHeaderAction(t, tt, "AI Summary")
-	if action.Bounds.W != 24 || action.Bounds.H != 24 {
-		t.Fatalf("manual summary control = %vx%v pt, want the 24 pt header box", action.Bounds.W, action.Bounds.H)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Summary"); !ok {
+		t.Fatal("short article has no Summary pill to ask for one manually")
 	}
 
 	tt.SetLocale("zh-Hans")
 	tt.Frame()
-	rssHeaderAction(t, tt, "AI 总结")
-	clickRSSHeaderAction(t, tt, "AI 总结")
+	if _, ok := tt.AccessByRole(ui.RoleButton, "AI 总结"); !ok {
+		t.Fatal("short article has no 中文 AI 总结 pill")
+	}
+	if err := tt.Click("AI 总结"); err != nil {
+		t.Fatalf("click the manual summary pill: %v", err)
+	}
 	tt.Frame()
 
 	if summary, _ := stub.counts(); summary != 1 {
@@ -849,11 +852,6 @@ func TestRSSReaderShortArticleSkipsSummaryUntilAsked(t *testing.T) {
 	}
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI 总结"); !ok {
 		t.Fatal("the summary card is missing after the manual request")
-	}
-	for _, name := range rssHeaderActionNames(t, tt) {
-		if name == "AI 总结" {
-			t.Fatalf("manual summary control stayed after the panel opened: %v", rssHeaderActionNames(t, tt))
-		}
 	}
 	rec, err := a.Store.GetAISummary(context.Background(), aiSourceRSS, art.ID)
 	if err != nil || rec == nil || rec.Summary != stub.summaryText {
@@ -912,9 +910,13 @@ func TestRSSReaderCachedShortSummaryStaysHiddenUntilAsked(t *testing.T) {
 	if err != nil || rec == nil || rec.Summary != cachedText {
 		t.Fatalf("short article's cache was changed or deleted: %+v, %v", rec, err)
 	}
-	rssHeaderAction(t, tt, "AI Summary")
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Summary"); !ok {
+		t.Fatal("short article has no Summary pill for the cached summary")
+	}
 
-	clickRSSHeaderAction(t, tt, "AI Summary")
+	if err := tt.Click("Summary"); err != nil {
+		t.Fatalf("click the Summary pill: %v", err)
+	}
 	tt.Frame()
 
 	if summary, _ := stub.counts(); summary != 0 {
@@ -964,11 +966,6 @@ func TestRSSReaderLongArticleAutoSummarizesAtThreshold(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleGroup, "AI Summary"); !ok {
 		t.Fatal("long article's summary card is missing")
 	}
-	for _, name := range rssHeaderActionNames(t, tt) {
-		if name == "AI Summary" {
-			t.Fatalf("long article kept a manual summary control: %v", rssHeaderActionNames(t, tt))
-		}
-	}
 }
 
 // Test intent (YOR-133, 全文抓回后跨越阈值自动补总结): opening a short
@@ -1017,7 +1014,9 @@ func TestRSSReaderFullTextCrossingThresholdAutoSummarizes(t *testing.T) {
 	if tt.HasText(stub.summaryText) {
 		t.Fatalf("short article shows a summary before full text: %v", tt.Texts())
 	}
-	rssHeaderAction(t, tt, "AI Summary")
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Summary"); !ok {
+		t.Fatal("short article has no Summary pill before full text")
+	}
 
 	select {
 	case deliver := <-deliveries:
@@ -1033,10 +1032,5 @@ func TestRSSReaderFullTextCrossingThresholdAutoSummarizes(t *testing.T) {
 	}
 	if !tt.HasText(stub.summaryText) {
 		t.Fatalf("article crossing the floor did not show its summary: %v", tt.Texts())
-	}
-	for _, name := range rssHeaderActionNames(t, tt) {
-		if name == "AI Summary" {
-			t.Fatalf("article past the floor kept a manual summary control: %v", rssHeaderActionNames(t, tt))
-		}
 	}
 }

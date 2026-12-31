@@ -780,14 +780,16 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 			mui.Metadata.Apply(ui.Text(c, byline)).FontSize(11).TextColor(t.Muted).SingleLine().Grow(1).MinWidth(0)
 			if w.aiConfigured() {
 				w.readerPillToggle(c, t, "rss-reader-sum-pill", zhText(zh, "AI 总结", "Summary"), "sparkles", w.readerSummaryEnabled(), func() {
-					on := !w.readerSummaryEnabled()
+					body := articleBlocksPlainText(blocks)
 					st := w.readingAa()
-					st.summarySet = true
-					st.summaryOn = on
-					if on {
-						w.requestManualAISummary(aiSourceRSS, art.ID, art.Title, articleBlocksPlainText(blocks))
-					} else {
+					// A short article hides its summary until asked, so the pill
+					// asks for it even while summaries are enabled in settings.
+					if w.readerSummaryEnabled() && w.aiManualSummary(aiSourceRSS, art.ID, art.Title, body) {
+						st.summarySet = true
+						st.summaryOn = false
 						w.collapseAISummary(aiSourceRSS, art.ID)
+					} else {
+						w.requestManualAISummary(aiSourceRSS, art.ID, art.Title, body)
 					}
 					w.invalidateMainWindow()
 				})
@@ -995,16 +997,10 @@ func (w *Window) rssHeaderActions(c *ui.Context, t mui.Tokens, art core.RSSArtic
 	ui.Row(c).Key("rss-reader-topbar").FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
 		ui.Row(c).Key("rss-reader-actions").Shrink(0).Gap(rssHeaderActionGap).
 			AlignItems(ui.Center).Role(ui.RoleGroup).Label(rssHeaderActionsLabel(zh)).Children(func() {
-			w.rssStarAction(c, t, art)
 			w.rssReadAction(c, t, art)
-			w.rssBodyToggleAction(c, t, art)
-			if w.aiConfigured() {
-				w.aiTranslateToggle(c, t)
-				w.rssManualSummaryAction(c, t, art, blocks)
-			}
-			w.rssShareAction(c, t, art)
+			w.rssStarAction(c, t, art)
+			w.rssSendToReadLaterAction(c, t, art)
 			w.rssOpenAction(c, t, art)
-			w.rssRefreshAction(c, t, art)
 		})
 		ui.Spacer(c)
 		if feedName != "" {
@@ -1149,6 +1145,34 @@ func (w *Window) rssBodyToggleAction(c *ui.Context, t mui.Tokens, art core.RSSAr
 	if strings.TrimSpace(art.Link) == "" && !art.IsFullText {
 		spec.disabled = true
 		spec.tooltip = rssNoLinkReason(c.Locale())
+	}
+	return w.rssHeaderAction(c, t, spec)
+}
+
+// rssSendToReadLaterAction saves the open article's link into Read Later with
+// its title, so the reader can keep it without leaving the RSS workspace.
+func (w *Window) rssSendToReadLaterAction(c *ui.Context, t mui.Tokens, art core.RSSArticle) ui.Element {
+	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
+	label := "Send to Read Later"
+	if zh {
+		label = "发送到稍后读"
+	}
+	link := strings.TrimSpace(art.Link)
+	spec := rssHeaderActionSpec{key: "rss-reader-send-rl", label: label, glyph: "bookmark", disabled: link == ""}
+	if link == "" {
+		spec.tooltip = rssNoLinkReason(c.Locale())
+	} else {
+		spec.onClick = func() {
+			if w.app == nil {
+				return
+			}
+			if _, err := w.app.SendRSSArticleToReadLater(art.ID); err != nil {
+				w.toast(c, zhText(zh, "发送到稍后读失败", "Could not send to Read Later"), true)
+				return
+			}
+			_ = w.app.ReloadReadLater()
+			w.toast(c, zhText(zh, "已发送到「稍后读」", "Sent to Read Later"), false)
+		}
 	}
 	return w.rssHeaderAction(c, t, spec)
 }
