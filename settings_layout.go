@@ -336,6 +336,14 @@ func segThumbFor(key string) *segThumbState {
 	return st
 }
 
+// resetSegThumb forgets a control's thumb so the next frame places it without
+// sliding from a position the previous sheet left behind.
+func resetSegThumb(key string) {
+	segThumbMu.Lock()
+	defer segThumbMu.Unlock()
+	delete(segThumbStates, key)
+}
+
 // settingsSegmentedControl renders the prototype's .wr-seg: a SurfaceAlt
 // track with 2 pt padding, a 1 pt BorderSoft border and a 240ms sliding
 // white active thumb.
