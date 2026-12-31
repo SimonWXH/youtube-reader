@@ -381,14 +381,14 @@ func TestGridFillsPaneAtFourColumns(t *testing.T) {
 	}
 	// The framework rounds column widths to whole points, so derive the
 	// real step from the rendered cards and use it for the row's right edge.
-	metrics := gridCardMetrics(1920-defaultSidebarWidth-splitDividerWidth()-2*16-gridScrollbarReserve, 8, 4)
+	metrics := gridCardMetrics(1920-defaultSidebarWidth-splitDividerWidth()-2*gridOuterPadding, gridGap, 4)
 	step := second.X - first.X
-	if abs(step-(metrics.Width+8)) > 3 {
-		t.Fatalf("adjacent cards are %v pt apart; want %v", step, metrics.Width+8)
+	if abs(step-(metrics.Width+gridGap)) > 3 {
+		t.Fatalf("adjacent cards are %v pt apart; want %v", step, metrics.Width+gridGap)
 	}
 	// The title sits beside the 24 pt channel avatar (4 pt pad + 24 avatar + 8 gap = 36 pt).
-	if want := defaultSidebarWidth + splitDividerWidth() + 16 + 36; abs(first.X-want) > 1.5 {
-		t.Fatalf("the first card title starts at %v; want %v (16 pt padding + 36 pt avatar gutter)", first.X, want)
+	if want := defaultSidebarWidth + splitDividerWidth() + gridOuterPadding + 36; abs(first.X-want) > 1.5 {
+		t.Fatalf("the first card title starts at %v; want %v (21 pt padding + 36 pt avatar gutter)", first.X, want)
 	}
 	fourth, ok := tt.Find("Video 3")
 	if !ok {
@@ -403,10 +403,10 @@ func TestGridFillsPaneAtFourColumns(t *testing.T) {
 	// Independent oracle: the title sits 36 pt inside the card (4 pt pad +
 	// 24 pt avatar + 8 pt gap), so the card's trailing edge is fourth.X - 36 + step - 8.
 	const textInset float32 = 36
-	cardRight := fourth.X - textInset + step - 8
-	wantRight := float32(1920) - 16 - gridScrollbarReserve
-	if abs(cardRight-wantRight) > 8 {
-		t.Fatalf("the last card ends at %v; want the scrollbar reserve at %v", cardRight, wantRight)
+	cardRight := fourth.X - textInset + step - gridGap
+	wantRight := float32(1920) - gridOuterPadding
+	if abs(cardRight-wantRight) > 10 {
+		t.Fatalf("the last card ends at %v; want the grid padding at %v", cardRight, wantRight)
 	}
 }
 
@@ -842,9 +842,9 @@ func TestGridScrollbarTrailingEdge(t *testing.T) {
 		t.Fatalf("the first card is missing: %q", tt.Texts())
 	}
 	step := (last.X - first.X) / float32(defaultMaxGridColumns-1)
-	cardRight := last.X - 36 + step - 8
-	if gap := float32(trackLeft) - cardRight; abs(gap-gridScrollbarGap) > 3 {
-		t.Fatalf("last card ends at %v and the bar starts at %d: gap %v; want %v", cardRight, trackLeft, gap, gridScrollbarGap)
+	cardRight := last.X - 36 + step - gridGap
+	if gap := float32(trackLeft) - cardRight; gap < -1 || gap > 2 {
+		t.Fatalf("last card ends at %v and the bar starts at %d: gap %v; want the scroller over the trailing margin", cardRight, trackLeft, gap)
 	}
 	// Changing the column setting or opening the detail pane must not move
 	// the bar: it tracks the centre pane, not the cards.

@@ -15,15 +15,14 @@ import (
 // rows and builds only the ones in view. These are the card measurements it is
 // given, so a card is a full-bleed 16:9 thumbnail over a fixed text block.
 const (
-	// gridScrollbarGap is the clearance between the grid's last card and
-	// the vertical scrollbar at the trailing edge of the centre pane.
-	gridScrollbarGap float32 = 8
-	// scrollbarTrackWidth is the mygo default scroller track: the theme's
-	// 6 pt thumb plus the 6 pt the framework adds around it.
+	// gridGap and gridOuterPadding match the clean prototype's 15 pt column
+	// gap and 21 pt side margins; the scroller overlays the trailing margin.
+	gridGap             float32 = 15
+	gridOuterPadding    float32 = 21
 	scrollbarTrackWidth float32 = 12
-	// gridScrollbarReserve is the room the scrollbar takes out of the
-	// card area: its track plus the clearance from the last card.
-	gridScrollbarReserve float32 = scrollbarTrackWidth + gridScrollbarGap
+	// gridScrollbarReserve is zero because the prototype hides the scroller
+	// over the trailing margin instead of reserving card width for it.
+	gridScrollbarReserve float32 = 0
 	// gridDecorInset is the room each card leaves inside the GridView's clip
 	// for its selection halo and focus ring, which paint outside the card.
 	// The grid's outer padding is reduced by as much so the cards keep the
@@ -90,8 +89,8 @@ func (m gridMetrics) gridWidth(gap float32) float32 {
 
 func (w *Window) gridArea(c *ui.Context, t mui.Tokens) {
 	videos := w.app.VisibleVideos()
-	gap := c.Theme().Space(2)
-	padding := mui.Space(4)
+	gap := gridGap
+	padding := gridOuterPadding
 	ui.Column(c).Grow(1).Padding(padding-gridDecorInset, padding, padding+gridBottomInset-gridDecorInset, padding-gridDecorInset).Children(func() {
 		target := -1
 		if w.app.SelectedVideoID != "" {
@@ -124,8 +123,8 @@ func (w *Window) gridArea(c *ui.Context, t mui.Tokens) {
 		// grid has the keyboard focus and nothing is chosen yet.
 		grid := ui.GridView(c, &w.grid, len(videos), metrics.gridMinWidth(gap), metrics.Height, func(i int) {
 			w.videoCard(c, t, i, focusIndex, videos[i], metrics, elapsed)
-		}).Grow(1).Width(metrics.gridWidth(gap)+2*gridDecorInset+gridScrollbarReserve).
-			Padding(gridDecorInset, gridScrollbarReserve, gridDecorInset, gridDecorInset).
+		}).Grow(1).Width(metrics.gridWidth(gap)+2*gridDecorInset).
+			Padding(gridDecorInset, gridDecorInset, gridDecorInset, gridDecorInset).
 			ScrollbarInsets(0, 0, gridBottomInset, 0).FocusRing(false)
 		w.trackGridFocus(c, grid, focusIndex, lastIndex)
 		// A press outside the floating panel closes it; the release that
@@ -202,7 +201,7 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 	}
 	stroke := videoCardStroke(t, selected, hovered)
 	card.Children(func() {
-		thumb := ui.Box(c).Height(m.Height - gridCardTextBlock).FillWidth().Radius(mui.RadiusCard).Clip().Border(mui.Hairline, stroke)
+		thumb := ui.Box(c).Height(m.Height-gridCardTextBlock).FillWidth().Radius(mui.RadiusCard).Clip().Border(mui.Hairline, stroke)
 		if !w.effectiveReduceMotion(c) && hovered {
 			thumb.Scale(1.025, 1.025)
 		}

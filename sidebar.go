@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/core"
 	mui "github.com/simon/youtube-reader/ui"
@@ -1394,13 +1395,16 @@ func (w *Window) renderChannelRow(c *ui.Context, t mui.Tokens, nav *sidebarNav, 
 		c.After(wait)
 	}
 	var row ui.Element
-	var unsubBtn ui.Element
 	w.noteNumRoll(c, "ch-count:"+ch.ID, count)
 	cntDY, cntOp, cntRoll := w.numRollMotion(c, "ch-count:"+ch.ID)
+	countText := fmt.Sprintf("%d", count)
+	if showUnsub {
+		countText = ""
+	}
 	slot.Children(func() {
 		row = nav.row(c, t, mui.SidebarRow{
 			Key: rowKey, Label: ch.Title, Channel: true, Avatar: ch.AvatarURL,
-			Count:        fmt.Sprintf("%d", count),
+			Count:        countText,
 			CountRoll:    cntRoll,
 			CountDY:      cntDY,
 			CountOpacity: cntOp,
@@ -1423,25 +1427,24 @@ func (w *Window) renderChannelRow(c *ui.Context, t mui.Tokens, nav *sidebarNav, 
 			chDrag.channelID = ch.ID
 			row.Opacity(0.4)
 		}
-		if hovered {
-			grip := ui.Box(c.Key(rowKey+":grip")).
-				Absolute().Right(mui.Space(2)).Top((mui.SidebarChannelRowHeight+2-14)/2).
-				Size(12, 14).ZIndex(2).IgnoreInput(true)
-			grip.Draw(func(p *ui.Painter, r ui.Rect) {
-				dot := t.Muted.Alpha(0.75)
-				for row := 0; row < 3; row++ {
-					for col := 0; col < 2; col++ {
-						cx := r.X + 3 + float32(col)*5
-						cy := r.Y + 2 + float32(row)*5
-						p.Fill(ui.Rect{X: cx - 1, Y: cy - 1, W: 2, H: 2}, dot, 1)
-					}
-				}
+		if showUnsub {
+			label := "Unsubscribe"
+			if localeIsChinese(c.Locale()) {
+				label = "取消订阅"
+			}
+			unsubBtn := ui.ButtonBase(c.Key(rowKey+":unsub")).Absolute().Right(5).
+				Top((mui.SidebarChannelRowHeight+2-22)/2).Size(22, 22).Radius(6).
+				Background(ui.Color{}).Border(0, ui.Color{}).ZIndex(3).
+				Cursor(ui.CursorPointer).Role(ui.RoleButton).Label(label)
+			unsubBtn.Children(func() {
+				sfsymbols.Symbol(c, "trash").Size(13).Color(t.Danger).Element.Role(ui.RoleNone)
+			})
+			unsubBtn.OnClick(func() {
+				w.confirmUnsubscribeChannel(c, ch)
 			})
 		}
 	})
 	rowFocused := row.Focused()
-	_ = unsubBtn
-	_ = showUnsub
 	_ = wait
 	if rowFocused {
 		slot.ZIndex(1)
