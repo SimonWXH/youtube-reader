@@ -191,7 +191,7 @@ fun YouTubeReaderTheme(
         if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else {
         buildFolioColorScheme(
-            seedColor = Color(appearance.palette.seedColorArgb),
+            palette = appearance.palette,
             style = appearance.schemeStyle,
             darkTheme = darkTheme,
             amoledPureBlack = appearance.amoledPureBlack,

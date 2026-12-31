@@ -18,7 +18,7 @@ import com.simon.youtubereader.data.TranslationDisplayMode
  */
 enum class ReadingWidth(val maxEm: Int, val horizontalPaddingPx: Int) {
     NARROW(maxEm = 28, horizontalPaddingPx = 20),
-    MEDIUM(maxEm = 36, horizontalPaddingPx = 10),
+    MEDIUM(maxEm = 36, horizontalPaddingPx = 0),
     WIDE(maxEm = 48, horizontalPaddingPx = 4),
     ;
 
@@ -44,7 +44,7 @@ object ArticleTemplate {
 
     const val MIN_FONT_SIZE_SP = 12
     const val MAX_FONT_SIZE_SP = 26
-    const val DEFAULT_FONT_SIZE_SP = 18
+    const val DEFAULT_FONT_SIZE_SP = 16
 
     private val YOUTUBE_LINK = Regex(
         """<a\b[^>]*href="([^"]+)"[^>]*>.*?</a>""",
@@ -135,9 +135,9 @@ object ArticleTemplate {
         body {
             font-family: var(--reading-font);
             font-size: ${size}px;
-            line-height: 1.6;
+            line-height: 1.68;
             max-width: ${readingWidth.maxEm}em;
-            margin: 16px auto 64px;
+            margin: 0 auto 56px;
             padding: 0 ${readingWidth.horizontalPaddingPx}px;
             overflow-wrap: break-word;
             word-break: normal;
@@ -145,7 +145,7 @@ object ArticleTemplate {
             background: var(--bg);
         }
         h1 { font-size: 2em; line-height: 1.15; font-weight: 700; margin: 1.2em 0 0.45em; text-align: start; }
-        h2 { font-size: 1.5em; line-height: 1.2; font-weight: 700; margin: 1.15em 0 0.4em; text-align: start; }
+        h2 { font-size: 1.1em; line-height: 1.35; font-weight: 600; margin: 1.625em 0 0.625em; text-align: start; }
         h3 { font-size: 1.17em; line-height: 1.25; font-weight: 700; margin: 1.05em 0 0.35em; text-align: start; }
         h4 { font-size: 1em; line-height: 1.3; font-weight: 700; margin: 0.95em 0 0.3em; text-align: start; }
         h5 { font-size: max(0.83em, 11px); line-height: 1.35; font-weight: 700; margin: 0.85em 0 0.25em; text-align: start; }
@@ -160,9 +160,9 @@ object ArticleTemplate {
             line-break: strict;
             overflow-wrap: break-word;
         }
-        p { margin: 0 0 1.1em; line-height: 1.65; }
-        ul, ol { margin: 0 0 1.1em; padding-inline-start: 1.35em; }
-        li { margin: 0 0 0.45em; line-height: 1.65; }
+        p { margin: 0 0 0.875em; line-height: 1.68; text-wrap: pretty; }
+        ul, ol { margin: 0 0 0.875em; padding-inline-start: 1.35em; }
+        li { margin: 0 0 0.45em; line-height: 1.68; }
         .ai-translation {
             margin: -0.45em 0 1.2em;
             padding-inline-start: 12px;

@@ -40,10 +40,10 @@ sealed interface BottomBarLongPressAction {
 data class BottomBarConfig(
     val order: List<MainTab> = MainTab.entries.toList(),
     val hidden: Set<MainTab> = emptySet(),
-    val doubleTapVideosChannels: Boolean = false,
-    val doubleTapRssFeeds: Boolean = false,
-    val longPressVideosMarkRead: Boolean = false,
-    val longPressRssMarkRead: Boolean = false,
+    val doubleTapVideosChannels: Boolean = true,
+    val doubleTapRssFeeds: Boolean = true,
+    val longPressVideosMarkRead: Boolean = true,
+    val longPressRssMarkRead: Boolean = true,
     val confirmSwipeDelete: Boolean = true,
 ) {
     val visibleTabs: List<MainTab>
@@ -116,10 +116,10 @@ data class BottomBarConfig(
         fun decode(
             orderValue: String?,
             hiddenValue: Set<String>?,
-            doubleTapVideosChannels: Boolean = false,
-            doubleTapRssFeeds: Boolean = false,
-            longPressVideosMarkRead: Boolean = false,
-            longPressRssMarkRead: Boolean = false,
+            doubleTapVideosChannels: Boolean = true,
+            doubleTapRssFeeds: Boolean = true,
+            longPressVideosMarkRead: Boolean = true,
+            longPressRssMarkRead: Boolean = true,
             confirmSwipeDelete: Boolean = true,
         ): BottomBarConfig {
             val order = orderValue.orEmpty()
@@ -146,10 +146,10 @@ class BottomBarStore(context: Context) {
     fun load(): BottomBarConfig = BottomBarConfig.decode(
         orderValue = prefs.getString(KEY_ORDER, null),
         hiddenValue = prefs.getStringSet(KEY_HIDDEN, null),
-        doubleTapVideosChannels = prefs.getBoolean(KEY_DOUBLE_TAP_VIDEOS_CHANNELS, false),
-        doubleTapRssFeeds = prefs.getBoolean(KEY_DOUBLE_TAP_RSS_FEEDS, false),
-        longPressVideosMarkRead = prefs.getBoolean(KEY_LONG_PRESS_VIDEOS_MARK_READ, false),
-        longPressRssMarkRead = prefs.getBoolean(KEY_LONG_PRESS_RSS_MARK_READ, false),
+        doubleTapVideosChannels = prefs.getBoolean(KEY_DOUBLE_TAP_VIDEOS_CHANNELS, true),
+        doubleTapRssFeeds = prefs.getBoolean(KEY_DOUBLE_TAP_RSS_FEEDS, true),
+        longPressVideosMarkRead = prefs.getBoolean(KEY_LONG_PRESS_VIDEOS_MARK_READ, true),
+        longPressRssMarkRead = prefs.getBoolean(KEY_LONG_PRESS_RSS_MARK_READ, true),
         confirmSwipeDelete = prefs.getBoolean(KEY_CONFIRM_SWIPE_DELETE, true),
     )
 

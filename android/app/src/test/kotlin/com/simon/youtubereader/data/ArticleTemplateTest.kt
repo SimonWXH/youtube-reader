@@ -41,12 +41,12 @@ class ArticleTemplateTest {
     fun documentContainsKeyNumbers() {
         val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
         assertTrue(doc.contains("max-width: 36em"))
-        assertTrue(doc.contains("line-height: 1.6"))
+        assertTrue(doc.contains("line-height: 1.68"))
         assertTrue(doc.contains("padding-inline-start: 15px"))
         assertTrue(doc.contains("border-inline-start: 3px solid var(--accent)"))
         assertTrue(doc.contains("font-size: 0.9375em"))
         assertTrue(doc.contains("padding: 8px 11px"))
-        assertTrue(doc.contains("padding: 0 10px"))
+        assertTrue(doc.contains("pre code { font-size: 0.9375em"))
         assertFalse(doc.contains("prefers-color-scheme"))
     }
 
@@ -54,7 +54,7 @@ class ArticleTemplateTest {
     fun headingScaleMatchesTheSharedArticleRatios() {
         val doc = ArticleTemplate.document("<p>hi</p>", "https://example.com/a", 2)
         assertTrue(doc.contains("h1 { font-size: 2em; line-height: 1.15"))
-        assertTrue(doc.contains("h2 { font-size: 1.5em; line-height: 1.2"))
+        assertTrue(doc.contains("h2 { font-size: 1.1em; line-height: 1.35; font-weight: 600"))
         assertTrue(doc.contains("h3 { font-size: 1.17em; line-height: 1.25"))
         assertTrue(doc.contains("h4 { font-size: 1em; line-height: 1.3"))
         assertTrue(doc.contains("h5 { font-size: max(0.83em, 11px)"))

@@ -11,8 +11,10 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -37,6 +39,8 @@ import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.outlined.MarkEmailRead
+import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdded
@@ -52,6 +56,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.ButtonGroupDefaults
@@ -91,22 +96,27 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.AiCacheStore
 import com.simon.youtubereader.data.AiClient
 import com.simon.youtubereader.data.AiReadingDefaults
+import com.simon.youtubereader.data.AiProviderId
 import com.simon.youtubereader.data.AiSettings
+import com.simon.youtubereader.data.AiSummaryLength
 import com.simon.youtubereader.data.ArticleBlocks
 import com.simon.youtubereader.data.ArticleContentState
 import com.simon.youtubereader.data.ArticleItem
@@ -181,7 +191,11 @@ internal object ArticleDetailUi {
  * behavior of summarizing any non-blank body.
  */
 internal object ArticleSummaryGate {
-    fun autoSummarize(body: String, isReadLater: Boolean): Boolean =
+    fun autoSummarize(
+        body: String,
+        isReadLater: Boolean,
+        autoLongEnabled: Boolean = true,
+    ): Boolean = autoLongEnabled &&
         if (isReadLater) body.isNotBlank() else AiReadingDefaults.shouldAutoSummarize(body)
 
     fun offersManualAction(
@@ -189,16 +203,18 @@ internal object ArticleSummaryGate {
         body: String,
         isReadLater: Boolean,
         manualRequested: Boolean,
+        autoLongEnabled: Boolean = true,
     ): Boolean = aiConfigured && !isReadLater && body.isNotBlank() &&
-        !AiReadingDefaults.shouldAutoSummarize(body) && !manualRequested
+        !autoSummarize(body, isReadLater, autoLongEnabled) && !manualRequested
 
     fun showsPanel(
         aiConfigured: Boolean,
         body: String,
         isReadLater: Boolean,
         manualRequested: Boolean,
+        autoLongEnabled: Boolean = true,
     ): Boolean = aiConfigured && body.isNotBlank() &&
-        (manualRequested || autoSummarize(body, isReadLater))
+        (manualRequested || autoSummarize(body, isReadLater, autoLongEnabled))
 
     fun shouldRequest(
         aiConfigured: Boolean,
@@ -207,7 +223,8 @@ internal object ArticleSummaryGate {
         manualRequested: Boolean,
         force: Boolean,
         hasSummary: Boolean,
-    ): Boolean = showsPanel(aiConfigured, body, isReadLater, manualRequested) &&
+        autoLongEnabled: Boolean = true,
+    ): Boolean = showsPanel(aiConfigured, body, isReadLater, manualRequested, autoLongEnabled) &&
         (force || !hasSummary)
 }
 
@@ -392,6 +409,8 @@ fun ArticleDetailScreen(
     var showTextSize by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
     var showChapters by remember { mutableStateOf(false) }
+    var railsPinned by remember { mutableStateOf(false) }
+    var summaryVisible by rememberSaveable(article.id) { mutableStateOf(aiSettings.summaryEnabled) }
     var preferFeedText by rememberSaveable { mutableStateOf(false) }
     var fontSizeSp by rememberSaveable {
         val stored = if (readerPrefs.contains(KEY_FONT_SIZE_SP)) {
@@ -417,8 +436,12 @@ fun ArticleDetailScreen(
     val aiConfigured = aiSettings.isConfigured() && aiClient != null
     var translationMode by rememberSaveable(article.id) {
         mutableStateOf(
-            if (aiConfigured && aiSettings.autoTranslateBody) {
-                TranslationDisplayMode.BILINGUAL
+            if (aiConfigured && aiSettings.translateEnabled && aiSettings.autoTranslateBody) {
+                if (aiSettings.translateMode == "target") {
+                    TranslationDisplayMode.TRANSLATED_ONLY
+                } else {
+                    TranslationDisplayMode.BILINGUAL
+                }
             } else {
                 TranslationDisplayMode.ORIGINAL
             },
@@ -484,6 +507,7 @@ fun ArticleDetailScreen(
         body = summaryPlainBody,
         isReadLater = isReadLater,
         manualRequested = manualSummaryRequested,
+        autoLongEnabled = aiSettings.summaryAutoLong,
     )
 
     LaunchedEffect(
@@ -493,9 +517,11 @@ fun ArticleDetailScreen(
         aiSettings.provider,
         summaryTrigger,
         manualSummaryRequested,
+        summaryVisible,
         isReadLater,
     ) {
         val client = aiClient
+        if (!summaryVisible) return@LaunchedEffect
         if (client == null) return@LaunchedEffect
         val force = forceRegenerateSummary
         forceRegenerateSummary = false
@@ -506,6 +532,7 @@ fun ArticleDetailScreen(
                 manualRequested = manualSummaryRequested,
                 force = force,
                 hasSummary = summaryState.summary.isNotBlank(),
+                autoLongEnabled = aiSettings.summaryAutoLong,
             )
         ) return@LaunchedEffect
         summaryState = summaryState.copy(loading = true, summary = "", error = "")
@@ -635,7 +662,9 @@ fun ArticleDetailScreen(
             } else {
                 0
             }
+            Column(Modifier.background(readerBgColor)) {
             TopAppBar(
+                expandedHeight = 54.dp,
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
                     containerColor = readerBgColor,
                     titleContentColor = readerFgColor,
@@ -646,8 +675,7 @@ fun ArticleDetailScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
                             text = article.sourceTitle.ifBlank { stringResource(R.string.article_detail_title) },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -658,48 +686,72 @@ fun ArticleDetailScreen(
                         }
                         Text(
                             text = if (zhLocale) "$pct% · 约 $estMinutes 分钟" else "$pct% · ~$estMinutes min",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, fontFeatureSettings = "tnum"),
                             color = readerMutedColor,
                             maxLines = 1,
                         )
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.padding(4.dp)) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
+                    IconButton(onClick = onBack, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back), modifier = Modifier.size(20.dp))
                     }
                 },
                 actions = {
-                    IconButton(onClick = { openOriginal() }, enabled = view.showOriginalLink) {
+                    IconButton(
+                        onClick = { if (!isRead) onMarkRead() },
+                        modifier = Modifier.size(40.dp),
+                    ) {
                         Icon(
-                            Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = stringResource(R.string.action_show_original),
-                            modifier = Modifier.size(20.dp),
+                            imageVector = if (isRead) Icons.Outlined.MarkEmailRead else Icons.Outlined.MarkEmailUnread,
+                            contentDescription = if (isRead) {
+                                stringResource(R.string.action_mark_read)
+                            } else {
+                                stringResource(R.string.reader_unread_now)
+                            },
+                            tint = if (isRead) readerFgColor else readerAccentColor,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
-                    IconButton(onClick = { showHighlights = true }) {
+                    IconButton(onClick = { railsPinned = !railsPinned }, modifier = Modifier.size(40.dp)) {
                         Icon(
-                            Icons.Filled.EditNote,
-                            contentDescription = stringResource(R.string.read_later_highlights),
-                            modifier = Modifier.size(20.dp),
+                            painter = painterResource(R.drawable.ic_tick_rails),
+                            contentDescription = stringResource(R.string.tick_rail_toggle),
+                            tint = if (railsPinned) readerAccentColor else readerFgColor,
+                            modifier = Modifier.size(18.dp),
                         )
                     }
-                    IconButton(onClick = { showTextSize = true }) {
-                        Icon(
-                            Icons.Filled.FormatSize,
-                            contentDescription = stringResource(R.string.reading_typography),
-                            modifier = Modifier.size(20.dp),
+                    IconButton(onClick = { showTextSize = true }, modifier = Modifier.size(40.dp)) {
+                        Text(
+                            text = "Aa",
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFamily = FontFamily.Serif,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp,
+                            ),
+                            color = readerFgColor,
                         )
                     }
-                    IconButton(onClick = { onStar(!isStarred) }) {
+                    IconButton(onClick = { onStar(!isStarred) }, modifier = Modifier.size(40.dp)) {
                         Icon(
                             if (isStarred) Icons.Filled.Star else Icons.Filled.StarBorder,
                             contentDescription = stringResource(R.string.action_star),
-                            modifier = Modifier.size(20.dp),
+                            tint = if (isStarred) Color(0xFFE6A100) else readerFgColor,
+                            modifier = Modifier.size(19.dp),
                         )
                     }
                 },
             )
+            Box(Modifier.fillMaxWidth().height(2.dp)) {
+                androidx.compose.material3.HorizontalDivider(color = readerThemeTokens.border)
+                Box(
+                    Modifier
+                        .fillMaxWidth(if (scrollState.maxValue > 0) (scrollState.value.toFloat() / scrollState.maxValue.toFloat()).coerceIn(0f, 1f) else 0f)
+                        .height(2.dp)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
+            }
         },
     ) { innerPadding ->
         val scrollFraction = if (scrollState.maxValue > 0) {
@@ -780,137 +832,190 @@ fun ArticleDetailScreen(
                     .fillMaxSize()
                     .verticalScroll(scrollState)
                     .padding(innerPadding)
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 26.dp),
             ) {
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(20.dp))
             Text(
                 article.title,
                 style = MaterialTheme.typography.headlineSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = if (readingFont == null) androidx.compose.ui.text.font.FontFamily.Serif else readingFace,
+                    fontSize = 22.sp,
+                    lineHeight = 29.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.4).sp,
+                    fontFamily = readingFace,
                 ),
                 color = readerFgColor,
             )
-            if (aiConfigured && aiSettings.autoTranslateTitles &&
+            if (translationMode == TranslationDisplayMode.BILINGUAL && aiConfigured && aiSettings.autoTranslateTitles &&
                 translatedTitle.isNotBlank() && translatedTitle != article.title
             ) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = translatedTitle,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
                     color = readerMutedColor,
                 )
             }
             Spacer(Modifier.height(10.dp))
+            val sourceName = article.sourceTitle.ifBlank { stringResource(R.string.source_label) }
+            val zhReader = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
+            val publishedText = article.publishedAt.takeIf { it.isNotBlank() }?.let {
+                relativeTime(it) + if (zhReader) " 前" else " ago"
+            }.orEmpty()
+            val highlightCount = highlights.size
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                val aiActive = summaryState.summary.isNotBlank() || manualSummaryRequested
+                Text(
+                    text = sourceName,
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp, lineHeight = 19.sp, fontWeight = FontWeight.Medium),
+                    color = readerMutedColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (publishedText.isNotBlank()) {
+                    Text("·", style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp), color = readerMutedColor)
+                    Text(
+                        text = publishedText,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp, fontFeatureSettings = "tnum"),
+                        color = readerMutedColor,
+                        softWrap = false,
+                    )
+                }
+                Text("·", style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp), color = readerMutedColor)
+                Text(
+                    text = stringResource(R.string.reader_highlights_count, highlightCount),
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.5.sp, fontFeatureSettings = "tnum"),
+                    color = readerMutedColor,
+                    softWrap = false,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            val summaryPanelShown = summaryVisible && ArticleSummaryGate.showsPanel(
+                aiConfigured = aiConfigured,
+                body = summaryPlainBody,
+                isReadLater = isReadLater,
+                manualRequested = manualSummaryRequested,
+                autoLongEnabled = aiSettings.summaryAutoLong,
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                val aiActive = summaryPanelShown
                 Surface(
-                    onClick = { manualSummaryRequested = true },
+                    onClick = {
+                        if (summaryPanelShown) {
+                            summaryVisible = false
+                            manualSummaryRequested = false
+                        } else {
+                            summaryVisible = true
+                            manualSummaryRequested = true
+                        }
+                    },
                     shape = CircleShape,
-                    color = if (aiActive) readerChipOnBg else readerBgColor,
-                    border = BorderStroke(1.dp, if (aiActive) readerChipOnBorder else readerThemeTokens.border),
+                    color = if (aiActive) readerChipOnBg else readerFgColor.copy(alpha = 0.05f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (aiActive) readerChipOnBorder else readerFgColor.copy(alpha = 0.10f),
+                    ),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.height(32.dp).padding(horizontal = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
                             Icons.Filled.AutoAwesome,
                             contentDescription = null,
                             modifier = Modifier.size(14.dp),
-                            tint = if (aiActive) readerChipOnFg else readerFgColor,
+                            tint = if (aiActive) readerChipOnFg else readerFgColor.copy(alpha = 0.78f),
                         )
                         Text(
-                            text = stringResource(R.string.ai_summary_badge),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (aiActive) readerChipOnFg else readerFgColor,
+                            text = stringResource(R.string.reader_summary_chip),
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                            fontWeight = if (aiActive) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (aiActive) readerChipOnFg else readerFgColor.copy(alpha = 0.78f),
                         )
                     }
                 }
-                listOf(
-                    TranslationDisplayMode.ORIGINAL to stringResource(R.string.ai_mode_original),
-                    TranslationDisplayMode.BILINGUAL to stringResource(R.string.ai_mode_bilingual),
-                    TranslationDisplayMode.TRANSLATED_ONLY to stringResource(R.string.ai_mode_translated),
-                ).forEach { (mode, label) ->
-                    val active = translationMode == mode
-                    Surface(
-                        onClick = { translationMode = mode },
-                        shape = CircleShape,
-                        color = if (active) readerChipOnBg else readerBgColor,
-                        border = BorderStroke(1.dp, if (active) readerChipOnBorder else readerThemeTokens.border),
+                val translationActive = translationMode != TranslationDisplayMode.ORIGINAL
+                Surface(
+                    onClick = {
+                        translationMode = if (translationActive) {
+                            TranslationDisplayMode.ORIGINAL
+                        } else {
+                            if (aiSettings.translateMode == "target") {
+                                TranslationDisplayMode.TRANSLATED_ONLY
+                            } else {
+                                TranslationDisplayMode.BILINGUAL
+                            }
+                        }
+                    },
+                    shape = CircleShape,
+                    color = if (translationActive) readerChipOnBg else readerFgColor.copy(alpha = 0.05f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (translationActive) readerChipOnBorder else readerFgColor.copy(alpha = 0.10f),
+                    ),
+                ) {
+                    Row(
+                        modifier = Modifier.height(32.dp).padding(horizontal = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
+                        Icon(
+                            Icons.Outlined.Translate,
+                            contentDescription = null,
+                            modifier = Modifier.size(14.dp),
+                            tint = if (translationActive) readerChipOnFg else readerFgColor.copy(alpha = 0.78f),
+                        )
                         Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (active) readerChipOnFg else readerFgColor,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            text = stringResource(R.string.reader_translate_chip),
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+                            fontWeight = if (translationActive) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (translationActive) readerChipOnFg else readerFgColor.copy(alpha = 0.78f),
                         )
                     }
                 }
-            }
-            Spacer(Modifier.height(10.dp))
-            val sourceName = article.sourceTitle.ifBlank { stringResource(R.string.source_label) }
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                FeedIcon(
-                    avatarUrl = article.feedAvatarUrl,
-                    seed = article.feedId,
-                    title = sourceName,
-                    size = 20.dp,
-                )
-                Text(
-                    text = sourceName,
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = readerAccentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (article.author.isNotBlank()) {
-                    Text(
-                        text = "·",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = readerMutedColor,
-                    )
-                    Text(
-                        text = article.author,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = readerMutedColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (article.publishedAt.isNotBlank()) {
-                    Text(
-                        text = "·",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = readerMutedColor,
-                    )
-                    Text(
-                        text = relativeTime(article.publishedAt),
-                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        color = readerMutedColor,
-                        softWrap = false,
-                    )
+                if (translationActive) {
+                    Surface(
+                        onClick = {
+                            translationMode = if (translationMode == TranslationDisplayMode.BILINGUAL) {
+                                TranslationDisplayMode.TRANSLATED_ONLY
+                            } else {
+                                TranslationDisplayMode.BILINGUAL
+                            }
+                        },
+                        shape = CircleShape,
+                        color = Color.Transparent,
+                        border = BorderStroke(1.dp, readerThemeTokens.aiBorder ?: readerThemeTokens.border),
+                    ) {
+                        Box(
+                            modifier = Modifier.height(30.dp).padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (translationMode == TranslationDisplayMode.TRANSLATED_ONLY) {
+                                    stringResource(R.string.reader_translate_only)
+                                } else {
+                                    stringResource(R.string.reader_translate_bilingual)
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                                color = readerAccentColor,
+                            )
+                        }
+                    }
                 }
             }
 
-            if (ArticleSummaryGate.showsPanel(
-                    aiConfigured = aiConfigured,
-                    body = summaryPlainBody,
-                    isReadLater = isReadLater,
-                    manualRequested = manualSummaryRequested,
-                )
-            ) {
-                Spacer(Modifier.height(14.dp))
+            if (summaryPanelShown) {
+                Spacer(Modifier.height(16.dp))
+                val activeProvider = aiSettings.provider
+                val activeModel = aiSettings.modelFor(activeProvider).ifBlank { activeProvider.defaultModel }
                 AiSummaryCard(
                     state = summaryState,
                     onRegenerate = {
@@ -918,6 +1023,8 @@ fun ArticleDetailScreen(
                         summaryTrigger++
                     },
                     themeTokens = readerThemeTokens,
+                    summaryLength = aiSettings.summaryLength,
+                    modelLabel = "${activeProvider.displayName} · $activeModel",
                 )
             }
 
@@ -966,13 +1073,18 @@ fun ArticleDetailScreen(
             }
 
             if (article.heroImageUrl.isNotBlank()) {
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(18.dp))
                 Surface(
-                    shape = MaterialTheme.shapes.medium,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    NetworkThumbnail(article.heroImageUrl, placeholderIcon = null)
+                    NetworkThumbnail(
+                        article.heroImageUrl,
+                        placeholderIcon = null,
+                        aspectRatio = 338f / 756f,
+                    )
                 }
+                Spacer(Modifier.height(18.dp))
             }
             Spacer(Modifier.height(12.dp))
             ArticleReaderStatusLine(view.status, bodyStyle) { onFetchFullText(article) }
@@ -1094,6 +1206,7 @@ fun ArticleDetailScreen(
                 modifier = Modifier
                     .padding(top = innerPadding.calculateTopPadding())
                     .zIndex(1f),
+                forceVisible = railsPinned,
             )
         }
         }
@@ -1180,47 +1293,22 @@ fun ArticleDetailScreen(
             minFontSizeSp = ArticleTemplate.MIN_FONT_SIZE_SP,
             maxFontSizeSp = ArticleTemplate.MAX_FONT_SIZE_SP,
             onDismiss = { showTextSize = false },
-            extraContent = {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(stringResource(R.string.reading_width), style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        widthLabels[readingWidthIndex],
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+            summaryEnabled = summaryVisible,
+            onSummaryEnabledChange = { enabled ->
+                summaryVisible = enabled
+                manualSummaryRequested = enabled && !aiSettings.summaryAutoLong
+            },
+            translateEnabled = translationMode != TranslationDisplayMode.ORIGINAL,
+            onTranslateEnabledChange = { enabled ->
+                translationMode = if (enabled) {
+                    if (aiSettings.translateMode == "target") TranslationDisplayMode.TRANSLATED_ONLY else TranslationDisplayMode.BILINGUAL
+                } else {
+                    TranslationDisplayMode.ORIGINAL
                 }
-                Slider(
-                    value = readingWidthIndex.toFloat(),
-                    onValueChange = { readingWidthIndex = it.roundToInt().coerceIn(0, 2) },
-                    valueRange = 0f..2f,
-                    steps = 1,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    widthLabels.forEachIndexed { idx, label ->
-                        TextButton(
-                            onClick = { readingWidthIndex = idx },
-                            modifier = Modifier.height(48.dp),
-                        ) {
-                            Text(
-                                text = label,
-                                color = if (readingWidthIndex == idx) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                fontWeight = if (readingWidthIndex == idx) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                        }
-                    }
-                }
+            },
+            translateMode = if (translationMode == TranslationDisplayMode.TRANSLATED_ONLY) "target" else "bilingual",
+            onTranslateModeChange = { mode ->
+                translationMode = if (mode == "target") TranslationDisplayMode.TRANSLATED_ONLY else TranslationDisplayMode.BILINGUAL
             },
         )
     }

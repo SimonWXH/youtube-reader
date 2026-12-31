@@ -67,6 +67,7 @@ fun SettingsScreen(
     onAppearanceChanged: (AppearanceSettings) -> Unit = {},
     onAiSettingsChanged: (AiSettings) -> Unit = {},
     youTubeRefreshing: Boolean = false,
+    syncUpdatedAt: Long = 0L,
     onYouTubeApiKeyChanged: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -248,6 +249,8 @@ fun SettingsScreen(
                     apiKeySet = streamSettings.apiKey.isNotBlank(),
                     language = language,
                     themeMode = appearance.themeMode,
+                    appearance = appearance,
+                    aiSettings = aiSettings,
                     onNavigate = { route = it },
                     onOpenDock = onOpenCustomizeBottomBar,
                 )
@@ -255,6 +258,8 @@ fun SettingsScreen(
                 SettingsRoute.Sync -> SyncSettingsSubpage(
                     hasPermission = repository.hasPermission,
                     deviceId = repository.deviceId,
+                    syncPath = repository.syncPath,
+                    syncUpdatedAt = syncUpdatedAt,
                     onPickFolder = onPickFolder,
                 )
 
@@ -266,6 +271,8 @@ fun SettingsScreen(
                         apiKeySet = streamSettings.apiKey.isNotBlank(),
                         language = language,
                         themeMode = appearance.themeMode,
+                        appearance = appearance,
+                        aiSettings = aiSettings,
                         onNavigate = { route = it },
                         onOpenDock = onOpenCustomizeBottomBar,
                     )
@@ -295,8 +302,9 @@ fun SettingsScreen(
 
                 SettingsRoute.Api -> ApiSettingsSubpage(
                     apiKey = streamSettings.apiKey,
-                    refreshMinutes = streamSettings.refreshMinutes,
+                    quotaUsed = streamSettings.quotaUsed,
                     youTubeRefreshing = youTubeRefreshing,
+                    aiSettings = aiSettings,
                     onApiKeyChange = { value ->
                         val updated = streamSettings.copy(apiKey = value)
                         streamSettings = updated
@@ -315,45 +323,12 @@ fun SettingsScreen(
                             onYouTubeApiKeyChanged(key)
                         }
                     },
-                    onRefreshMinutesChange = { minutes ->
-                        val updated = streamSettings.copy(refreshMinutes = minutes)
-                        streamSettings = updated
-                        streamStore.save(updated)
-                        if (updated.apiKey.isNotBlank()) {
-                            YouTubeWorkScheduler.schedule(
-                                context.applicationContext,
-                                updated.refreshMinutes.toLong(),
-                            )
-                        }
-                    },
+                    onUpdateAi = { updateAi(it) },
                 )
 
                 SettingsRoute.Ai -> AiSettingsSubpage(
                     aiSettings = aiSettings,
-                    showOpenCodeKey = showOpenCodeKey,
-                    showDeepSeekKey = showDeepSeekKey,
-                    promptDraft = promptDraft,
-                    openCodeModelLoad = openCodeModelLoad,
-                    deepSeekModelLoad = deepSeekModelLoad,
-                    onToggleOpenCodeKey = { showOpenCodeKey = !showOpenCodeKey },
-                    onToggleDeepSeekKey = { showDeepSeekKey = !showDeepSeekKey },
-                    onPromptDraftChange = { next ->
-                        promptDraft = next
-                        val trimmed = next.trim()
-                        val stored = if (trimmed == AiReadingDefaults.DEFAULT_TRANSLATION_PROMPT.trim()) {
-                            ""
-                        } else {
-                            next
-                        }
-                        updateAi(aiSettings.copy(translationPrompt = stored))
-                    },
-                    onResetPrompt = {
-                        promptDraft = AiReadingDefaults.DEFAULT_TRANSLATION_PROMPT
-                        updateAi(aiSettings.copy(translationPrompt = ""))
-                    },
                     onUpdateAi = { updateAi(it) },
-                    onRetryOpenCodeModels = { openCodeModelRetry++ },
-                    onRetryDeepSeekModels = { deepSeekModelRetry++ },
                 )
 
                 SettingsRoute.Appearance -> AppearanceSettingsSubpage(

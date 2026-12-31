@@ -73,8 +73,8 @@ class SettingsGeometryTest {
     }
 
     @Test
-    fun appearanceSectionsSeparateMotionFromDisplayAndLanguage() {
-        // YOR-222 #7: Motion & Feedback only contains motion/haptics; 1.3x and language get their own section.
+    fun appearanceSectionsMatchCleanPrototype() {
+        // folio-android-clean.html: Appearance lists five theme rows and a single Reduce Motion row.
         assertEquals(
             listOf(
                 AppearanceSettingItem.THEME_MODE,
@@ -85,29 +85,14 @@ class SettingsGeometryTest {
             ),
             appearanceItemsIn(AppearanceSection.THEME_COLOR),
         )
-        val motionItems = appearanceItemsIn(AppearanceSection.MOTION_FEEDBACK)
         assertEquals(
-            listOf(
-                AppearanceSettingItem.REDUCE_MOTION,
-                AppearanceSettingItem.MOTION_SPEED,
-                AppearanceSettingItem.HAPTICS,
-            ),
-            motionItems,
-        )
-        assertTrue(AppearanceSettingItem.FONT_SCALE_13 !in motionItems)
-        assertTrue(AppearanceSettingItem.LANGUAGE !in motionItems)
-        assertEquals(
-            listOf(
-                AppearanceSettingItem.FONT_SCALE_13,
-                AppearanceSettingItem.LANGUAGE,
-            ),
-            appearanceItemsIn(AppearanceSection.DISPLAY_LANGUAGE),
+            listOf(AppearanceSettingItem.REDUCE_MOTION),
+            appearanceItemsIn(AppearanceSection.MOTION_FEEDBACK),
         )
     }
 
     @Test
-    fun paletteRowDoesNotDuplicateValueInSubtitle() {
-        // YOR-222 #8: Palette dropdown already shows the selected value in its trailing pill.
-        assertFalse(appearancePaletteShowsSubtitle())
+    fun paletteRowShowsSubtitleInCleanPrototype() {
+        assertTrue(appearancePaletteShowsSubtitle())
     }
 }

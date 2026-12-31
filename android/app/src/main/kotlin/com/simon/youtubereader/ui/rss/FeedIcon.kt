@@ -42,7 +42,7 @@ internal fun geometricMarkForSeed(
     val hash = fnv1a32(seed)
     val unsigned = hash.toLong() and 0xFFFFFFFFL
     val color = palette[(unsigned % palette.size).toInt()]
-    val variant = ((unsigned ushr 8) % 5).toInt()
+    val variant = ((unsigned ushr 8) % 4).toInt()
     return GeometricMark(color = color, variant = variant)
 }
 
@@ -56,8 +56,10 @@ private fun fnv1a32(input: String): Int {
 }
 
 /**
- * Renders a feed's discovered favicon in a rounded square, falling back to
- * a deterministic 8-color geometric glyph seeded by [seed] (typically `feedId`).
+ * Renders the deterministic 8-color geometric glyph seeded by [seed]
+ * (typically `feedId`) used by the clean prototype for every feed source.
+ * Remote favicons stay in the feed cache for discovery but are not drawn,
+ * so the same feed keeps one stable mark across RSS, Read Later and sheets.
  */
 @Composable
 fun FeedIcon(
@@ -67,32 +69,14 @@ fun FeedIcon(
     modifier: Modifier = Modifier,
     size: Dp = 18.dp,
 ) {
-    val bitmap by rememberNetworkBitmap(avatarUrl, maxDimensionPx = AVATAR_MAX_IMAGE_DIMENSION_PX)
     val cornerRadius = size / 4f
     val resolvedSeed = seed.trim().ifEmpty { title }
-    val image = bitmap
-    if (image != null && !image.isRecycled) {
-        Surface(
-            modifier = modifier.size(size),
-            shape = RoundedCornerShape(cornerRadius),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Image(
-                bitmap = image.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    } else {
-        GeometricFeedIcon(
-            seed = resolvedSeed,
-            size = size,
-            cornerRadius = cornerRadius,
-            modifier = modifier,
-        )
-    }
+    GeometricFeedIcon(
+        seed = resolvedSeed,
+        size = size,
+        cornerRadius = cornerRadius,
+        modifier = modifier,
+    )
 }
 
 @Composable

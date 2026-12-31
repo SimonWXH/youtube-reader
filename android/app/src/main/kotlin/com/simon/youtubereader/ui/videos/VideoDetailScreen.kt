@@ -222,7 +222,7 @@ fun VideoDetailScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Text(
                                     stringResource(
-                                        if (view.favoriteAction == VideoFavoriteAction.REMOVE) R.string.action_unfavorite
+                                        if (view.favoriteAction == VideoFavoriteAction.REMOVE) R.string.favorite_saved
                                         else R.string.action_favorite,
                                     ),
                                     maxLines = 1,
@@ -283,16 +283,16 @@ fun VideoDetailScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .background(com.simon.youtubereader.ui.channelAvatarColor(video.channelTitle)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = video.channelTitle.firstOrNull()?.uppercase() ?: "?",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = Color(0xFFFDF8EC),
                         )
                     }
                     Column(modifier = Modifier.weight(1f)) {
@@ -310,7 +310,7 @@ fun VideoDetailScreen(
                             val formattedDuration = formatDuration(video.duration)
                             if (formattedDuration.isNotBlank()) add(formattedDuration)
                             if (view.canMarkRead) {
-                                add(if (zhLocale) "未看" else "Unwatched")
+                                add(stringResource(R.string.sheet_all_unwatched))
                             } else {
                                 add(if (zhLocale) "已看" else "Watched")
                             }

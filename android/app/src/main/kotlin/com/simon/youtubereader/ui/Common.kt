@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -38,17 +39,21 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -70,6 +75,8 @@ fun StatePane(
     modifier: Modifier = Modifier,
     reason: String? = null,
     primaryLabel: String? = null,
+    containerColor: Color = MaterialTheme.colorScheme.secondaryContainer,
+    contentColor: Color = contentColorFor(containerColor),
     onPrimary: (() -> Unit)? = null,
 ) {
     LazyColumn(modifier = modifier.fillMaxSize()) {
@@ -85,8 +92,8 @@ fun StatePane(
                     Surface(
                         modifier = Modifier.size(56.dp),
                         shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = contentColorFor(MaterialTheme.colorScheme.secondaryContainer),
+                        color = containerColor,
+                        contentColor = contentColor,
                     ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { icon() } }
 
                     Text(
@@ -175,7 +182,7 @@ fun OfflineBanner(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Icon(
-                imageVector = Icons.Outlined.CloudOff,
+                imageVector = Icons.Outlined.WifiOff,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
             )
@@ -653,7 +660,28 @@ private fun rememberNetworkBitmapFor(
         value = bitmap
     }
 
-/** A circular channel avatar with an initial fallback when the URL is absent or fails. */
+private val ChannelAvatarPalette = listOf(
+    Color(0xFF8E6242),
+    Color(0xFF3E5363),
+    Color(0xFF2E6A62),
+    Color(0xFF6E5888),
+    Color(0xFF7D513D),
+    Color(0xFF4B5B4A),
+    Color(0xFF5A626A),
+    Color(0xFF6A4E45),
+)
+
+/** Deterministic per-channel avatar color so each channel keeps a stable identity. */
+internal fun channelAvatarColor(seed: String): Color {
+    var hash = 0x811c9dc5.toInt()
+    for (b in seed.trim().toByteArray(Charsets.UTF_8)) {
+        hash = hash xor (b.toInt() and 0xFF)
+        hash *= 0x01000193
+    }
+    val unsigned = hash.toLong() and 0xFFFFFFFFL
+    return ChannelAvatarPalette[(unsigned % ChannelAvatarPalette.size).toInt()]
+}
+
 @Composable
 fun ChannelAvatar(
     url: String,
@@ -662,13 +690,19 @@ fun ChannelAvatar(
     size: Dp = 40.dp,
 ) {
     val bitmap by rememberNetworkBitmap(url, maxDimensionPx = AVATAR_MAX_IMAGE_DIMENSION_PX)
+    val loaded = bitmap
+    val fallbackColor = remember(name) { channelAvatarColor(name) }
     Surface(
         modifier = modifier.size(size),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = contentColorFor(MaterialTheme.colorScheme.secondaryContainer),
+        color = if (loaded != null && !loaded.isRecycled) {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        } else {
+            fallbackColor
+        },
+        contentColor = Color(0xFFFDF8EC),
     ) {
-        val image = bitmap
+        val image = loaded
         if (image != null && !image.isRecycled) {
             Image(
                 bitmap = image.asImageBitmap(),
@@ -681,9 +715,9 @@ fun ChannelAvatar(
                 Text(
                     name.trim().take(1).uppercase(),
                     style = if (size < 28.dp) {
-                        MaterialTheme.typography.labelSmall
+                        MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 9.5.sp)
                     } else {
-                        MaterialTheme.typography.titleMedium
+                        MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                     },
                 )
             }
@@ -698,6 +732,7 @@ fun NetworkThumbnail(
     modifier: Modifier = Modifier,
     placeholderIcon: ImageVector? = Icons.Filled.PlayArrow,
     fallbackUrls: List<String> = emptyList(),
+    aspectRatio: Float = 16f / 9f,
 ) {
     val loadedBitmap by rememberNetworkBitmapFor(
         thumbnailCandidateUrls(url, fallbackUrls),
@@ -705,7 +740,7 @@ fun NetworkThumbnail(
     )
     val bitmap = loadedBitmap
     Surface(
-        modifier = modifier.fillMaxWidth().aspectRatio(16f / 9f),
+        modifier = modifier.fillMaxWidth().aspectRatio(aspectRatio),
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
         if (bitmap != null && !bitmap.isRecycled) {
@@ -921,7 +956,7 @@ fun QuietRssCard(
 /**
  * Debug-only preview entry (gated by `BuildConfig.DEBUG` in `MainActivity`)
  * for non-destructive on-device verification of empty, loading, error, and
- * offline states without modifying or clearing real user data.
+ * offline states with their real workspace chrome.
  */
 @Composable
 fun DebugStatePreview(state: String) {
@@ -929,144 +964,5 @@ fun DebugStatePreview(state: String) {
         GestureDebugPreview(state)
         return
     }
-    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-    ) {
-        when (state) {
-            "empty_rl" -> StatePane(
-                icon = {
-                    Icon(
-                        imageVector = androidx.compose.material.icons.Icons.Outlined.BookmarkBorder,
-                        contentDescription = null,
-                        modifier = Modifier.size(30.dp),
-                    )
-                },
-                title = if (zh) "稍后读队列为空" else "Read Later queue is empty",
-                body = if (zh) "从浏览器分享链接，或从 RSS 一键保存值得慢读的文章。"
-                else "Share links from your browser or save articles from RSS for calm reading.",
-                primaryLabel = if (zh) "添加示例链接" else "Add sample link",
-                onPrimary = {},
-            )
-            "empty_rss" -> StatePane(
-                icon = {
-                    Icon(
-                        imageVector = androidx.compose.material.icons.Icons.Filled.DoneAll,
-                        contentDescription = null,
-                        modifier = Modifier.size(30.dp),
-                    )
-                },
-                title = if (zh) "当前没有未读文章" else "No unread articles",
-                body = if (zh) "所有订阅文章已读完，可以切换到「全部」或稍后再刷新。"
-                else "You're all caught up. Switch to All or refresh later.",
-                primaryLabel = if (zh) "查看全部文章" else "Show all articles",
-                onPrimary = {},
-            )
-            "empty_videos" -> StatePane(
-                icon = {
-                    Icon(
-                        imageVector = androidx.compose.material.icons.Icons.Filled.FavoriteBorder,
-                        contentDescription = null,
-                        modifier = Modifier.size(30.dp),
-                    )
-                },
-                title = if (zh) "暂无收藏视频" else "No favorite videos yet",
-                body = if (zh) "在视频详情中点击收藏，即可保留在这里安静观看。"
-                else "Tap Favorite in video details to keep it here for quiet viewing.",
-                primaryLabel = if (zh) "浏览频道" else "Browse channels",
-                onPrimary = {},
-            )
-            "empty_weread" -> StatePane(
-                icon = {
-                    Icon(
-                        imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.MenuBook,
-                        contentDescription = null,
-                        modifier = Modifier.size(30.dp),
-                    )
-                },
-                title = if (zh) "尚未同步微信读书" else "WeRead not synced yet",
-                body = if (zh) "在桌面端完成扫码配对后，笔记、书架与统计会自动同步到本机。"
-                else "Pair from desktop to sync notes, shelf, and stats to this device.",
-                primaryLabel = if (zh) "查看同步设置" else "Open sync settings",
-                onPrimary = {},
-            )
-            "error_videos" -> StatePane(
-                icon = {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(20.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = androidx.compose.material.icons.Icons.Outlined.ErrorOutline,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(28.dp),
-                        )
-                    }
-                },
-                title = if (zh) "无法加载同步文件" else "Unable to load sync file",
-                body = if (zh) "请检查所选同步文件夹或 API 密钥后重试。"
-                else "Check your selected sync folder or API key and retry.",
-                reason = "HTTP 403 · quotaExceeded\n(key: AIza••••••9kQ)",
-                primaryLabel = if (zh) "重试" else "Retry",
-                onPrimary = {},
-            )
-            "loading_rss" -> Column(
-                modifier = Modifier.fillMaxSize().padding(top = 48.dp),
-            ) {
-                LoadingSkeleton()
-            }
-            "offline_videos" -> Column(
-                modifier = Modifier.fillMaxSize().padding(top = 48.dp),
-            ) {
-                OfflineBanner(
-                    title = if (zh) "当前处于离线状态" else "You are offline",
-                    message = if (zh) "仍可浏览已缓存内容，恢复网络后可再次刷新。"
-                    else "Cached content remains available. Refresh when back online.",
-                    retryLabel = if (zh) "重试" else "Retry",
-                    onRetry = {},
-                )
-                VideoGridLoadingSkeleton()
-            }
-            "quiet_rss" -> QuietRssCard(onCheckNow = {})
-            "quiet_videos" -> com.simon.youtubereader.ui.videos.QuietChannelEmpty(
-                history = com.simon.youtubereader.ui.videos.ChannelHistoryUi(),
-                onLoad = {},
-            )
-            "ai_stream" -> {
-                val fullText = if (zh) {
-                    "这篇文章讨论了如何构建更克制、更注重长期阅读体验的本地优先订阅工具。\n\n• 核心观点：减少信息流焦虑，把注意力还给长文与书籍。\n• 架构选择：本地数据库作为唯一权威来源，离线也能完整阅读。\n• 交互原则：用安静的间距、清晰的排版与适度的动效支撑日常使用。"
-                } else {
-                    "This article explores how to build calmer, local-first reading tools focused on long-form attention.\n\n• Core idea: reduce feed anxiety and return focus to articles and books.\n• Architecture: keep local storage authoritative for seamless offline reading.\n• Interaction: rely on quiet spacing, clear typography, and restrained motion."
-                }
-                var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
-                androidx.compose.runtime.LaunchedEffect(Unit) {
-                    while (shown < fullText.length) {
-                        kotlinx.coroutines.delay(95L)
-                        shown = (shown + 4).coerceAtMost(fullText.length)
-                    }
-                }
-                val streaming = shown < fullText.length
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp, vertical = 64.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    com.simon.youtubereader.ui.rss.AiSummaryCard(
-                        state = com.simon.youtubereader.ui.rss.AiSummaryCardState(
-                            loading = streaming,
-                            summary = fullText.take(shown),
-                        ),
-                        onRegenerate = { shown = 0 },
-                        themeTokens = FolioReadingThemes.first(),
-                    )
-                }
-            }
-        }
-    }
+    DebugStatePreviewV2(state)
 }

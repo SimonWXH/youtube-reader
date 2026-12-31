@@ -27,6 +27,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.WereadBook
 import com.simon.youtubereader.data.WereadMetricToggles
@@ -85,27 +86,33 @@ fun WereadTodayTab(
                 ) {
                     Text(
                         text = stringResource(R.string.weread_today_reading, dateLabel),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                        fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = cacheLabel,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
                     text = wereadDuration(summary.todaySeconds),
-                    style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontSize = 28.sp,
+                        lineHeight = 30.8.sp,
+                        letterSpacing = (-0.7).sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     text = todayParts.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.5.sp),
                     color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
                 )
             }
@@ -137,15 +144,9 @@ fun WereadTodayTab(
                 ) {
                     WereadCardLabel(stringResource(R.string.weread_today_opened))
                     if (book != null) {
-                        val todayMins = (summary.todaySeconds / 60L).coerceAtLeast(0L)
                         Text(
-                            text = if (todayMins > 0L) {
-                                if (locale.language == "zh") "已读 $todayMins 分钟 · ${book.readingProgress}%"
-                                else "$todayMins min today · ${book.readingProgress}%"
-                            } else {
-                                "${book.readingProgress}%"
-                            },
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            text = "${book.readingProgress}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum", fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -157,7 +158,7 @@ fun WereadTodayTab(
                         WereadCover(
                             title = wereadBookTitle(book),
                             coverUrl = book.coverUrl,
-                            modifier = Modifier.width(44.dp).height(60.dp),
+                            modifier = Modifier.width(40.dp).height(55.dp),
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(
@@ -171,10 +172,17 @@ fun WereadTodayTab(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            if (book.author.isNotBlank()) {
+                            val todayMins = (summary.todaySeconds / 60L).coerceAtLeast(0L)
+                            val subParts = listOfNotNull(
+                                book.author.takeIf { it.isNotBlank() },
+                                if (todayMins > 0L) {
+                                    if (locale.language == "zh") "已读 $todayMins 分钟" else "$todayMins min today"
+                                } else null,
+                            )
+                            if (subParts.isNotEmpty()) {
                                 Text(
-                                    text = book.author,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = subParts.joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,

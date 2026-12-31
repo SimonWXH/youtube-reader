@@ -51,6 +51,10 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -221,11 +225,11 @@ fun WereadStatsTab(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(26.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable { periodOffset -= 1 },
                         ) {
@@ -233,23 +237,23 @@ fun WereadStatsTab(
                                 Icon(
                                     Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                     contentDescription = if (zh) "上一期" else "Previous",
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(15.dp),
                                 )
                             }
                         }
                         Text(
                             text = result.rangeLabel,
-                            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, lineHeight = 18.sp, fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(horizontal = 4.dp),
                         )
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(7.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(26.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(enabled = periodOffset < 0) {
                                     if (periodOffset < 0) periodOffset += 1
@@ -264,7 +268,7 @@ fun WereadStatsTab(
                                     } else {
                                         MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
                                     },
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(15.dp),
                                 )
                             }
                         }
@@ -276,6 +280,7 @@ fun WereadStatsTab(
                         color = MaterialTheme.colorScheme.surfaceContainerLowest,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
+                            .height(30.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 val intent = Intent(Intent.ACTION_SEND).apply {
@@ -290,7 +295,7 @@ fun WereadStatsTab(
                             },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
@@ -302,7 +307,7 @@ fun WereadStatsTab(
                             )
                             Text(
                                 text = if (zh) "导出图片" else "Export",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp, lineHeight = 15.sp),
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
@@ -344,52 +349,103 @@ fun WereadStatsTab(
             ) {
                 Text(
                     text = if (zh) "阅读时长" else "Reading time",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, lineHeight = 16.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = wereadDuration(summary.totalSeconds),
+                    text = buildAnnotatedString {
+                        val raw = wereadDuration(summary.totalSeconds)
+                        val regex = Regex("\\d+")
+                        var cursor = 0
+                        regex.findAll(raw).forEach { match ->
+                            if (match.range.first > cursor) {
+                                withStyle(SpanStyle(fontSize = 13.sp, fontFamily = FontFamily.SansSerif)) {
+                                    append(raw.substring(cursor, match.range.first))
+                                }
+                            }
+                            withStyle(
+                                SpanStyle(
+                                    fontSize = 36.sp,
+                                    fontFamily = FontFamily.Serif,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                ),
+                            ) { append(match.value) }
+                            cursor = match.range.last + 1
+                        }
+                        if (cursor < raw.length) {
+                            withStyle(SpanStyle(fontSize = 13.sp, fontFamily = FontFamily.SansSerif)) {
+                                append(raw.substring(cursor))
+                            }
+                        }
+                    },
                     style = MaterialTheme.typography.headlineLarge.copy(
-                        fontFeatureSettings = "tnum",
+                        fontSize = 36.sp,
+                        lineHeight = 36.sp,
                         letterSpacing = (-0.5).sp,
+                        fontFeatureSettings = "tnum",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
-                    fontWeight = FontWeight.Normal,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.graphicsLayer {
                         alpha = rollAlpha.value
                         translationY = rollOffsetY.value.dp.toPx()
                     },
                 )
                 Text(
-                    text = stringResource(
-                        R.string.weread_stats_sub,
-                        summary.readDays,
-                        wereadDuration(summary.averageSeconds),
-                        summary.booksRead,
-                        summary.finished,
-                        summary.notes,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
+                    text = run {
+                        val avg = wereadDuration(m.dailyAverageSeconds, short = true)
+                        when (range) {
+                            WereadStats.RANGE_WEEK -> if (zh) "日均阅读 $avg" else "Avg $avg per day"
+                            WereadStats.RANGE_MONTH -> if (zh) "日均阅读 $avg" else "Avg $avg per day"
+                            WereadStats.RANGE_YEAR -> if (zh) "日均阅读 $avg" else "Avg $avg per day"
+                            else -> if (zh) "日均阅读 $avg · 与微信读书相伴 ${summary.readDays} 天" else "Avg $avg per day · ${summary.readDays} days with WeRead"
+                        }
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp, lineHeight = 16.5.sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(4.dp))
-                val kpiRows = listOf(
-                    listOf(
-                        (if (zh) "阅读天数" else "Days read") to (if (zh) "${summary.readDays} 天" else "${summary.readDays}d"),
-                        (if (zh) "日均时长" else "Daily avg") to wereadDuration(m.dailyAverageSeconds, short = true),
-                        (if (zh) "读过" else "Books") to (if (zh) "${summary.booksRead} 本" else "${summary.booksRead}"),
-                    ),
-                    listOf(
-                        (if (zh) "读完" else "Finished") to (if (zh) "${summary.finished} 本" else "${summary.finished}"),
-                        (if (zh) "笔记" else "Notes") to (if (zh) "${summary.notes} 条" else "${summary.notes}"),
-                    ),
-                )
+                val kpiRows = when (range) {
+                    WereadStats.RANGE_WEEK -> listOf(
+                        listOf(
+                            (if (zh) "阅读天数" else "Days read") to (if (zh) "${summary.readDays} 天" else "${summary.readDays}d"),
+                            (if (zh) "日均时长" else "Daily avg") to wereadDuration(m.dailyAverageSeconds, short = true),
+                        ),
+                    )
+                    WereadStats.RANGE_ALL -> listOf(
+                        listOf(
+                            (if (zh) "阅读天数" else "Days read") to (if (zh) "${summary.readDays} 天" else "${summary.readDays}d"),
+                            (if (zh) "读过" else "Books") to (if (zh) "${summary.booksRead} 本" else "${summary.booksRead}"),
+                            (if (zh) "读完" else "Finished") to (if (zh) "${summary.finished} 本" else "${summary.finished}"),
+                        ),
+                        listOf(
+                            (if (zh) "笔记" else "Notes") to (if (zh) "${summary.notes} 条" else "${summary.notes}"),
+                        ),
+                    )
+                    else -> listOf(
+                        listOf(
+                            (if (zh) "阅读天数" else "Days read") to (if (zh) "${summary.readDays} 天" else "${summary.readDays}d"),
+                            (if (zh) "日均时长" else "Daily avg") to wereadDuration(m.dailyAverageSeconds, short = true),
+                            (if (zh) "读过" else "Books") to (if (zh) "${summary.booksRead} 本" else "${summary.booksRead}"),
+                        ),
+                        listOf(
+                            (if (zh) "读完" else "Finished") to (if (zh) "${summary.finished} 本" else "${summary.finished}"),
+                            (if (zh) "笔记" else "Notes") to (if (zh) "${summary.notes} 条" else "${summary.notes}"),
+                        ),
+                    )
+                }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     kpiRows.forEachIndexed { rowIdx, rowItems ->
                         Row(
                             modifier = Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min),
                         ) {
-                            rowItems.forEachIndexed { colIdx, (lbl, value) ->
+                            for (colIdx in 0 until 3) {
+                                val cell = rowItems.getOrNull(colIdx)
+                                if (cell == null) {
+                                    Spacer(Modifier.weight(1f))
+                                    continue
+                                }
+                                val (lbl, value) = cell
                                 if (colIdx > 0) {
                                     Box(
                                         modifier = Modifier
@@ -406,10 +462,31 @@ fun WereadStatsTab(
                                     verticalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
                                     Text(
-                                        text = value,
-                                        style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurface,
+                                        text = buildAnnotatedString {
+                                            var cursor = 0
+                                            Regex("\\d+").findAll(value).forEach { match ->
+                                                if (match.range.first > cursor) {
+                                                    withStyle(SpanStyle(fontSize = 11.sp, fontFamily = FontFamily.SansSerif)) {
+                                                        append(value.substring(cursor, match.range.first))
+                                                    }
+                                                }
+                                                withStyle(SpanStyle(fontSize = 20.sp, fontFamily = FontFamily.Serif, color = MaterialTheme.colorScheme.onSurface)) {
+                                                    append(match.value)
+                                                }
+                                                cursor = match.range.last + 1
+                                            }
+                                            if (cursor < value.length) {
+                                                withStyle(SpanStyle(fontSize = 11.sp, fontFamily = FontFamily.SansSerif)) {
+                                                    append(value.substring(cursor))
+                                                }
+                                            }
+                                        },
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontSize = 20.sp,
+                                            lineHeight = 23.sp,
+                                            fontFeatureSettings = "tnum",
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                     )
                                     Text(
@@ -437,10 +514,10 @@ fun WereadStatsTab(
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = MaterialTheme.colorScheme.surfaceContainer,
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     RhythmRow(
@@ -485,7 +562,7 @@ fun WereadStatsTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    WereadCardLabel(stringResource(R.string.weread_stats_daily))
+                    StatsCardTitle(stringResource(R.string.weread_stats_daily))
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
@@ -710,9 +787,9 @@ fun WereadStatsTab(
         }
 
         // 5. Annual heatmap with month headers, weekday labels & legend (hm-months / hm-weekdays / hm-legend)
-        item(key = "stats-heatmap") {
+        if (range == WereadStats.RANGE_YEAR || range == WereadStats.RANGE_ALL) item(key = "stats-heatmap") {
             WereadCard {
-                WereadCardLabel(if (zh) "年度热力图" else "Annual Heatmap")
+                StatsCardTitle(if (range == WereadStats.RANGE_ALL) (if (zh) "每年阅读时长" else "Reading time by year") else if (zh) "年度热力图" else "Annual Heatmap")
                 val today = WereadTime.todayDay(effectiveNowMillis)
                 val todayMillis = WereadTime.millisForDay(today)
                 val dayMillis = 86_400_000L
@@ -821,14 +898,19 @@ fun WereadStatsTab(
 
         // 6. Top 3 books card with rank, cover thumbnail, title & trailing duration bar (top-book-row)
         item(key = "stats-top") {
+            val topCount = when (range) {
+                WereadStats.RANGE_WEEK -> 2
+                WereadStats.RANGE_MONTH -> 3
+                else -> 10
+            }
             WereadCard {
-                WereadCardLabel(stringResource(R.string.weread_stats_top))
+                StatsCardTitle(if (zh) "阅读时长 Top $topCount" else "Top $topCount by reading time")
                 if (result.topBooks.isEmpty()) {
                     WereadEmptyHint(stringResource(R.string.weread_stats_top_empty))
                 } else {
                     val maxBookSecs = result.topBooks.maxOfOrNull { it.seconds }?.coerceAtLeast(1L) ?: 1L
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        result.topBooks.take(10).forEachIndexed { index, book ->
+                        result.topBooks.take(topCount).forEachIndexed { index, book ->
                             val matched = booksByTitle[book.title]
                             val ratio = (book.seconds.toFloat() / maxBookSecs.toFloat()).coerceIn(0.08f, 1f)
                             val growX = remember(book.title) { Animatable(if (reduceMotion) 1f else 0f) }
@@ -946,7 +1028,7 @@ fun WereadStatsTab(
         if (result.categories.isNotEmpty()) {
             item(key = "stats-prefs") {
                 WereadCard {
-                    WereadCardLabel(if (zh) "偏好分析 · 分类偏好" else "Preferences · Categories")
+                    StatsCardTitle(if (zh) "偏好分析 · 分类偏好" else "Preferences · Categories")
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         result.categories.take(4).forEachIndexed { index, category ->
                             val percentInt = category.percent.roundToInt().coerceIn(0, 100)
@@ -1020,6 +1102,20 @@ fun WereadStatsTab(
 }
 
 @Composable
+private fun StatsCardTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium.copy(
+            fontFamily = FontFamily.Serif,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+        ),
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurface,
+    )
+}
+
+@Composable
 private fun RhythmRow(title: String, subtitle: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1029,14 +1125,14 @@ private fun RhythmRow(title: String, subtitle: String, value: String) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp, lineHeight = 17.sp),
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
             )
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -1044,8 +1140,8 @@ private fun RhythmRow(title: String, subtitle: String, value: String) {
         }
         Text(
             text = value,
-            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleMedium.copy(fontSize = 19.sp, lineHeight = 24.sp, fontFamily = FontFamily.Serif, fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Normal,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             modifier = Modifier.padding(start = 12.dp),

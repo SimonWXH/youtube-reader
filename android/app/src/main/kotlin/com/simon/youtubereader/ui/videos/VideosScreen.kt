@@ -30,6 +30,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -46,15 +48,20 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.DragHandle
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -103,6 +110,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.ChannelGroupInfo
 import com.simon.youtubereader.data.ChannelInfo
@@ -120,6 +128,7 @@ import com.simon.youtubereader.ui.WorkspaceUiState
 import com.simon.youtubereader.ui.folioFocusRing
 import com.simon.youtubereader.ui.formatDuration
 import com.simon.youtubereader.ui.relativeTime
+import sh.calvin.reorderable.ReorderableColumn
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -369,7 +378,7 @@ fun VideosScreen(
                     ) {
                         com.simon.youtubereader.ui.FolioRefreshProgressBar(visible = refreshing)
                         // Compact centered tabs matching prototype (~128 / 194 / 260 on 390dp)
-                        val tabItemWidth = 66.dp
+                        val tabItemWidth = if (androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language == "zh") 66.dp else 84.dp
                         val indicatorWidth = 24.dp
                         val indicatorFraction = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                             .coerceIn(0f, (tabLabels.size - 1).toFloat())
@@ -479,11 +488,20 @@ fun VideosScreen(
                     onPrimary = onChooseFolder,
                 )
                 state.status == Status.Error -> StatePane(
-                    icon = { Icon(Icons.Filled.PlayArrow, null, Modifier.size(32.dp)) },
+                    icon = {
+                        Icon(
+                            Icons.Outlined.ErrorOutline,
+                            null,
+                            Modifier.size(28.dp),
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    },
                     title = stringResource(R.string.error_sync_title),
                     body = stringResource(R.string.error_sync_body),
                     reason = state.reason,
                     primaryLabel = stringResource(R.string.action_retry),
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.error,
                     onPrimary = onRefresh,
                 )
                 state.status == Status.EmptySetup -> StatePane(
@@ -496,7 +514,8 @@ fun VideosScreen(
                 else -> {
                     if (state.status == Status.Offline) {
                         OfflineBanner(
-                            message = stringResource(R.string.offline_banner_message),
+                            title = stringResource(R.string.offline_title),
+                            message = stringResource(R.string.offline_body),
                             retryLabel = stringResource(R.string.offline_banner_retry),
                             onRetry = onRefresh,
                         )
@@ -631,6 +650,8 @@ fun VideosScreen(
             unreadOnly = state.unreadOnly,
             groups = groups,
             channels = channels,
+            videos = videos,
+            readIds = readIds,
             onDismiss = { sheetOpen = false },
             onSelectDestination = { dest, unread ->
                 onSelectDestination(dest)
@@ -664,6 +685,8 @@ private fun ChannelsAndGroupsSheet(
     unreadOnly: Boolean,
     groups: List<ChannelGroupInfo>,
     channels: List<ChannelInfo>,
+    videos: List<VideoItem>,
+    readIds: Set<String>,
     onDismiss: () -> Unit,
     onSelectDestination: (String, Boolean) -> Unit,
     onAddChannel: (String) -> Unit,
@@ -671,270 +694,389 @@ private fun ChannelsAndGroupsSheet(
     onReorderGroups: (List<String>) -> Unit,
     onUnsubscribeChannel: (ChannelInfo) -> Unit,
 ) {
-    var addMode by remember { mutableStateOf<String?>(null) }
+    val zh = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]?.language == "zh"
     var inputText by remember { mutableStateOf("") }
+    var selectedGroupId by remember(groups) { mutableStateOf(groups.firstOrNull()?.id ?: NEW_GROUP_ID) }
+    var newGroupName by remember { mutableStateOf("") }
+    var groupMenuOpen by remember { mutableStateOf(false) }
     var confirmUnsubscribeId by remember { mutableStateOf<String?>(null) }
     val localGroups = remember(groups) { mutableStateListOf<ChannelGroupInfo>().apply { addAll(groups) } }
+    val unreadByChannel = remember(videos, readIds) {
+        videos.filter { it.id !in readIds }.groupingBy { it.channelId }.eachCount()
+    }
+    val unreadByGroup = remember(localGroups, unreadByChannel) {
+        localGroups.associate { group ->
+            group.id to group.channelIds.sumOf { unreadByChannel[it] ?: 0 }
+        }
+    }
+    val totalUnread = remember(videos, readIds) { videos.count { it.id !in readIds } }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
         ) {
-            item {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
+            Text(
+                stringResource(R.string.sheet_channels_groups),
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
+            )
+            // Add channel + assign group card
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        stringResource(R.string.sheet_channels_groups),
-                        style = MaterialTheme.typography.titleLarge,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = {
-                            addMode = if (addMode == "group") null else "group"
-                            inputText = ""
-                        }) {
-                            Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                stringResource(R.string.sheet_add_group),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                        TextButton(onClick = {
-                            addMode = if (addMode == "channel") null else "channel"
-                            inputText = ""
-                        }) {
-                            Icon(Icons.Filled.Add, null, Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                stringResource(R.string.sheet_add_channel),
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Filled.Add, null, Modifier.size(15.dp))
+                        Text(
+                            stringResource(R.string.sheet_add_subscription_title),
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        )
                     }
-                }
-            }
-
-            if (addMode != null) {
-                item {
+                    SheetTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        placeholder = stringResource(R.string.sheet_channel_input_placeholder),
+                    )
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedTextField(
-                            value = inputText,
-                            onValueChange = { inputText = it },
-                            placeholder = {
-                                Text(
-                                    stringResource(
-                                        if (addMode == "group") R.string.rss_new_group_hint
-                                        else R.string.sheet_channel_input_hint,
-                                    ),
+                        Box(modifier = Modifier.weight(1f)) {
+                            val selectedLabel = if (selectedGroupId == NEW_GROUP_ID) {
+                                stringResource(R.string.sheet_new_group_option)
+                            } else {
+                                localGroups.firstOrNull { it.id == selectedGroupId }?.name
+                                    ?: stringResource(R.string.sheet_new_group_option)
+                            }
+                            Surface(
+                                onClick = { groupMenuOpen = true },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth().height(38.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        selectedLabel,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Icon(Icons.Filled.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            DropdownMenu(expanded = groupMenuOpen, onDismissRequest = { groupMenuOpen = false }) {
+                                localGroups.forEach { group ->
+                                    DropdownMenuItem(
+                                        text = { Text(group.name) },
+                                        onClick = {
+                                            selectedGroupId = group.id
+                                            groupMenuOpen = false
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.sheet_new_group_option)) },
+                                    onClick = {
+                                        selectedGroupId = NEW_GROUP_ID
+                                        groupMenuOpen = false
+                                    },
                                 )
-                            },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f),
-                        )
+                            }
+                        }
                         Button(
                             onClick = {
-                                val value = inputText.trim()
-                                if (value.isNotEmpty()) {
-                                    if (addMode == "group") onAddGroup(value) else onAddChannel(value)
+                                val name = inputText.trim()
+                                if (name.isNotEmpty()) {
+                                    if (selectedGroupId == NEW_GROUP_ID) {
+                                        val gName = newGroupName.trim()
+                                        if (gName.isNotEmpty()) {
+                                            onAddGroup(gName)
+                                            newGroupName = ""
+                                        }
+                                    }
+                                    onAddChannel(name)
                                     inputText = ""
-                                    addMode = null
                                 }
                             },
-                            enabled = inputText.isNotBlank(),
+                            enabled = inputText.isNotBlank() && (selectedGroupId != NEW_GROUP_ID || newGroupName.isNotBlank()),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            modifier = Modifier.height(38.dp),
                         ) {
-                            Text(stringResource(R.string.rss_add_feed))
+                            Text(stringResource(R.string.rss_add_feed), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                        }
+                    }
+                    if (selectedGroupId == NEW_GROUP_ID) {
+                        SheetTextField(
+                            value = newGroupName,
+                            onValueChange = { newGroupName = it },
+                            placeholder = stringResource(R.string.rss_new_group_hint),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            SheetRow(
+                label = stringResource(R.string.sheet_all),
+                count = totalUnread,
+                selected = videoDestination == VIDEO_DEST_ALL && !unreadOnly,
+                leading = {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        null,
+                        Modifier.size(18.dp),
+                        tint = if (videoDestination == VIDEO_DEST_ALL && !unreadOnly) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                },
+                onClick = { onSelectDestination(VIDEO_DEST_ALL, false) },
+            )
+            SheetSectionHeader(title = stringResource(R.string.sheet_groups), hint = stringResource(R.string.sheet_drag_sort))
+            if (localGroups.isNotEmpty()) {
+                ReorderableColumn(
+                    list = localGroups,
+                    onSettle = { from, to ->
+                        if (from != to) {
+                            val moved = localGroups.removeAt(from)
+                            localGroups.add(to, moved)
+                            onReorderGroups(localGroups.map { it.id })
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) { index, group, _ ->
+                    androidx.compose.runtime.key(group.id) {
+                        ReorderableItem {
+                            val handleModifier = Modifier.draggableHandle()
+                            val selected = videoDestination == VideoNavigation.groupDestination(group.id)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Box(
+                                    modifier = handleModifier.size(28.dp, 40.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Filled.DragIndicator,
+                                        stringResource(R.string.sheet_drag_sort),
+                                        Modifier.size(16.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                    )
+                                }
+                                SheetRow(
+                                    label = group.name,
+                                    count = unreadByGroup[group.id] ?: 0,
+                                    selected = selected,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onSelectDestination(VideoNavigation.groupDestination(group.id), unreadOnly) },
+                                )
+                            }
                         }
                     }
                 }
             }
-
-            item {
-                SheetDestinationRow(
-                    label = stringResource(R.string.sheet_all),
-                    selected = videoDestination == VIDEO_DEST_ALL && !unreadOnly,
-                    onClick = { onSelectDestination(VIDEO_DEST_ALL, false) },
-                )
-            }
-            item {
-                SheetDestinationRow(
-                    label = stringResource(R.string.sheet_all_unwatched),
-                    selected = videoDestination == VIDEO_DEST_ALL && unreadOnly,
-                    onClick = { onSelectDestination(VIDEO_DEST_ALL, true) },
-                )
-            }
-            item {
-                SheetDestinationRow(
-                    label = stringResource(R.string.filter_favorites),
-                    selected = videoDestination == VIDEO_DEST_FAVORITES,
-                    onClick = { onSelectDestination(VIDEO_DEST_FAVORITES, unreadOnly) },
-                )
-            }
-            if (localGroups.isNotEmpty()) {
-                item { SheetSection(stringResource(R.string.sheet_groups)) }
-                itemsIndexed(items = localGroups, key = { _, g -> "group:${g.id}" }) { index, group ->
-                    val selected = videoDestination == VideoNavigation.groupDestination(group.id)
-                    ListItem(
+            SheetSectionHeader(title = stringResource(R.string.sheet_channels))
+            channels.forEach { channel ->
+                val selected = videoDestination == VideoNavigation.channelDestination(channel.id)
+                val confirming = confirmUnsubscribeId == channel.id
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    SheetRow(
+                        label = channel.title,
+                        count = unreadByChannel[channel.id] ?: 0,
                         selected = selected,
-                        onClick = { onSelectDestination(VideoNavigation.groupDestination(group.id), unreadOnly) },
-                        leadingContent = {
-                            Icon(Icons.Filled.DragHandle, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        },
-                        trailingContent = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (index > 0) {
-                                    IconButton(
-                                        onClick = {
-                                            val moved = localGroups.removeAt(index)
-                                            localGroups.add(index - 1, moved)
-                                            onReorderGroups(localGroups.map { it.id })
-                                        },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.ArrowUpward,
-                                            contentDescription = stringResource(R.string.sheet_move_up),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-                                if (index < localGroups.lastIndex) {
-                                    IconButton(
-                                        onClick = {
-                                            val moved = localGroups.removeAt(index)
-                                            localGroups.add(index + 1, moved)
-                                            onReorderGroups(localGroups.map { it.id })
-                                        },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.ArrowDownward,
-                                            contentDescription = stringResource(R.string.sheet_move_down),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                }
-                                if (selected) {
-                                    Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    ) {
-                        Text(group.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            if (channels.isNotEmpty()) {
-                item { SheetSection(stringResource(R.string.sheet_channels)) }
-                itemsIndexed(items = channels, key = { _, c -> "channel:${c.id}" }) { _, channel ->
-                    val selected = videoDestination == VideoNavigation.channelDestination(channel.id)
-                    val confirming = confirmUnsubscribeId == channel.id
-                    ListItem(
-                        selected = selected,
-                        onClick = {
-                            if (confirming) {
+                        leading = { ChannelAvatar(channel.avatarUrl, channel.title, size = 24.dp) },
+                        modifier = Modifier.weight(1f),
+                        onClick = { onSelectDestination(VideoNavigation.channelDestination(channel.id), unreadOnly) },
+                    )
+                    if (confirming) {
+                        Surface(
+                            onClick = { confirmUnsubscribeId = null },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.height(32.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.action_cancel),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 8.dp),
+                            )
+                        }
+                        Surface(
+                            onClick = {
                                 confirmUnsubscribeId = null
-                            } else {
-                                onSelectDestination(VideoNavigation.channelDestination(channel.id), unreadOnly)
+                                onUnsubscribeChannel(channel)
+                            },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.height(32.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.sheet_unsubscribe),
+                                style = MaterialTheme.typography.labelSmall.copy(color = MaterialTheme.colorScheme.onError),
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                            )
+                        }
+                    } else {
+                        Surface(
+                            onClick = { confirmUnsubscribeId = channel.id },
+                            shape = CircleShape,
+                            color = Color.Transparent,
+                            modifier = Modifier.height(32.dp),
+                        ) {
+                            Box(Modifier.padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Filled.DeleteOutline,
+                                    stringResource(R.string.sheet_unsubscribe),
+                                    Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                        },
-                        leadingContent = { ChannelAvatar(channel.avatarUrl, channel.title) },
-                        trailingContent = {
-                            if (confirming) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(onClick = { confirmUnsubscribeId = null }) {
-                                        Text(stringResource(R.string.action_cancel))
-                                    }
-                                    TextButton(
-                                        onClick = {
-                                            confirmUnsubscribeId = null
-                                            onUnsubscribeChannel(channel)
-                                        },
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.sheet_unsubscribe),
-                                            color = MaterialTheme.colorScheme.error,
-                                        )
-                                    }
-                                }
-                            } else {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (selected) {
-                                        Icon(Icons.Filled.Check, null, tint = MaterialTheme.colorScheme.primary)
-                                    }
-                                    IconButton(
-                                        onClick = { confirmUnsubscribeId = channel.id },
-                                        modifier = Modifier.size(36.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Filled.DeleteOutline,
-                                            contentDescription = stringResource(R.string.sheet_unsubscribe),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                    ) {
-                        Text(channel.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }
-            item { Spacer(Modifier.height(16.dp)) }
+        }
+    }
+}
+
+private const val NEW_GROUP_ID = "__new__"
+
+@Composable
+private fun SheetTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        modifier = Modifier.fillMaxWidth(),
+        decorationBox = { inner ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest, RoundedCornerShape(10.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        placeholder,
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                inner()
+            }
+        },
+    )
+}
+
+@Composable
+private fun SheetSectionHeader(title: String, hint: String? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (hint != null) {
+            Text(
+                hint,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+            )
         }
     }
 }
 
 @Composable
-private fun SheetSection(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
-    )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SheetDestinationRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    ListItem(
-        selected = selected,
+private fun SheetRow(
+    label: String,
+    count: Int?,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+    Surface(
         onClick = onClick,
-        leadingContent = {
-            Icon(if (selected) Icons.Filled.Check else Icons.Filled.PlayArrow, null)
-        },
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        contentColor = contentColor,
+        modifier = modifier.fillMaxWidth(),
     ) {
-        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (leading != null) leading()
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (count != null) {
+                Text(
+                    count.toString(),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (selected) {
+                Icon(Icons.Filled.Check, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+        }
     }
 }
 
 @Composable
-private fun VideoCard(
+internal fun VideoCard(
     video: VideoItem,
     avatarUrl: String,
     read: Boolean,

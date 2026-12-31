@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simon.youtubereader.R
 import com.simon.youtubereader.data.WereadNote
 import com.simon.youtubereader.data.WereadNoteKind
@@ -139,8 +140,8 @@ fun WereadReviewTab(
                             title = book?.let { wereadBookTitle(it) }.orEmpty(),
                             coverUrl = book?.coverUrl.orEmpty(),
                             modifier = Modifier
-                                .height(64.dp)
-                                .aspectRatio(203f / 271f),
+                                .height(73.dp)
+                                .aspectRatio(244f / 340f),
                         )
                         Column(
                             modifier = Modifier.weight(1f),
@@ -148,12 +149,16 @@ fun WereadReviewTab(
                         ) {
                             Text(
                                 text = listOf(kindLabel, timeLabel).filter { it.isNotBlank() }.joinToString(" · "),
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             Text(
                                 text = quoteText,
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                    fontSize = 13.5.sp,
+                                    lineHeight = 21.9.sp,
+                                ),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 4,
                                 overflow = TextOverflow.Ellipsis,
@@ -165,9 +170,9 @@ fun WereadReviewTab(
                                     text = listOf(bookDisplay, book.author)
                                         .filter { it.isNotBlank() }
                                         .joinToString(" · "),
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, lineHeight = 15.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
