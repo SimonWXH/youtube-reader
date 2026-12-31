@@ -1682,6 +1682,7 @@ func TestSettingsAboutPaneShowsVersionAndDiagnostics(t *testing.T) {
 	for _, want := range []string{
 		"folio",
 		appVersionLine(),
+		"v0.1.0-beta.2",
 		"commit ",
 		"Go/MyGo",
 		"Memory Usage",

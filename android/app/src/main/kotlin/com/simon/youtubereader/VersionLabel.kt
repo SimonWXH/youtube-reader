@@ -10,3 +10,10 @@ internal fun versionLabel(appName: String, versionName: String?): String {
     val version = versionName?.trim().orEmpty()
     return if (version.isEmpty()) appName else "$appName $version"
 }
+
+/**
+ * Extracts the version token from the build caption, keeping any prerelease
+ * suffix so About reports the same version string as BuildConfig.
+ */
+internal fun versionFromLabel(label: String): String =
+    label.substringAfterLast(' ').trim().ifEmpty { "0.1.0" }

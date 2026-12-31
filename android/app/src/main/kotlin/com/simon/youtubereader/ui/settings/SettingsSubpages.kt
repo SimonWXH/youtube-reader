@@ -111,6 +111,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import com.simon.youtubereader.BuildConfig
+import com.simon.youtubereader.versionFromLabel
 
 internal data class FontImportSummary(
     val imported: Int,
@@ -198,7 +199,7 @@ internal fun SettingsHomeContent(
         stringResource(if (aiSettings.translateEnabled) R.string.settings_translate_on else R.string.settings_translate_off),
         targetCode,
     )
-    val versionName = versionLabel.substringAfterLast(' ').substringBefore('-').ifBlank { "0.1.0" }
+    val versionName = versionFromLabel(versionLabel)
     val aboutDesc = stringResource(R.string.settings_sub_about_desc, versionName)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1426,7 +1427,7 @@ internal fun AboutSettingsSubpage(
                             text = "folio",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp),
                         )
-                        val shownVersion = versionLabel.substringAfterLast(' ').trim().ifEmpty { "0.1.0" }
+                        val shownVersion = versionFromLabel(versionLabel)
                         Text(
                             text = stringResource(
                                 R.string.settings_about_version,
