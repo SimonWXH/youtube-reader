@@ -496,7 +496,9 @@ func rssActiveBlock(bounds []ui.Rect, viewport ui.Rect) int {
 		if b.H <= 0 {
 			continue
 		}
-		if b.Y > line {
+		// Layout rounding can leave a heading a few hundredths of a point
+		// below the line after scrolling to it; count that as reached.
+		if b.Y > line+0.01 {
 			break
 		}
 		active = i
@@ -694,9 +696,9 @@ func (w *Window) rssReaderEmpty(c *ui.Context, t mui.Tokens) {
 // separate buttons, and the pill carries 5 pt of vertical and 6 pt of
 // horizontal padding inside its border.
 const (
-	rssHeaderActionSize  float32 = 24
-	rssHeaderActionGap   float32 = 1.5
-	rssHeaderActionGlyph float32 = 16
+	rssHeaderActionSize  float32 = 28
+	rssHeaderActionGap   float32 = 2
+	rssHeaderActionGlyph float32 = 15
 	rssHeaderActions     int     = 6
 	rssHeaderActionPadY  float32 = 5
 	rssHeaderActionPadX  float32 = 6
@@ -779,12 +781,15 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 			byline := zhText(zh, "36 em 舒适阅读列 · 隐藏系统滚动条", "36 em measure · scrollbars hidden")
 			mui.Metadata.Apply(ui.Text(c, byline)).FontSize(11).TextColor(t.Muted).SingleLine().Grow(1).MinWidth(0)
 			if w.aiConfigured() {
-				w.readerPillToggle(c, t, "rss-reader-sum-pill", zhText(zh, "AI 总结", "Summary"), "sparkles", w.readerSummaryEnabled(), func() {
-					body := articleBlocksPlainText(blocks)
+				body := articleBlocksPlainText(blocks)
+				summaryVisible := w.readerSummaryEnabled() &&
+					!w.ai.collapsedSummaries[aiSourceKey(aiSourceRSS, art.ID)] &&
+					(core.ShouldAutoSummarize(body) || w.aiManualSummary(aiSourceRSS, art.ID, art.Title, body))
+				w.readerPillToggle(c, t, "rss-reader-sum-pill", zhText(zh, "AI 总结", "Summary"), "sparkles", summaryVisible, func() {
 					st := w.readingAa()
 					// A short article hides its summary until asked, so the pill
 					// asks for it even while summaries are enabled in settings.
-					if w.readerSummaryEnabled() && w.aiManualSummary(aiSourceRSS, art.ID, art.Title, body) {
+					if summaryVisible {
 						st.summarySet = true
 						st.summaryOn = false
 						w.collapseAISummary(aiSourceRSS, art.ID)
@@ -886,11 +891,12 @@ type rssHeaderActionSpec struct {
 // description, matching ui.PaneAction.
 func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActionSpec) ui.Element {
 	color := spec.color
+	rt := w.currentReadingTheme()
 	switch {
 	case spec.busy || spec.disabled:
 		color = t.Faint
 	case spec.on:
-		color = t.Accent
+		color = rt.AIAccent
 	case color == (ui.Color{}):
 		color = t.Muted
 	}
@@ -901,7 +907,7 @@ func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActi
 	}
 	var face ui.Color
 	if spec.on {
-		face = t.AccentSoft
+		face = rt.AIBadgeBg
 	}
 	el := ui.ButtonBase(c).Key(spec.key).Size(rssHeaderActionSize, rssHeaderActionSize).
 		Padding(0).Radius(mui.RadiusControl).Background(face).Cursor(ui.CursorPointer).Transition(mui.Fade).

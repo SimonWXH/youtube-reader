@@ -190,6 +190,7 @@ func (w *Window) collapseAISummary(kind, id string) {
 	}
 	sourceKey := aiSourceKey(kind, id)
 	w.ai.collapsedSummaries[sourceKey] = true
+	resetAICardMotion(w, sourceKey)
 	prefix := sourceKey + "\x00"
 	for k := range w.ai.manualSummaries {
 		if strings.HasPrefix(k, prefix) {

@@ -32,7 +32,7 @@ const (
 		"- 保留原有段落与标点，不翻译网址、邮箱和代码；\n" +
 		"- 只输出译文，不要解释。"
 	// DefaultTranslationLanguage is the language translations are produced in.
-	DefaultTranslationLanguage = "Simplified Chinese (简体中文)"
+	DefaultTranslationLanguage = "English"
 
 	translationOutputRule = "\n\n输出格式：输入是一个 JSON 字符串数组；请逐项翻译，按相同顺序返回一个 JSON 字符串数组，元素个数必须与输入完全一致，不要输出数组以外的任何文字、代码块标记或解释。"
 	// summaryInstruction follows MrRSS's Chinese default summary prompt: lead

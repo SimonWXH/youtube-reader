@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -511,6 +512,17 @@ func (w *Window) aiCardMotion(key string) *aiCardMotionState {
 	return st
 }
 
+// resetAICardMotion clears the panel's entrance clock so reopening a
+// collapsed summary plays the same fade-and-rise as a fresh card, matching the
+// prototype's aiPanelIn animation on rerender.
+func resetAICardMotion(w *Window, key string) {
+	aiCardMotionMu.Lock()
+	defer aiCardMotionMu.Unlock()
+	if m := aiCardMotionStates[w]; m != nil {
+		delete(m, key)
+	}
+}
+
 // aiSummaryCard is the summary card between the headline and the body. Its
 // caller decides whether the card belongs for this body (RSS articles show it
 // above the automatic length floor or after the reader asked by hand; saved
@@ -750,10 +762,27 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 						TextColor(rt.Fg).Wrap().Grow(1)
 				})
 			} else {
-				bodyRow := ui.Row(c).FillWidth().AlignItems(ui.End).Gap(2)
-				bodyRow.Children(func() {
-					scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.Text(c, strings.TrimSpace(e.text))).
-						TextColor(rt.Fg).Wrap().Grow(1)
+				tldr, points := splitAISummaryPoints(e.text)
+				ui.Column(c.Key("ai-summary-text:" + kind + ":" + id)).FillWidth().Gap(6).Children(func() {
+					if tldr != "" {
+						bodyRow := ui.Row(c).FillWidth().AlignItems(ui.End).Gap(2)
+						bodyRow.Children(func() {
+							scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.Text(c, tldr)).
+								TextColor(rt.Fg).Wrap().Grow(1)
+						})
+					}
+					if len(points) > 0 {
+						ui.Column(c.Key("ai-summary-points:" + kind + ":" + id)).FillWidth().Gap(4).Children(func() {
+							for i, pt := range points {
+								ui.Row(c.Key("ai-summary-point:" + kind + ":" + id + ":" + strconv.Itoa(i))).FillWidth().
+									AlignItems(ui.Start).Gap(8).Children(func() {
+									ui.Box(c).Width(4).Height(4).Radius(2).Background(rt.Fg.Alpha(0.75)).Margin(7, 0, 0, 0)
+									scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.Text(c, pt)).
+										TextColor(rt.Fg).Wrap().Grow(1)
+								})
+							}
+						})
+					}
 				})
 			}
 		case e.loading:
@@ -888,6 +917,37 @@ func (w *Window) aiTranslateToggle(c *ui.Context, t mui.Tokens) ui.Element {
 		},
 	})
 	return el.AccessSelected(on)
+}
+
+// splitAISummaryPoints separates a model summary into its lead takeaway and
+// bullet points. Markdown list markers and blank lines are wire formatting;
+// the reading card shows them as a paragraph plus dot bullets, matching the
+// reader's summary layout.
+func splitAISummaryPoints(raw string) (string, []string) {
+	lines := strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n")
+	var lead []string
+	var points []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		isBullet := false
+		for _, prefix := range []string{"- ", "* ", "• "} {
+			if strings.HasPrefix(trimmed, prefix) {
+				item := strings.TrimSpace(strings.TrimPrefix(trimmed, prefix))
+				if item != "" {
+					points = append(points, item)
+				}
+				isBullet = true
+				break
+			}
+		}
+		if !isBullet && len(points) == 0 {
+			lead = append(lead, trimmed)
+		}
+	}
+	return strings.Join(lead, " "), points
 }
 
 // aiTranslationBanner renders the compact warm rounded banner shown when

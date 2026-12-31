@@ -1058,8 +1058,8 @@ func TestRSSReaderViewRendersArticle(t *testing.T) {
 	}; !slices.Equal(got, want) {
 		t.Fatalf("header actions = %q, want %q", got, want)
 	}
-	if got := rssHeaderAction(t, tt, "Open in Browser").Bounds.W; got != 24 {
-		t.Fatalf("an action box is %v pt wide, want the reference's 24 pt box", got)
+	if got := rssHeaderAction(t, tt, "Open in Browser").Bounds.W; got != 28 {
+		t.Fatalf("an action box is %v pt wide, want the reference's 28 pt box", got)
 	}
 	// The rail marks the article's one level-2 heading, but the article's top
 	// is still its lead, above that heading, so no section is current.

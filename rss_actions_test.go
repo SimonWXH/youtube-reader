@@ -39,22 +39,22 @@ func TestRSSReaderActionGroupIsFourIcons(t *testing.T) {
 	}
 
 	area := rssHeaderActionsArea(t, tt)
-	if area.H != 24 {
-		t.Fatalf("the action row is %vx%v pt, want 24 pt height", area.W, area.H)
+	if area.H != 28 {
+		t.Fatalf("the action row is %vx%v pt, want 28 pt height", area.W, area.H)
 	}
 	var last ui.Rect
 	for i, name := range want {
 		box := rssHeaderAction(t, tt, name).Bounds
-		if box.W != 24 || box.H != 24 {
-			t.Fatalf("%s is %vx%v pt, want the reference's 24 pt box", name, box.W, box.H)
+		if box.W != 28 || box.H != 28 {
+			t.Fatalf("%s is %vx%v pt, want the reference's 28 pt box", name, box.W, box.H)
 		}
 		if i == 0 && (box.X-area.X != 0 || box.Y-area.Y != 0) {
 			t.Fatalf("%s sits %v,%v from the action row's corner, want 0,0",
 				name, box.X-area.X, box.Y-area.Y)
 		}
 		if i > 0 {
-			if gap := box.X - (last.X + last.W); gap != 1.5 {
-				t.Fatalf("%s starts %v pt after %s, want the reference's 1.5 pt gap", name, gap, want[i-1])
+			if gap := box.X - (last.X + last.W); gap != 2 {
+				t.Fatalf("%s starts %v pt after %s, want the reference's 2 pt gap", name, gap, want[i-1])
 			}
 		}
 		last = box

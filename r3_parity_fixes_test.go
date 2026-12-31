@@ -124,3 +124,39 @@ func TestWereadNoteLabelDropsChapterSuffix(t *testing.T) {
 		t.Fatalf("note label = %q, want %q", got, want)
 	}
 }
+
+// TestReadLaterSourceBadgesUsePrototypeLowercase pins the lowercase source
+// tokens the clean prototype prints in saved-link cards and the reader kicker.
+func TestReadLaterSourceBadgesUsePrototypeLowercase(t *testing.T) {
+	cases := []struct {
+		source core.ReadLaterSource
+		want   string
+	}{
+		{core.ReadLaterSourceRaindrop, "raindrop"},
+		{core.ReadLaterSourceRSS, "rss"},
+		{core.ReadLaterSourceManual, "manual"},
+	}
+	for _, zh := range []bool{true, false} {
+		for _, tc := range cases {
+			if got := readLaterSourceBadge(tc.source, zh); got != tc.want {
+				t.Fatalf("badge(%q, zh=%v) = %q, want %q", tc.source, zh, got, tc.want)
+			}
+		}
+	}
+}
+
+// TestSplitAISummaryPointsSeparatesLeadAndBullets pins the summary card's
+// takeaway paragraph plus dot bullets parsed from the model's markdown lines.
+func TestSplitAISummaryPointsSeparatesLeadAndBullets(t *testing.T) {
+	lead, points := splitAISummaryPoints("核心观点：桌面端阅读器应保持安静。\n\n- 按时间顺序呈现有限订阅。\n- 正文隐藏系统滚动条。\n- AI 总结放在标题下方。")
+	if lead != "核心观点：桌面端阅读器应保持安静。" {
+		t.Fatalf("lead = %q", lead)
+	}
+	if len(points) != 3 || points[0] != "按时间顺序呈现有限订阅。" || points[2] != "AI 总结放在标题下方。" {
+		t.Fatalf("points = %q", points)
+	}
+	lead, points = splitAISummaryPoints("这是测试摘要：核心观点与关键事实。")
+	if lead != "这是测试摘要：核心观点与关键事实。" || len(points) != 0 {
+		t.Fatalf("single-paragraph summary = %q, %q", lead, points)
+	}
+}

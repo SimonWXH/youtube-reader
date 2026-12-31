@@ -250,18 +250,18 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 	if fetches != 1 {
 		t.Fatalf("body fetched %d times, want once", fetches)
 	}
-	if err := tt.Click("AI Summary"); err != nil {
+	if err := tt.Click("Summary"); err != nil {
 		t.Fatalf("expanding AI summary pill: %v", err)
 	}
 	tt.Frame()
 	tt.Frame()
 	for _, want := range []string{
-		"EXAMPLE.COM",
+		"example.com",
 		"Polish Your Product",
 		"打磨你的产品",
-		"A five-step workflow for polishing an app.",
-		"Ada Lovelace",
 		"6 min read",
+		"36 em comfortable reading column · hidden system scrollbar",
+		"raindrop",
 		"AI Summary",
 		stub.summaryText,
 		"Most apps do not fail because they are broken.",
@@ -307,7 +307,7 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 			translatedBox.X, originalBox.X)
 	}
 	actions := rssHeaderActionNames(t, tt)
-	wantActions := []string{"Star", "Translation", "Open in Browser", "Refetch", "Delete"}
+	wantActions := []string{"Star", "Delete", "Open in Browser"}
 	if len(actions) != len(wantActions) {
 		t.Fatalf("Read Later header actions = %q, want %q", actions, wantActions)
 	}
@@ -316,11 +316,11 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 			t.Fatalf("Read Later header actions = %q, want %q", actions, wantActions)
 		}
 	}
-	if box := rssHeaderAction(t, tt, "Translation").Bounds; box.W != 24 || box.H != 24 {
-		t.Fatalf("Read Later translate toggle = %vx%v pt, want 24x24 pt", box.W, box.H)
+	if box, ok := tt.Find("Translate"); !ok || box.H != 24 {
+		t.Fatalf("Read Later translate pill = %v ok=%v, want 24 pt tall", box, ok)
 	}
-	if err := tt.Click("Translation"); err != nil {
-		t.Fatalf("click Translation toggle off: %v", err)
+	if err := tt.Click("Translate"); err != nil {
+		t.Fatalf("click Translate toggle off: %v", err)
 	}
 	tt.Frame()
 	if tt.HasText("大多数应用并不是因为坏了才失败。") || tt.HasText("而是因为没人认真看过。") {
@@ -330,8 +330,8 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 		t.Fatal("original-only mode dropped the original paragraph")
 	}
 	a.Settings.AI.TranslationDisplay = core.TranslationDisplayTranslatedOnly
-	if err := tt.Click("Translation"); err != nil {
-		t.Fatalf("click Translation toggle on: %v", err)
+	if err := tt.Click("Translate"); err != nil {
+		t.Fatalf("click Translate toggle on: %v", err)
 	}
 	tt.Frame()
 	if tt.HasText("Most apps do not fail because they are broken.") {
