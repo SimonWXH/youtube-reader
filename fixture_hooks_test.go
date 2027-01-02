@@ -32,6 +32,7 @@ func TestFixtureHooksLeaveNormalLaunchUnchanged(t *testing.T) {
 		"FOLIO_FIXTURE_SUMMARY_COLLAPSED",
 		"FOLIO_FIXTURE_OPEN_DIALOG",
 		"FOLIO_FIXTURE_SHOW_TOAST",
+		"FOLIO_FIXTURE_SHOW_TOAST_MS",
 	} {
 		t.Setenv(k, "")
 	}
@@ -246,6 +247,7 @@ func TestFixtureHooksDefaultToProductBehavior(t *testing.T) {
 
 	t.Run("SHOW_TOAST", func(t *testing.T) {
 		t.Setenv("FOLIO_FIXTURE_SHOW_TOAST", "")
+		t.Setenv("FOLIO_FIXTURE_SHOW_TOAST_MS", "")
 		w := &Window{app: &App{}}
 		w.fixtureOpenDialog()
 		if len(w.pendingToasts) != 0 || w.fixtureDialogOpened {
@@ -254,8 +256,37 @@ func TestFixtureHooksDefaultToProductBehavior(t *testing.T) {
 		t.Setenv("FOLIO_FIXTURE_SHOW_TOAST", "已标记为已看")
 		w2 := &Window{app: &App{}}
 		w2.fixtureOpenDialog()
-		if !w2.fixtureDialogOpened || len(w2.pendingToasts) != 1 || w2.pendingToasts[0].Title != "已标记为已看" {
-			t.Fatalf("show-toast fixture queued %+v, want one Chinese toast", w2.pendingToasts)
+		if !w2.fixtureDialogOpened || len(w2.pendingToasts) != 1 || w2.pendingToasts[0].Title != "已标记为已看" || w2.pendingToasts[0].Timeout != 2600*time.Millisecond {
+			t.Fatalf("show-toast fixture queued %+v, want one Chinese toast with 2600ms timeout", w2.pendingToasts)
+		}
+		t.Setenv("FOLIO_FIXTURE_SHOW_TOAST_MS", "12000")
+		w3 := &Window{app: &App{}}
+		w3.fixtureOpenDialog()
+		if len(w3.pendingToasts) != 1 || w3.pendingToasts[0].Timeout != 12000*time.Millisecond {
+			t.Fatalf("show-toast-ms fixture queued %+v, want 12000ms timeout", w3.pendingToasts)
 		}
 	})
+}
+
+func TestOpenWorkspaceAddDispatchesByWorkspace(t *testing.T) {
+	cases := []struct {
+		ws   string
+		want func(*Window) bool
+	}{
+		{WorkspaceVideos, func(w *Window) bool { return w.addDialog.open && !w.addRSSDialog.open && !w.addLinkDialog.open && !w.wereadLoginOpen }},
+		{WorkspaceRSS, func(w *Window) bool { return w.addRSSDialog.open && !w.addDialog.open && !w.addLinkDialog.open && !w.wereadLoginOpen }},
+		{WorkspaceReadLater, func(w *Window) bool { return w.addLinkDialog.open && !w.addDialog.open && !w.addRSSDialog.open && !w.wereadLoginOpen }},
+		{WorkspaceWeChatNotes, func(w *Window) bool { return w.wereadLoginOpen && !w.addDialog.open && !w.addRSSDialog.open && !w.addLinkDialog.open }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.ws, func(t *testing.T) {
+			w := &Window{app: &App{}}
+			w.activeWorkspace = tc.ws
+			w.openWorkspaceAdd()
+			if !tc.want(w) {
+				t.Fatalf("workspace %s opened wrong dialog: add=%v rss=%v link=%v weread=%v",
+					tc.ws, w.addDialog.open, w.addRSSDialog.open, w.addLinkDialog.open, w.wereadLoginOpen)
+			}
+		})
+	}
 }

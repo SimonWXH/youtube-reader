@@ -491,6 +491,21 @@ func (w *Window) overflowControl(c *ui.Context, t mui.Tokens) {
 // cannot run right now is dimmed, not hidden.
 func (w *Window) overflowMenu(m *ui.Menu) { w.overflowMenuIn(effectiveLocale(), m) }
 
+// openWorkspaceAdd dispatches the add action to the active workspace's own
+// entry modal, matching the prototype's add-button behavior.
+func (w *Window) openWorkspaceAdd() {
+	switch w.activeWorkspaceName() {
+	case WorkspaceRSS:
+		w.openAddRSSDialog()
+	case WorkspaceReadLater:
+		w.openAddLinkDialog()
+	case WorkspaceWeChatNotes:
+		w.openWereadLogin()
+	default:
+		w.openAddDialog()
+	}
+}
+
 // overflowMenuIn is overflowMenu in the reader's language.
 func (w *Window) overflowMenuIn(locale string, m *ui.Menu) {
 	words := toolbarCopy(locale)
@@ -502,7 +517,7 @@ func (w *Window) overflowMenuIn(locale string, m *ui.Menu) {
 		w.openSettingsWindow()
 	}
 	if m.Item(sidebarMenuCopy(locale).addSubscription).Chosen() {
-		w.openAddDialog()
+		w.openWorkspaceAdd()
 	}
 	m.Separator()
 	if m.Item(words.importOPML).Chosen() {

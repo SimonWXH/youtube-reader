@@ -15,7 +15,7 @@ import (
 const (
 	cmdPaletteWidth    float32 = 520
 	cmdPaletteTopSpace float32 = 86
-	cmdPaletteMaxListH float32 = 342
+	cmdPaletteMaxListH float32 = 320
 )
 
 type cmdPaletteState struct {
