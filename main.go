@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -684,7 +685,13 @@ func (w *Window) fixtureOpenDialog() {
 	}
 	w.fixtureDialogOpened = true
 	if toastMsg != "" {
-		w.pendingToasts = append(w.pendingToasts, ui.Toast{Title: toastMsg, Timeout: 2600 * time.Millisecond})
+		toastTTL := 2600 * time.Millisecond
+		if rawMS := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_SHOW_TOAST_MS")); rawMS != "" {
+			if ms, err := strconv.Atoi(rawMS); err == nil && ms > 0 {
+				toastTTL = time.Duration(ms) * time.Millisecond
+			}
+		}
+		w.pendingToasts = append(w.pendingToasts, ui.Toast{Title: toastMsg, Timeout: toastTTL})
 		w.invalidateMainWindow()
 	}
 	if open == "" {
