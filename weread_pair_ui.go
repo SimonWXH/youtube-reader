@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -351,6 +353,18 @@ func (w *Window) wereadPairWaitingBody(c *ui.Context, t mui.Tokens, zh bool, ses
 	address := sess.Address()
 	addresses := sess.Addresses()
 	code := sess.Code()
+	if v := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_PAIR_CODE")); v != "" {
+		code = v
+	}
+	if v := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_PAIR_ADDR")); v != "" {
+		address = v
+		addresses = []string{v}
+	}
+	if v := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_PAIR_TTL_SECS")); v != "" {
+		if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
+			remaining = time.Duration(secs) * time.Second
+		}
+	}
 	ttl := sess.TTL()
 	if ttl <= 0 {
 		ttl = core.WereadPairTTL

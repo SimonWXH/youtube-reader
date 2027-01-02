@@ -732,7 +732,9 @@ func (w *Window) videosOfflineBanner(c *ui.Context, t mui.Tokens) {
 func sanitizeRefreshFailure(raw string, zh bool) string {
 	s := strings.TrimSpace(raw)
 	host := ""
-	if start := strings.Index(s, "://"); start >= 0 {
+	if v := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_ERROR_HOST")); v != "" {
+		host = v
+	} else if start := strings.Index(s, "://"); start >= 0 {
 		rest := s[start+3:]
 		for _, sep := range []string{"/", `"`, ":", "?", " "} {
 			if i := strings.Index(rest, sep); i >= 0 {

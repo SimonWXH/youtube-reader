@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -226,6 +228,15 @@ func (w *Window) wereadSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) 
 	})
 }
 
+func wereadDisplayBookCount(realCount int) int {
+	if raw := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_WEREAD_BOOK_COUNT")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			return n
+		}
+	}
+	return realCount
+}
+
 func (w *Window) wereadSidebarFooter(c *ui.Context, t mui.Tokens, zh bool) {
 	if w.app == nil {
 		return
@@ -243,7 +254,7 @@ func (w *Window) wereadSidebarFooter(c *ui.Context, t mui.Tokens, zh bool) {
 		statusLabel = zhText(zh, "上次同步异常", "Sync error")
 	}
 
-	booksCount := len(w.app.WereadBooks)
+	booksCount := wereadDisplayBookCount(len(w.app.WereadBooks))
 	notesCount := len(w.app.WereadAllNotes)
 	booksBadge := zhText(zh, fmt.Sprintf("%d 本", booksCount), fmt.Sprintf("%d book%s", booksCount, plural(booksCount)))
 	notesSub := zhText(zh, fmt.Sprintf("%d 条笔记", notesCount), fmt.Sprintf("%d note%s", notesCount, plural(notesCount)))
@@ -1548,7 +1559,7 @@ func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 		ui.Row(c.Key("weread-shelf-head")).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Row(c).Grow(1).MinWidth(0).Gap(16).AlignItems(ui.Center).Children(func() {
 				ui.Row(c).Gap(4).AlignItems(ui.Baseline).Children(func() {
-					ui.Text(c, fmt.Sprintf("%d", len(allBooks))).FontSize(12.5).FontWeight(600).TextColor(t.Text).SingleLine()
+					ui.Text(c, fmt.Sprintf("%d", wereadDisplayBookCount(len(allBooks)))).FontSize(12.5).FontWeight(600).TextColor(t.Text).SingleLine()
 					ui.Text(c, zhText(zh, "本书籍", "books")).FontSize(12.5).TextColor(t.Muted).SingleLine()
 				})
 				ui.Row(c).Gap(4).AlignItems(ui.Baseline).Children(func() {
