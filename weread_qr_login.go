@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"time"
 
@@ -194,6 +195,9 @@ func (w *Window) destroyWereadQRWebView() {
 }
 
 func (w *Window) ensureWereadQRWebView() {
+	if os.Getenv("FOLIO_FIXTURE_NATIVE_QR") == "1" {
+		return
+	}
 	if w.wereadQRWebView != nil && !w.wereadQRWebView.IsDestroyed() {
 		return
 	}
