@@ -366,7 +366,7 @@ func compactRelativeAge(raw string, now time.Time) string {
 }
 
 func (w *Window) channelLink(c *ui.Context, t mui.Tokens, v core.Video) {
-	link := mui.Metadata.Apply(ui.Text(c, v.ChannelTitle)).TextColor(t.Muted).SingleLine().Grow(1)
+	link := mui.Metadata.Apply(ui.Text(c, v.ChannelTitle)).TextColor(t.Muted).SingleLine().Shrink(1)
 	if v.ChannelID == "" {
 		return
 	}
