@@ -897,6 +897,13 @@ func (w *Window) videosSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) 
 					field := ui.SearchField(c.Key("video-search"), &w.app.Search).
 						FillWidth().Height(toolbarControl).FontSize(mui.Control.Size).
 						Placeholder(label).Label(label)
+					field.OnShortcut(0, ui.KeyEnter, func() {
+						// Commit the in-place query and tuck the input away so
+						// the filtered grid matches the prototype; reopening
+						// search brings the query back for editing.
+						w.videoSearchOpen = false
+						w.invalidateMainWindow()
+					})
 					if focusSearch {
 						field.Focus()
 					}

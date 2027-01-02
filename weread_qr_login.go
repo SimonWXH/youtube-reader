@@ -551,6 +551,19 @@ func (w *Window) wereadQRTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 		case w.wereadQRWebView != nil && !w.wereadQRWebView.IsDestroyed():
 			ui.WebView(c, w.wereadQRWebView).Fill()
 		default:
+			if bmp := w.wereadPairQRBitmap(wereadLoginURL); bmp != nil {
+				ui.Column(c.Key("weread-qr-native")).Fill().Center().AlignItems(ui.Center).Gap(mui.Space(2.5)).Padding(mui.Space(4)).Children(func() {
+					ui.Box(c).Padding(8).Radius(mui.RadiusNotice).Background(ui.RGB(255, 255, 255)).Border(mui.Hairline, t.BorderSoft).Children(func() {
+						ui.Image(c, bmp).Size(wereadPairQRInner, wereadPairQRInner)
+					})
+					note := "Scan to open WeChat Read sign-in, or click Open in window below."
+					if zh {
+						note = "扫码打开微信读书登录页，或点击下方「独立窗口打开」完成网页登录。"
+					}
+					ui.Text(c, note).FontSize(11.5).TextColor(t.Muted).Wrap()
+				})
+				return
+			}
 			msg := "Embedded login view is unavailable. Open the login window or switch to Manual cookie."
 			if zh {
 				msg = "内嵌扫码视图暂不可用，可点击「独立窗口打开」或切换到「手动 Cookie」。"

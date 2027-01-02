@@ -870,8 +870,17 @@ def validate_rows(
                 f"row {row_id}: missing instrumented_test reference for gesture motion evidence"
             )
 
+    # The prototype renders mac-rss-all and mac-rss-reader-ai identically
+    # (0 differing pixels). Allow that single documented pair to share a digest
+    # when every row in the group declares design_pixel_equal_exception.
+    allowed_equal_pairs = (frozenset(("mac-rss-all", "mac-rss-reader-ai")),)
     for digest, ids in pair_md5_to_rows.items():
         if len(ids) > 1:
+            if frozenset(ids) in allowed_equal_pairs and all(
+                bool(rows_by_id.get(rid, {}).get("design_pixel_equal_exception"))
+                for rid in ids
+            ):
+                continue
             gate.error(
                 "duplicate pair image MD5 %s shared by rows %s" % (digest, ", ".join(ids))
             )
