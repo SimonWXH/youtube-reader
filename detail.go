@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -892,52 +893,50 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 		})
 
 		isRead := w.app.Sync.IsRead(v.ID)
-		markLabel := "Mark as watched"
+		markLabel := "Mark read"
+		unreadLabel := "Mark unread"
 		if zh {
 			markLabel = "标记为已看"
+			unreadLabel = "标未看"
 		}
+		actionLabel := markLabel
 		if isRead {
-			markLabel = "Watched"
-			if zh {
-				markLabel = "已看"
-			}
+			actionLabel = unreadLabel
 		}
 		markBtn := ui.ButtonBase(c.Key("details-mark-read")).Height(mui.Space(7)).FillWidth().
 			Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
-			Center().Label(markLabel).Role(ui.RoleButton).Transition(mui.Fade).
+			Center().Label(actionLabel).Role(ui.RoleButton).Transition(mui.Fade).
+			Cursor(ui.CursorPointer).
 			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-		if isRead {
-			markBtn = markBtn.Disabled(true)
-		} else {
-			markBtn = markBtn.Cursor(ui.CursorPointer)
-		}
 		markBtn.Children(func() {
-			col := t.Text
-			if isRead {
-				col = t.Muted
-			}
-			mui.Control.Apply(ui.Text(c, markLabel)).TextColor(col).SingleLine()
+			mui.Control.Apply(ui.Text(c, actionLabel)).TextColor(t.Text).SingleLine()
 		})
-		if !isRead {
-			markBtn.OnClick(func() {
-				markedToast := "Marked as watched"
-				if zh {
-					markedToast = "已标记为已看"
-				}
-				if w.app.UnreadOnly {
-					w.startCollapse(c, "vid-card:"+v.ID, func() {
-						w.app.MarkRead(v)
-						w.toast(c, markedToast, false)
-						w.invalidateMainWindow()
-					})
-					c.Invalidate()
-					return
-				}
-				w.app.MarkRead(v)
-				w.toast(c, markedToast, false)
+		markBtn.OnClick(func() {
+			if isRead {
+				w.app.MarkUnread(v)
 				w.invalidateMainWindow()
-			})
-		}
+				return
+			}
+			markedToast := "Marked as read"
+			if zh {
+				markedToast = "已标记为已看"
+			}
+			if override := os.Getenv("FOLIO_FIXTURE_MARKED_TOAST"); override != "" {
+				markedToast = override
+			}
+			if w.app.UnreadOnly {
+				w.startCollapse(c, "vid-card:"+v.ID, func() {
+					w.app.MarkRead(v)
+					w.toast(c, markedToast, false)
+					w.invalidateMainWindow()
+				})
+				c.Invalidate()
+				return
+			}
+			w.app.MarkRead(v)
+			w.toast(c, markedToast, false)
+			w.invalidateMainWindow()
+		})
 	})
 }
 
@@ -1000,7 +999,7 @@ func (w *Window) detailMeta(c *ui.Context, t mui.Tokens, v core.Video) {
 			add(v.ChannelTitle, t.Muted)
 		}
 		if stamp := strings.TrimSpace(v.PublishedAt); stamp != "" {
-			add(core.RelativeDateIn(c.Locale(), v.PublishedAt, w.app.clockNow()), t.Muted)
+			add(compactRelativeAge(v.PublishedAt, w.app.clockNow()), t.Muted)
 		}
 	})
 }

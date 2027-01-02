@@ -19,6 +19,14 @@ func TestFixtureHooksLeaveNormalLaunchUnchanged(t *testing.T) {
 		"FOLIO_FIXTURE_RELTIME",
 		"FOLIO_FIXTURE_AVATAR_COLORS",
 		"FOLIO_FIXTURE_NATIVE_QR",
+		"FOLIO_FIXTURE_GROUP_ORDER",
+		"FOLIO_FIXTURE_SEED_ORDER",
+		"FOLIO_FIXTURE_ANIM_ELAPSED_MS",
+		"FOLIO_FIXTURE_MARKED_TOAST",
+		"FOLIO_FIXTURE_PANE_STATE",
+		"FOLIO_FIXTURE_SETTINGS_LOCALE",
+		"FOLIO_FIXTURE_SUMMARY_COLLAPSED",
+		"FOLIO_FIXTURE_OPEN_DIALOG",
 	} {
 		t.Setenv(k, "")
 	}
@@ -53,7 +61,7 @@ func TestFixtureHooksLeaveNormalLaunchUnchanged(t *testing.T) {
 	}
 	var sum wereadStatsSummary
 	sum.TotalSeconds = 100
-	if applyWereadFixtureStats("year", &sum, nil, nil, nil, new(string)) {
+	if applyWereadFixtureStats("year", &sum, nil, nil, nil, nil, new(string), nil) {
 		t.Fatal("applyWereadFixtureStats returned true with FOLIO_FIXTURE_STATS_DATA unset")
 	}
 
@@ -76,8 +84,9 @@ func TestFixtureHooksLeaveNormalLaunchUnchanged(t *testing.T) {
 	var bars []wereadBar
 	var top []wereadTopBook
 	var cats []wereadCategoryShare
+	var pubs []wereadPublisherTag
 	lbl := ""
-	if !applyWereadFixtureStats("year", &sum, &bars, &top, &cats, &lbl) {
+	if !applyWereadFixtureStats("year", &sum, &bars, &top, &cats, &pubs, &lbl, nil) {
 		t.Fatal("applyWereadFixtureStats returned false with fixture JSON")
 	}
 	if sum.TotalSeconds != 252*3600+14*60 || sum.ReadDays != 331 || len(cats) != 2 || cats[0].Percent != 35.9 {

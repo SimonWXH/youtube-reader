@@ -1201,7 +1201,7 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 							w.aiManualSummary(aiSourceReadLater, item.ID, title, bodyText)
 						ui.Row(c.Key("read-later-meta-row:" + item.ID)).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 							mui.Metadata.Apply(ui.Text(c, colNote)).FontSize(11).TextColor(t.Muted).Opacity(0.75).SingleLine().Grow(1).MinWidth(0)
-							if w.app != nil && w.aiConfigured() {
+							{
 								ui.Row(c.Key("read-later-inline-tools:" + item.ID)).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
 									w.readerPillToggle(c, t, "read-later-sum-pill", zhText(zh, "AI 总结", "Summary"), "sparkles", showSummaryCard, func() {
 										st := w.readingAa()
@@ -1634,12 +1634,7 @@ func (w *Window) addLinkDialogBody(c *ui.Context, t mui.Tokens) {
 	shakeX := w.errShakeX(c, "add-link")
 	open := true
 	panel := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		backdrop.Material(scrimMaterial{
-			blur:       10 * p,
-			scrim:      t.ModalScrim.Alpha(p),
-			reduceMove: reduce,
-			reduceTran: c.Preferences().ReduceTransparency,
-		})
+		backdrop.Background(t.ModalScrim.Alpha(p))
 		panel.Width(compactSheetWidth).Shrink(0).Radius(compactSheetRadius).Background(t.App).Clip().Label(title)
 		panel = mui.ApplyShadowSpec(panel, mui.L2Shadow(t.Dark))
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -1665,12 +1660,8 @@ func (w *Window) addLinkDialogBody(c *ui.Context, t mui.Tokens) {
 					}
 					field := ui.TextInput(c.Key("add-link-input"), &d.input).Height(compactInputH).PaddingX(compactInputPadX).
 						Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, border).
-						TextColor(t.Text).Label(label).Placeholder(placeholder).MinWidth(0).
-						FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+						TextColor(t.Text).Label(label).Placeholder(placeholder).MinWidth(0)
 					mui.Control.Apply(field)
-					if field.Focused() && d.err == "" {
-						field.Border(mui.Hairline, t.Accent)
-					}
 					if d.focus {
 						d.focus = false
 						field.Focus()

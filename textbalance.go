@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"strings"
 	"sync"
 	"unicode"
@@ -67,6 +68,63 @@ func balancedWrapWidth(c *ui.Context, style mui.TextStyle, text string, maxWidth
 	}
 	balancedWidthCache.Store(key, result)
 	return result
+}
+
+// balancedTitleLines splits a two-line card title at the point that minimises
+// the wider line's measured width, then returns the text with an explicit
+// newline. The explicit break keeps the engine's greedy wrapper from turning
+// a balanced two-line title into three clipped lines, which happened when the
+// engine's line-breaking rules disagreed with the token model by a few points.
+func balancedTitleLines(c *ui.Context, style mui.TextStyle, text string, maxWidth float32) string {
+	if maxWidth <= 0 || strings.TrimSpace(text) == "" {
+		return text
+	}
+	family := style.Family
+	if family == "" {
+		family = mui.SFFont
+	}
+	tokens := balancedTokens(text)
+	widths := make([]float32, len(tokens))
+	var total float32
+	for i, token := range tokens {
+		span := ui.Span{Text: token, Font: family, Size: style.Size, Weight: int(style.Weight), LetterSpacing: style.Tracking}
+		w, _ := c.MeasureText(0, span)
+		widths[i] = w
+		total += w
+	}
+	if total <= maxWidth || len(tokens) < 2 {
+		return text
+	}
+	// Leave a small margin for shaping differences between isolated token
+	// measurement and full-line rendering.
+	limit := maxWidth * 0.96
+	best := -1
+	bestMax := float32(math.MaxFloat32)
+	for i := 1; i < len(tokens); i++ {
+		var left, right float32
+		for _, w := range widths[:i] {
+			left += w
+		}
+		for _, w := range widths[i:] {
+			right += w
+		}
+		if left > limit || right > limit {
+			continue
+		}
+		if w := max(left, right); w < bestMax {
+			bestMax = w
+			best = i
+		}
+	}
+	if best < 0 {
+		return text
+	}
+	line1 := strings.TrimRight(strings.Join(tokens[:best], ""), " \t")
+	line2 := strings.TrimLeft(strings.Join(tokens[best:], ""), " \t")
+	if line1 == "" || line2 == "" {
+		return text
+	}
+	return line1 + "\n" + line2
 }
 
 // balancedTokens splits text at the break opportunities a browser uses for

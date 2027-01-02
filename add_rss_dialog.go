@@ -178,6 +178,9 @@ func (w *Window) defaultAddRSSGroup() string {
 			}
 		}
 	}
+	if len(w.app.RSSGroups) > 0 {
+		return w.app.RSSGroups[0].ID
+	}
 	return ""
 }
 
@@ -405,14 +408,10 @@ func (w *Window) addRSSDialogLinkField(c *ui.Context, t mui.Tokens, words addRSS
 	field := ui.TextInput(c.Key("add-rss-dialog-input"), &d.input).Height(addRSSDialogFieldHeight).
 		PaddingX(addRSSDialogInputPadding).Radius(mui.RadiusControl).
 		Background(t.SurfaceAlt).Border(mui.Hairline, border).TextColor(t.Text).
-		Label(words.fieldLabel).Placeholder(words.fieldPlaceholder).MinWidth(0).
-		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		Label(words.fieldLabel).Placeholder(words.fieldPlaceholder).MinWidth(0)
 	mui.Control.Apply(field)
 	if dx := w.errShakeX(c, "add-rss-dialog"); dx != 0 {
 		field.Translate(dx, 0)
-	}
-	if field.Focused() && d.state == addRSSDialogInitial {
-		field.Border(mui.Hairline, t.Accent)
 	}
 	if d.focusInput {
 		d.focusInput = false
@@ -594,12 +593,11 @@ func (w *Window) addRSSDialogNewGroupField(c *ui.Context, t mui.Tokens, words ad
 		field := ui.TextInput(c.Key("add-rss-dialog-new-group-name"), &d.newGroupName).
 			Height(addRSSDialogGroupFieldHeight).PaddingX(addRSSDialogInputPadding).Radius(mui.RadiusControl).
 			Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).TextColor(t.Text).
-			Label(words.newGroupPlaceholder).Placeholder(words.newGroupPlaceholder).MinWidth(0).
-			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			Label(words.newGroupPlaceholder).Placeholder(words.newGroupPlaceholder).MinWidth(0)
 		mui.Control.Apply(field)
-	if dx := w.errShakeX(c, "add-rss-dialog"); dx != 0 {
-		field.Translate(dx, 0)
-	}
+		if dx := w.errShakeX(c, "add-rss-dialog"); dx != 0 {
+			field.Translate(dx, 0)
+		}
 		if d.focusNewGroup {
 			d.focusNewGroup = false
 			field.Focus()

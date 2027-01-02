@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -103,6 +105,11 @@ func (w *Window) workspaceAnimElapsed(workspace, key string, now time.Time) time
 		st.AnimKey = key
 		st.AnimStart = now
 		return 0
+	}
+	if v := os.Getenv("FOLIO_FIXTURE_ANIM_ELAPSED_MS"); v != "" && workspace == WorkspaceVideos {
+		if ms, err := strconv.Atoi(v); err == nil && ms >= 0 {
+			return time.Duration(ms) * time.Millisecond
+		}
 	}
 	d := now.Sub(st.AnimStart)
 	if d < 0 {
@@ -469,6 +476,16 @@ func (w *Window) readLaterSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Elemen
 	sidebar.OnShortcut(0, ui.KeyUp, nav.move(-1))
 }
 
+// rssLoadingSkeleton draws the six placeholder rows of the RSS column's first
+// load across the main area.
+func (w *Window) rssLoadingSkeleton(c *ui.Context, t mui.Tokens) {
+	ui.Column(c.Key("rss-loading-skeleton")).Fill().Padding(24, 22, 0, 22).Gap(14).Role(ui.RoleGroup).Label("Loading RSS").Children(func() {
+		for i := 0; i < 6; i++ {
+			ui.Box(c.Key(fmt.Sprintf("rss-skeleton-%d", i))).FillWidth().Height(56).Radius(12).Background(mui.MixOklch(t.Text, t.SurfaceAlt, 0.08))
+		}
+	})
+}
+
 func (w *Window) rssMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
 	w.installRSSShortcuts(c)
 	listWidth := rssListWidthForRoom(w.rssLayout.listWidth, rowWidth)
@@ -476,14 +493,23 @@ func (w *Window) rssMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
 	w.rssLayout.readerWidth = max(rowWidth-listWidth-splitDividerWidth(), 0)
 	w.contentWidth = listWidth
 	w.gridAvailableWidth = listWidth
+	if state := os.Getenv("FOLIO_FIXTURE_PANE_STATE"); state == "quiet" || state == "loading" {
+		if state == "quiet" {
+			mui.EmptyPane(c, t, mui.EmptySpec{
+				Key:      "rss-quiet-timeline",
+				Copy:     mui.ChannelEmptyCopy(c.Locale(), false),
+				Art:      mui.EmptyArtQuietChannel,
+				OnAction: func() { w.refreshActiveWorkspace() },
+			})
+			return
+		}
+		w.rssLoadingSkeleton(c, t)
+		return
+	}
 	// An RSS refresh owns its own spinner (railRefresh.rss) instead of
 	// App.Busy, so the first empty load shows the skeleton while either holds.
 	if w.app != nil && (w.app.Busy || w.railRefresh.rss) && len(w.app.RSSArticles) == 0 && len(w.app.RSSFeeds) > 0 {
-		ui.Column(c.Key("rss-loading-skeleton")).Fill().Padding(24, 22, 0, 22).Gap(14).Role(ui.RoleGroup).Label("Loading RSS").Children(func() {
-			for i := 0; i < 6; i++ {
-				ui.Box(c.Key(fmt.Sprintf("rss-skeleton-%d", i))).FillWidth().Height(56).Radius(12).Background(t.SurfaceAlt)
-			}
-		})
+		w.rssLoadingSkeleton(c, t)
 		return
 	}
 	if w.app != nil && len(w.app.RSSFeeds) == 0 && len(w.app.RSSGroups) == 0 {

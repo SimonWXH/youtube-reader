@@ -169,8 +169,8 @@ func (w *Window) holdConfirmButton(c *ui.Context, t mui.Tokens, key, label strin
 // aboutDiagnostics renders the About pane's memory bar card and its redacted
 // runtime log card, matching the prototype's progress rows and log box.
 func (w *Window) aboutDiagnostics(c *ui.Context, t mui.Tokens) {
-	words := diagCopy(c.Locale())
-	zh := localeIsChinese(c.Locale())
+	words := diagCopy(settingsLocale(c))
+	zh := localeIsChinese(settingsLocale(c))
 	snap := cachedOrSampleMemory(false)
 	peak := snap.RSSBytes
 	for _, v := range []uint64{snap.HeapAlloc, snap.HeapSys} {

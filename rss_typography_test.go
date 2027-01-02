@@ -314,8 +314,9 @@ func TestRSSHeaderKeepsActionsAndMetadataInsideTheReader(t *testing.T) {
 			contentLeft := header.Bounds.X + gutter
 			contentRight := header.Bounds.X + header.Bounds.W - gutter
 			actions := rssHeaderActionsArea(t, tt)
-			if actions.X < contentLeft || actions.X+actions.W > contentRight {
-				t.Fatalf("the action pill %v overhangs the header's content box %v..%v", actions, contentLeft, contentRight)
+			barPad := mui.Space(3.5)
+			if actions.X < header.Bounds.X+barPad || actions.X+actions.W > header.Bounds.X+header.Bounds.W-barPad {
+				t.Fatalf("the action pill %v overhangs the topbar %v..%v", actions, header.Bounds.X+barPad, header.Bounds.X+header.Bounds.W-barPad)
 			}
 
 			if _, ok := rssHeaderNode(t, tt, header.Bounds, "The Quiet Return of the Open Feed"); !ok {

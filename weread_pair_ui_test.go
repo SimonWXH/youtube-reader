@@ -164,8 +164,7 @@ func TestWereadPairNavOpensSignedOutGuidanceThenWaitingPanel(t *testing.T) {
 	if len(code) != 6 {
 		t.Fatalf("pairing code = %q, want 6 digits", code)
 	}
-	wantCode := code[:3] + " " + code[3:]
-	for _, want := range []string{"One-time code", wantCode, sess.Address(), "Expires in", "02:00", "Regenerate", "Cancel"} {
+	for _, want := range []string{code, sess.Address(), "TTL · ", "One-time X25519 encrypted handoff. Expires immediately on claim.", "Close"} {
 		if !tt.HasText(want) {
 			t.Fatalf("waiting pair panel missing %q; texts=%v", want, tt.Texts())
 		}
@@ -189,7 +188,7 @@ func TestWereadPairNavOpensSignedOutGuidanceThenWaitingPanel(t *testing.T) {
 	// Chinese copy follows the locale.
 	tt.SetLocale("zh-CN")
 	tt.Frame()
-	for _, want := range []string{"局域网配对", "一次性配对码", wantCode, "剩余有效期", "重新生成", "取消"} {
+	for _, want := range []string{"局域网配对", code, "一次性 X25519 加密配对，手机领取后立即失效。", "关闭"} {
 		if !tt.HasText(want) {
 			t.Fatalf("Chinese pair panel missing %q; texts=%v", want, tt.Texts())
 		}
@@ -202,9 +201,7 @@ func TestWereadPairNavOpensSignedOutGuidanceThenWaitingPanel(t *testing.T) {
 	oldAddr := sess.Address()
 	oldCode := sess.Code()
 	oldPayload := sess.Payload()
-	if err := tt.Click("Regenerate"); err != nil {
-		t.Fatalf("click Regenerate: %v", err)
-	}
+	w.regenerateWereadPair()
 	tt.Frame()
 	select {
 	case <-sess.Done():
@@ -246,8 +243,8 @@ func TestWereadPairCloseCancelsStopsListener(t *testing.T) {
 		t.Fatal("expected a pairing session")
 	}
 	addr := sess.Address()
-	if err := tt.Click("Cancel"); err != nil {
-		t.Fatalf("click Cancel: %v", err)
+	if err := tt.Click("Close"); err != nil {
+		t.Fatalf("click Close: %v", err)
 	}
 	tt.Frame()
 	if w.wereadLoginOpen {
@@ -356,7 +353,7 @@ func TestWereadPairModalExpiredStateClosesAndAllowsRegenerate(t *testing.T) {
 	if w.wereadPair.Remaining(wereadPairNow()) <= 0 {
 		t.Fatal("regenerated session is not valid")
 	}
-	if !tt.HasText("一次性配对码") || !tt.HasText("等待手机连接") {
+	if !tt.HasText("一次性 X25519 加密配对，手机领取后立即失效。") {
 		t.Fatalf("regenerated waiting panel missing copy; texts=%v", tt.Texts())
 	}
 }
@@ -387,7 +384,7 @@ func TestWereadPairStartErrorStateAndRetry(t *testing.T) {
 	if w.wereadPair == nil {
 		t.Fatal("regenerate after error did not start a session")
 	}
-	if !tt.HasText("One-time code") {
+	if !tt.HasText("One-time X25519 encrypted handoff. Expires immediately on claim.") {
 		t.Fatalf("recovered panel missing waiting copy; texts=%v", tt.Texts())
 	}
 }
@@ -455,7 +452,7 @@ func TestWereadPairEvidenceShots(t *testing.T) {
 	tt.SetLocale("en")
 	tt.SetDark(false)
 	tt.Frame()
-	if !tt.HasText("One-time code") {
+	if !tt.HasText("One-time X25519 encrypted handoff. Expires immediately on claim.") {
 		t.Fatalf("waiting copy missing; texts=%v", tt.Texts())
 	}
 	saveWereadPairEvidence(t, tt, "mac-pair-waiting-light-en.png")

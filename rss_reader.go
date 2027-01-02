@@ -2,6 +2,7 @@ package main
 
 import (
 	htmlpkg "html"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -452,7 +453,9 @@ func rssTickTrack(rail ui.Rect, count int, viewportH float32) ui.Rect {
 // below instead of pushing them apart.
 func rssTickFirstCentre(rail ui.Rect, count int, viewportH float32) float32 {
 	track := rssTickTrack(rail, count, viewportH)
-	return track.Y + (track.H-rssTickExtent(count))/2 + rssTickActiveH/2
+	// Round to a whole point so the marks keep the fixed pitch exactly even
+	// when a fractional header height leaves the track centred on a fraction.
+	return float32(math.Round(float64(track.Y + (track.H-rssTickExtent(count))/2 + rssTickActiveH/2)))
 }
 
 // rssTickIndexAt is the mark a point in the rail is on: the mark whose half of
@@ -742,119 +745,130 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 
 	head := ui.Column(c.Key("rss-reader-header")).Shrink(0).FillWidth().
-		Padding(mui.Space(5), gutter, mui.Space(3), gutter).Gap(mui.Space(1)).
 		Role(ui.RoleGroup).Label("Article header")
-	head.Draw(func(p *ui.Painter, r ui.Rect) {
-		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
-	})
 	head.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+		topbar := ui.Row(c.Key("rss-reader-topbar-row")).Height(42).FillWidth().
+			Padding(0, mui.Space(3.5)).AlignItems(ui.Center)
+		topbar.Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.Border, 0)
+		})
+		topbar.Children(func() {
 			w.rssHeaderActions(c, t, art, blocks)
 		})
-		mins := rssArticleReadMinutes(art)
-		age := compactRelativeAge(art.PublishedAt, now)
-		readWord := zhText(zh, "分钟阅读", "min read")
-		ui.Row(c.Key("rss-reader-kicker:" + art.ID)).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Wrap().Children(func() {
-			mui.Metadata.Apply(ui.Text(c, feedName)).TextColor(t.Accent).SingleLine().
-				Shrink(1).MinWidth(min(rssHeaderFeedMin, rssTextWidth(c, mui.Metadata, feedName)))
-			if age != "" {
-				mui.Metadata.Apply(ui.Text(c, "·")).TextColor(t.Faint).Shrink(0)
-				mui.Metadata.Apply(ui.Text(c, age)).TextColor(t.Muted).SingleLine().Shrink(0)
-			}
-			mui.Metadata.Apply(ui.Text(c, "·")).TextColor(t.Faint).Shrink(0)
-			mui.Metadata.Apply(ui.Text(c, strconv.Itoa(mins)+" "+readWord)).TextColor(t.Muted).SingleLine().Shrink(0)
-			if author != "" {
-				mui.Metadata.Apply(ui.Text(c, "·")).TextColor(t.Faint).Shrink(0)
-				mui.Metadata.Apply(ui.Text(c, author)).TextColor(t.Muted).SingleLine().Shrink(1)
-			}
-		})
-		trActive := w.aiConfigured() && w.aiTranslationOn
-		trMode := core.TranslationDisplayBilingual
-		if trActive && w.app != nil && w.app.settingsSnapshot().AI.TranslationDisplay == core.TranslationDisplayTranslatedOnly {
-			trMode = core.TranslationDisplayTranslatedOnly
-		}
-		titleText := art.Title
-		translatedTitle := ""
-		if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
-			w.ensureAITitleTranslations(c, []aiTitleCandidate{{ID: art.ID, Title: art.Title}})
-			if tr := w.aiLookupTranslation(w.aiCurrentPromptHash(), art.Title); tr != "" && tr != art.Title {
-				// The prototype's reader headline stays the original article title
-				// in every translation mode; only body blocks and list titles
-				// while translation is off carry a translation.
-				if !trActive {
-					translatedTitle = tr
-				}
-			}
-		}
-		titleStyle := w.readingType().Title
-		titleMax := rssReadingWidth(w.rssLayout.readerWidth, w.readingType().Body.Size)
-		titleWidth := balancedWrapWidth(c, titleStyle, titleText, titleMax)
-		titleStyle.Apply(ui.Text(c, titleText)).TextColor(t.Text).MaxWidth(titleWidth).MaxLines(3).Wrap()
-		if translatedTitle != "" {
-			mui.Secondary.Apply(ui.Text(c, translatedTitle)).TextColor(t.Muted).Wrap()
-		}
-		meta := ui.Row(c.Key("rss-reader-meta-row:" + art.ID)).FillWidth().AlignItems(ui.Center).Gap(8)
-		meta.Children(func() {
-			byline := zhText(zh, "36 em 舒适阅读列 · 隐藏系统滚动条", "36 em measure · scrollbars hidden")
-			mui.Metadata.Apply(ui.Text(c, byline)).FontSize(11).TextColor(t.Muted).SingleLine().Grow(1).MinWidth(0)
-			if w.aiConfigured() {
-				body := articleBlocksPlainText(blocks)
-				summaryVisible := w.readerSummaryEnabled() &&
-					!w.ai.collapsedSummaries[aiSourceKey(aiSourceRSS, art.ID)] &&
-					(core.ShouldAutoSummarize(body) || w.aiManualSummary(aiSourceRSS, art.ID, art.Title, body))
-				w.readerPillToggle(c, t, "rss-reader-sum-pill", zhText(zh, "AI 总结", "Summary"), "sparkles", summaryVisible, func() {
-					st := w.readingAa()
-					// A short article hides its summary until asked, so the pill
-					// asks for it even while summaries are enabled in settings.
-					if summaryVisible {
-						st.summarySet = true
-						st.summaryOn = false
-						w.collapseAISummary(aiSourceRSS, art.ID)
-					} else {
-						w.requestManualAISummary(aiSourceRSS, art.ID, art.Title, body)
+		ui.Column(c).FillWidth().Padding(mui.Space(9), gutter, 0, gutter).Children(func() {
+			ui.Column(c).FillWidth().Padding(0, 0, mui.Space(2.5), 0).Children(func() {
+				mins := rssArticleReadMinutes(art)
+				age := compactRelativeAge(art.PublishedAt, now)
+				readWord := zhText(zh, "分钟阅读", "min read")
+				ui.Row(c.Key("rss-reader-kicker:" + art.ID)).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Wrap().Children(func() {
+					mui.Metadata.Apply(ui.Text(c, feedName)).FontSize(12).TextColor(t.Muted).SingleLine().
+						Shrink(1).MinWidth(min(rssHeaderFeedMin, rssTextWidth(c, mui.Metadata, feedName)))
+					if age != "" {
+						mui.Metadata.Apply(ui.Text(c, "·")).FontSize(12).TextColor(t.Faint).Shrink(0)
+						mui.Metadata.Apply(ui.Text(c, age)).FontSize(12).TextColor(t.Muted).SingleLine().Shrink(0)
 					}
-					w.invalidateMainWindow()
+					mui.Metadata.Apply(ui.Text(c, "·")).FontSize(12).TextColor(t.Faint).Shrink(0)
+					mui.Metadata.Apply(ui.Text(c, strconv.Itoa(mins)+" "+readWord)).FontSize(12).TextColor(t.Muted).SingleLine().Shrink(0)
+					if author != "" {
+						mui.Metadata.Apply(ui.Text(c, "·")).FontSize(12).TextColor(t.Faint).Shrink(0)
+						mui.Metadata.Apply(ui.Text(c, author)).FontSize(12).TextColor(t.Muted).SingleLine().Shrink(1)
+					}
 				})
-				w.readerPillToggle(c, t, "rss-reader-tr-pill", zhText(zh, "翻译", "Translate"), "translate", w.aiTranslationOn, func() {
-					w.aiTranslationOn = !w.aiTranslationOn
-					w.invalidateMainWindow()
-				})
+			})
+			trActive := w.aiConfigured() && w.aiTranslationOn
+			trMode := core.TranslationDisplayBilingual
+			if trActive && w.app != nil && w.app.settingsSnapshot().AI.TranslationDisplay == core.TranslationDisplayTranslatedOnly {
+				trMode = core.TranslationDisplayTranslatedOnly
 			}
-			if trActive {
-				modeLabel, onlyLabel := "Bilingual", "Translated"
-				if zh {
-					modeLabel, onlyLabel = "双语", "译文"
+			titleText := art.Title
+			translatedTitle := ""
+			if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
+				w.ensureAITitleTranslations(c, []aiTitleCandidate{{ID: art.ID, Title: art.Title}})
+				if tr := w.aiLookupTranslation(w.aiCurrentPromptHash(), art.Title); tr != "" && tr != art.Title {
+					// The prototype's reader headline stays the original article title
+					// in every translation mode; only body blocks and list titles
+					// while translation is off carry a translation.
+					if !trActive {
+						translatedTitle = tr
+					}
 				}
-				ui.Row(c.Key("rss-inline-tr-seg")).AlignItems(ui.Center).Gap(2).Padding(2).Radius(6).
-					Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Children(func() {
-					for _, opt := range []struct{ mode, label string }{
-						{core.TranslationDisplayBilingual, modeLabel},
-						{core.TranslationDisplayTranslatedOnly, onlyLabel},
-					} {
-						opt := opt
-						active := trMode == opt.mode
-						bg, fg := ui.Transparent, t.Muted
-						if active {
-							bg, fg = t.Surface, t.Text
+			}
+			titleStyle := w.readingType().Title
+			titleMax := rssReadingWidth(w.rssLayout.readerWidth, w.readingType().Body.Size)
+			titleWidth := balancedWrapWidth(c, titleStyle, titleText, titleMax)
+			ui.Column(c).FillWidth().Padding(0, 0, mui.Space(3), 0).Children(func() {
+				titleStyle.Apply(ui.Text(c, titleText)).TextColor(t.Text).MaxWidth(titleWidth).MaxLines(3).Wrap()
+				if translatedTitle != "" {
+					mui.Secondary.Apply(ui.Text(c, translatedTitle)).TextColor(t.Muted).Wrap()
+				}
+			})
+			meta := ui.Row(c.Key("rss-reader-meta-row:" + art.ID)).FillWidth().AlignItems(ui.Center).Gap(8)
+			meta.Padding(0, 0, mui.Space(3.5), 0)
+			meta.Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.Border, 0)
+			})
+			meta.Children(func() {
+				byline := zhText(zh, "36 em 舒适阅读列 · 隐藏系统滚动条", "36 em measure · scrollbars hidden")
+				mui.Metadata.Apply(ui.Text(c, byline)).FontSize(11).TextColor(t.Muted).SingleLine().Grow(1).MinWidth(0)
+				{
+					body := articleBlocksPlainText(blocks)
+					summaryVisible := w.readerSummaryEnabled() &&
+						!w.ai.collapsedSummaries[aiSourceKey(aiSourceRSS, art.ID)] &&
+						(core.ShouldAutoSummarize(body) || w.aiManualSummary(aiSourceRSS, art.ID, art.Title, body))
+					w.readerPillToggle(c, t, "rss-reader-sum-pill", zhText(zh, "AI 总结", "Summary"), "sparkles", summaryVisible, func() {
+						st := w.readingAa()
+						// A short article hides its summary until asked, so the pill
+						// asks for it even while summaries are enabled in settings.
+						if summaryVisible {
+							st.summarySet = true
+							st.summaryOn = false
+							w.collapseAISummary(aiSourceRSS, art.ID)
+						} else {
+							w.requestManualAISummary(aiSourceRSS, art.ID, art.Title, body)
 						}
-						b := ui.ButtonBase(c.Key("rss-tr-mode:"+opt.mode)).Height(20).Padding(0, 8).
-							Radius(4).Background(bg).Cursor(ui.CursorPointer).Label(opt.label)
-						b.Children(func() {
-							ui.Text(c, opt.label).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
-						})
-						if b.Clicked() && !active {
-							w.saveSettings(func(s *core.Settings) bool {
-								if s.AI.TranslationDisplay == opt.mode {
-									return false
-								}
-								s.AI.TranslationDisplay = opt.mode
-								return true
+						w.invalidateMainWindow()
+					})
+					w.readerPillToggle(c, t, "rss-reader-tr-pill", zhText(zh, "翻译", "Translate"), "translate", w.aiTranslationOn, func() {
+						w.aiTranslationOn = !w.aiTranslationOn
+						w.invalidateMainWindow()
+					})
+				}
+				if trActive {
+					modeLabel, onlyLabel := "Bilingual", "Translated"
+					if zh {
+						modeLabel, onlyLabel = "双语", "译文"
+					}
+					ui.Row(c.Key("rss-inline-tr-seg")).AlignItems(ui.Center).Gap(2).Padding(2).Radius(6).
+						Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).Children(func() {
+						for _, opt := range []struct{ mode, label string }{
+							{core.TranslationDisplayBilingual, modeLabel},
+							{core.TranslationDisplayTranslatedOnly, onlyLabel},
+						} {
+							opt := opt
+							active := trMode == opt.mode
+							bg, fg := ui.Transparent, t.Muted
+							if active {
+								bg, fg = t.Surface, t.Text
+							}
+							b := ui.ButtonBase(c.Key("rss-tr-mode:"+opt.mode)).Height(20).Padding(0, 8).
+								Radius(4).Background(bg).Cursor(ui.CursorPointer).Label(opt.label)
+							b.Children(func() {
+								ui.Text(c, opt.label).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
 							})
-							w.invalidateMainWindow()
+							if b.Clicked() && !active {
+								w.saveSettings(func(s *core.Settings) bool {
+									if s.AI.TranslationDisplay == opt.mode {
+										return false
+									}
+									s.AI.TranslationDisplay = opt.mode
+									return true
+								})
+								w.invalidateMainWindow()
+							}
 						}
-					}
-				})
-			}
+					})
+				}
+			})
 		})
 	})
 }
@@ -891,6 +905,7 @@ type rssHeaderActionSpec struct {
 	busy     bool     // work is in flight: the control shows a spinner and takes no input
 	disabled bool     // the control cannot act right now
 	on       bool     // the control's own menu is showing: drawn on the accent tint
+	dot      bool     // draw the unread dot at the top right of the glyph box
 	tooltip  string   // the pointer's words when they differ from the label
 	popKey   string   // Stage 4 favPop/ringConfirm key for a star toggle
 	onClick  func()
@@ -953,6 +968,13 @@ func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActi
 			}
 		})
 	})
+	if spec.dot {
+		el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			cx, cy := r.X+r.W-8, r.Y+8
+			p.Fill(ui.Rect{X: cx - 4.5, Y: cy - 4.5, W: 9, H: 9}, t.Surface, 999)
+			p.Fill(ui.Rect{X: cx - 3, Y: cy - 3, W: 6, H: 6}, t.Accent, 999)
+		})
+	}
 	if spec.popKey != "" {
 		key := spec.popKey
 		if ringScale, ringOp, ringOn := w.ringConfirmMotion(c, key); ringOn && ringOp > 0 {
@@ -978,18 +1000,18 @@ func (w *Window) rssHeaderAction(c *ui.Context, t mui.Tokens, spec rssHeaderActi
 // label in a rounded capsule, lit in the accent tint while its feature is on.
 // It mirrors the prototype's .rd-pill-toggle in the meta row under the title.
 func (w *Window) readerPillToggle(c *ui.Context, t mui.Tokens, key, label, glyph string, on bool, onClick func()) ui.Element {
-	bg, fg, border := t.Surface, t.Muted, t.Border
+	rt := w.currentReadingTheme()
+	bg, fg, border := ui.Transparent, rt.Muted, rt.Border
 	if on {
-		bg, fg = t.SurfaceAlt, t.Accent
-		border = t.Accent.Alpha(0.35)
+		bg, fg, border = rt.AIChipOnBg, rt.AIChipOnFg, rt.AIChipOnBorder
 	}
-	el := ui.ButtonBase(c.Key(key)).Height(24).Padding(0, 9).Radius(12).
+	el := ui.ButtonBase(c.Key(key)).Height(26).Padding(0, 10).Radius(999).
 		Background(bg).Border(mui.Hairline, border).Cursor(ui.CursorPointer).
 		Transition(mui.Fade).Label(label).Tooltip(label).AccessSelected(on)
 	el.Children(func() {
-		ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
-			sfsymbols.Symbol(c, glyph).Size(11).Color(fg).Element.Role(ui.RoleNone)
-			ui.Text(c, label).FontSize(11.5).FontWeight(600).TextColor(fg).SingleLine()
+		ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
+			sfsymbols.Symbol(c, glyph).Size(12).Color(fg).Element.Role(ui.RoleNone)
+			ui.Text(c, label).FontSize(11.5).FontWeight(500).TextColor(fg).SingleLine()
 		})
 	})
 	if el.Clicked() && onClick != nil {
@@ -1074,9 +1096,8 @@ func (w *Window) rssReadAction(c *ui.Context, t mui.Tokens, art core.RSSArticle)
 	if zh {
 		label = "标记为已读 (M)"
 	}
-	spec := rssHeaderActionSpec{key: "rss-reader-read", label: label, glyph: "circle"}
+	spec := rssHeaderActionSpec{key: "rss-reader-read", label: label, glyph: "envelope", dot: !art.Read}
 	if art.Read {
-		spec.glyph = "largecircle.fill.circle"
 		spec.disabled = true
 		spec.tooltip = "Read"
 		if zh {
@@ -1204,7 +1225,7 @@ func (w *Window) rssOpenAction(c *ui.Context, t mui.Tokens, art core.RSSArticle)
 		label = "在浏览器中打开"
 	}
 	link := strings.TrimSpace(art.Link)
-	spec := rssHeaderActionSpec{key: "rss-reader-open", label: label, glyph: "safari", disabled: link == ""}
+	spec := rssHeaderActionSpec{key: "rss-reader-open", label: label, glyph: "arrow.up.right.square", disabled: link == ""}
 	if link == "" {
 		spec.tooltip = rssNoLinkReason(c.Locale())
 	} else {

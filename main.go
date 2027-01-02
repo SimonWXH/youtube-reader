@@ -250,6 +250,9 @@ type Window struct {
 	// content pane and the refresh control read it, so no surface asks the
 	// network twice or disagrees with the menu bar item. False means online.
 	offline bool
+	// fixtureDialogOpened keeps a parity capture's auto-open dialog from
+	// reopening after the reader closes it.
+	fixtureDialogOpened bool
 	// cancelRefresh ends the refresh in flight, when the pane that has
 	// nothing cached offers Cancel. Nil when no refresh is running.
 	cancelRefresh context.CancelFunc
@@ -668,8 +671,67 @@ func plural(n int) string {
 	return "s"
 }
 
+// fixtureOpenDialog opens the parity capture's dialog once after the active
+// workspace is known, so the modal overlays the real workspace it belongs to.
+func (w *Window) fixtureOpenDialog() {
+	if w.fixtureDialogOpened {
+		return
+	}
+	open := os.Getenv("FOLIO_FIXTURE_OPEN_DIALOG")
+	if open == "" {
+		return
+	}
+	w.fixtureDialogOpened = true
+	switch open {
+	case "add-rss":
+		w.openAddRSSDialog()
+		w.addRSSDialog.focusInput = false
+	case "add-sub":
+		w.openAddDialog()
+		w.addDialog.focusInput = false
+	case "add-link":
+		d := &w.addLinkDialog
+		d.open = true
+		d.input = ""
+		d.err = ""
+		d.focus = false
+		d.opening = false
+		d.openStart = time.Time{}
+		d.closing = false
+		w.invalidateMainWindow()
+	case "weread-qr", "weread-manual", "weread-pair":
+		tab := map[string]string{
+			"weread-qr":     wereadLoginTabQR,
+			"weread-manual": wereadLoginTabManual,
+			"weread-pair":   wereadLoginTabPair,
+		}[open]
+		w.wereadLoginOpen = true
+		w.wereadLoginTab = tab
+		w.wereadLoginErr = ""
+		w.wereadQRErr = ""
+		w.wereadCookieFocus = false
+		if tab == wereadLoginTabPair {
+			w.startWereadPairSession()
+		}
+		w.invalidateMainWindow()
+	}
+}
+
 func (w *Window) content(c *ui.Context, t mui.Tokens) {
 	ui.Column(c).Grow(1).MinWidth(0).Background(t.App).Children(func() {
+		switch os.Getenv("FOLIO_FIXTURE_PANE_STATE") {
+		case "loading":
+			w.loadingPane(c, t)
+			return
+		case "quiet":
+			mui.EmptyPane(c, t, mui.EmptySpec{
+				Key:      "videos-quiet-state",
+				Copy:     mui.ChannelEmptyCopy(c.Locale(), false),
+				Art:      mui.EmptyArtQuietChannel,
+				OnAction: func() { w.refreshActiveWorkspace() },
+			})
+			return
+		}
 		in := w.contentPaneInput()
 		switch mui.ContentPaneState(in) {
 		case mui.PaneLoading:

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -118,6 +119,9 @@ func (w *Window) readingAa() *readingAaState {
 // readerSummaryOn: true, so an article long enough to summarize opens with its
 // summary card until the reader switches it off.
 func (w *Window) readerSummaryEnabled() bool {
+	if os.Getenv("FOLIO_FIXTURE_SUMMARY_COLLAPSED") == "1" {
+		return false
+	}
 	st := w.readingAa()
 	if !st.summarySet {
 		return true
@@ -970,18 +974,18 @@ func (w *Window) aiTranslationBanner(c *ui.Context, t mui.Tokens) {
 		modeLabel = zhText(zh, "仅译文", "Translation only")
 	}
 	switchLabel := zhText(zh, "切换语言", "Switch lang")
+	rt := w.currentReadingTheme()
 	banner := ui.Row(c.Key("ai-translation-banner")).FillWidth().Shrink(0).
-		Padding(7, 11).Radius(mui.RadiusNotice).
-		Background(t.WarningSoft).Border(mui.Hairline, t.Warning.Alpha(0.28)).
+		Padding(7, 11).Radius(7).
+		Background(rt.AIBg).Border(mui.Hairline, rt.AIBorder).
 		AlignItems(ui.Center).Gap(8)
 	banner.Children(func() {
-		sfsymbols.Symbol(c, "globe").Size(12).Color(t.Warning).Element.Role(ui.RoleNone)
-		ui.Text(c, prefix+" · "+lang+" ("+modeLabel+")").FontSize(11.5).FontWeight(500).TextColor(t.Warning).Grow(1).SingleLine()
-		btn := ui.ButtonBase(c.Key("ai-translation-switch-lang")).Height(22).Padding(0, 8).Shrink(0).
-			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Warning.Alpha(0.35)).
+		ui.Text(c, prefix+" · "+lang+" ("+modeLabel+")").FontSize(11.5).FontWeight(500).TextColor(rt.AIAccent).Grow(1).SingleLine()
+		btn := ui.ButtonBase(c.Key("ai-translation-switch-lang")).Height(20).Padding(0, 2).Shrink(0).
+			Radius(mui.RadiusControl).Background(ui.Transparent).
 			Cursor(ui.CursorPointer).Label(switchLabel)
 		btn.Children(func() {
-			ui.Text(c, switchLabel).FontSize(11).FontWeight(500).TextColor(t.Warning).SingleLine()
+			ui.Text(c, switchLabel).FontSize(11.5).FontWeight(600).TextColor(rt.AIAccent).SingleLine()
 		})
 		if btn.Clicked() {
 			w.saveSettings(func(s *core.Settings) bool {

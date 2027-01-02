@@ -195,7 +195,7 @@ func TestWereadStatsAllAveragesAcrossReadDays(t *testing.T) {
 		{BookID: "未知", Day: 20261224, Seconds: 1200},
 	}
 	a.WereadAllNotes = nil
-	summary, _, top, _, _ := w.wereadStatsData("all", true)
+	summary, _, top, _, _, _ := w.wereadStatsData("all", true)
 	if summary.ReadDays != 2 || summary.TotalSeconds != 1800 || summary.AverageSeconds != 900 {
 		t.Fatalf("all summary = %+v, want readDays=2 total=1800 avg=900", summary)
 	}
@@ -207,13 +207,13 @@ func TestWereadStatsAllAveragesAcrossReadDays(t *testing.T) {
 		{BookID: "b1", Day: 20261224, Seconds: 600},
 		{BookID: "未知", Day: 20261225, Seconds: 1200},
 	}
-	_, _, yearTop, _, _ := w.wereadStatsData("year", true)
+	_, _, yearTop, _, _, _ := w.wereadStatsData("year", true)
 	for _, b := range yearTop {
 		if b.BookID == "未知" {
 			t.Fatalf("year top included unknown bucket: %+v", yearTop)
 		}
 	}
-	_, _, weekTop, _, _ := w.wereadStatsData("week", true)
+	_, _, weekTop, _, _, _ := w.wereadStatsData("week", true)
 	foundUnknown := false
 	for _, b := range weekTop {
 		foundUnknown = foundUnknown || b.BookID == "未知"

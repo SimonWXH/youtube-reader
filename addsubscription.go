@@ -221,16 +221,18 @@ func (w *Window) defaultAddGroup() string {
 		}
 	}
 	id := destinationID(selected, "group:")
-	if id == "" {
-		return ""
-	}
-	for _, g := range w.app.Groups {
-		if g.ID == id {
+	if id != "" {
+		for _, g := range w.app.Groups {
+			if g.ID == id {
+				return id
+			}
+		}
+		if _, ok := w.app.Sync.Groups[id]; ok {
 			return id
 		}
 	}
-	if _, ok := w.app.Sync.Groups[id]; ok {
-		return id
+	if len(w.app.Groups) > 0 {
+		return w.app.Groups[0].ID
 	}
 	return ""
 }
@@ -852,14 +854,10 @@ func (w *Window) addDialogLinkField(c *ui.Context, t mui.Tokens, words addDialog
 	field := ui.TextInput(c.Key("add-dialog-input"), &a.input).Height(addDialogFieldHeight).
 		PaddingX(addDialogInputPadding).Radius(mui.RadiusControl).
 		Background(t.SurfaceAlt).Border(mui.Hairline, border).TextColor(t.Text).
-		Label(words.fieldLabel).Placeholder(words.fieldPlaceholder).MinWidth(0).
-		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		Label(words.fieldLabel).Placeholder(words.fieldPlaceholder).MinWidth(0)
 	mui.Control.Apply(field)
 	if dx := w.errShakeX(c, "add-dialog"); dx != 0 {
 		field.Translate(dx, 0)
-	}
-	if field.Focused() && a.state == addDialogInitial {
-		field.Border(mui.Hairline, t.Accent)
 	}
 	if a.focusInput {
 		a.focusInput = false
@@ -1076,8 +1074,7 @@ func (w *Window) addDialogNewGroupField(c *ui.Context, t mui.Tokens, words addDi
 		field := ui.TextInput(c.Key("add-dialog-new-group-name"), &a.newGroupName).
 			Height(addDialogGroupFieldHeight).PaddingX(addDialogInputPadding).Radius(mui.RadiusControl).
 			Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).TextColor(t.Text).
-			Label(words.newGroupPlaceholder).Placeholder(words.newGroupPlaceholder).MinWidth(0).
-			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+			Label(words.newGroupPlaceholder).Placeholder(words.newGroupPlaceholder).MinWidth(0)
 		mui.Control.Apply(field)
 		if dx := w.errShakeX(c, "add-dialog"); dx != 0 {
 			field.Translate(dx, 0)

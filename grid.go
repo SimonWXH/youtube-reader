@@ -119,7 +119,7 @@ func (w *Window) gridArea(c *ui.Context, t mui.Tokens) {
 		// the bar itself sits flush to the grid box in that reserved space.
 		metrics := gridCardMetrics(w.gridContentWidth(padding)-gridScrollbarReserve, gap, w.app.settingsSnapshot().MaxGridColumns)
 		focusIndex := max(target, 0)
-		animKey := fmt.Sprintf("%s|%s|%s|%t|%d", w.app.Selected, w.app.ChannelFilter, w.app.Search, w.app.UnreadOnly, len(videos))
+		animKey := fmt.Sprintf("%s|%s|%s|%t|%d|%t", w.app.Selected, w.app.ChannelFilter, w.app.Search, w.app.UnreadOnly, len(videos), w.sidebarHidden)
 		elapsed := w.workspaceAnimElapsed(WorkspaceVideos, animKey, time.Now())
 		if elapsed < videoCardAnimTotal(len(videos)) {
 			c.AnimationFrame()
@@ -230,18 +230,26 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 		titleSize   float32 = 12.5
 		titleLead   float32 = 17.25
 	)
-	offsetY := videoCardEntranceOffsetY(elapsed, index)
+	reduceMotion := w.effectiveReduceMotion(c)
+	offsetY, entranceOpacity := videoCardEntranceMotion(elapsed, index, reduceMotion)
 	card := ui.Column(c).Height(m.Height).Margin(-gridCellInset).Radius(cardRadius).Background(t.App).Clip().Transition(mui.Fade)
+	if offsetY > 0 {
+		card.Translate(0, offsetY)
+	}
 	hovered := card.Hovered()
 	// PressedInside reads the cell's press without marking the card clickable,
 	// so GridView continues to own click selection across the whole card.
 	pressed := card.PressedInside()
-	if !w.effectiveReduceMotion(c) && pressed {
+	if !reduceMotion && pressed {
 		card.Scale(0.985, 0.985)
 	}
 	w.applyCollapse(c, "vid-card:"+v.ID, card, m.Height)
+	cardOpacity := entranceOpacity
 	if read && !selected {
-		card.Opacity(0.58)
+		cardOpacity *= 0.58
+	}
+	if cardOpacity < 1 {
+		card.Opacity(cardOpacity)
 	}
 	// The prototype keeps a 1 pt border on every card, transparent until the
 	// card is selected, so selecting a card never nudges its content.
@@ -288,9 +296,9 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 				titleStyle.Size = titleSize
 				titleStyle.LineHeight = titleLead
 				titleStyle.Weight = mui.Weight(videoCardTitleWeight(read))
-				titleWidth := balancedWrapWidth(c, titleStyle, v.Title, m.Width-36)
-				titleStyle.Apply(ui.Text(c, v.Title)).TextColor(cardTitleColorForVideo(t, selected, read)).
-					Height(titleLead * 2).MaxWidth(titleWidth).MaxLines(2).Wrap().Label(v.Title)
+				titleText := balancedTitleLines(c, titleStyle, v.Title, m.Width-36)
+				titleStyle.Apply(ui.Text(c, titleText)).TextColor(cardTitleColorForVideo(t, selected, read)).
+					Height(titleLead * 2).MaxLines(2).Wrap().Label(v.Title)
 				w.videoCardFooter(c, t, v)
 			})
 		})
@@ -301,12 +309,6 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 	// arrows start from.
 	focused := index == focusIndex && w.gridKeyboardFocus
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if offsetY > 0 {
-			// Fade a subtle surface veil out as the macCardIn entrance settles,
-			// preserving exact layout and hit-test bounds (TestToolbarChrome).
-			alpha := (offsetY / 8) * 0.28
-			p.Fill(r, t.App.Alpha(alpha), mui.RadiusCard)
-		}
 		if selected {
 			p.Stroke(outsetRect(r, mui.FocusRing), t.Accent.Alpha(0.24), cardRadius+mui.FocusRing, mui.FocusRing)
 		}
@@ -409,6 +411,13 @@ func videoCardAnimTotal(count int) time.Duration {
 		return 0
 	}
 	return time.Duration(min((count-1)*22, 180))*time.Millisecond + 280*time.Millisecond
+}
+
+// videoCardEntranceMotion is macCardIn for one card: 8 pt up and transparent
+// to settled, delayed by the same 22 ms stagger capped at 180 ms.
+func videoCardEntranceMotion(elapsed time.Duration, index int, reduce bool) (float32, float32) {
+	delay := time.Duration(min(index*22, 180)) * time.Millisecond
+	return mui.CardInMotion(elapsed-delay, reduce)
 }
 
 // videoCardEntranceOffsetY computes the macCardIn translateY offset (8 pt -> 0)

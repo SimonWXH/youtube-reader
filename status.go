@@ -820,11 +820,17 @@ func statusButton(c *ui.Context, tokens mui.Tokens, key, label string, primary, 
 	el := ui.ButtonBase(c).Key(key).Height(28).Grow(1).AlignItems(ui.Center).
 		Center().Border(mui.Hairline, face.Border).Background(face.Background).
 		TextColor(face.Text).Radius(mui.RadiusControl).Cursor(ui.CursorPointer).
-		Transition(mui.Fade).FocusRingColor(tokens.Focus).FocusRingOffset(mui.FocusRingGap)
+		Label(label).Transition(mui.Fade).FocusRingColor(tokens.Focus).FocusRingOffset(mui.FocusRingGap)
 	if disabled {
 		el = el.Disabled(true)
 	}
+	if primary {
+		el = el.Gap(mui.Space(1))
+	}
 	el.Children(func() {
+		if primary {
+			sfsymbols.Symbol(c, "arrow.clockwise").Size(12).Color(face.Text).Element.Role(ui.RoleNone)
+		}
 		text := mui.Control
 		if primary {
 			text.Weight = mui.Medium

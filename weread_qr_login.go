@@ -379,7 +379,7 @@ func (w *Window) wereadLoginModal(c *ui.Context, t mui.Tokens) {
 	}
 	zh := localeIsChinese(c.Locale())
 	tab := w.resolvedWereadLoginTab()
-	if tab == wereadLoginTabQR && w.wereadQRWebView == nil && w.wereadQRChildWin == nil && w.wereadQRStatus == "" {
+	if tab == wereadLoginTabQR && !wereadFixturePlaceholderQR() && w.wereadQRWebView == nil && w.wereadQRChildWin == nil && w.wereadQRStatus == "" {
 		w.ensureWereadQRWebView()
 	}
 
@@ -390,50 +390,66 @@ func (w *Window) wereadLoginModal(c *ui.Context, t mui.Tokens) {
 	open := true
 	panel := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
 		backdrop.Background(t.ModalScrim)
-		panel.Width(wereadLoginModalWidth).MaxWidth(wereadLoginModalWidth).Shrink(0).
-			// 17 pt is the prototype sheet-body's 16 px padding plus its 1 px
-			// border, so the 426 pt tab track matches the rendered prototype.
-			Padding(mui.Space(4.5), 17).Gap(mui.Space(2.5)).
-			Radius(mui.RadiusWindow).Background(t.Surface).Label(title)
+		panel.Width(compactSheetWidth).MaxWidth(compactSheetWidth).Shrink(0).
+			Radius(compactSheetRadius).Background(t.App).Clip().Label(title)
 		panel.Shadow(0, mui.ElevationModalOffsetY, mui.ElevationModalBlur, mui.ElevationModalSpread, t.ModalShadow)
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Stroke(r, t.Border, mui.RadiusWindow, mui.Hairline)
+			p.Stroke(r, t.Border, compactSheetRadius, mui.Hairline)
 		})
 		panel.Children(func() {
-			// Header row: title + close button.
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				mui.SectionHeader.Apply(ui.Text(c, title)).TextColor(t.Text).SingleLine()
+			w.compactSheetHead(c, t, title, func() { w.closeWereadLogin() })
+			// The sheet's 1 pt border sits inside the prototype's 16 pt body
+			// inset, so the tabs start 17 pt inside the panel plus the track's
+			// own border and padding.
+			body := ui.Column(c.Key("weread-login-body")).FillWidth().
+				Padding(compactBodyPad, compactBodyPad+1, compactBodyPad, compactBodyPad+1).Gap(compactBodyGap)
+			body.Children(func() {
+				w.wereadLoginTabSwitch(c, t, zh, tab)
+				switch tab {
+				case wereadLoginTabQR:
+					w.wereadQRTabBody(c, t, zh)
+				case wereadLoginTabPair:
+					w.wereadPairTabBody(c, t, zh)
+				default:
+					w.wereadManualTabBody(c, t, zh)
+				}
+			})
+			w.compactSheetFoot(c, t, func() {
 				closeLabel := "Close"
 				if zh {
 					closeLabel = "关闭"
 				}
-				closeBtn := ui.ButtonBase(c.Key("weread-login-close")).Size(24, 24).Radius(mui.RadiusControl).
-					Center().Label(closeLabel).Cursor(ui.CursorPointer).
-					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				closeBtn.Draw(func(p *ui.Painter, r ui.Rect) {
-					if closeBtn.Hovered() || closeBtn.Pressed() {
-						p.Fill(r, t.SurfaceAlt, mui.RadiusControl)
+				if tab == wereadLoginTabManual {
+					w.addDialogActionButton(c, t, "weread-login-cancel", closeLabel, false, false, nil, func() {
+						w.closeWereadLogin()
+					})
+					submit := "Save Cookie"
+					if zh {
+						submit = "保存 Cookie"
 					}
-				})
-				closeBtn.Children(func() {
-					sfsymbols.Symbol(c, "xmark").Size(12).Color(t.Muted).Element.Role(ui.RoleNone)
-				})
-				if closeBtn.Clicked() {
-					w.closeWereadLogin()
+					if w.app.WereadSyncing {
+						submit = "Syncing…"
+						if zh {
+							submit = "同步中…"
+						}
+					}
+					var content func()
+					if w.app.WereadSyncing {
+						content = func() {
+							ui.Spinner(c).Size(12, 12).TextColor(t.AccentText)
+						}
+					}
+					w.addDialogActionButton(c, t, "weread-login-submit", submit, true, w.app.WereadSyncing, content, func() {
+						if !w.app.WereadSyncing {
+							w.startWereadCookieLogin()
+						}
+					})
+					return
 				}
+				w.addDialogActionButton(c, t, "weread-login-cancel", closeLabel, false, false, nil, func() {
+					w.closeWereadLogin()
+				})
 			})
-
-			// Segmented switcher between QR login and manual cookie fallback.
-			w.wereadLoginTabSwitch(c, t, zh, tab)
-
-			switch tab {
-			case wereadLoginTabQR:
-				w.wereadQRTabBody(c, t, zh)
-			case wereadLoginTabPair:
-				w.wereadPairTabBody(c, t, zh)
-			default:
-				w.wereadManualTabBody(c, t, zh)
-			}
 		})
 	})
 	panel.OnShortcut(0, ui.KeyEscape, func() { w.closeWereadLogin() })
@@ -533,11 +549,23 @@ func (w *Window) wereadLoginTabSwitch(c *ui.Context, t mui.Tokens, zh bool, tab 
 }
 
 func (w *Window) wereadQRTabBody(c *ui.Context, t mui.Tokens, zh bool) {
+	if wereadFixturePlaceholderQR() {
+		hint := "请使用微信读书 App 扫描二维码（演示占位码）。Cookie 仅存本机 SQLite。"
+		if !zh {
+			hint = "Scan with WeRead app (demo QR). Cookie is stored locally only."
+		}
+		row := ui.Row(c).FillWidth().Justify(ui.Center).Padding(4, 0, 4, 0)
+		row.Children(func() {
+			wereadDemoQRBox(c, t, "weread-qr-demo", false)
+		})
+		ui.Text(c, hint).FontSize(12).TextColor(t.Muted).TextAlign(ui.Center).Wrap()
+		return
+	}
 	hint := "Scan the QR code with the WeChat Read app. Cookie is stored locally only."
 	if zh {
 		hint = "请使用微信读书 App 扫描二维码。Cookie 仅存本机。"
 	}
-	ui.Text(c, hint).FontSize(11.5).TextColor(t.Muted).SingleLine()
+	ui.Text(c, hint).FontSize(12).TextColor(t.Muted).SingleLine()
 
 	frame := ui.Column(c.Key("weread-qr-frame")).FillWidth().Height(wereadLoginWebViewHeight).
 		Radius(mui.RadiusNotice).Background(t.App).Border(mui.Hairline, t.BorderSoft).Clip()
@@ -557,7 +585,7 @@ func (w *Window) wereadQRTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 		default:
 			if bmp := w.wereadPairQRBitmap(wereadLoginURL); bmp != nil {
 				ui.Column(c.Key("weread-qr-native")).Fill().Center().AlignItems(ui.Center).Gap(mui.Space(2.5)).Padding(mui.Space(4)).Children(func() {
-					ui.Box(c).Padding(8).Radius(mui.RadiusNotice).Background(ui.RGB(255, 255, 255)).Border(mui.Hairline, t.BorderSoft).Children(func() {
+					ui.Box(c).Padding(8).Radius(mui.RadiusNotice).Background(ui.RGB(255, 255, 255)).Border(mui.Hairline, t.Border).Children(func() {
 						ui.Image(c, bmp).Size(wereadPairQRInner, wereadPairQRInner)
 					})
 					note := "Scan to open WeChat Read sign-in, or click Open in window below."
@@ -591,29 +619,20 @@ func (w *Window) wereadQRTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 		})
 	}
 
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(mui.Space(2)).Children(func() {
-		ui.Row(c).Gap(mui.Space(2)).AlignItems(ui.Center).Children(func() {
-			refreshLabel := "Refresh"
-			if zh {
-				refreshLabel = "刷新页面"
-			}
-			w.settingsButton(c, t, "weread-qr-refresh", refreshLabel, nil, settingsButtonSecondary, true, "", func() {
-				w.reloadWereadQRPage()
-			})
-			popoutLabel := "Open in window"
-			if zh {
-				popoutLabel = "独立窗口打开"
-			}
-			w.settingsButton(c, t, "weread-qr-popout", popoutLabel, nil, settingsButtonSecondary, true, "", func() {
-				w.openWereadQRChildWindow(zh)
-			})
-		})
-		cancelLabel := "Close"
+	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(mui.Space(2)).Children(func() {
+		refreshLabel := "Refresh"
 		if zh {
-			cancelLabel = "关闭"
+			refreshLabel = "刷新页面"
 		}
-		w.settingsButton(c, t, "weread-login-cancel", cancelLabel, nil, settingsButtonSecondary, true, "", func() {
-			w.closeWereadLogin()
+		w.settingsButton(c, t, "weread-qr-refresh", refreshLabel, nil, settingsButtonSecondary, true, "", func() {
+			w.reloadWereadQRPage()
+		})
+		popoutLabel := "Open in window"
+		if zh {
+			popoutLabel = "独立窗口打开"
+		}
+		w.settingsButton(c, t, "weread-qr-popout", popoutLabel, nil, settingsButtonSecondary, true, "", func() {
+			w.openWereadQRChildWindow(zh)
 		})
 	})
 }
@@ -649,30 +668,20 @@ func wereadQRStatusCopy(t mui.Tokens, zh bool, status, errText string) (string, 
 }
 
 func (w *Window) wereadManualTabBody(c *ui.Context, t mui.Tokens, zh bool) {
-	label := "Paste full Cookie header (must include wr_skey and wr_vid)"
+	label := "Paste Cookie header (requires wr_skey & wr_vid)"
 	if zh {
 		label = "粘贴完整 Cookie 头（需含 wr_skey 与 wr_vid）"
 	}
-	submit := "Save Cookie"
-	if zh {
-		submit = "保存 Cookie"
-	}
-	if w.app.WereadSyncing {
-		submit = "Syncing…"
-		if zh {
-			submit = "同步中…"
-		}
-	}
-	privacyNote := "Validated by field names only; never written to sync files or logs."
+	privacyNote := "Validated locally; never synced or written to logs."
 	if zh {
 		privacyNote = "保存时只做字段校验，不写入同步文件或日志。"
 	}
-	ui.Text(c, label).FontSize(12).FontWeight(600).TextColor(t.Text).SingleLine()
+	ui.Text(c, label).FontSize(12).TextColor(t.Muted).SingleLine()
 	field := ui.TextArea(c.Key("weread-cookie-input"), &w.wereadCookieInput).
-		FillWidth().Height(64).Placeholder("wr_vid=••••; wr_skey=••••;").
-		Padding(mui.Space(1.5), mui.Space(2)).Radius(mui.RadiusControl).
+		FillWidth().Height(66).Placeholder("wr_vid=••••; wr_skey=••••;").
+		Padding(6, 9).Radius(mui.RadiusControl).
 		Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).
-		TextColor(t.Text).FontSize(12).Label(label)
+		TextColor(t.Text).FontSize(12.5).Label(label)
 	if dx := w.errShakeX(c, "weread-cookie"); dx != 0 {
 		field.Translate(dx, 0)
 	}
@@ -688,28 +697,4 @@ func (w *Window) wereadManualTabBody(c *ui.Context, t mui.Tokens, zh bool) {
 	if errText != "" {
 		ui.Text(c, errText).FontSize(11.5).TextColor(t.Danger).Wrap()
 	}
-	ui.Row(c).FillWidth().Justify(ui.End).Gap(mui.Space(2)).Padding(mui.Space(1), 0, 0, 0).Children(func() {
-		cancelLabel := "Close"
-		if zh {
-			cancelLabel = "关闭"
-		}
-		back := ui.ButtonBase(c.Key("weread-login-cancel")).Height(30).Padding(0, mui.Space(3)).
-			Radius(mui.RadiusControl).Label(cancelLabel).Cursor(ui.CursorPointer).
-			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-		back.Children(func() {
-			mui.Control.Apply(ui.Text(c, cancelLabel)).TextColor(t.Muted).SingleLine()
-		})
-		if back.Clicked() {
-			w.closeWereadLogin()
-		}
-		login := ui.ButtonBase(c.Key("weread-login-submit")).Height(30).Padding(0, mui.Space(3)).
-			Radius(mui.RadiusControl).Background(t.Accent).Label(submit).Cursor(ui.CursorPointer).
-			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-		login.Children(func() {
-			mui.Control.Apply(ui.Text(c, submit)).TextColor(t.AccentText).SingleLine()
-		})
-		if login.Clicked() && !w.app.WereadSyncing {
-			w.startWereadCookieLogin()
-		}
-	})
 }

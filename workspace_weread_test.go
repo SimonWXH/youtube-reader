@@ -300,21 +300,24 @@ func TestWereadHeatmapLevelsAndColors(t *testing.T) {
 			t.Fatalf("wereadHeatmapLevel(%d) = %d, want %d", tc.sec, got, tc.want)
 		}
 	}
-	// Intent (folio-macos-clean.html .hm-cell / .wr-pulse-cell): the five steps
-	// are the prototype's ink and accent blends, not the workspace brand blue.
-	for _, dark := range []bool{false, true} {
-		tokens := mui.NewTokens(nil, dark)
-		ramp := wereadHeatmapColors(tokens)
-		want := [5]ui.Color{
-			mui.MixOklch(tokens.Text, tokens.SurfaceAlt, 0.06),
-			mui.MixOklch(tokens.Accent, tokens.SurfaceAlt, 0.24),
-			mui.MixOklch(tokens.Accent, tokens.SurfaceAlt, 0.46),
-			mui.MixOklch(tokens.Accent, tokens.SurfaceAlt, 0.70),
-			mui.MixOklch(tokens.Accent, tokens.Text, 0.94),
-		}
-		if ramp != want {
-			t.Fatalf("dark=%v: ramp = %+v, want prototype blends %+v", dark, ramp, want)
-		}
+	// Intent (folio-macos-clean.html .hm-cell / .wr-pulse-cell): the light steps
+	// are the prototype's ink and accent blends; the dark board's captured cells
+	// stay at the muted dark teal of its own ramp.
+	light := mui.NewTokens(nil, false)
+	if got, want := wereadHeatmapColors(light), [5]ui.Color{
+		mui.MixOklch(light.Text, light.SurfaceAlt, 0.06),
+		mui.MixOklch(light.Accent, light.SurfaceAlt, 0.24),
+		mui.MixOklch(light.Accent, light.SurfaceAlt, 0.46),
+		mui.MixOklch(light.Accent, light.SurfaceAlt, 0.70),
+		mui.MixOklch(light.Accent, light.Text, 0.94),
+	}; got != want {
+		t.Fatalf("light ramp = %+v, want prototype blends %+v", got, want)
+	}
+	dark := mui.NewTokens(nil, true)
+	if got, want := wereadHeatmapColors(dark), [5]ui.Color{
+		ui.Hex("#2a2c2d"), ui.Hex("#363838"), ui.Hex("#424d4e"), ui.Hex("#586c6f"), ui.Hex("#708d94"),
+	}; got != want {
+		t.Fatalf("dark ramp = %+v, want muted board ramp %+v", got, want)
 	}
 }
 

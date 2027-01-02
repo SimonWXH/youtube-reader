@@ -332,8 +332,8 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 			t.Fatalf("Read Later header actions = %q, want %q", actions, wantActions)
 		}
 	}
-	if box, ok := tt.Find("Translate"); !ok || box.H != 24 {
-		t.Fatalf("Read Later translate pill = %v ok=%v, want 24 pt tall", box, ok)
+	if box, ok := tt.Find("Translate"); !ok || box.H != 26 {
+		t.Fatalf("Read Later translate pill = %v ok=%v, want 26 pt tall", box, ok)
 	}
 	if err := tt.Click("Translate"); err != nil {
 		t.Fatalf("click Translate toggle off: %v", err)
