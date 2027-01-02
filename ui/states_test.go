@@ -149,7 +149,7 @@ func TestRefreshErrorCopy(t *testing.T) {
 // TestEmptyPaneShape checks the agreed geometry: the action is 28 pt, the title
 // is the 15 pt Semibold empty role, and the action runs when clicked.
 func TestEmptyPaneShape(t *testing.T) {
-	copy := CopyForEmpty(EmptyFiltered)
+	copy := CopyForEmpty(EmptyNoVideos)
 	clicked := false
 	spec := EmptySpec{Key: "empty-test", Copy: copy, OnAction: func() { clicked = true }}
 	tt := ui.NewTester(func(c *ui.Context) {
@@ -180,6 +180,59 @@ func TestEmptyPaneShape(t *testing.T) {
 	}
 	if !clicked {
 		t.Fatalf("%q did not run its action", copy.Action)
+	}
+}
+
+// TestEmptyPaneTopAlignSitsUnderToolbar checks the filtered pane pins its
+// block near the top of the content area, matching the prototype's empty
+// search state instead of floating in the middle of the window.
+func TestEmptyPaneTopAlignSitsUnderToolbar(t *testing.T) {
+	copy := CopyForEmptyIn("zh-Hans", EmptyFiltered)
+	render := func(top bool) float32 {
+		tt := ui.NewTester(func(c *ui.Context) {
+			EmptyPane(c, statesTestTokens(c), EmptySpec{Key: "empty-top", Copy: copy, TopAlign: top})
+		}, 720, 520)
+		tt.Frame()
+		h, ok := tt.AccessByRole(ui.RoleHeading, copy.Title)
+		if !ok {
+			t.Fatalf("missing title %q in %q", copy.Title, tt.Texts())
+		}
+		return h.Bounds.Y
+	}
+	top, centered := render(true), render(false)
+	if top >= centered-40 {
+		t.Fatalf("top-aligned title Y = %v, centered = %v: want top well above center", top, centered)
+	}
+	if top > Space(14)+Space(8)+44+Space(12)+Space(4) {
+		t.Fatalf("top-aligned title Y = %v, want the block just under the top padding", top)
+	}
+}
+
+// TestEmptyFilteredPaneMatchesPrototypeCopy pins the filtered Videos empty
+// state: the prototype's search symbol and bilingual copy, with no action
+// button because the filter controls above are the way out.
+func TestEmptyFilteredPaneMatchesPrototypeCopy(t *testing.T) {
+	en := CopyForEmptyIn("en", EmptyFiltered)
+	if en.Title != "No matching videos" || en.Sentence != "Try changing the filter or clearing your search." || en.Symbol != "magnifyingglass" || en.Action != "" {
+		t.Fatalf("English filtered copy = %+v", en)
+	}
+	zh := CopyForEmptyIn("zh-Hans", EmptyFiltered)
+	if zh.Title != "没有匹配的视频" || zh.Sentence != "试试切换上方筛选条件或清空搜索词。" || zh.Symbol != "magnifyingglass" || zh.Action != "" {
+		t.Fatalf("Chinese filtered copy = %+v", zh)
+	}
+	tt := ui.NewTester(func(c *ui.Context) {
+		copy := CopyForEmptyIn(c.Locale(), EmptyFiltered)
+		EmptyPane(c, statesTestTokens(c), EmptySpec{Key: "empty-filtered", Copy: copy, OnAction: func() {}})
+	}, 720, 520)
+	tt.Frame()
+	if !tt.HasText(en.Title) || !tt.HasText(en.Sentence) {
+		t.Fatalf("filtered pane texts = %q", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleHeading, en.Title); !ok {
+		t.Fatalf("filtered empty title is not a heading: %q", tt.Texts())
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, ""); ok {
+		t.Fatalf("filtered empty pane drew an action button: %q", tt.Texts())
 	}
 }
 

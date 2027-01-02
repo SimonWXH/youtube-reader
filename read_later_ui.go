@@ -540,8 +540,19 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 					}
 				})
 
-				ui.Text(c, item.Title).FontSize(13).FontWeight(int(mui.Semibold)).LineHeight(1.38).
+				titleStyle := mui.Control
+				titleStyle.Size = 13
+				titleStyle.LineHeight = 17.94
+				titleStyle.Weight = mui.Semibold
+				titleEl := ui.Text(c, item.Title).FontSize(13).FontWeight(int(mui.Semibold)).LineHeight(1.38).
 					TextColor(t.Text).MaxLines(2).Wrap()
+				reserve := float32(40)
+				if thumbURL != "" {
+					reserve = 114
+				}
+				if maxW := w.contentWidth - reserve; maxW > 0 {
+					titleEl.MaxWidth(balancedWrapWidth(c, titleStyle, item.Title, maxW))
+				}
 				if translated != "" && translated != item.Title {
 					ui.Text(c, translated).FontSize(11).TextColor(t.Muted).MaxLines(1).Wrap()
 				}
@@ -619,7 +630,9 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 					}
 				})
 			})
-			mui.ArticleThumbnail(c, t, thumbURL, iconURL, iconSeed, iconSeed, item.Title, mui.ArticleThumbnailWidth, mui.ArticleThumbnailHeight)
+			if thumbURL != "" {
+				mui.ArticleThumbnail(c, t, thumbURL, iconURL, iconSeed, iconSeed, item.Title, mui.ArticleThumbnailWidth, mui.ArticleThumbnailHeight)
+			}
 		})
 	})
 
@@ -1173,7 +1186,10 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 								})
 							})
 						}
-						scale.Title.Apply(ui.Text(c, title)).TextColor(t.Text).Wrap()
+						titleEl := scale.Title.Apply(ui.Text(c, title)).TextColor(t.Text).Wrap()
+						if titleMax := min(rssReadingWidth(readerWidth-2*readLaterRailLaneWidth, scale.Body.Size), 520); titleMax > 0 {
+							titleEl.MaxWidth(balancedWrapWidth(c, scale.Title, title, titleMax))
+						}
 						if titleTranslation != "" && titleTranslation != item.Title {
 							ui.Text(c, titleTranslation).FontSize(15).TextColor(t.Muted).Wrap()
 						}
@@ -1185,9 +1201,13 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 							w.aiManualSummary(aiSourceReadLater, item.ID, title, bodyText)
 						ui.Row(c.Key("read-later-meta-row:" + item.ID)).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
 							mui.Metadata.Apply(ui.Text(c, colNote)).FontSize(11).TextColor(t.Muted).Opacity(0.75).SingleLine().Grow(1).MinWidth(0)
-							if w.app != nil && w.aiConfigured() {
+							{
 								ui.Row(c.Key("read-later-inline-tools:" + item.ID)).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
 									w.readerPillToggle(c, t, "read-later-sum-pill", zhText(zh, "AI 总结", "Summary"), "sparkles", showSummaryCard, func() {
+										if !w.aiConfigured() {
+											w.promptAISettings(c)
+											return
+										}
 										st := w.readingAa()
 										if showSummaryCard {
 											st.summarySet = true
@@ -1199,6 +1219,10 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 										w.invalidateMainWindow()
 									})
 									w.readerPillToggle(c, t, "read-later-tr-pill", zhText(zh, "翻译", "Translate"), "translate", w.aiTranslationOn, func() {
+										if !w.aiConfigured() {
+											w.promptAISettings(c)
+											return
+										}
 										w.aiTranslationOn = !w.aiTranslationOn
 										w.invalidateMainWindow()
 									})
@@ -1618,12 +1642,7 @@ func (w *Window) addLinkDialogBody(c *ui.Context, t mui.Tokens) {
 	shakeX := w.errShakeX(c, "add-link")
 	open := true
 	panel := ui.DialogBase(c, &open, func(backdrop, panel ui.Element) {
-		backdrop.Material(scrimMaterial{
-			blur:       10 * p,
-			scrim:      t.ModalScrim.Alpha(p),
-			reduceMove: reduce,
-			reduceTran: c.Preferences().ReduceTransparency,
-		})
+		backdrop.Background(t.ModalScrim.Alpha(p))
 		panel.Width(compactSheetWidth).Shrink(0).Radius(compactSheetRadius).Background(t.App).Clip().Label(title)
 		panel = mui.ApplyShadowSpec(panel, mui.L2Shadow(t.Dark))
 		panel.Draw(func(p *ui.Painter, r ui.Rect) {

@@ -103,7 +103,7 @@ var (
 	// ArticleTitle is the page header's headline, never an in-body heading. It
 	// sits between the body's first and second levels at every step, so a feed
 	// that repeats its title as an in-body h1 draws above it and an h2 below.
-	ArticleTitle = TextStyle{Family: DefaultReadingFont, Size: 29.5, LineHeight: 34, Weight: Semibold, Tracking: -0.2}
+	ArticleTitle = TextStyle{Family: DefaultReadingFont, Size: 27.5, LineHeight: 34, Weight: Semibold, Tracking: -0.55}
 	// ArticleHeading1 is a first-level heading inside a reading view's body.
 	ArticleHeading1 = TextStyle{Family: DefaultReadingFont, Size: 32, LineHeight: 37, Weight: Semibold}
 	// ArticleHeading2 is a second-level heading inside a reading view's body.
@@ -193,12 +193,12 @@ var articleTypes = [...]ArticleType{
 }
 
 // The reading view's ratios, in em of the body, as the article stylesheet the
-// reader follows sets them: the headline at 1.85, the six in-body heading
+// reader follows sets them: the headline at 1.72, the six in-body heading
 // levels at 2, 1.5, 1.17, 1, 0.83 and 0.67, the code block at 0.9375, a
 // paragraph's margin at 1, and the extra lead above a section heading at half
 // of that.
 const (
-	articleTitleEm  float32 = 1.85
+	articleTitleEm  float32 = 1.72
 	articleH1Em     float32 = 2
 	articleH2Em     float32 = 1.5
 	articleH3Em     float32 = 1.17
@@ -231,7 +231,7 @@ func articleRungFor(body float32, family string) ArticleType {
 	bodySize := roundHalf(body)
 	codeSize := articleEm(body, articleCodeEm)
 	return ArticleType{
-		Title:      TextStyle{Family: family, Size: titleSize, LineHeight: roundHalf(titleSize * 1.15), Weight: Semibold, Tracking: -0.2},
+		Title:      TextStyle{Family: family, Size: titleSize, LineHeight: roundHalf(titleSize * 1.24), Weight: Semibold, Tracking: -0.55},
 		Heading1:   heading(articleH1Em, 1.15),
 		Heading2:   heading(articleH2Em, 1.2),
 		Heading3:   heading(articleH3Em, 1.25),

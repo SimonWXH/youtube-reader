@@ -178,6 +178,9 @@ func (w *Window) defaultAddRSSGroup() string {
 			}
 		}
 	}
+	if len(w.app.RSSGroups) > 0 {
+		return w.app.RSSGroups[0].ID
+	}
 	return ""
 }
 
@@ -411,9 +414,6 @@ func (w *Window) addRSSDialogLinkField(c *ui.Context, t mui.Tokens, words addRSS
 	if dx := w.errShakeX(c, "add-rss-dialog"); dx != 0 {
 		field.Translate(dx, 0)
 	}
-	if field.Focused() && d.state == addRSSDialogInitial {
-		field.Border(mui.Hairline, t.Accent)
-	}
 	if d.focusInput {
 		d.focusInput = false
 		field.Focus()
@@ -597,9 +597,9 @@ func (w *Window) addRSSDialogNewGroupField(c *ui.Context, t mui.Tokens, words ad
 			Label(words.newGroupPlaceholder).Placeholder(words.newGroupPlaceholder).MinWidth(0).
 			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 		mui.Control.Apply(field)
-	if dx := w.errShakeX(c, "add-rss-dialog"); dx != 0 {
-		field.Translate(dx, 0)
-	}
+		if dx := w.errShakeX(c, "add-rss-dialog"); dx != 0 {
+			field.Translate(dx, 0)
+		}
 		if d.focusNewGroup {
 			d.focusNewGroup = false
 			field.Focus()

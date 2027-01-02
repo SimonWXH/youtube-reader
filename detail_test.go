@@ -240,7 +240,7 @@ func TestSqueezedDetailDividerKeyMovesThePane(t *testing.T) {
 		t.Fatalf("pane stores %v; want %v", w.detail.width, maxDetailsWidth)
 	}
 
-	x := 960 - detailEdgeMargin - w.detail.shown - splitDividerWidth()
+	x := 960 - detailRightMargin - w.detail.shown - splitDividerWidth()
 	tt.Press(x, 300)
 	tt.Release(x, 300)
 	tt.Key(0, ui.KeyLeft)
@@ -286,7 +286,7 @@ func TestDividersTakePressesOnBothSidesOfTheSeam(t *testing.T) {
 	tt := ui.NewTester(w.view, 1280, 840)
 	tt.Frame()
 
-	seam := 1280 - detailEdgeMargin - w.detail.shown - splitDividerWidth()
+	seam := 1280 - detailRightMargin - w.detail.shown - splitDividerWidth()
 	tt.Press(seam+3, 300)
 	tt.Move(seam+3-detailKeyStep, 300)
 	tt.Release(seam+3-detailKeyStep, 300)
@@ -295,7 +295,7 @@ func TestDividersTakePressesOnBothSidesOfTheSeam(t *testing.T) {
 		t.Fatalf("a press 3 pt right of the seam stored %v; want %v", w.detail.width, want)
 	}
 
-	seam = 1280 - detailEdgeMargin - w.detail.shown - splitDividerWidth()
+	seam = 1280 - detailRightMargin - w.detail.shown - splitDividerWidth()
 	tt.Press(seam-3, 300)
 	tt.Move(seam-3+detailKeyStep, 300)
 	tt.Release(seam-3+detailKeyStep, 300)
@@ -352,7 +352,7 @@ func TestDetailDividerKeyStepsFromTheSettledWidth(t *testing.T) {
 		t.Fatalf("pane slide %v is not mid-animation", w.detail.progress)
 	}
 
-	x := 1280 - detailEdgeMargin - w.detail.shown - splitDividerWidth()
+	x := 1280 - detailRightMargin - w.detail.shown - splitDividerWidth()
 	tt.Press(x, 300)
 	tt.Release(x, 300)
 	tt.Key(0, ui.KeyLeft)
@@ -418,7 +418,7 @@ func TestDetailDragStepsFromTheSettledWidth(t *testing.T) {
 		t.Fatalf("pane slide %v is not mid-animation", w.detail.progress)
 	}
 
-	x := 1280 - detailEdgeMargin - w.detail.shown - splitDividerWidth()
+	x := 1280 - detailRightMargin - w.detail.shown - splitDividerWidth()
 	tt.Press(x, 300)
 	tt.Move(x-8, 300)
 	tt.Release(x-8, 300)
@@ -593,8 +593,8 @@ func TestSidebarKeepsRequestedWidthWithFloatingPane(t *testing.T) {
 	}
 }
 
-// The detail panel floats over the grid with 12 pt margins on the right,
-// top and bottom instead of taking a column, closes on an outside press on
+// The detail panel floats over the grid with a 20 pt right margin and 12 pt
+// top and bottom margins instead of taking a column, closes on an outside press on
 // the grid or Escape, and hands the keyboard back to the grid.
 func TestDetailPanelFloatsWithMarginsAndClosesOutsideOrEscape(t *testing.T) {
 	w := chromeWindow(t)
@@ -608,7 +608,7 @@ func TestDetailPanelFloatsWithMarginsAndClosesOutsideOrEscape(t *testing.T) {
 	if !ok {
 		t.Fatalf("no floating detail panel: %v", tt.Texts())
 	}
-	wantX := float32(1280) - detailEdgeMargin - defaultDetailsWidth
+	wantX := float32(1280) - detailRightMargin - defaultDetailsWidth
 	wantY := float32(toolbarHeight + detailEdgeMargin)
 	wantH := float32(808) - wantY - detailEdgeMargin
 	if panel.Bounds.X != wantX || panel.Bounds.Y != wantY || panel.Bounds.W != defaultDetailsWidth || panel.Bounds.H != wantH {
@@ -663,7 +663,7 @@ func TestDetailPanelJellyOvershootsThenSettles(t *testing.T) {
 
 	a.SelectedVideoID = video.ID
 	tt.Frame()
-	restX := float32(1280) - detailEdgeMargin - defaultDetailsWidth
+	restX := float32(1280) - detailRightMargin - defaultDetailsWidth
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 	if w.detail.progress <= 1.04 {
@@ -733,12 +733,12 @@ func TestDetailPanelFitsResizedWindow(t *testing.T) {
 	if !ok {
 		t.Fatal("resized window lost the detail panel")
 	}
-	wantW := float32(440) - 2*detailEdgeMargin
+	wantW := float32(440) - detailEdgeMargin - detailRightMargin
 	if panel.Bounds.W != wantW {
 		t.Fatalf("resized panel width = %v; want %v", panel.Bounds.W, wantW)
 	}
-	if panel.Bounds.X != detailEdgeMargin || panel.Bounds.X+panel.Bounds.W != 440-detailEdgeMargin {
-		t.Fatalf("resized panel x=%v w=%v; want %v pt margins", panel.Bounds.X, panel.Bounds.W, detailEdgeMargin)
+	if panel.Bounds.X != detailEdgeMargin || panel.Bounds.X+panel.Bounds.W != 440-detailRightMargin {
+		t.Fatalf("resized panel x=%v w=%v; want %v pt left / %v pt right margins", panel.Bounds.X, panel.Bounds.W, detailEdgeMargin, detailRightMargin)
 	}
 	if panel.Bounds.Y != toolbarHeight+detailEdgeMargin || panel.Bounds.Y+panel.Bounds.H != 640-detailEdgeMargin {
 		t.Fatalf("resized panel y=%v h=%v; want %v pt top/bottom margins", panel.Bounds.Y, panel.Bounds.H, detailEdgeMargin)
@@ -769,7 +769,7 @@ func TestDetailLocalAppearanceAndReduceMotion(t *testing.T) {
 	a.SelectedVideoID = video.ID
 	tt.Frame()
 
-	restX := float32(1280) - detailEdgeMargin - defaultDetailsWidth
+	restX := float32(1280) - detailRightMargin - defaultDetailsWidth
 	if w.detail.progress != 1 || w.detail.animating {
 		t.Fatalf("local ReduceMotion progress=%v animating=%v; want immediate settled frame", w.detail.progress, w.detail.animating)
 	}

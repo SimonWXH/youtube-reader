@@ -143,10 +143,11 @@ func (w *Window) aiStore() *core.Store {
 }
 
 // aiCurrentPromptHash is the translation cache namespace for the current
-// custom prompt: changing the prompt starts fresh translations and keeps the
-// old ones cached under their own hash.
+// custom prompt and target language: changing either starts fresh
+// translations and keeps the old ones cached under their own hash.
 func (w *Window) aiCurrentPromptHash() string {
-	return core.TranslationPromptHash(w.aiSettings().TranslationPrompt)
+	cfg := w.aiSettings()
+	return core.TranslationPromptHashFor(cfg.TranslationPrompt, cfg.EffectiveTranslationLanguage())
 }
 
 // aiLookupTranslation returns the cached translation of text under promptHash,
@@ -163,6 +164,16 @@ func (w *Window) aiLookupTranslation(promptHash, text string) string {
 func (w *Window) aiManualSummary(kind, id, title, body string) bool {
 	key := aiSourceKey(kind, id) + "\x00" + core.AISummaryContentHash(title, body)
 	return w.ai.manualSummaries[key]
+}
+
+// promptAISettings explains why the reader's AI pills cannot run yet and opens
+// the AI pane, so an unconfigured click never flips a pill with no effect.
+func (w *Window) promptAISettings(c *ui.Context) {
+	zh := localeIsChinese(c.Locale())
+	w.toast(c, zhText(zh, "请先在设置中配置 AI 服务", "Set up an AI provider in Settings first"), true)
+	w.openSettingsWindow()
+	w.setSettingsPane(settingsAPI)
+	w.invalidateMainWindow()
 }
 
 // requestManualAISummary shows the summary of content the reader asked for by
@@ -415,7 +426,9 @@ func (w *Window) ensureAITitleTranslations(c *ui.Context, candidates []aiTitleCa
 	}
 
 	prompt := cfg.TranslationPrompt
-	promptHash := core.TranslationPromptHash(prompt)
+	language := cfg.EffectiveTranslationLanguage()
+	promptHash := core.TranslationPromptHashFor(prompt, language)
+	skipSimplified := core.TargetsSimplifiedChinese(language)
 	var lookedUp []string
 	seen := map[string]bool{}
 	for _, cand := range candidates {
@@ -431,8 +444,8 @@ func (w *Window) ensureAITitleTranslations(c *ui.Context, candidates []aiTitleCa
 		if w.ai.titleChecked[titleKeyFor(promptHash, title)] {
 			continue
 		}
-		if core.IsSimplifiedChineseText(title) {
-			// A Simplified Chinese title is already in the reader's language:
+		if skipSimplified && core.IsSimplifiedChineseText(title) {
+			// A Simplified Chinese title is already in the target language:
 			// never ask the provider to translate it onto itself.
 			w.ai.titleChecked[titleKeyFor(promptHash, title)] = true
 			continue
@@ -527,7 +540,9 @@ func (w *Window) ensureAIBodyTranslation(c *ui.Context, kind, id string, blocks 
 		return
 	}
 	prompt := cfg.TranslationPrompt
-	promptHash := core.TranslationPromptHash(prompt)
+	language := cfg.EffectiveTranslationLanguage()
+	promptHash := core.TranslationPromptHashFor(prompt, language)
+	skipSimplified := core.TargetsSimplifiedChinese(language)
 	if w.ai.translations == nil {
 		w.ai.translations = map[string]string{}
 	}
@@ -557,14 +572,14 @@ func (w *Window) ensureAIBodyTranslation(c *ui.Context, kind, id string, blocks 
 	if len(texts) == 0 {
 		return
 	}
-	if core.IsSimplifiedChineseText(strings.Join(texts, "\n")) {
-		// The article is already Simplified Chinese; leave every paragraph as
-		// it stands and spend no provider request on translating it.
+	if skipSimplified && core.IsSimplifiedChineseText(strings.Join(texts, "\n")) {
+		// The article is already in the target language; leave every paragraph
+		// as it stands and spend no provider request on translating it.
 		return
 	}
 	var missing []string
 	for _, text := range texts {
-		if core.IsSimplifiedChineseText(text) {
+		if skipSimplified && core.IsSimplifiedChineseText(text) {
 			continue
 		}
 		if _, ok := w.ai.translations[aiTextKey(promptHash, text)]; !ok {
@@ -586,7 +601,7 @@ func (w *Window) ensureAIBodyTranslation(c *ui.Context, kind, id string, blocks 
 		}
 	}
 	_ = stillMissing
-	missing = w.collectMissingBlockTexts(promptHash, blocks)
+	missing = w.collectMissingBlockTexts(promptHash, skipSimplified, blocks)
 	if len(missing) == 0 {
 		return
 	}
@@ -617,7 +632,7 @@ func (w *Window) ensureAIBodyTranslation(c *ui.Context, kind, id string, blocks 
 
 // collectMissingBlockTexts lists the distinct prose paragraphs of blocks that
 // are still absent from the translation cache under promptHash.
-func (w *Window) collectMissingBlockTexts(promptHash string, blocks []core.ArticleBlock) []string {
+func (w *Window) collectMissingBlockTexts(promptHash string, skipSimplified bool, blocks []core.ArticleBlock) []string {
 	var missing []string
 	seen := map[string]bool{}
 	for _, block := range blocks {
@@ -626,7 +641,7 @@ func (w *Window) collectMissingBlockTexts(promptHash string, blocks []core.Artic
 			continue
 		}
 		seen[text] = true
-		if core.IsSimplifiedChineseText(text) {
+		if skipSimplified && core.IsSimplifiedChineseText(text) {
 			continue
 		}
 		if _, ok := w.ai.translations[aiTextKey(promptHash, text)]; !ok {
@@ -672,11 +687,11 @@ func (w *Window) applyAIBodyTranslation(stateKey, promptHash string, pending []s
 
 // retryAIBodyTranslation clears the recorded failure so the next frame asks
 // the provider for the paragraphs that are still missing.
-func (w *Window) retryAIBodyTranslation(kind, id, prompt string) {
+func (w *Window) retryAIBodyTranslation(kind, id string) {
 	if w.ai.body == nil {
 		return
 	}
-	key := aiSourceKey(kind, id) + "\x00" + core.TranslationPromptHash(prompt)
+	key := aiSourceKey(kind, id) + "\x00" + w.aiCurrentPromptHash()
 	if state := w.ai.body[key]; state != nil {
 		state.err = ""
 		state.failedHash = ""

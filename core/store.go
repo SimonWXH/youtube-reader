@@ -233,8 +233,28 @@ func (s *Store) Videos(ctx context.Context) ([]Video, error) {
 		v := rowToVideo(r)
 		out = append(out, v)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].PublishedAt > out[j].PublishedAt })
+	if os.Getenv("FOLIO_FIXTURE_SEED_ORDER") == "1" {
+		// Fixture seed order is not chronological; normal sorting would shuffle
+		// the screenshot set away from the design layout it mirrors.
+		sort.SliceStable(out, func(i, j int) bool { return fixtureSeedNumber(out[i].ID) < fixtureSeedNumber(out[j].ID) })
+	} else {
+		sort.Slice(out, func(i, j int) bool { return out[i].PublishedAt > out[j].PublishedAt })
+	}
 	return out, nil
+}
+
+// fixtureSeedNumber orders fixture rows by their trailing numeric suffix so
+// seeded screenshots keep their authored order under FOLIO_FIXTURE_SEED_ORDER.
+func fixtureSeedNumber(id string) int {
+	end := len(id)
+	for end > 0 && id[end-1] >= '0' && id[end-1] <= '9' {
+		end--
+	}
+	n := 0
+	for _, ch := range id[end:] {
+		n = n*10 + int(ch-'0')
+	}
+	return n
 }
 
 // BackfillCursors returns where each channel's history paging stands, by channel

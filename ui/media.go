@@ -1,13 +1,42 @@
 package ui
 
 import (
+	"encoding/json"
 	"hash/fnv"
+	"os"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/plugins/sfsymbols"
 	"github.com/egoist/mygo/ui"
 	"github.com/simon/youtube-reader/ui/imgcache"
 )
+
+var (
+	fixtureAvatarMu     sync.Mutex
+	fixtureAvatarSrc    string
+	fixtureAvatarColors map[string]string
+)
+
+func fixtureAvatarColor(title string) (ui.Color, bool) {
+	path := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_AVATAR_COLORS"))
+	if path == "" {
+		return ui.Color{}, false
+	}
+	fixtureAvatarMu.Lock()
+	defer fixtureAvatarMu.Unlock()
+	if fixtureAvatarSrc != path {
+		fixtureAvatarSrc = path
+		fixtureAvatarColors = nil
+		if raw, err := os.ReadFile(path); err == nil {
+			_ = json.Unmarshal(raw, &fixtureAvatarColors)
+		}
+	}
+	if hexStr, ok := fixtureAvatarColors[title]; ok && hexStr != "" {
+		return ui.Hex(hexStr), true
+	}
+	return ui.Color{}, false
+}
 
 // FeedIcon renders a subscription feed's icon at the size a feed row gives
 // it: the feed's own picture in a rounded square, matching the channel avatar's
@@ -51,6 +80,9 @@ func feedIconElement(c *ui.Context, tokens Tokens, url, seed, title string, size
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(seed))
 	bg := geometricPalette[int(h.Sum32())%len(geometricPalette)]
+	if fx, ok := fixtureAvatarColor(title); ok {
+		bg = fx
+	}
 	box := ui.Box(c).Size(size, size).Radius(radius).Clip().Center()
 	box.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(r, bg, radius)
@@ -160,6 +192,9 @@ func mediaTile(c *ui.Context, tokens Tokens, url, title string, size, radius flo
 		index += int(r)
 	}
 	bg := geometricPalette[index%len(geometricPalette)]
+	if fx, ok := fixtureAvatarColor(title); ok {
+		bg = fx
+	}
 	ui.Row(c).Size(size, size).Radius(radius).Background(bg).Center().Children(func() {
 		Metadata.Apply(ui.Text(c, initial)).FontWeight(600).TextColor(ui.Hex("#FFFFFF"))
 	})

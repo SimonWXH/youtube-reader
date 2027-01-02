@@ -393,8 +393,9 @@ func TestIsSimplifiedChineseText(t *testing.T) {
 }
 
 // TestTranslateTextsSkipsSimplifiedChinese makes no provider request for
-// Simplified Chinese paragraphs and returns them unchanged, while Traditional
-// Chinese and English are still translated.
+// Simplified Chinese paragraphs when Simplified Chinese is the target and
+// returns them unchanged, while Traditional Chinese and English are still
+// translated; the system prompt names the chosen target language.
 func TestTranslateTextsSkipsSimplifiedChinese(t *testing.T) {
 	ctx := context.Background()
 	fake, client := newAIReadingFake(t, func(user string) string {
@@ -407,7 +408,11 @@ func TestTranslateTextsSkipsSimplifiedChinese(t *testing.T) {
 		raw, _ := json.Marshal(out)
 		return string(raw)
 	})
-	settings := AISettings{Provider: string(AIProviderDeepSeek), DeepSeekAPIKey: fakeReadingAPIKey}
+	settings := AISettings{
+		Provider:            string(AIProviderDeepSeek),
+		DeepSeekAPIKey:      fakeReadingAPIKey,
+		TranslationLanguage: TranslationLanguageSimplifiedChinese,
+	}
 
 	simplified := "这是一篇已经使用简体中文写成的文章，不需要再次翻译。"
 	traditional := "這是一篇使用繁體中文寫成的文章，需要翻譯成簡體中文。"
@@ -427,9 +432,13 @@ func TestTranslateTextsSkipsSimplifiedChinese(t *testing.T) {
 	}
 	fake.mu.Lock()
 	sentUser := fake.requests[0]["messages"].([]any)[1].(map[string]any)["content"].(string)
+	sentSys := fake.requests[0]["messages"].([]any)[0].(map[string]any)["content"].(string)
 	fake.mu.Unlock()
 	if strings.Contains(sentUser, simplified) {
 		t.Fatalf("Simplified paragraph was sent to the provider: %q", sentUser)
+	}
+	if !strings.Contains(sentSys, "目标语言："+TranslationLanguageSimplifiedChinese) {
+		t.Fatalf("system prompt does not name the target language: %q", sentSys)
 	}
 
 	before := fake.count()
@@ -439,6 +448,115 @@ func TestTranslateTextsSkipsSimplifiedChinese(t *testing.T) {
 	}
 	if got[0] != simplified || fake.count() != before {
 		t.Fatalf("Simplified-only call made a request: got=%q requests=%d", got[0], fake.count()-before)
+	}
+}
+
+// TestTranslateTextsEnglishTargetTranslatesChinese pins the prototype's
+// translation-only direction: with English as the target (also the default
+// when the setting is empty), a Simplified Chinese paragraph is sent to the
+// provider, the prompt asks for English rather than Chinese, and switching the
+// target language changes both the prompt text and the cache namespace.
+func TestTranslateTextsEnglishTargetTranslatesChinese(t *testing.T) {
+	ctx := context.Background()
+	store, err := OpenStore(ctx, filepath.Join(t.TempDir(), "en.sqlite"))
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	defer store.Close()
+	fake, client := newAIReadingFake(t, func(user string) string {
+		var texts []string
+		_ = json.Unmarshal([]byte(user), &texts)
+		out := make([]string, len(texts))
+		for i, s := range texts {
+			out[i] = "EN: " + s
+		}
+		raw, _ := json.Marshal(out)
+		return string(raw)
+	})
+	settings := AISettings{Provider: string(AIProviderDeepSeek), DeepSeekAPIKey: fakeReadingAPIKey}
+	source := "这是一个关于软件开发和阅读的文章，我们会讨论网络应用和视频频道的设计问题。"
+	if !IsSimplifiedChineseText(source) {
+		t.Fatal("fixture sanity: source is not Simplified Chinese")
+	}
+	got, err := TranslateTexts(ctx, client, store, settings, "", []string{source})
+	if err != nil {
+		t.Fatalf("TranslateTexts: %v", err)
+	}
+	if len(got) != 1 || got[0] != "EN: "+source {
+		t.Fatalf("English-target translation = %v, want English translation of the Chinese source", got)
+	}
+	if fake.count() != 1 {
+		t.Fatalf("requests = %d, want 1 (Chinese source must not be skipped for English)", fake.count())
+	}
+	fake.mu.Lock()
+	sentSys := fake.requests[0]["messages"].([]any)[0].(map[string]any)["content"].(string)
+	fake.mu.Unlock()
+	if !strings.Contains(sentSys, "目标语言："+TranslationLanguageEnglish) {
+		t.Fatalf("system prompt missing English target: %q", sentSys)
+	}
+	if strings.Contains(sentSys, "翻译成简体中文") {
+		t.Fatalf("default prompt still hard-codes Simplified Chinese: %q", sentSys)
+	}
+	englishHash := TranslationPromptHashFor("", TranslationLanguageEnglish)
+	chineseHash := TranslationPromptHashFor("", TranslationLanguageSimplifiedChinese)
+	if englishHash == chineseHash {
+		t.Fatal("English and Simplified Chinese targets share one prompt hash")
+	}
+	if englishHash != TranslationPromptHash("") {
+		t.Fatal("empty setting should use the default English prompt hash")
+	}
+	// The English translation is cached under the English target hash and is
+	// reused without another request; the Chinese target starts empty.
+	cached, ok, err := store.GetAITranslation(ctx, englishHash, source)
+	if err != nil || !ok || cached != "EN: "+source {
+		t.Fatalf("English-target cache = %q ok=%v err=%v", cached, ok, err)
+	}
+	if _, ok, _ := store.GetAITranslation(ctx, chineseHash, source); ok {
+		t.Fatal("English-target output leaked into the Simplified Chinese cache namespace")
+	}
+	settings.TranslationLanguage = TranslationLanguageSimplifiedChinese
+	if got, err = TranslateTexts(ctx, client, store, settings, "", []string{source}); err != nil || got[0] != source {
+		t.Fatalf("Simplified Chinese target = %v err=%v, want source unchanged", got, err)
+	}
+	if fake.count() != 1 {
+		t.Fatalf("Simplified Chinese target sent another request: %d", fake.count())
+	}
+}
+
+// TestTranslationLanguageHelpers pins target normalization and the prototype
+// cycle order, including legacy stored labels and the selectable Chinese
+// targets.
+func TestTranslationLanguageHelpers(t *testing.T) {
+	if got := NormalizeTranslationLanguage(""); got != TranslationLanguageEnglish {
+		t.Fatalf("empty target = %q, want %q", got, TranslationLanguageEnglish)
+	}
+	legacy := map[string]string{
+		"Simplified Chinese (简体中文)": TranslationLanguageSimplifiedChinese,
+		"zh-CN":                     TranslationLanguageSimplifiedChinese,
+		"zh-hans":                   TranslationLanguageSimplifiedChinese,
+		"zh-TW":                     TranslationLanguageTraditionalChinese,
+		"ja":                        TranslationLanguageJapanese,
+		"English":                   TranslationLanguageEnglish,
+		" English ":                 TranslationLanguageEnglish,
+	}
+	for input, want := range legacy {
+		if got := NormalizeTranslationLanguage(input); got != want {
+			t.Errorf("NormalizeTranslationLanguage(%q) = %q, want %q", input, got, want)
+		}
+	}
+	if got := NextTranslationLanguage(""); got != TranslationLanguageJapanese {
+		t.Fatalf("NextTranslationLanguage(\"\") = %q, want %q after the default English", got, TranslationLanguageJapanese)
+	}
+	cycle := []string{TranslationLanguageJapanese, TranslationLanguageTraditionalChinese, TranslationLanguageSimplifiedChinese, TranslationLanguageEnglish}
+	cur := TranslationLanguageEnglish
+	for _, want := range cycle {
+		cur = NextTranslationLanguage(cur)
+		if cur != want {
+			t.Fatalf("cycle step = %q, want %q", cur, want)
+		}
+	}
+	if !TargetsSimplifiedChinese(TranslationLanguageSimplifiedChinese) || TargetsSimplifiedChinese(TranslationLanguageEnglish) || TargetsSimplifiedChinese(TranslationLanguageTraditionalChinese) {
+		t.Fatal("TargetsSimplifiedChinese matched the wrong targets")
 	}
 }
 

@@ -3,26 +3,7 @@ package main
 import (
 	"testing"
 	"time"
-
-	mui "github.com/simon/youtube-reader/ui"
 )
-
-func TestVideoCardStroke(t *testing.T) {
-	tokens := mui.NewTokens(nil, false)
-
-	if got := videoCardStroke(tokens, true, false); got != tokens.Accent {
-		t.Fatalf("selected card stroke = %v, want Accent %v", got, tokens.Accent)
-	}
-	if got := videoCardStroke(tokens, true, true); got != tokens.Accent {
-		t.Fatalf("selected+hovered card stroke = %v, want Accent %v", got, tokens.Accent)
-	}
-	if got := videoCardStroke(tokens, false, true); got != tokens.Border {
-		t.Fatalf("hovered card stroke = %v, want Border %v", got, tokens.Border)
-	}
-	if got := videoCardStroke(tokens, false, false); got != tokens.BorderSoft {
-		t.Fatalf("rest card stroke = %v, want BorderSoft %v", got, tokens.BorderSoft)
-	}
-}
 
 func TestVideoCardEntranceOffsetY(t *testing.T) {
 	if got := videoCardEntranceOffsetY(0, 0); got != 8 {

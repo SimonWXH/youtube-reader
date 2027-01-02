@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -141,23 +142,20 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 	column.Children(func() {
 		ui.Column(c).Height(mui.Space(2.5)).Shrink(0)
 
-		searchLabel, searchTip := "Search", "Search the current list"
+		searchLabel, searchTip := "Search", "Search (⌘K)"
 		if zh {
-			searchLabel, searchTip = "搜索", "搜索当前列表"
+			searchLabel, searchTip = "搜索", "搜索 (⌘K)"
 		}
 		w.railIconButton(c, t, railIconSpec{
 			key: "rail-search", label: searchLabel, tooltip: searchTip,
 			disabled: active == WorkspaceWeChatNotes,
 			glyph:    "magnifyingglass",
 			onClick: func() {
-				// On Videos the sidebar consumes focusSearch by opening the
-				// command palette, so a folded sidebar comes back first.
 				if active == WorkspaceVideos {
 					w.setSidebarHidden(false)
-					w.openCommandPalette()
-					return
 				}
 				w.focusSearch = true
+				c.Invalidate()
 			},
 		})
 
@@ -216,14 +214,15 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 				id := id
 				meta := dockMeta(locale, id)
 				selected := id == active
+				tipTitle := railWorkspaceTooltip(locale, id, i)
 
 				slot := ui.ButtonBase(c).Key("dock-item-"+id).
 					Size(railButton, railButton).Padding(0).Radius(mui.RadiusControl).
-					Label(meta.Title).Description(meta.Title).Transition(mui.Fade).
+					Label(meta.Title).Description(tipTitle).Transition(mui.Fade).
 					Cursor(ui.CursorPointer).FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).
 					Role(ui.RoleTab).AccessSelected(selected)
 				if w.trackRailTooltipWarmup(c, anim, id, slot.Hovered(), slot.Focused()) {
-					pendingTips = append(pendingTips, pendingRailTip{id: id, slot: slot, title: meta.Title})
+					pendingTips = append(pendingTips, pendingRailTip{id: id, slot: slot, title: tipTitle})
 				}
 
 				slot.Drag(workspaceDockDrag{ID: id, Index: i})
@@ -321,17 +320,17 @@ func (w *Window) rail(c *ui.Context, t mui.Tokens) {
 					}
 					title := pt.title
 					ui.Row(c.Key("rail-tip-"+pt.id)).
-						Absolute().Left(b.X+b.W+8).Top(b.Y+(b.H-26)/2).
+						Absolute().Left(b.X+b.W+10).Top(b.Y+(b.H-22)/2).
 						ZIndex(999).
 						Role(ui.RoleTooltip).Label(title).
 						IgnoreInput(true).
-						Height(26).Padding(0, 9).
+						Height(22).Padding(0, 8).
 						Radius(6).
 						AlignItems(ui.Center).
 						Background(tipFill).
 						TextColor(tipText).
-						FontSize(12).
-						Shadow(0, 2, 10, 0, ui.RGBA(0, 0, 0, 0.28)).
+						FontSize(11).FontWeight(500).
+						Shadow(0, 4, 14, 0, ui.RGBA(0, 0, 0, 0.24)).
 						Children(func() { ui.Text(c, title).SingleLine() })
 				}
 			})
@@ -431,7 +430,7 @@ func (w *Window) railRefreshButton(c *ui.Context, t mui.Tokens, zh bool) {
 	}
 	name := w.activeWorkspaceName()
 	spec := railIconSpec{
-		key: "rail-refresh", label: label, glyph: toolbarSymbolRefresh, tooltip: label,
+		key: "rail-refresh", label: label, glyph: toolbarSymbolRefresh, tooltip: label + " (⌘R)",
 		onClick: func() { w.refreshActiveWorkspace() },
 	}
 	if disabled, tooltip := w.refreshWorkspaceDisabledReasonIn(name, locale); disabled {
@@ -448,6 +447,13 @@ func (w *Window) railRefreshButton(c *ui.Context, t mui.Tokens, zh bool) {
 		spec.dotColor = t.Success
 	}
 	w.railIconButton(c, t, spec)
+}
+
+// railWorkspaceTooltip words one workspace slot's tooltip: its name and the
+// shortcut that switches to the slot at its current rail position, matching
+// the prototype's "RSS ⌘2" format.
+func railWorkspaceTooltip(locale, id string, index int) string {
+	return fmt.Sprintf("%s ⌘%d", dockMeta(locale, id).Title, index+1)
 }
 
 // railSyncHealthy reports whether the Videos refresh dot should show: the
@@ -568,7 +574,7 @@ func (w *Window) railSettingsButton(c *ui.Context, t mui.Tokens, zh bool) {
 		label = "设置"
 	}
 	w.railIconButton(c, t, railIconSpec{
-		key: "rail-settings", label: label, tooltip: label, glyph: "gearshape",
+		key: "rail-settings", label: label, tooltip: label + " (⌘,)", glyph: "gearshape",
 		onClick: func() { w.openSettingsWindow() },
 	})
 }

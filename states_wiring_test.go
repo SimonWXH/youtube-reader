@@ -156,14 +156,14 @@ func TestEmptyCenterStatesInTheWindow(t *testing.T) {
 		w := &Window{app: a, selectedIndex: new(int)}
 		tt := statesTester(t, w)
 
-		if !tt.HasText("Nothing here yet") {
+		if !tt.HasText("No matching videos") || !tt.HasText("Try changing the filter or clearing your search.") {
 			t.Fatalf("filtered state texts = %q", tt.Texts())
 		}
-		if err := tt.Click("Add content…"); err != nil {
-			t.Fatalf("click Add content…: %v", err)
+		if tt.HasText("Nothing here yet") {
+			t.Fatalf("filtered state still shows the unified empty card: %q", tt.Texts())
 		}
-		if a.Search != "" || a.ChannelFilter != "" || a.UnreadOnly {
-			t.Fatalf("Add content… left search=%q channel=%q unwatched=%v", a.Search, a.ChannelFilter, a.UnreadOnly)
+		if _, ok := tt.AccessByRole(ui.RoleButton, "Add content…"); ok {
+			t.Fatalf("filtered state has an action button the prototype does not draw: %q", tt.Texts())
 		}
 	})
 }
@@ -329,7 +329,7 @@ func TestCachedContentBeatsOfflineAndErrors(t *testing.T) {
 		a.Search = "nothing matches this"
 		w := &Window{app: a, selectedIndex: new(int), offline: true}
 		tt := statesTester(t, w)
-		if !tt.HasText("Nothing here yet") {
+		if !tt.HasText("No matching videos") {
 			t.Fatalf("filtered offline texts = %q", tt.Texts())
 		}
 		if tt.HasText(mui.OfflineTitle) {
@@ -346,7 +346,7 @@ func TestCachedContentBeatsOfflineAndErrors(t *testing.T) {
 		}}
 		w := &Window{app: a, selectedIndex: new(int)}
 		tt := statesTester(t, w)
-		if !tt.HasText("Nothing here yet") {
+		if !tt.HasText("No matching videos") {
 			t.Fatalf("filtered error texts = %q", tt.Texts())
 		}
 		if tt.HasText("Could not refresh subscriptions") {

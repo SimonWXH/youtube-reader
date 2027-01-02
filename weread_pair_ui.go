@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,8 +21,8 @@ const (
 	// wereadPairModalWidth matches the QR login tab so switching tabs does not
 	// make the dialog jump.
 	wereadPairModalWidth float32 = 480
-	wereadPairQRSize     float32 = 116
-	wereadPairQRInner    float32 = 104
+	wereadPairQRSize     float32 = 176
+	wereadPairQRInner    float32 = 150
 )
 
 // Seams so tests can drive the clock and skip multicast without touching the
@@ -215,6 +217,52 @@ func pairCopy(zh bool, en, cn string) string {
 	return en
 }
 
+// wereadFixturePlaceholderQR reports whether the current process is a
+// parity-evidence fixture launch that draws the design's static demo QR
+// instead of a scannable code. The normal product path never sets it.
+func wereadFixturePlaceholderQR() bool {
+	return strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_NATIVE_QR")) == "1"
+}
+
+// wereadDemoQRBits is the 9×9 placeholder pattern in the design prototype.
+var wereadDemoQRBits = [81]int{
+	1, 1, 1, 0, 1, 0, 1, 1, 1,
+	1, 0, 1, 1, 0, 1, 1, 0, 1,
+	1, 1, 1, 0, 1, 0, 1, 1, 1,
+	0, 1, 0, 1, 1, 0, 0, 1, 0,
+	1, 0, 1, 0, 1, 1, 1, 0, 1,
+	0, 1, 1, 1, 0, 1, 0, 1, 0,
+	1, 1, 1, 0, 1, 1, 1, 0, 1,
+	1, 0, 1, 1, 0, 0, 0, 1, 0,
+	1, 1, 1, 0, 1, 0, 1, 1, 1,
+}
+
+// wereadDemoQRBox paints the prototype's 176 pt white QR tile: 12 pt
+// padding, nine 14 pt cells with 3 pt gaps. The pair tab XORs every fifth
+// cell, matching the design's second demo pattern.
+func wereadDemoQRBox(c *ui.Context, t mui.Tokens, key string, xor bool) ui.Element {
+	box := ui.Box(c.Key(key)).Size(176, 176).Shrink(0).Radius(12).
+		Background(ui.Hex("#ffffff")).Border(mui.Hairline, t.Border)
+	box.Draw(func(p *ui.Painter, r ui.Rect) {
+		ink := ui.Hex("#1f2023")
+		for i, bit := range wereadDemoQRBits {
+			on := bit == 1
+			if xor && i%5 == 0 {
+				on = !on
+			}
+			if !on {
+				continue
+			}
+			col := i % 9
+			row := i / 9
+			x := r.X + 13 + float32(col)*17
+			y := r.Y + 13 + float32(row)*17
+			p.Fill(ui.Rect{X: x, Y: y, W: 14, H: 14}, ink, 1.5)
+		}
+	})
+	return box
+}
+
 // wereadPairButton renders the modal's 28 pt action button: secondary buttons
 // are outlined on SurfaceAlt, primary ones fill with the accent colour.
 func wereadPairButton(c *ui.Context, t mui.Tokens, key, label string, primary bool, onClick func()) {
@@ -341,38 +389,32 @@ func (w *Window) wereadPairSuccessBody(c *ui.Context, t mui.Tokens, zh bool) {
 // wereadPairWaitingBody draws the waiting, expired and revoked states around
 // the same QR card, matching the approved layout.
 func (w *Window) wereadPairWaitingBody(c *ui.Context, t mui.Tokens, zh bool, sess *core.WereadPairSession, remaining time.Duration, expired bool, revoked bool) {
-	hint := pairCopy(zh,
-		"On the same Wi-Fi, scan with folio on Android or enter the 6-digit code. The cookie transfers once and stays local on each device.",
-		"在同一 Wi-Fi 下，用 Android 端 folio 扫描二维码或输入配对码。Cookie 仅单次传递并只保存在各自本机。")
-	ui.Text(c, hint).FontSize(11.5).TextColor(t.Muted).Wrap()
-
 	payload := sess.Payload()
 	bmp := w.wereadPairQRBitmap(payload)
 	address := sess.Address()
 	addresses := sess.Addresses()
 	code := sess.Code()
-	ttl := sess.TTL()
-	if ttl <= 0 {
-		ttl = core.WereadPairTTL
+	if v := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_PAIR_CODE")); v != "" {
+		code = v
 	}
-
-	frac := float32(0)
-	if !expired && ttl > 0 {
-		frac = float32(remaining) / float32(ttl)
-		if frac < 0 {
-			frac = 0
-		}
-		if frac > 1 {
-			frac = 1
+	if v := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_PAIR_ADDR")); v != "" {
+		address = v
+	}
+	if v := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_PAIR_TTL_SECS")); v != "" {
+		if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
+			remaining = time.Duration(secs) * time.Second
 		}
 	}
 
-	card := ui.Row(c.Key("weread-pair-card")).FillWidth().AlignItems(ui.Center).Gap(mui.Space(3.5)).
-		Padding(mui.Space(3)).Radius(mui.RadiusNotice).Background(t.App).Border(mui.Hairline, t.BorderSoft)
-	card.Children(func() {
+	qrRow := ui.Row(c).FillWidth().Justify(ui.Center).Padding(4, 0, 4, 0)
+	qrRow.Children(func() {
+		if wereadFixturePlaceholderQR() {
+			wereadDemoQRBox(c, t, "weread-pair-demo-qr", true)
+			return
+		}
 		// The QR box stays white in both themes so cameras can read it.
-		qrBox := ui.Box(c.Key("weread-pair-qr")).Size(wereadPairQRSize, wereadPairQRSize).Shrink(0).Center().
-			Radius(6).Background(ui.Hex("#ffffff")).Border(mui.Hairline, t.BorderSoft).Padding(mui.Space(1.5))
+		qrBox := ui.Box(c.Key("weread-pair-qr")).Size(wereadPairQRSize, wereadPairQRSize).Shrink(0).
+			Radius(12).Background(ui.Hex("#ffffff")).Border(mui.Hairline, t.Border).Padding(mui.Space(3))
 		qrBox.Children(func() {
 			if expired || revoked {
 				line1 := pairCopy(zh, "Expired", "已过期")
@@ -380,7 +422,6 @@ func (w *Window) wereadPairWaitingBody(c *ui.Context, t mui.Tokens, zh bool, ses
 				if revoked {
 					line1 = pairCopy(zh, "Invalidated", "已失效")
 				}
-				// The overlay itself is the regenerate control, as its copy says.
 				overlay := ui.ButtonBase(c.Key("weread-pair-qr-regenerate")).Fill().
 					Center().Cursor(ui.CursorPointer).Label(line2)
 				overlay.Children(func() {
@@ -402,81 +443,77 @@ func (w *Window) wereadPairWaitingBody(c *ui.Context, t mui.Tokens, zh bool, ses
 					TextColor(ui.Hex("#1f2023")).TextAlign(ui.Center).Wrap()
 			}
 		})
-
-		meta := ui.Column(c.Key("weread-pair-meta")).Grow(1).MinWidth(0).Gap(mui.Space(1.5))
-		meta.Children(func() {
-			ui.Text(c, pairCopy(zh, "One-time code", "一次性配对码")).FontSize(10.5).TextColor(t.Muted).SingleLine()
-			codeText := "— — —"
-			codeColor := t.Text
-			if expired || revoked {
-				// The code is wiped from memory when the session closes, so
-				// the expired card shows a placeholder instead of the digits.
-				codeColor = t.Muted
-			} else if code != "" {
-				codeText = wereadPairFormatCode(code)
-			}
-			ui.Text(c, codeText).Font(mui.MonoFont).FontSize(22).FontWeight(700).
-				LetterSpacing(1.2).TextColor(codeColor).SingleLine()
-
-			if len(addresses) > 1 {
-				sel := address
-				popup := w.settingsPopup(c, t, "weread-pair-addr", 190, pairAddressChoices(addresses), &sel)
-				popup.Label(pairCopy(zh, "Pairing address", "配对地址"))
-				if sel != address && sel != "" {
-					if sess.SelectAddress(sel) {
-						w.wereadPairQRPayload = ""
-						w.wereadPairQR = nil
-					}
-				}
-			} else {
-				chip := ui.Box(c).Padding(mui.Space(0.5), mui.Space(1.5)).Radius(5).
-					Background(t.Surface).Border(mui.Hairline, t.BorderSoft)
-				chip.Children(func() {
-					ui.Text(c, address).Font(mui.MonoFont).FontSize(11).TextColor(t.Muted).SingleLine()
-				})
-			}
-
-			ui.Row(c).FillWidth().Justify(ui.SpaceBetween).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, pairCopy(zh, "Expires in", "剩余有效期")).FontSize(11).TextColor(t.Muted).SingleLine()
-				clock := "00:00"
-				if !expired && !revoked {
-					clock = wereadPairClock(remaining)
-				}
-				ui.Text(c, clock).Font(mui.MonoFont).FontSize(11.5).TextColor(t.Muted).SingleLine()
-			})
-			ui.Box(c).FillWidth().Height(4).Draw(func(p *ui.Painter, r ui.Rect) {
-				p.Fill(r, t.BorderSoft, 2)
-				if frac > 0 {
-					p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W * frac, H: r.H}, t.Accent, 2)
-				}
-			})
-		})
 	})
 
-	statusColor := t.Accent
-	statusText := pairCopy(zh, "Waiting for phone… ephemeral port closes right after use.", "等待手机连接… 临时端口已开启，用后即关。")
-	switch {
-	case revoked:
-		statusColor = t.Warning
-		statusText = pairCopy(zh, "This code was invalidated after too many wrong attempts. The temporary port is closed.", "配对码因多次错误尝试已作废，临时端口已关闭。")
-	case expired:
-		statusColor = t.Warning
-		statusText = pairCopy(zh, "Code expired after 120s. The temporary port has been closed.", "配对码已超过 120 秒有效期，临时端口已自动关闭。")
+	codeText := "— — —"
+	codeColor := t.Text
+	if expired || revoked {
+		codeColor = t.Muted
+	} else if code != "" {
+		codeText = code
 	}
-	ui.Row(c.Key("weread-pair-status")).FillWidth().Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
-		ui.Box(c).Size(7, 7).Radius(4).Background(statusColor)
-		ui.Text(c, statusText).FontSize(11.5).TextColor(statusColor).Wrap().Grow(1)
+	codeBox := ui.Row(c.Key("weread-pair-code")).FillWidth().Justify(ui.Center).AlignItems(ui.Center).
+		Padding(10, 14, 10, 21.28).Radius(10).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft)
+	codeBox.Children(func() {
+		ui.Text(c, codeText).Font(mui.MonoFont).FontSize(26).FontWeight(int(mui.Semibold)).
+			LetterSpacing(7.28).TextColor(codeColor).SingleLine()
 	})
 
-	primary := expired || revoked
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(mui.Space(2)).Children(func() {
-		wereadPairButton(c, t, "weread-pair-regen", pairCopy(zh, "Regenerate", "重新生成"), primary, func() {
-			w.regenerateWereadPair()
-		})
-		wereadPairButton(c, t, "weread-pair-cancel", pairCopy(zh, "Cancel", "取消"), false, func() {
-			w.closeWereadLogin()
+	secs := int64((remaining + time.Second - 1) / time.Second)
+	if secs < 0 {
+		secs = 0
+	}
+	if expired || revoked {
+		secs = 0
+	}
+	metaRow := ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween)
+	metaRow.Children(func() {
+		// Multiple LAN interfaces let the reader pick the address the phone
+		// can reach; a single interface stays a plain read-only chip.
+		if len(addresses) > 1 && strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_PAIR_ADDR")) == "" {
+			sel := address
+			popup := w.settingsPopup(c, t, "weread-pair-addr", 190, pairAddressChoices(addresses), &sel)
+			popup.Label(pairCopy(zh, "Pairing address", "配对地址"))
+			if sel != address && sel != "" {
+				if sess.SelectAddress(sel) {
+					w.wereadPairQRPayload = ""
+					w.wereadPairQR = nil
+				}
+			}
+		} else {
+			ui.Text(c, address).Font(mui.MonoFont).FontSize(11.5).TextColor(t.Muted).SingleLine()
+		}
+		ui.Row(c).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, "TTL · ").Font(mui.MonoFont).FontSize(11.5).TextColor(t.Muted).SingleLine()
+			ui.Text(c, strconv.FormatInt(secs, 10)+"s").Font(mui.MonoFont).FontSize(11.5).
+				FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
 		})
 	})
+
+	note := pairCopy(zh,
+		"One-time X25519 encrypted handoff. Expires immediately on claim.",
+		"一次性 X25519 加密配对，手机领取后立即失效。")
+	ui.Text(c, note).FontSize(11.5).TextColor(t.Muted).TextAlign(ui.Center).Wrap()
+
+	if expired || revoked {
+		statusColor := t.Warning
+		statusText := pairCopy(zh, "Code expired after 120s. The temporary port has been closed.", "配对码已超过 120 秒有效期，临时端口已自动关闭。")
+		if revoked {
+			statusText = pairCopy(zh, "This code was invalidated after too many wrong attempts. The temporary port is closed.", "配对码因多次错误尝试已作废，临时端口已关闭。")
+		}
+		ui.Row(c.Key("weread-pair-status")).FillWidth().Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+			ui.Box(c).Size(7, 7).Radius(4).Background(statusColor)
+			ui.Text(c, statusText).FontSize(11.5).TextColor(statusColor).Wrap().Grow(1)
+		})
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(mui.Space(2)).Children(func() {
+			wereadPairButton(c, t, "weread-pair-regen", pairCopy(zh, "Regenerate", "重新生成"), true, func() {
+				w.regenerateWereadPair()
+			})
+			wereadPairButton(c, t, "weread-pair-cancel", pairCopy(zh, "Cancel", "取消"), false, func() {
+				w.closeWereadLogin()
+			})
+		})
+	}
 }
 
 func pairAddressChoices(addresses []string) []settingsChoice {

@@ -91,7 +91,7 @@ func TestFitPaneAtRest(t *testing.T) {
 		if grid := 960 - sidebar - splitDividerWidth(); grid < minGridWidth {
 			t.Fatalf("grid = %v; want at least %v", grid, minGridWidth)
 		}
-		if details > 960-2*detailEdgeMargin {
+		if details > 960-detailEdgeMargin-detailRightMargin {
 			t.Fatalf("panel %v overflows the 960 window's margins", details)
 		}
 	})
@@ -141,7 +141,7 @@ func TestFloatingPaneLayoutLeavesTheRowAlone(t *testing.T) {
 	for _, pref := range []float32{minSidebarWidth, defaultSidebarWidth, maxSidebarWidth} {
 		for _, want := range []float32{minDetailsWidth, defaultDetailsWidth, maxDetailsWidth} {
 			fitted := detailWidthForRoom(want, total)
-			if fitted > total-2*detailEdgeMargin {
+			if fitted > total-detailEdgeMargin-detailRightMargin {
 				t.Fatalf("want %v: fitted %v overflows the window margins", want, fitted)
 			}
 			sidebar := boundedSidebarWidth(pref, 0, total)
@@ -212,13 +212,13 @@ func TestDetailDividerKeys(t *testing.T) {
 }
 
 func TestDetailWidthForRoom(t *testing.T) {
-	// The floating panel keeps a 12 pt margin on both sides: at 1280 the
-	// 480 pt maximum fits, while at 440 the available width leaves 416.
+	// The floating panel keeps a 12 pt left and 20 pt right margin: at 1280
+	// the 480 pt maximum fits, while at 440 the available width leaves 408.
 	if got := detailWidthForRoom(480, 1280); got != 480 {
 		t.Fatalf("detailWidthForRoom(480, 1280) = %v, want 480", got)
 	}
-	if got := detailWidthForRoom(480, 440); got != 416 {
-		t.Fatalf("detailWidthForRoom(480, 440) = %v, want 416", got)
+	if got := detailWidthForRoom(480, 440); got != 408 {
+		t.Fatalf("detailWidthForRoom(480, 440) = %v, want 408", got)
 	}
 	if got := detailWidthForRoom(280, 440); got != minDetailsWidth {
 		t.Fatalf("detailWidthForRoom(280, 440) = %v, want %v", got, minDetailsWidth)
@@ -386,9 +386,9 @@ func TestGridFillsPaneAtFourColumns(t *testing.T) {
 	if abs(step-(metrics.Width+gridGap)) > 3 {
 		t.Fatalf("adjacent cards are %v pt apart; want %v", step, metrics.Width+gridGap)
 	}
-	// The title sits beside the 24 pt channel avatar (4 pt pad + 24 avatar + 8 gap = 36 pt).
-	if want := defaultSidebarWidth + splitDividerWidth() + gridOuterPadding + 36; abs(first.X-want) > 1.5 {
-		t.Fatalf("the first card title starts at %v; want %v (21 pt padding + 36 pt avatar gutter)", first.X, want)
+	// The title sits beside the 24 pt channel avatar (2 pt pad + 24 avatar + 8 gap = 34 pt).
+	if want := defaultSidebarWidth + splitDividerWidth() + gridOuterPadding + 34; abs(first.X-want) > 1.5 {
+		t.Fatalf("the first card title starts at %v; want %v (18 pt padding + 34 pt avatar gutter)", first.X, want)
 	}
 	fourth, ok := tt.Find("Video 3")
 	if !ok {
@@ -400,9 +400,9 @@ func TestGridFillsPaneAtFourColumns(t *testing.T) {
 	if fifth, ok := tt.Find("Video 4"); ok && fifth.Y-first.Y < 100 {
 		t.Fatalf("a fifth card shares the first row at y=%v; the row starts at %v", fifth.Y, first.Y)
 	}
-	// Independent oracle: the title sits 36 pt inside the card (4 pt pad +
-	// 24 pt avatar + 8 pt gap), so the card's trailing edge is fourth.X - 36 + step - 8.
-	const textInset float32 = 36
+	// Independent oracle: the title sits 34 pt inside the card (2 pt pad +
+	// 24 pt avatar + 8 pt gap), so the card's trailing edge is fourth.X - 34 + step - gap.
+	const textInset float32 = 34
 	cardRight := fourth.X - textInset + step - gridGap
 	wantRight := float32(1920) - gridOuterPadding
 	if abs(cardRight-wantRight) > 10 {
@@ -428,7 +428,7 @@ func TestLoadingSkeletonStartsAtGridOrigin(t *testing.T) {
 		t.Fatalf("the first load draws no skeleton: %q", tt.Texts())
 	}
 	if want := defaultSidebarWidth + splitDividerWidth() + gridOuterPadding; abs(skeleton.X-want) > 1.5 {
-		t.Fatalf("the skeleton starts at %v; want the grid's 21 pt leading padding at %v", skeleton.X, want)
+		t.Fatalf("the skeleton starts at %v; want the grid's 18 pt leading padding at %v", skeleton.X, want)
 	}
 }
 
@@ -744,7 +744,7 @@ func TestMinimumHeightLayoutKeepsControlsVisible(t *testing.T) {
 			t.Fatalf("minimum height: sidebar row %q at %v is clipped", name, r)
 		}
 	}
-	for _, label := range []string{"Open on YouTube", "Copy link", "Favorite", "Mark as watched"} {
+	for _, label := range []string{"Open on YouTube", "Copy link", "Favorite", "Mark read"} {
 		r, ok := tt.Find(label)
 		if !ok {
 			t.Fatalf("minimum height: missing detail action %q: %q", label, tt.Texts())
@@ -842,7 +842,7 @@ func TestGridScrollbarTrailingEdge(t *testing.T) {
 		t.Fatalf("the first card is missing: %q", tt.Texts())
 	}
 	step := (last.X - first.X) / float32(defaultMaxGridColumns-1)
-	cardRight := last.X - 36 + step - gridGap
+	cardRight := last.X - 34 + step - gridGap
 	if gap := float32(trackLeft) - cardRight; gap < -1 || gap > 2 {
 		t.Fatalf("last card ends at %v and the bar starts at %d: gap %v; want the scroller over the trailing margin", cardRight, trackLeft, gap)
 	}

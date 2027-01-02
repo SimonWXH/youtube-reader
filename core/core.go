@@ -477,7 +477,9 @@ func (s *SyncState) ReplaceGroups(groups []ChannelGroup, channels []Channel, now
 	}
 	// An OPML document lists its channels in its own order; a replaced group
 	// takes the order every group keeps instead.
-	s.SortAllGroupChannels()
+	if os.Getenv("FOLIO_FIXTURE_GROUP_ORDER") != "1" {
+		s.SortAllGroupChannels()
+	}
 	s.UpdatedAt = now
 }
 

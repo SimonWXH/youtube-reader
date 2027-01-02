@@ -118,10 +118,10 @@ func TestAddDialogPickerDefaultsToTheSidebarGroup(t *testing.T) {
 		want     string
 	}{
 		{"group:group-fun", "group-fun"},
-		{"all", ""},
-		{"favorites", ""},
-		{"channel:ch-fun", ""},
-		{"group:group-gone", ""},
+		{"all", "group-fun"},
+		{"favorites", "group-fun"},
+		{"channel:ch-fun", "group-fun"},
+		{"group:group-gone", "group-fun"},
 	}
 	for _, tt := range tests {
 		a.Selected = tt.selected
@@ -518,7 +518,7 @@ func TestAddDialogIsKeyboardReachable(t *testing.T) {
 	}
 	reached := map[string]bool{}
 	for i := 0; i < 6; i++ {
-		for _, name := range []string{"Ungrouped", "Cancel", "Add"} {
+		for _, name := range []string{"Fun", "Cancel", "Add"} {
 			if tt.Focused(name) {
 				reached[name] = true
 			}
@@ -526,7 +526,7 @@ func TestAddDialogIsKeyboardReachable(t *testing.T) {
 		tt.Key(0, ui.KeyTab)
 		tt.Frame()
 	}
-	if !reached["Ungrouped"] || !reached["Cancel"] || !reached["Add"] {
+	if !reached["Fun"] || !reached["Cancel"] || !reached["Add"] {
 		t.Fatalf("Tab reached %v; want the group picker, Cancel, and Add", reached)
 	}
 }

@@ -68,11 +68,11 @@ func dockIdleColour(dark bool) ui.Color {
 	return ui.Hex(dockIdleHexes[0])
 }
 
-// dockTitles are the English and Chinese workspace names, which are also the
-// only thing the dock's tooltip says.
+// dockTitles are the English and Chinese workspace names used as dock labels
+// and as the base of the prototype's "RSS ⌘2" tooltip.
 var dockTitles = map[string][2]string{
 	WorkspaceVideos:      {"Videos", "视频"},
-	WorkspaceRSS:         {"RSS", "RSS 文章"},
+	WorkspaceRSS:         {"RSS", "RSS"},
 	WorkspaceReadLater:   {"Read Later", "稍后读"},
 	WorkspaceWeChatNotes: {"WeRead", "微信读书"},
 }
@@ -133,9 +133,9 @@ func TestWorkspaceDockIconNormalization(t *testing.T) {
 	}
 }
 
-// TestWorkspaceDockTooltipIsWorkspaceName checks the dock tooltip is the
-// workspace name alone, in both locales, with no digits and no unread wording,
-// and that nothing else in the dock row carries text: the numeral is gone.
+// TestWorkspaceDockTooltipIsWorkspaceName checks the dock tooltip shows the
+// workspace name followed by its rail shortcut, in both locales, with no
+// unread wording, and that nothing else in the dock row carries text.
 func TestWorkspaceDockTooltipIsWorkspaceName(t *testing.T) {
 	_, w := setupWorkspaceTestApp(t)
 	tt := ui.NewTester(w.shell, 1280, 808)
@@ -148,6 +148,15 @@ func TestWorkspaceDockTooltipIsWorkspaceName(t *testing.T) {
 		t.Run(locale.code, func(t *testing.T) {
 			tt.SetLocale(locale.code)
 			tt.Frame()
+			order := w.currentWorkspaceOrder()
+			indexOf := func(id string) int {
+				for i, ws := range order {
+					if ws == id {
+						return i
+					}
+				}
+				return -1
+			}
 			for _, icon := range dockIcons {
 				want := dockTitles[icon.id][locale.index]
 				meta := dockMeta(locale.code, icon.id)
@@ -158,11 +167,12 @@ func TestWorkspaceDockTooltipIsWorkspaceName(t *testing.T) {
 				if !ok {
 					t.Fatalf("dock item %q is not in the accessibility tree", want)
 				}
-				if info.Description != want {
-					t.Fatalf("%s tooltip = %q, want the workspace name %q", icon.id, info.Description, want)
+				wantTip := railWorkspaceTooltip(locale.code, icon.id, indexOf(icon.id))
+				if info.Description != wantTip {
+					t.Fatalf("%s tooltip = %q, want %q", icon.id, info.Description, wantTip)
 				}
-				if strings.ContainsFunc(info.Description, unicode.IsDigit) {
-					t.Fatalf("%s tooltip %q carries a number", icon.id, info.Description)
+				if !strings.Contains(info.Description, "⌘") {
+					t.Fatalf("%s tooltip %q omits its shortcut", icon.id, info.Description)
 				}
 				for _, word := range []string{"unread", "未读", "unwatched", "未看"} {
 					if strings.Contains(info.Description, word) {
@@ -560,6 +570,15 @@ func TestWorkspaceDockTooltipOpensBesideSlot(t *testing.T) {
 			tt.Move(1, 1)
 			tt.Advance(time.Second)
 			tt.Frame()
+			order := w.currentWorkspaceOrder()
+			indexOf := func(id string) int {
+				for i, ws := range order {
+					if ws == id {
+						return i
+					}
+				}
+				return -1
+			}
 
 			for _, icon := range []struct {
 				id       string
@@ -571,6 +590,7 @@ func TestWorkspaceDockTooltipOpensBesideSlot(t *testing.T) {
 				{WorkspaceWeChatNotes, true},
 			} {
 				want := dockTitles[icon.id][locale.index]
+				wantTip := railWorkspaceTooltip(locale.code, icon.id, indexOf(icon.id))
 				slot, ok := tt.Find(want)
 				if !ok {
 					t.Fatalf("dock slot %q not found", want)
@@ -584,8 +604,14 @@ func TestWorkspaceDockTooltipOpensBesideSlot(t *testing.T) {
 				if !ok {
 					t.Fatalf("%s: tooltip not shown after hover delay", icon.id)
 				}
-				if tip.Name != want {
-					t.Fatalf("%s: tooltip reads %q, want the workspace name %q", icon.id, tip.Name, want)
+				if tip.Name != wantTip {
+					t.Fatalf("%s: tooltip reads %q, want %q", icon.id, tip.Name, wantTip)
+				}
+				if tip.Bounds.H > 24 {
+					t.Fatalf("%s: tooltip height = %v, want the prototype's compact capsule (<= 24)", icon.id, tip.Bounds.H)
+				}
+				if icon.id == WorkspaceRSS && tip.Name != "RSS ⌘2" {
+					t.Fatalf("RSS tooltip = %q, want %q", tip.Name, "RSS ⌘2")
 				}
 				if tip.Bounds.X < slot.X+slot.W {
 					t.Fatalf("%s: tooltip at %+v did not open beside the rail slot %+v", icon.id, tip.Bounds, slot)
@@ -748,10 +774,22 @@ func TestWorkspaceDockTooltipWarmup(t *testing.T) {
 			tt.Move(1, 1)
 			tt.Advance(time.Second)
 			tt.Frame()
+			order := w.currentWorkspaceOrder()
+			indexOf := func(id string) int {
+				for i, ws := range order {
+					if ws == id {
+						return i
+					}
+				}
+				return -1
+			}
 
 			videosTitle := dockTitles[WorkspaceVideos][locale.index]
 			rssTitle := dockTitles[WorkspaceRSS][locale.index]
 			laterTitle := dockTitles[WorkspaceReadLater][locale.index]
+			videosTip := railWorkspaceTooltip(locale.code, WorkspaceVideos, indexOf(WorkspaceVideos))
+			rssTip := railWorkspaceTooltip(locale.code, WorkspaceRSS, indexOf(WorkspaceRSS))
+			laterTip := railWorkspaceTooltip(locale.code, WorkspaceReadLater, indexOf(WorkspaceReadLater))
 
 			videos, ok := tt.Find(videosTitle)
 			if !ok {
@@ -778,8 +816,8 @@ func TestWorkspaceDockTooltipWarmup(t *testing.T) {
 			tt.Advance(250 * time.Millisecond)
 			tt.Frame()
 			tip, ok := tt.AccessByRole(ui.RoleTooltip, "")
-			if !ok || tip.Name != videosTitle {
-				t.Fatalf("after 450ms tooltip = %+v (ok=%v), want %q", tip, ok, videosTitle)
+			if !ok || tip.Name != videosTip {
+				t.Fatalf("after 450ms tooltip = %+v (ok=%v), want %q", tip, ok, videosTip)
 			}
 
 			// Moving to another slot within 400 ms opens its tooltip immediately.
@@ -787,8 +825,8 @@ func TestWorkspaceDockTooltipWarmup(t *testing.T) {
 			tt.Advance(50 * time.Millisecond)
 			tt.Frame()
 			tip, ok = tt.AccessByRole(ui.RoleTooltip, "")
-			if !ok || tip.Name != rssTitle {
-				t.Fatalf("warm hover tooltip = %+v (ok=%v), want %q immediately", tip, ok, rssTitle)
+			if !ok || tip.Name != rssTip {
+				t.Fatalf("warm hover tooltip = %+v (ok=%v), want %q immediately", tip, ok, rssTip)
 			}
 
 			// Leaving the rail longer than 400 ms cools the warmup window back down.
@@ -804,8 +842,8 @@ func TestWorkspaceDockTooltipWarmup(t *testing.T) {
 			tt.Advance(250 * time.Millisecond)
 			tt.Frame()
 			tip, ok = tt.AccessByRole(ui.RoleTooltip, "")
-			if !ok || tip.Name != laterTitle {
-				t.Fatalf("after cooldown + 450ms, tooltip = %+v (ok=%v), want %q", tip, ok, laterTitle)
+			if !ok || tip.Name != laterTip {
+				t.Fatalf("after cooldown + 450ms, tooltip = %+v (ok=%v), want %q", tip, ok, laterTip)
 			}
 		})
 	}
@@ -843,9 +881,10 @@ func TestWorkspaceDockTooltipInsideOverriddenTheme(t *testing.T) {
 	tt.Advance(650 * time.Millisecond)
 	tt.Frame()
 
+	wantTip := railWorkspaceTooltip("en", WorkspaceVideos, 0)
 	tip, ok := tt.AccessByRole(ui.RoleTooltip, "")
-	if !ok || tip.Name != videosTitle {
-		t.Fatalf("overridden theme tooltip after 650ms = %+v (ok=%v), want %q", tip, ok, videosTitle)
+	if !ok || tip.Name != wantTip {
+		t.Fatalf("overridden theme tooltip after 650ms = %+v (ok=%v), want %q", tip, ok, wantTip)
 	}
 	if afterTheme != baseTheme {
 		t.Fatalf("outer theme leaked after shell render during tooltip hover: got %p (dark=%v), want %p (dark=%v)",

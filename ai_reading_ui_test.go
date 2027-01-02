@@ -29,7 +29,11 @@ type rootAIStub struct {
 	summaryN    int
 	translateN  int
 	translated  []string
+	systems     []string
 	summaryText string
+	// translateFn, when set, overrides rootTranslationFor for translation
+	// requests, letting a test answer in the requested target language.
+	translateFn func(system, text string) string
 }
 
 func newRootAIStub(t *testing.T) (*rootAIStub, *core.AIClient) {
@@ -57,16 +61,22 @@ func newRootAIStub(t *testing.T) (*rootAIStub, *core.AIClient) {
 		if strings.Contains(system, "输出格式") {
 			var texts []string
 			_ = json.Unmarshal([]byte(user), &texts)
+			stub.mu.Lock()
+			translateFn := stub.translateFn
+			stub.translateN++
+			stub.translated = append(stub.translated, texts...)
+			stub.systems = append(stub.systems, system)
+			stub.mu.Unlock()
 			out := make([]string, len(texts))
 			for i, text := range texts {
-				out[i] = rootTranslationFor(text)
+				if translateFn != nil {
+					out[i] = translateFn(system, text)
+				} else {
+					out[i] = rootTranslationFor(text)
+				}
 			}
 			raw, _ := json.Marshal(out)
 			answer = string(raw)
-			stub.mu.Lock()
-			stub.translateN++
-			stub.translated = append(stub.translated, texts...)
-			stub.mu.Unlock()
 		} else {
 			answer = stub.summaryText
 			stub.mu.Lock()
@@ -112,6 +122,12 @@ func (s *rootAIStub) counts() (summary, translate int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.summaryN, s.translateN
+}
+
+func (s *rootAIStub) requestSystems() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.systems...)
 }
 
 func withInlineRootAI(t *testing.T) {
@@ -316,8 +332,8 @@ func TestReadLaterReaderShowsSummaryAndTranslationModes(t *testing.T) {
 			t.Fatalf("Read Later header actions = %q, want %q", actions, wantActions)
 		}
 	}
-	if box, ok := tt.Find("Translate"); !ok || box.H != 24 {
-		t.Fatalf("Read Later translate pill = %v ok=%v, want 24 pt tall", box, ok)
+	if box, ok := tt.Find("Translate"); !ok || box.H != 26 {
+		t.Fatalf("Read Later translate pill = %v ok=%v, want 26 pt tall", box, ok)
 	}
 	if err := tt.Click("Translate"); err != nil {
 		t.Fatalf("click Translate toggle off: %v", err)
@@ -690,6 +706,7 @@ func TestRSSReaderSkipsTranslatingSimplifiedChineseArticleAndTitle(t *testing.T)
 	if err := a.ReloadRSS(); err != nil {
 		t.Fatal(err)
 	}
+	a.Settings.AI.TranslationLanguage = core.TranslationLanguageSimplifiedChinese
 	w.onRefetchRSSArticle = func(context.Context, string) (core.RSSArticle, error) { return art, nil }
 	w.selectWorkspace(WorkspaceRSS)
 	w.readingAa().summarySet = true
@@ -707,6 +724,173 @@ func TestRSSReaderSkipsTranslatingSimplifiedChineseArticleAndTitle(t *testing.T)
 	for _, want := range []string{art.Title, stub.summaryText, "这是一个关于软件开发和阅读的文章，我们会讨论网络应用和视频频道的设计问题。", "本地优先的阅读器让订阅列表和已读状态留在设备上。"} {
 		if !tt.HasText(want) {
 			t.Fatalf("the Simplified Chinese reader is missing %q; texts = %v", want, tt.Texts())
+		}
+	}
+}
+
+// TestRSSReaderTranslationOnlyShowsEnglishTranslationForChineseArticle covers
+// the prototype's mac-rss-reader-tr-only direction: with the default English
+// target, a Simplified Chinese article's title and paragraphs are actually
+// requested and shown as English translations instead of being skipped as
+// already Chinese.
+func TestRSSReaderTranslationOnlyShowsEnglishTranslationForChineseArticle(t *testing.T) {
+	a, w, stub := aiRootTestApp(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).UnixMilli()
+	feed := core.RSSFeed{ID: "feed-zh-en", FeedURL: "https://feeds.example.com/zh-en.xml", Title: "中文频道", SiteURL: "https://feeds.example.com", UpdatedAt: now}
+	if err := a.Store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+	titleZH := "如何理解新的阅读体验"
+	bodyOne := "这是一个关于软件开发和阅读的文章，我们会讨论网络应用和视频频道的设计问题。"
+	bodyTwo := "本地优先的阅读器让订阅列表和已读状态留在设备上。"
+	english := map[string]string{
+		titleZH: "How to Understand a New Reading Experience",
+		bodyOne: "This is an article about software development and reading that discusses web apps and video channels.",
+		bodyTwo: "A local-first reader keeps subscriptions and read state on the device.",
+	}
+	stub.translateFn = func(system, text string) string {
+		if strings.Contains(system, "目标语言："+core.TranslationLanguageEnglish) {
+			if tr, ok := english[text]; ok {
+				return tr
+			}
+			return "English: " + text
+		}
+		return rootTranslationFor(text)
+	}
+	art := core.RSSArticle{
+		ID:          "art-zh-en",
+		FeedID:      feed.ID,
+		Title:       titleZH,
+		Link:        "https://feeds.example.com/zh-en",
+		Author:      "作者",
+		PublishedAt: "2026-11-30T09:00:00Z",
+		ContentHTML: "<p>" + bodyOne + "</p><p>" + bodyTwo + "</p>",
+		Snippet:     "Snippet",
+		IsFullText:  true,
+		Blocks: []core.ArticleBlock{
+			{Type: core.BlockParagraph, Text: bodyOne},
+			{Type: core.BlockParagraph, Text: bodyTwo},
+		},
+		UpdatedAt: now,
+	}
+	if err := a.Store.SaveRSSArticles(ctx, []core.RSSArticle{art}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ReloadRSS(); err != nil {
+		t.Fatal(err)
+	}
+	a.Settings.AI.TranslationLanguage = core.TranslationLanguageEnglish
+	a.Settings.AI.TranslationDisplay = core.TranslationDisplayTranslatedOnly
+	a.Settings.AI.SummaryEnabled = boolPtr(false)
+	w.onRefetchRSSArticle = func(context.Context, string) (core.RSSArticle, error) { return art, nil }
+	w.selectWorkspace(WorkspaceRSS)
+	w.aiTranslationOn = true
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	w.selectRSSArticle(art.ID)
+	tt.Frame()
+	tt.Frame()
+
+	systems := stub.requestSystems()
+	if len(systems) == 0 {
+		t.Fatal("no translation request was sent for the Chinese article")
+	}
+	foundEnglishTarget := false
+	for _, sys := range systems {
+		if strings.Contains(sys, "目标语言："+core.TranslationLanguageEnglish) {
+			foundEnglishTarget = true
+			break
+		}
+	}
+	if !foundEnglishTarget {
+		t.Fatalf("translation requests did not ask for English: %q", systems)
+	}
+	for _, want := range []string{
+		"已开启翻译 · English (仅译文)",
+		titleZH,
+		english[bodyOne],
+		english[bodyTwo],
+	} {
+		if !tt.HasText(want) {
+			t.Fatalf("translation-only reader is missing %q; texts = %v", want, tt.Texts())
+		}
+	}
+	// The prototype keeps the headline in the article's own language even when
+	// the body switches to translation only.
+	if tt.HasText(english[titleZH]) {
+		t.Fatalf("translation-only reader replaced the original headline with %q", english[titleZH])
+	}
+	if tt.HasText(bodyOne) || tt.HasText(bodyTwo) {
+		t.Fatalf("translation-only mode still shows the Chinese original paragraphs: %v", tt.Texts())
+	}
+}
+
+// TestTranslationBannerCyclesTargetLanguageAndPersists checks the banner's
+// Switch lang control walks the prototype's cycle (English / 日本語 / 繁體中文 /
+// 简体中文) and persists each target, instead of writing the default English
+// back onto itself. Chinese remains selectable from the banner.
+func TestTranslationBannerCyclesTargetLanguageAndPersists(t *testing.T) {
+	a, w, _ := aiRootTestApp(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC).UnixMilli()
+	feed := core.RSSFeed{ID: "feed-lang", FeedURL: "https://feeds.example.com/lang.xml", Title: "Lang Feed", SiteURL: "https://feeds.example.com", UpdatedAt: now}
+	if err := a.Store.SaveRSSFeed(ctx, feed); err != nil {
+		t.Fatal(err)
+	}
+	art := core.RSSArticle{
+		ID:          "art-lang",
+		FeedID:      feed.ID,
+		Title:       "Polish Your Product",
+		Link:        "https://feeds.example.com/lang",
+		PublishedAt: "2026-11-30T09:00:00Z",
+		ContentHTML: "<p>Most apps do not fail because they are broken.</p>",
+		Snippet:     "Snippet",
+		IsFullText:  true,
+		Blocks:      []core.ArticleBlock{{Type: core.BlockParagraph, Text: "Most apps do not fail because they are broken."}},
+		UpdatedAt:   now,
+	}
+	if err := a.Store.SaveRSSArticles(ctx, []core.RSSArticle{art}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.ReloadRSS(); err != nil {
+		t.Fatal(err)
+	}
+	a.Settings.AI.TranslationDisplay = core.TranslationDisplayTranslatedOnly
+	a.Settings.AI.SummaryEnabled = boolPtr(false)
+	w.onRefetchRSSArticle = func(context.Context, string) (core.RSSArticle, error) { return art, nil }
+	w.selectWorkspace(WorkspaceRSS)
+	w.aiTranslationOn = true
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	w.selectRSSArticle(art.ID)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("已开启翻译 · English (仅译文)") {
+		t.Fatalf("default banner missing English target: %v", tt.Texts())
+	}
+	wantCycle := []string{
+		core.TranslationLanguageJapanese,
+		core.TranslationLanguageTraditionalChinese,
+		core.TranslationLanguageSimplifiedChinese,
+		core.TranslationLanguageEnglish,
+	}
+	for _, want := range wantCycle {
+		if _, ok := tt.AccessByRole(ui.RoleButton, "切换语言"); !ok {
+			t.Fatalf("switch language button missing before step to %q: %v", want, tt.AccessAll())
+		}
+		if err := tt.Click("切换语言"); err != nil {
+			t.Fatalf("click switch language: %v", err)
+		}
+		tt.Frame()
+		tt.Frame()
+		if got := loadSettingsFile(t, a.Dir).AI.TranslationLanguage; got != want {
+			t.Fatalf("saved target language = %q, want %q", got, want)
+		}
+		if !tt.HasText("已开启翻译 · " + want + " (仅译文)") {
+			t.Fatalf("banner did not show target %q: %v", want, tt.Texts())
 		}
 	}
 }

@@ -437,7 +437,7 @@ func (w *Window) compactSheetHead(c *ui.Context, t mui.Tokens, title string, onC
 	head.Children(func() {
 		ui.Text(c, title).FontSize(14).FontWeight(int(mui.Semibold)).TextColor(t.Text).SingleLine()
 		closeBtn := ui.ButtonBase(c).Key("compact-sheet-close").Width(28).Height(28).Center().
-			Radius(mui.RadiusControl).Cursor(ui.CursorPointer).Label(settingsCloseLabel(c.Locale())).
+			Radius(mui.RadiusControl).Cursor(ui.CursorPointer).Label(settingsCloseLabel(settingsLocale(c))).
 			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap).Transition(mui.Fade)
 		if closeBtn.Hovered() {
 			closeBtn.Background(t.SurfaceHover)
@@ -478,7 +478,7 @@ func (w *Window) compactSheetFoot(c *ui.Context, t mui.Tokens, buttons func()) {
 // settingsFooterNote draws the Firefox extension group title and card styling
 // shared with the reading pane.
 func (w *Window) settingsReadingTheme(c *ui.Context, t mui.Tokens, settings core.Settings) {
-	zh := localeIsChinese(c.Locale())
+	zh := localeIsChinese(settingsLocale(c))
 	active := normalizedReadingThemeID(settings.ReadingTheme)
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 		for _, rt := range mui.ReadingThemes {
@@ -652,7 +652,7 @@ func (w *Window) settingsModal(c *ui.Context, t mui.Tokens) {
 			reduceTran: c.Preferences().ReduceTransparency,
 		})
 		panel.Width(settingsWindowWidth).Height(settingsWindowHeight).Shrink(0).
-			Radius(settingsSheetRadius).Background(t.App).Clip().Label(settingsCloseLabel(c.Locale()))
+			Radius(settingsSheetRadius).Background(t.App).Clip().Label(settingsCloseLabel(settingsLocale(c)))
 		panel.Shadow(0, mui.ElevationModalOffsetY, mui.ElevationModalBlur, mui.ElevationModalSpread, t.ModalShadow)
 		panel.Draw(func(painter *ui.Painter, r ui.Rect) {
 			painter.Stroke(r, t.Border, settingsSheetRadius, mui.Hairline)
@@ -683,7 +683,7 @@ func (w *Window) settingsModal(c *ui.Context, t mui.Tokens) {
 // settingsSizeStepper is the compact 28 pt minus / value / plus control used
 // for the AI panel point sizes.
 func (w *Window) settingsSizeStepper(c *ui.Context, t mui.Tokens, key, label string, value, lo, hi int, onChange func(int)) {
-	words := settingsCopy(c.Locale())
+	words := settingsCopy(settingsLocale(c))
 	ui.Row(c).AlignItems(ui.Center).Gap(6).Children(func() {
 		minus := ui.ButtonBase(c.Key(key+"-minus")).Width(28).Height(28).Center().Shrink(0).
 			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).

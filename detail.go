@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -17,13 +18,14 @@ import (
 // spacing step, so it lives beside the divider rather than in the token layer.
 const detailsDividerGrip float32 = 9
 
-// The floating detail panel keeps a 12 pt breathing margin from the right,
-// top and bottom edges of the content area, and slides in from beyond the
-// right edge over the grid. The opening curve overshoots its target by 8%
-// (easeOutBack with c=1.5) before settling, the jelly bounce the redesign
-// asks for.
+// The floating detail panel keeps a 12 pt breathing margin from the top and
+// bottom edges and a 20 pt margin from the right edge, matching the design
+// screenshot's pane bounds, and slides in from beyond the right edge over the
+// grid. The opening curve overshoots its target by 8% (easeOutBack with
+// c=1.5) before settling, the jelly bounce the redesign asks for.
 const (
 	detailEdgeMargin    float32 = 12
+	detailRightMargin   float32 = 20
 	detailSlideGap      float32 = 8
 	detailOpenDuration          = 420 * time.Millisecond
 	detailCloseDuration         = 220 * time.Millisecond
@@ -174,7 +176,7 @@ func detailsWidthForKey(width float32, key ui.Key) (float32, bool) {
 // available content width: up to 480 pt, shrinking with the window so the
 // panel keeps its 12 pt margins and never overflows.
 func detailWidthForRoom(width, available float32) float32 {
-	room := available - 2*detailEdgeMargin
+	room := available - detailEdgeMargin - detailRightMargin
 	if room < minDetailsWidth {
 		room = minDetailsWidth
 	}
@@ -510,10 +512,10 @@ func (w *Window) detailOverlay(c *ui.Context, t mui.Tokens, progress, width, tot
 	d := &w.detail
 	words := detailCopy(c.Locale())
 	ui.Overlay(c, func() {
-		travel := width + detailEdgeMargin + detailSlideGap
+		travel := width + detailRightMargin + detailSlideGap
 		offset := (1 - progress) * travel
 		panel := ui.Column(c.Key("details-panel")).Absolute().
-			Right(detailEdgeMargin).Top(toolbarHeight+detailEdgeMargin).Bottom(detailEdgeMargin).Width(width).
+			Right(detailRightMargin).Top(toolbarHeight+detailEdgeMargin).Bottom(detailEdgeMargin).Width(width).
 			Background(t.Surface).Radius(mui.RadiusWindow).Border(mui.Hairline, t.Border).
 			Shadow(0, mui.ElevationOffsetY, mui.ElevationBlur, mui.ElevationSpread, t.Shadow).
 			Clip().Translate(offset, 0).Bind(&d.pane).
@@ -550,7 +552,7 @@ func (w *Window) detailOverlay(c *ui.Context, t mui.Tokens, progress, width, tot
 // closes it. Its grip, committed after it, carries the drag and the pointer.
 func (w *Window) detailsSplitter(c *ui.Context, t mui.Tokens, width, total float32) ui.Element {
 	d := &w.detail
-	seam := total - detailEdgeMargin - width - splitDividerWidth()
+	seam := total - detailRightMargin - width - splitDividerWidth()
 	line := ui.Box(c).Key("details-divider").Absolute().Top(toolbarHeight+detailEdgeMargin).Bottom(detailEdgeMargin).
 		Left(seam).Width(splitDividerWidth()).
 		Focusable().Role(ui.RoleSplitter).Label(detailCopy(c.Locale()).resizeDetails).
@@ -578,7 +580,7 @@ func (w *Window) detailsSplitter(c *ui.Context, t mui.Tokens, width, total float
 // double-click reset for the panel's left seam.
 func (w *Window) detailsSplitterGrip(c *ui.Context, t mui.Tokens, line ui.Element, width, total float32) ui.Element {
 	d := &w.detail
-	seam := total - detailEdgeMargin - width - splitDividerWidth()
+	seam := total - detailRightMargin - width - splitDividerWidth()
 	handle := ui.Box(c).Key("details-divider-grip").Absolute().Top(toolbarHeight + detailEdgeMargin).Bottom(detailEdgeMargin).
 		Left(seam - (detailsDividerGrip-splitDividerWidth())/2).Width(detailsDividerGrip).
 		Cursor(ui.CursorResizeEW)
@@ -800,12 +802,19 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 	body.Children(func() {
 		w.detailHero(c, t, v, innerWidth)
 
-		mui.DetailTitle.Apply(ui.Text(c, v.Title)).TextColor(t.Text).SingleLine()
+		mui.DetailTitle.Apply(ui.Text(c, v.Title)).TextColor(t.Text).Wrap()
 
 		w.detailMeta(c, t, v)
 
 		if desc := strings.TrimSpace(v.Description); desc != "" {
-			mui.Body.Apply(ui.Text(c, desc)).TextColor(t.Muted).Wrap()
+			ui.Column(c).Gap(10).Children(func() {
+				for _, para := range strings.Split(desc, "\n\n") {
+					if para = strings.TrimSpace(para); para == "" {
+						continue
+					}
+					ui.Text(c, para).FontSize(12.5).LineHeight(1.65).TextColor(t.Text).Wrap()
+				}
+			})
 		}
 	})
 
@@ -884,7 +893,7 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 		})
 
 		isRead := w.app.Sync.IsRead(v.ID)
-		markLabel := "Mark as watched"
+		markLabel := "Mark read"
 		if zh {
 			markLabel = "标记为已看"
 		}
@@ -912,10 +921,7 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 		})
 		if !isRead {
 			markBtn.OnClick(func() {
-				markedToast := "Marked as watched"
-				if zh {
-					markedToast = "已标记为已看"
-				}
+				markedToast := markedToastText(zh)
 				if w.app.UnreadOnly {
 					w.startCollapse(c, "vid-card:"+v.ID, func() {
 						w.app.MarkRead(v)
@@ -931,6 +937,19 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 			})
 		}
 	})
+}
+
+// markedToastText returns the toast a video shows after it is marked watched;
+// read state is globally monotonic, so there is no unread counterpart.
+func markedToastText(zh bool) string {
+	markedToast := "Marked as read"
+	if zh {
+		markedToast = "已标记为已看"
+	}
+	if override := os.Getenv("FOLIO_FIXTURE_MARKED_TOAST"); override != "" {
+		markedToast = override
+	}
+	return markedToast
 }
 
 // detailHeroSide is the hero bitmap's longest side. It is fixed at the
@@ -992,7 +1011,7 @@ func (w *Window) detailMeta(c *ui.Context, t mui.Tokens, v core.Video) {
 			add(v.ChannelTitle, t.Muted)
 		}
 		if stamp := strings.TrimSpace(v.PublishedAt); stamp != "" {
-			add(core.RelativeDateIn(c.Locale(), v.PublishedAt, time.Now()), t.Muted)
+			add(compactRelativeAge(v.PublishedAt, w.app.clockNow()), t.Muted)
 		}
 	})
 }

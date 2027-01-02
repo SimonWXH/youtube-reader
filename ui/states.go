@@ -199,13 +199,28 @@ func CopyForEmpty(v EmptyVariant) EmptyStateCopy {
 }
 
 // CopyForEmptyIn is CopyForEmpty in the reader's language. The empty channel
-// state's words already follow the language through ChannelEmptyCopy.
+// state's words already follow the language through ChannelEmptyCopy, and the
+// filtered video state matches the prototype's search-flavoured state pane.
 func CopyForEmptyIn(locale string, v EmptyVariant) EmptyStateCopy {
 	if v == EmptyChannel {
 		if !strings.HasPrefix(strings.ToLower(locale), "zh") {
 			return ChannelEmptyCopy("en", false)
 		}
 		return ChannelEmptyCopy(locale, false)
+	}
+	if v == EmptyFiltered {
+		if strings.HasPrefix(strings.ToLower(locale), "zh") {
+			return EmptyStateCopy{
+				Symbol:   "magnifyingglass",
+				Title:    "没有匹配的视频",
+				Sentence: "试试切换上方筛选条件或清空搜索词。",
+			}
+		}
+		return EmptyStateCopy{
+			Symbol:   "magnifyingglass",
+			Title:    "No matching videos",
+			Sentence: "Try changing the filter or clearing your search.",
+		}
 	}
 	if strings.HasPrefix(strings.ToLower(locale), "zh") {
 		return emptyCopyUnifiedZH
@@ -329,7 +344,10 @@ func StateCopy() []string {
 	}
 	for _, v := range []EmptyVariant{EmptySetup, EmptyImportChannels, EmptyNoVideos, EmptyChannel, EmptyFavorites, EmptyFiltered} {
 		c := CopyForEmpty(v)
-		out = append(out, c.Title, c.Sentence, c.Action)
+		out = append(out, c.Title, c.Sentence)
+		if c.Action != "" {
+			out = append(out, c.Action)
+		}
 	}
 	for _, cause := range []ErrorCause{CauseConnection, CauseRejectedKey, CauseQuota, CauseQuotaExpired} {
 		title, sentence := RefreshErrorCopy(cause)
@@ -346,7 +364,11 @@ type EmptySpec struct {
 	Copy EmptyStateCopy
 	// Art picks an illustration card instead of the plain symbol pane;
 	// EmptyArtNone keeps the symbol-only state.
-	Art            EmptyArt
+	Art EmptyArt
+	// TopAlign places the pane near the top of its content area instead of
+	// centering it: the filtered grid's empty state sits under the toolbar
+	// where the prototype's vid-scroll places it.
+	TopAlign       bool
 	ActionDisabled bool
 	ActionTooltip  string
 	// Reason is the failure the pane's own action reported, redacted and
@@ -385,6 +407,7 @@ func EmptyPane(c *ui.Context, tokens Tokens, spec EmptySpec) ui.Element {
 		ActionDisabled: spec.ActionDisabled,
 		ActionTooltip:  spec.ActionTooltip,
 		OnAction:       spec.OnAction,
+		TopAlign:       spec.TopAlign,
 	})
 }
 
@@ -418,19 +441,21 @@ func emptyArtCard(c *ui.Context, tokens Tokens, spec EmptySpec) ui.Element {
 	pal := quietArtColors(tokens.Dark)
 	pane := ui.Column(c).Grow(1).Center().AlignItems(ui.Center).Padding(Space(8)).Role(ui.RoleGroup).Label(spec.Copy.Title)
 	pane.Children(func() {
-		card := ui.Column(c).Key(spec.Key + "-card").Width(Space(90)).Shrink(0).AlignItems(ui.Center).
-			Padding(Space(5)).Gap(Space(3)).Radius(RadiusWindow).Background(pal.card).Clip()
+		card := ui.Column(c).Key(spec.Key+"-card").Width(Space(100)).Shrink(0).AlignItems(ui.Center).
+			Padding(Space(7), Space(6.5)).Gap(Space(3)).Radius(16).Background(pal.card).Clip()
 		card.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			p.Stroke(r, pal.border, RadiusWindow, Hairline)
+			p.Stroke(r, pal.border, 16, Hairline)
 		})
 		card.Children(func() {
-			ui.Box(c).Key(spec.Key + "-art").Width(Space(80)).Height(Space(35)).Shrink(0).
+			ui.Box(c).Key(spec.Key + "-art").Width(Space(37)).Height(Space(24.5)).Shrink(0).
 				Role(ui.RoleNone).Draw(func(p *ui.Painter, r ui.Rect) {
 				drawQuietChannelArt(p, r, pal)
 			})
 			EmptyTitle.Apply(ui.Text(c, spec.Copy.Title)).TextColor(tokens.Text).
 				TextAlign(ui.Center).Wrap().Role(ui.RoleHeading).Level(2)
-			EmptyBody.Apply(ui.Text(c, spec.Copy.Sentence)).TextColor(tokens.Muted).
+			quietBody := EmptyBody
+			quietBody.LineHeight = 21.5
+			quietBody.Apply(ui.Text(c, spec.Copy.Sentence)).TextColor(tokens.Muted).
 				TextAlign(ui.Center).Wrap()
 			if spec.Reason != "" {
 				ui.Column(c).Padding(Space(2), Space(3)).Radius(RadiusNotice).
@@ -447,38 +472,32 @@ func emptyArtCard(c *ui.Context, tokens Tokens, spec EmptySpec) ui.Element {
 	return pane
 }
 
-// drawQuietChannelArt paints the prototype's quiet-channel stacked cards and
-// soft accent dots in r's coordinates (320 x 140 pt base box).
+// drawQuietChannelArt paints the prototype's quiet-channel art in r's
+// coordinates: two tilted accent cards behind a centred blue dot, clipped to
+// the rounded art surface.
 func drawQuietChannelArt(p *ui.Painter, r ui.Rect, pal quietArtPalette) {
-	sx, sy := r.W/320, r.H/140
-	x := func(v float32) float32 { return r.X + v*sx }
-	y := func(v float32) float32 { return r.Y + v*sy }
-	s := (sx + sy) / 2
-	circle := func(cx, cy, rad float32, col ui.Color) {
+	p.Fill(r, pal.surface, 12)
+	p.Stroke(r, pal.border, 12, Hairline)
+	p.Clip(r, 12, func() {
+		sx, sy := r.W/148, r.H/98
+		x := func(v float32) float32 { return r.X + v*sx }
+		y := func(v float32) float32 { return r.Y + v*sy }
+		centered := func(cx, cy, w, h float32) ui.Rect {
+			return ui.Rect{X: x(cx - w/2), Y: y(cy - h/2), W: w * sx, H: h * sy}
+		}
+		p.Transform(ui.Rotation(-8), x(50), y(42), func() {
+			p.Fill(centered(50, 42, 52, 36), pal.yellow.Alpha(0.8), 6)
+		})
+		p.Transform(ui.Rotation(6), x(101), y(44), func() {
+			p.Fill(centered(101, 44, 46, 32), pal.green, 6)
+		})
+		cx, cy := x(74), y(49)
+		rad := 18 * (sx + sy) / 2
 		path := &ui.Path{}
-		path.Circle(x(cx), y(cy), rad*s)
-		p.FillPath(path, col)
-	}
-	// Back card (slightly offset behind the front card).
-	back := ui.Rect{X: x(102), Y: y(26), W: 112 * sx, H: 78 * sy}
-	p.Fill(back, pal.yellow.Alpha(0.32), 10*s)
-	p.Stroke(back, pal.border, 10*s, 1.5*s)
-	// Middle card.
-	mid := ui.Rect{X: x(108), Y: y(34), W: 112 * sx, H: 78 * sy}
-	p.Fill(mid, pal.surface.Alpha(0.85), 10*s)
-	p.Stroke(mid, pal.border, 10*s, 1.5*s)
-	// Front resting card with soft placeholder bars.
-	front := ui.Rect{X: x(116), Y: y(42), W: 112 * sx, H: 78 * sy}
-	p.Fill(front, pal.surface, 10*s)
-	p.Stroke(front, pal.border, 10*s, 1.5*s)
-	p.Fill(ui.Rect{X: x(132), Y: y(60), W: 64 * sx, H: 8 * sy}, pal.soft.Alpha(0.28), 4*s)
-	p.Fill(ui.Rect{X: x(132), Y: y(76), W: 44 * sx, H: 7 * sy}, pal.soft.Alpha(0.20), 3.5*s)
-	p.Fill(ui.Rect{X: x(132), Y: y(92), W: 76 * sx, H: 7 * sy}, pal.soft.Alpha(0.16), 3.5*s)
-	// Blue resting indicator dot and subtle companion dots.
-	circle(224, 42, 9, pal.blue)
-	circle(94, 96, 5, pal.blue.Alpha(0.55))
-	circle(244, 94, 4, pal.soft.Alpha(0.35))
-	circle(82, 46, 3.5, pal.yellow.Alpha(0.75))
+		path.Circle(cx, cy, rad-1.5)
+		p.FillPath(path, pal.blue.Alpha(0.85))
+		p.StrokePath(path, 3, pal.surface)
+	})
 }
 
 // OfflineSpec is the content pane's offline state.
@@ -558,13 +577,22 @@ type statePaneSpec struct {
 	ActionTooltip  string
 	OnAction       func()
 	Role           ui.Role
+	TopAlign       bool
 }
 
 // statePane centers a state in its pane: the symbol, the title, the sentence,
 // the optional reason box, and the optional action, in a 320 pt measure so no
 // sentence runs the width of the window.
 func statePane(c *ui.Context, tokens Tokens, spec statePaneSpec) ui.Element {
-	pane := ui.Column(c).Grow(1).Center().AlignItems(ui.Center).Padding(Space(8))
+	// Build exactly one pane: MyGo appends each element to its parent as it is
+	// created, so assigning a second Column would leave the first behind as an
+	// empty sibling that takes half the height and pushes this pane down.
+	var pane ui.Element
+	if spec.TopAlign {
+		pane = ui.Column(c).Grow(1).AlignItems(ui.Center).Padding(Space(14), Space(8), Space(8), Space(8))
+	} else {
+		pane = ui.Column(c).Grow(1).Center().AlignItems(ui.Center).Padding(Space(8))
+	}
 	if spec.Role != ui.RoleAuto {
 		pane = pane.Role(spec.Role)
 	}
@@ -733,9 +761,9 @@ func SkeletonGrid(c *ui.Context, tokens Tokens, spec SkeletonSpec) ui.Element {
 func skeletonCard(c *ui.Context, tokens Tokens, spec SkeletonSpec) ui.Element {
 	card := ui.Column(c).Width(spec.CardWidth).Height(spec.CardHeight).Shrink(0)
 	card.Children(func() {
-		ui.Box(c).Height(spec.ThumbHeight).FillWidth().Radius(RadiusCard).Background(tokens.SurfaceAlt)
+		ui.Box(c).Height(spec.ThumbHeight).FillWidth().Radius(RadiusCard).Background(skeletonFill(tokens))
 		ui.Row(c).Grow(1).Padding(Space(2)).Gap(Space(2)).AlignItems(ui.Start).Children(func() {
-			ui.Box(c).Width(24).Height(24).Radius(12).Background(tokens.SurfaceAlt).Shrink(0)
+			ui.Box(c).Width(24).Height(24).Radius(12).Background(skeletonFill(tokens)).Shrink(0)
 			textW := max(spec.CardWidth-2*Space(2)-32, 24)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(Space(1.5)).Children(func() {
 				skeletonBar(c, tokens, textW, Space(2))
@@ -749,5 +777,10 @@ func skeletonCard(c *ui.Context, tokens Tokens, spec SkeletonSpec) ui.Element {
 // skeletonBar is one neutral text line.
 func skeletonBar(c *ui.Context, tokens Tokens, width, height float32) ui.Element {
 	return ui.Row(c).Width(width).Height(height).Shrink(0).
-		Radius(RadiusCheck).Background(tokens.SurfaceAlt)
+		Radius(RadiusCheck).Background(skeletonFill(tokens))
+}
+
+// skeletonFill matches the prototype card skeleton: fg 8% over surface-alt.
+func skeletonFill(tokens Tokens) ui.Color {
+	return MixOklch(tokens.Text, tokens.SurfaceAlt, 0.08)
 }

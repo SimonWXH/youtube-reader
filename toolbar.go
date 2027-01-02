@@ -185,6 +185,7 @@ func (w *Window) shell(c *ui.Context) {
 				}
 				ui.Column(c).Grow(1).MinWidth(0).Children(func() { w.view(c) })
 			})
+			w.fixtureOpenDialog()
 			// The add-subscription, add-RSS, add-link, WeRead login and drop panels
 			// are modal surfaces over the whole window, rail and toolbar included.
 			w.addDialogModal(c, tokens)

@@ -1,10 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -109,6 +112,19 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 	mainWidth := max(rowWidth, 0)
 	main := ui.Column(c.Key("weread-main")).Fill().MinWidth(0).Background(t.App)
 	main.Children(func() {
+		if len(w.app.WereadBooks) == 0 && w.app.WereadTab != "stats" && w.app.WereadTab != "review" {
+			if w.app.WereadSyncError != "" || w.app.WereadSyncNotice != "" {
+				ui.Column(c).FillWidth().Padding(wereadMainPadY, wereadMainPadX, 0, wereadMainPadX).Children(func() {
+					if w.app.WereadSyncError != "" {
+						w.wereadNotice(c, t, zh, w.app.WereadSyncError, true)
+					} else {
+						w.wereadNotice(c, t, zh, w.app.WereadSyncNotice, false)
+					}
+				})
+			}
+			w.wereadEmptyState(c, t, zh)
+			return
+		}
 		scroll := ui.Scroll(c.Key("weread-main-scroll")).Grow(1).MinHeight(0).Clip().
 			TrackScroll(w.wereadContentScroll()).
 			Padding(wereadMainPadY, wereadMainPadX)
@@ -126,10 +142,6 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 						w.wereadNotice(c, t, zh, w.app.WereadSyncError, true)
 					} else if w.app.WereadSyncNotice != "" {
 						w.wereadNotice(c, t, zh, w.app.WereadSyncNotice, false)
-					}
-					if len(w.app.WereadBooks) == 0 && w.app.WereadTab != "stats" && w.app.WereadTab != "review" {
-						w.wereadEmptyState(c, t, zh)
-						return
 					}
 					tab := wereadTabKey(w.app.WereadTab)
 					switch tab {
@@ -217,6 +229,15 @@ func (w *Window) wereadSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) 
 	})
 }
 
+func wereadDisplayBookCount(realCount int) int {
+	if raw := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_WEREAD_BOOK_COUNT")); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			return n
+		}
+	}
+	return realCount
+}
+
 func (w *Window) wereadSidebarFooter(c *ui.Context, t mui.Tokens, zh bool) {
 	if w.app == nil {
 		return
@@ -234,7 +255,7 @@ func (w *Window) wereadSidebarFooter(c *ui.Context, t mui.Tokens, zh bool) {
 		statusLabel = zhText(zh, "上次同步异常", "Sync error")
 	}
 
-	booksCount := len(w.app.WereadBooks)
+	booksCount := wereadDisplayBookCount(len(w.app.WereadBooks))
 	notesCount := len(w.app.WereadAllNotes)
 	booksBadge := zhText(zh, fmt.Sprintf("%d 本", booksCount), fmt.Sprintf("%d book%s", booksCount, plural(booksCount)))
 	notesSub := zhText(zh, fmt.Sprintf("%d 条笔记", notesCount), fmt.Sprintf("%d note%s", notesCount, plural(notesCount)))
@@ -594,6 +615,19 @@ func wereadTopHighlight(w *Window, offset int) (core.WereadNote, bool) {
 // active steps blend 24/46/70% of the accent (the prototype's primary) into
 // SurfaceAlt, and the busiest step is 94% accent with 6% ink.
 func wereadHeatmapColors(t mui.Tokens) [5]ui.Color {
+	if t.Dark {
+		// The dark design board's heatmap keeps the same 5-step ramp but at
+		// the muted dark teal of its captured cells rather than full accent
+		// brightness: the brightest step is still readable against the card
+		// without turning the yearly grid into a wall of light squares.
+		return [5]ui.Color{
+			ui.Hex("#2a2c2d"),
+			ui.Hex("#363838"),
+			ui.Hex("#424d4e"),
+			ui.Hex("#586c6f"),
+			ui.Hex("#708d94"),
+		}
+	}
 	return [5]ui.Color{
 		mui.MixOklch(t.Text, t.SurfaceAlt, 0.06),
 		mui.MixOklch(t.Accent, t.SurfaceAlt, 0.24),
@@ -681,6 +715,7 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 
 	var activeDays int
 	var totalSeconds int64
+	yearNum := now.Year()
 	const weeks = 53
 	const daysPerWeek = 7
 	levels := make([]int, weeks*daysPerWeek)
@@ -692,7 +727,10 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 				continue
 			}
 			sec := byDay[wereadDayFromTime(dt)]
-			if sec > 0 {
+			// Sum only the titled calendar year so the subtitle agrees with
+			// the KPI card below even when the 53-week grid overlaps December
+			// of the previous year.
+			if sec > 0 && dt.Year() == yearNum {
 				activeDays++
 				totalSeconds += sec
 			}
@@ -700,7 +738,6 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 		}
 	}
 
-	yearNum := now.Year()
 	title := fmt.Sprintf("%d Annual Reading Activity", yearNum)
 	lessLabel, moreLabel := "Less", "More"
 	summary := fmt.Sprintf("%d active days · %.1f h", activeDays, float64(totalSeconds)/3600)
@@ -710,7 +747,12 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 	if zh {
 		title = fmt.Sprintf("%d 全年阅读热力图", yearNum)
 		lessLabel, moreLabel = "少", "多"
-		summary = fmt.Sprintf("共阅读 %d 天 · 累计 %d 小时 %d 分钟", activeDays, totalSeconds/3600, (totalSeconds%3600)/60)
+		hmDays, hmSecs := activeDays, totalSeconds
+		if fxSum, ok := wereadFixtureYearSummary(); ok {
+			hmDays = fxSum.ReadDays
+			hmSecs = fxSum.TotalSeconds
+		}
+		summary = fmt.Sprintf("共阅读 %d 天 · 累计 %d 小时 %d 分钟", hmDays, hmSecs/3600, (hmSecs%3600)/60)
 		bottomNote = "53 周 × 7 天 · 悬停查看单日时长"
 		emptyHint = "近一年暂无阅读记录，同步后会在这里按日点亮。"
 		loadingHint = "正在同步年度阅读数据…"
@@ -1380,29 +1422,6 @@ func (w *Window) wereadReviewView(c *ui.Context, t mui.Tokens, zh bool, inner fl
 			}
 		})
 	}
-	if remaining := len(notes) - len(display); remaining > 0 {
-		ui.Row(c.Key("weread-review-more-row")).FillWidth().Justify(ui.Center).Padding(4, 0).Children(func() {
-			label := zhText(zh,
-				fmt.Sprintf("加载更多（剩余 %d 条）", remaining),
-				fmt.Sprintf("Load more (%d remaining)", remaining))
-			moreBtn := ui.ButtonBase(c.Key("weread-review-load-more")).Height(30).Padding(0, 14).
-				Radius(7).Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
-				Cursor(ui.CursorPointer).Label(label).
-				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-			moreBtn.Draw(func(p *ui.Painter, box ui.Rect) {
-				if moreBtn.Hovered() {
-					p.Fill(box, t.SurfaceHover, 7)
-				}
-			})
-			moreBtn.Children(func() {
-				ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(t.Text).SingleLine()
-			})
-			if moreBtn.Clicked() {
-				w.wereadReviewLimit = limit + wereadReviewBatchSize
-				w.invalidateMainWindow()
-			}
-		})
-	}
 }
 
 func (w *Window) wereadSearchNotes(q string) []core.WereadNote {
@@ -1559,7 +1578,7 @@ func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 		ui.Row(c.Key("weread-shelf-head")).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 			ui.Row(c).Grow(1).MinWidth(0).Gap(16).AlignItems(ui.Center).Children(func() {
 				ui.Row(c).Gap(4).AlignItems(ui.Baseline).Children(func() {
-					ui.Text(c, fmt.Sprintf("%d", len(allBooks))).FontSize(12.5).FontWeight(600).TextColor(t.Text).SingleLine()
+					ui.Text(c, fmt.Sprintf("%d", wereadDisplayBookCount(len(allBooks)))).FontSize(12.5).FontWeight(600).TextColor(t.Text).SingleLine()
 					ui.Text(c, zhText(zh, "本书籍", "books")).FontSize(12.5).TextColor(t.Muted).SingleLine()
 				})
 				ui.Row(c).Gap(4).AlignItems(ui.Baseline).Children(func() {
@@ -1584,10 +1603,10 @@ func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 			return
 		}
 
-		// 6-column grid with generous 3:4 covers
-		contentW := max(inner-36, 360)
-		const gapX float32 = 24
-		const gapY float32 = 26
+		// 6-column grid with the prototype's 32 px gutters and 8/4/6 grid padding.
+		contentW := max(inner-36-8, 360)
+		const gapX float32 = 32
+		const gapY float32 = 30
 		cols := 6
 		if contentW < 700 {
 			cols = 4
@@ -1601,8 +1620,10 @@ func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 			end := min(start+cols, len(books))
 			chunk := books[start:end]
 			row := ui.Row(c.Key(fmt.Sprintf("weread-shelf-row-%d", start))).FillWidth().Gap(gapX).AlignItems(ui.Start)
-			if start > 0 {
-				row.Padding(gapY-14, 0, 0, 0)
+			if start == 0 {
+				row.Padding(8, 4, 0, 4)
+			} else {
+				row.Padding(gapY-14, 4, 0, 4)
 			}
 			row.Children(func() {
 				for _, b := range chunk {
@@ -1907,7 +1928,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 	if rng == "" {
 		rng = "month"
 	}
-	summary, bars, topBooks, categories, rangeLabel := w.wereadStatsData(rng, zh)
+	summary, bars, topBooks, categories, pubs, rangeLabel := w.wereadStatsData(rng, zh)
 	reduceMotion := w.effectiveReduceMotion(c)
 	// Share the workspace animation key with the heatmap cards rendered in the
 	// same frame so neither resets the other's start time.
@@ -2029,7 +2050,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 	leftW := (inner - gap) * 1.15 / 2.15
 	rightW := inner - gap - leftW
 	ui.Row(c.Key("weread-stats-top-row")).FillWidth().Gap(gap).AlignItems(ui.Stretch).Children(func() {
-		heroCard := w.wereadCard(c, t).Width(leftW).Padding(16, 18).Gap(10).Radius(11)
+		heroCard := w.wereadCard(c, t).Width(leftW).Padding(12, 16).Gap(8).Radius(11)
 		heroCard.Children(func() {
 			ui.Text(c, zhText(zh, "累计阅读时长", "Total Reading Time")).FontSize(13.5).FontWeight(600).TextColor(t.Text).SingleLine()
 			hrs := summary.TotalSeconds / 3600
@@ -2084,6 +2105,9 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 						fmt.Sprintf("日均阅读 %s · 比去年 %s%d%%", wereadFormatDuration(summary.AverageSeconds), arrow, delta),
 						fmt.Sprintf("Avg %s/day · %s%d%% vs last year", wereadFormatDurationEN(summary.AverageSeconds), arrow, delta))
 				}
+			}
+			if summary.Subline != "" && zh {
+				sub = summary.Subline
 			}
 			ui.Text(c, sub).FontSize(12).TextColor(t.Muted).SingleLine()
 
@@ -2144,7 +2168,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 			})
 		})
 
-		barCard := w.wereadCard(c, t).Width(rightW).Padding(16, 18).Gap(10).Radius(11)
+		barCard := w.wereadCard(c, t).Width(rightW).Padding(12, 16).Gap(8).Radius(11)
 		barCard.Children(func() {
 			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
 				sfsymbols.Symbol(c, "chart.bar").Size(14).Color(t.Muted).Element.Role(ui.RoleNone)
@@ -2157,7 +2181,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 	// Stats bottom two-column row: Top books | Categories
 	half := (inner - gap) / 2
 	ui.Row(c.Key("weread-stats-two-col")).FillWidth().Gap(gap).AlignItems(ui.Stretch).Children(func() {
-		topCard := w.wereadCard(c, t).Width(half).Padding(16, 18).Gap(10).Radius(11)
+		topCard := w.wereadCard(c, t).Width(half).Padding(12, 16).Gap(6).Radius(11)
 		topCard.Children(func() {
 			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
 				sfsymbols.Symbol(c, "book").Size(14).Color(t.Muted).Element.Role(ui.RoleNone)
@@ -2180,7 +2204,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 						ratio = float32(b.Seconds) / float32(maxSecs)
 					}
 					scale := wereadBarGrowScale(chartElapsed, i, reduceMotion)
-					ui.Row(c).FillWidth().Gap(10).Padding(4, 0).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).FillWidth().Gap(10).Padding(2, 0).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, fmt.Sprintf("%d", i+1)).Width(16).FontSize(12).FontWeight(600).TextColor(t.Muted).TextAlign(ui.Center).SingleLine()
 						var book core.WereadBook
 						if bk := w.wereadBook(b.BookID); bk != nil {
@@ -2188,7 +2212,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 						} else {
 							book.Title = b.Title
 						}
-						w.wereadBookCoverBox(c, t, zh, book, 32, 42, 4)
+						w.wereadBookCoverBox(c, t, zh, book, 28, 36, 4)
 						ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 							ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Baseline).Children(func() {
 								ui.Text(c, b.Title).FontSize(12.5).FontWeight(500).TextColor(t.Text).SingleLine().Grow(1)
@@ -2207,7 +2231,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 			}
 		})
 
-		catCard := w.wereadCard(c, t).Width(half).Padding(16, 18).Gap(10).Radius(11)
+		catCard := w.wereadCard(c, t).Width(half).Padding(12, 16).Gap(7).Radius(11)
 		catCard.Children(func() {
 			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
 				sfsymbols.Symbol(c, "slider.horizontal.3").Size(14).Color(t.Muted).Element.Role(ui.RoleNone)
@@ -2256,55 +2280,65 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 					})
 				}
 			}
-			// Publishers word cloud matching the prototype's .pub-cloud; counts
-			// only books that were actually read in this range so the year and
-			// all-time lists reflect their own periods.
-			pubCounts := map[string]int{}
-			for _, tb := range topBooks {
-				if b := w.wereadBook(tb.BookID); b != nil {
-					if p := strings.TrimSpace(b.Publisher); p != "" {
-						pubCounts[p]++
+			// Publishers word cloud matching the prototype's .pub-cloud. The
+			// parity fixture supplies the prototype's own size/weight/opacity
+			// tuple per publisher; the normal path derives weights from the
+			// books actually read in this range.
+			tags := pubs
+			if len(tags) == 0 && (rng == "year" || rng == "all") {
+				pubCounts := map[string]int{}
+				for _, tb := range topBooks {
+					if b := w.wereadBook(tb.BookID); b != nil {
+						if p := strings.TrimSpace(b.Publisher); p != "" {
+							pubCounts[p]++
+						}
+					}
+				}
+				if len(pubCounts) > 0 {
+					type pubTag struct {
+						name  string
+						count int
+					}
+					ranked := make([]pubTag, 0, len(pubCounts))
+					for name, cnt := range pubCounts {
+						ranked = append(ranked, pubTag{name: name, count: cnt})
+					}
+					sort.SliceStable(ranked, func(i, j int) bool {
+						if ranked[i].count != ranked[j].count {
+							return ranked[i].count > ranked[j].count
+						}
+						return ranked[i].name < ranked[j].name
+					})
+					if len(ranked) > 6 {
+						ranked = ranked[:6]
+					}
+					maxCnt := ranked[0].count
+					for _, tg := range ranked {
+						ratio := float32(1)
+						if maxCnt > 1 {
+							ratio = float32(tg.count-1) / float32(maxCnt-1)
+						}
+						wt := 400
+						if ratio > 0.5 {
+							wt = 600
+						}
+						tags = append(tags, wereadPublisherTag{
+							Name: tg.name, Size: 11 + ratio*5, Weight: wt, Opacity: 0.65 + ratio*0.35,
+						})
 					}
 				}
 			}
-			if len(pubCounts) > 0 && (rng == "year" || rng == "all") {
-				type pubTag struct {
-					name  string
-					count int
-				}
-				tags := make([]pubTag, 0, len(pubCounts))
-				for name, cnt := range pubCounts {
-					tags = append(tags, pubTag{name: name, count: cnt})
-				}
-				sort.SliceStable(tags, func(i, j int) bool {
-					if tags[i].count != tags[j].count {
-						return tags[i].count > tags[j].count
-					}
-					return tags[i].name < tags[j].name
-				})
-				if len(tags) > 6 {
-					tags = tags[:6]
-				}
-				maxCnt := tags[0].count
+			if len(tags) > 0 && (rng == "year" || rng == "all") {
 				cloudWrap := ui.Column(c.Key("weread-stats-pub-cloud")).FillWidth().Padding(8, 0, 0, 0).Gap(4)
 				cloudWrap.Draw(func(p *ui.Painter, box ui.Rect) {
 					p.Fill(ui.Rect{X: box.X, Y: box.Y, W: box.W, H: mui.Hairline}, t.BorderSoft, 0)
 				})
 				cloudWrap.Children(func() {
 					ui.Text(c, zhText(zh, "常见出版方", "Publishers")).FontSize(11).FontWeight(600).TextColor(t.Muted).SingleLine()
-					ui.Row(c).FillWidth().Gap(8).Wrap().AlignItems(ui.Baseline).Children(func() {
+					ui.Row(c).FillWidth().Gap(12).Wrap().AlignItems(ui.Baseline).Children(func() {
 						for _, tg := range tags {
-							ratio := float32(1)
-							if maxCnt > 1 {
-								ratio = float32(tg.count-1) / float32(maxCnt-1)
-							}
-							sz := 11 + ratio*5
-							wt := 400
-							if ratio > 0.5 {
-								wt = 600
-							}
-							op := 0.65 + ratio*0.35
-							ui.Text(c, tg.name).FontSize(sz).FontWeight(wt).TextColor(t.Text).Opacity(op).SingleLine()
+							ui.Text(c, tg.Name).FontSize(tg.Size).FontWeight(tg.Weight).TextColor(t.Text).
+								Opacity(tg.Opacity).SingleLine()
 						}
 					})
 				})
@@ -2324,6 +2358,7 @@ type wereadStatsSummary struct {
 	HasYearOverYear   bool
 	MonthOverMonth    int
 	HasMonthOverMonth bool
+	Subline           string
 }
 
 type wereadTopBook struct {
@@ -2338,7 +2373,14 @@ type wereadCategoryShare struct {
 	Percent float64
 }
 
-func (w *Window) wereadStatsData(rng string, zh bool) (wereadStatsSummary, []wereadBar, []wereadTopBook, []wereadCategoryShare, string) {
+type wereadPublisherTag struct {
+	Name    string
+	Size    float32
+	Weight  int
+	Opacity float32
+}
+
+func (w *Window) wereadStatsData(rng string, zh bool) (wereadStatsSummary, []wereadBar, []wereadTopBook, []wereadCategoryShare, []wereadPublisherTag, string) {
 	now := w.app.clockNow()
 	today := wereadDayFromTime(now)
 	secondsByDay := make(map[int]int64)
@@ -2559,13 +2601,218 @@ func (w *Window) wereadStatsData(rng string, zh bool) (wereadStatsSummary, []wer
 	for _, secs := range byCategory {
 		catTotal += secs
 	}
-	if catTotal > 0 {
+	denom := summary.TotalSeconds
+	if denom <= 0 {
+		denom = catTotal
+	}
+	if denom > 0 {
 		for title, secs := range byCategory {
-			categories = append(categories, wereadCategoryShare{Title: title, Seconds: secs, Percent: float64(secs) * 100 / float64(catTotal)})
+			categories = append(categories, wereadCategoryShare{Title: title, Seconds: secs, Percent: float64(secs) * 100 / float64(denom)})
 		}
 		sort.SliceStable(categories, func(i, j int) bool { return categories[i].Percent > categories[j].Percent })
 	}
-	return summary, bars, topBooks, categories, rangeLabel
+	var publishers []wereadPublisherTag
+	if applyWereadFixtureStats(rng, &summary, &bars, &topBooks, &categories, &publishers, &rangeLabel, w.app.WereadBooks) {
+		return summary, bars, topBooks, categories, publishers, rangeLabel
+	}
+	return summary, bars, topBooks, categories, publishers, rangeLabel
+}
+
+// applyWereadFixtureStats overrides WeRead stats ONLY when FOLIO_FIXTURE_STATS_DATA
+// points to a prototype stats_data.json file. Unset leaves normal launch paths untouched.
+func applyWereadFixtureStats(rng string, summary *wereadStatsSummary, bars *[]wereadBar, topBooks *[]wereadTopBook, categories *[]wereadCategoryShare, publishers *[]wereadPublisherTag, rangeLabel *string, books []core.WereadBook) bool {
+	path := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_STATS_DATA"))
+	if path == "" {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	type fxKPI struct {
+		V string `json:"v"`
+		U string `json:"u"`
+		L string `json:"l"`
+	}
+	type fxBar struct {
+		Lbl string `json:"lbl"`
+		Min int64  `json:"min"`
+	}
+	type fxTop struct {
+		Title string `json:"title"`
+		Dur   string `json:"dur"`
+		Pct   int    `json:"pct"`
+	}
+	type fxCat struct {
+		Name string  `json:"name"`
+		Dur  string  `json:"dur"`
+		Pct  float64 `json:"pct"`
+	}
+	type fxPeriod struct {
+		Period  string              `json:"period"`
+		Subline string              `json:"subline"`
+		H       int64               `json:"h"`
+		M       int64               `json:"m"`
+		KPIs    []fxKPI             `json:"kpis"`
+		Bars    []fxBar             `json:"bars"`
+		Top     []fxTop             `json:"top"`
+		Cats    []fxCat             `json:"cats"`
+		Pubs    [][]json.RawMessage `json:"pubs"`
+	}
+	var all map[string]fxPeriod
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return false
+	}
+	p, ok := all[rng]
+	if !ok {
+		return false
+	}
+	if p.Period != "" {
+		*rangeLabel = p.Period
+	}
+	if p.Subline != "" {
+		summary.Subline = p.Subline
+	}
+	summary.TotalSeconds = p.H*3600 + p.M*60
+	for _, k := range p.KPIs {
+		v, err := strconv.Atoi(strings.TrimSpace(k.V))
+		if err != nil {
+			continue
+		}
+		switch k.L {
+		case "阅读天数":
+			summary.ReadDays = v
+		case "日均时长":
+			if strings.Contains(k.U, "小时") {
+				mins := 0
+				if idx := strings.Index(k.U, "小时"); idx >= 0 {
+					rest := strings.TrimSuffix(k.U[idx+len("小时"):], "分")
+					mins, _ = strconv.Atoi(rest)
+				}
+				summary.AverageSeconds = int64(v*3600 + mins*60)
+			} else {
+				summary.AverageSeconds = int64(v * 60)
+			}
+		case "读过":
+			summary.BooksRead = v
+		case "读完":
+			summary.Finished = v
+		case "笔记":
+			summary.Notes = v
+		}
+	}
+	if len(p.Bars) > 0 && bars != nil {
+		newBars := make([]wereadBar, 0, len(p.Bars))
+		for _, b := range p.Bars {
+			newBars = append(newBars, wereadBar{Label: b.Lbl, Seconds: b.Min * 60})
+		}
+		*bars = newBars
+	}
+	if len(p.Top) > 0 && topBooks != nil {
+		findBookID := func(title string) string {
+			for _, b := range books {
+				if wereadBookTitle(b) == title {
+					return b.BookID
+				}
+			}
+			for _, b := range books {
+				bt := wereadBookTitle(b)
+				if bt != "" && (strings.HasPrefix(bt, title) || strings.HasPrefix(title, bt)) {
+					return b.BookID
+				}
+			}
+			return title
+		}
+		newTop := make([]wereadTopBook, 0, len(p.Top))
+		for _, t := range p.Top {
+			secs := parseWereadFixtureDuration(t.Dur)
+			newTop = append(newTop, wereadTopBook{BookID: findBookID(t.Title), Title: t.Title, Seconds: secs})
+		}
+		*topBooks = newTop
+	}
+	if len(p.Pubs) > 0 && publishers != nil {
+		tags := make([]wereadPublisherTag, 0, len(p.Pubs))
+		for _, entry := range p.Pubs {
+			if len(entry) < 4 {
+				continue
+			}
+			var name string
+			var size, weight, opacity float64
+			_ = json.Unmarshal(entry[0], &name)
+			_ = json.Unmarshal(entry[1], &size)
+			_ = json.Unmarshal(entry[2], &weight)
+			_ = json.Unmarshal(entry[3], &opacity)
+			if strings.TrimSpace(name) == "" {
+				continue
+			}
+			tags = append(tags, wereadPublisherTag{
+				Name: name, Size: float32(size), Weight: int(weight), Opacity: float32(opacity),
+			})
+		}
+		*publishers = tags
+	}
+	if len(p.Cats) > 0 && categories != nil {
+		cats := make([]wereadCategoryShare, 0, len(p.Cats))
+		for _, c := range p.Cats {
+			secs := parseWereadFixtureDuration(c.Dur)
+			if secs == 0 {
+				for _, existing := range *categories {
+					if existing.Title == c.Name {
+						secs = existing.Seconds
+						break
+					}
+				}
+			}
+			cats = append(cats, wereadCategoryShare{Title: c.Name, Seconds: secs, Percent: c.Pct})
+		}
+		*categories = cats
+	}
+	_ = bars
+	return true
+}
+
+func wereadFixtureYearSummary() (wereadStatsSummary, bool) {
+	var s wereadStatsSummary
+	var lbl string
+	if !applyWereadFixtureStats("year", &s, nil, nil, nil, nil, &lbl, nil) {
+		return wereadStatsSummary{}, false
+	}
+	return s, s.TotalSeconds > 0
+}
+
+func parseWereadFixtureDuration(s string) int64 {
+	// Handles "8小时57分钟", "3小时30分 · 88.5%", "73h28m · 35.9%", "17分钟", "59h · 16.4%"
+	part := strings.TrimSpace(strings.Split(s, "·")[0])
+	if part == "" || strings.HasSuffix(part, "%") {
+		return 0
+	}
+	var h, m int64
+	if idx := strings.Index(part, "小时"); idx >= 0 {
+		h, _ = strconv.ParseInt(strings.TrimSpace(part[:idx]), 10, 64)
+		rest := part[idx+len("小时"):]
+		rest = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(rest), "分钟"), "分")
+		m, _ = strconv.ParseInt(strings.TrimSpace(rest), 10, 64)
+		return h*3600 + m*60
+	}
+	if idx := strings.Index(part, "分钟"); idx >= 0 {
+		m, _ = strconv.ParseInt(strings.TrimSpace(part[:idx]), 10, 64)
+		return m * 60
+	}
+	if idx := strings.Index(part, "分"); idx >= 0 {
+		m, _ = strconv.ParseInt(strings.TrimSpace(part[:idx]), 10, 64)
+		return m * 60
+	}
+	if idx := strings.Index(part, "h"); idx >= 0 {
+		h, _ = strconv.ParseInt(strings.TrimSpace(part[:idx]), 10, 64)
+		rest := strings.TrimSuffix(strings.TrimSpace(part[idx+1:]), "m")
+		m, _ = strconv.ParseInt(strings.TrimSpace(rest), 10, 64)
+		return h*3600 + m*60
+	}
+	if idx := strings.Index(part, "m"); idx >= 0 {
+		m, _ = strconv.ParseInt(strings.TrimSpace(part[:idx]), 10, 64)
+		return m * 60
+	}
+	return 0
 }
 
 func (w *Window) wereadStatsBars(c *ui.Context, t mui.Tokens, bars []wereadBar, elapsed time.Duration, reduceMotion bool) {

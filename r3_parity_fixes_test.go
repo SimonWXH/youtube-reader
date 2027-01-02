@@ -195,7 +195,7 @@ func TestWereadStatsAllAveragesAcrossReadDays(t *testing.T) {
 		{BookID: "未知", Day: 20261224, Seconds: 1200},
 	}
 	a.WereadAllNotes = nil
-	summary, _, top, _, _ := w.wereadStatsData("all", true)
+	summary, _, top, _, _, _ := w.wereadStatsData("all", true)
 	if summary.ReadDays != 2 || summary.TotalSeconds != 1800 || summary.AverageSeconds != 900 {
 		t.Fatalf("all summary = %+v, want readDays=2 total=1800 avg=900", summary)
 	}
@@ -207,13 +207,13 @@ func TestWereadStatsAllAveragesAcrossReadDays(t *testing.T) {
 		{BookID: "b1", Day: 20261224, Seconds: 600},
 		{BookID: "未知", Day: 20261225, Seconds: 1200},
 	}
-	_, _, yearTop, _, _ := w.wereadStatsData("year", true)
+	_, _, yearTop, _, _, _ := w.wereadStatsData("year", true)
 	for _, b := range yearTop {
 		if b.BookID == "未知" {
 			t.Fatalf("year top included unknown bucket: %+v", yearTop)
 		}
 	}
-	_, _, weekTop, _, _ := w.wereadStatsData("week", true)
+	_, _, weekTop, _, _, _ := w.wereadStatsData("week", true)
 	foundUnknown := false
 	for _, b := range weekTop {
 		foundUnknown = foundUnknown || b.BookID == "未知"
@@ -266,5 +266,93 @@ func TestStatusPopoverHealthyCopyAndOffscreenFallback(t *testing.T) {
 	}
 	if s.trayOnWorkArea(mygo.Rectangle{X: 0, Y: 34, Width: 284, Height: 24}, work) {
 		t.Fatal("off-screen/leading edge item should trigger the corner fallback")
+	}
+}
+
+// TestDetailMarkReadStaysDisabledAsWatched pins the sync rule that read state
+// is monotonic: marking a video watched leaves the button disabled at Watched
+// (已看) with no counter-control to mark it unread again.
+func TestDetailMarkReadStaysDisabledAsWatched(t *testing.T) {
+	a, w := sidebarFooterApp(t, 1)
+	a.Selected = "all"
+	a.Videos = []core.Video{{
+		ID: "v-watched", Title: "A video to watch", ChannelID: "ch-00",
+		ChannelTitle: "Channel 00", PublishedAt: "2026-12-31T00:00:00Z",
+	}}
+	a.SelectedVideoID = "v-watched"
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("标记为已看"); !ok {
+		t.Fatalf("unread video has no mark-read button: %v", tt.Texts())
+	}
+	if err := tt.Click("标记为已看"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Frame()
+	if !a.Sync.IsRead("v-watched") {
+		t.Fatal("clicking mark-read did not record the read state")
+	}
+	if _, ok := tt.Find("已看"); !ok {
+		t.Fatalf("watched button label missing: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("标未看"); ok {
+		t.Fatalf("detail still offers marking unread: %v", tt.Texts())
+	}
+	if _, ok := tt.Find("标记为已看"); ok {
+		t.Fatalf("watched button still offers mark read: %v", tt.Texts())
+	}
+}
+
+// TestUnconfiguredAIPillsGuideToSettings pins that the reader's Summary and
+// Translate pills never silently toggle when no provider key exists; they
+// explain the setup and open the AI settings pane instead.
+func TestUnconfiguredAIPillsGuideToSettings(t *testing.T) {
+	a, w, _ := aiRootTestApp(t)
+	a.Settings.AI.DeepSeekAPIKey = ""
+	seedRSSArticle(t, a, core.RSSArticle{
+		ID:          "art-unconfigured-ai",
+		FeedID:      "feed-header",
+		Title:       "Polish Your Product",
+		Link:        "https://feeds.example.com/header",
+		PublishedAt: time.Now().Add(-2 * time.Hour).Format(time.RFC3339),
+		ContentHTML: "<p>" + longSummaryBody() + "</p>",
+		IsFullText:  true,
+		Blocks:      []core.ArticleBlock{{Type: core.BlockParagraph, Text: longSummaryBody()}},
+	})
+	w.selectWorkspace(WorkspaceRSS)
+	tt := ui.NewTester(w.shell, 1280, 808)
+	tt.SetLocale("zh-Hans")
+	tt.Frame()
+	w.selectRSSArticle("art-unconfigured-ai")
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("AI 总结"); err != nil {
+		t.Fatalf("click AI summary pill: %v", err)
+	}
+	tt.Frame()
+	if len(w.ai.manualSummaries) != 0 {
+		t.Fatal("unconfigured AI summary pill still staged a manual summary")
+	}
+	if !w.settingsWindow.open || w.settingsWindow.pane != settingsAPI {
+		t.Fatalf("unconfigured AI summary pill did not open AI settings: %+v", w.settingsWindow)
+	}
+	// Reset the sheet and confirm the Translate pill takes the same path
+	// instead of flipping its blue on-state with no translation to show.
+	w.settingsWindow = settingsWindow{}
+	w.aiTranslationOn = false
+	tt.Frame()
+	tt.Frame()
+	if err := tt.Click("翻译"); err != nil {
+		t.Fatalf("click translate pill: %v", err)
+	}
+	tt.Frame()
+	if w.aiTranslationOn {
+		t.Fatal("unconfigured translate pill silently switched on")
+	}
+	if !w.settingsWindow.open || w.settingsWindow.pane != settingsAPI {
+		t.Fatalf("unconfigured translate pill did not open AI settings: %+v", w.settingsWindow)
 	}
 }

@@ -877,16 +877,39 @@ func (w *Window) videosSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Element) 
 	// destination and channel list scrolls beneath it. The scroll container is
 	// keyed and tracked per workspace, so switching pages keeps each page's own
 	// scroll place.
+	focusSearch := w.focusSearch
+	w.focusSearch = false
+	if focusSearch {
+		w.videoSearchOpen = true
+	}
 	sidebar.Children(func() {
 		pinned := ui.Column(c.Key("videos-sidebar-pinned")).FillWidth().Shrink(0).
 			Padding(0, mui.Space(2))
 		pinned.Children(func() {
 			sectionHeader(c, t, libraryHeader(c.Locale()))
+			if w.videoSearchOpen && w.app != nil {
+				label := "Search videos"
+				if localeIsChinese(c.Locale()) {
+					label = "搜索视频"
+				}
+				ui.Column(c.Key("videos-sidebar-search")).FillWidth().Shrink(0).
+					Padding(mui.Space(0.5), 0, mui.Space(1.5)).Children(func() {
+					field := ui.SearchField(c.Key("video-search"), &w.app.Search).
+						FillWidth().Height(toolbarControl).FontSize(mui.Control.Size).
+						Placeholder(label).Label(label)
+					field.OnSubmit(func() {
+						// Commit the in-place query and tuck the input away so
+						// the filtered grid matches the prototype; reopening
+						// search brings the query back for editing.
+						w.videoSearchOpen = false
+						w.invalidateMainWindow()
+					})
+					if focusSearch {
+						field.Focus()
+					}
+				})
+			}
 		})
-		if w.focusSearch {
-			w.focusSearch = false
-			w.openCommandPalette()
-		}
 		ui.Scroll(c.Key("videos-sidebar-scroll")).Grow(1).MinHeight(0).Clip().
 			TrackScroll(w.workspaceSidebarScroll(WorkspaceVideos)).
 			Padding(mui.FocusRingGap+mui.FocusRing, mui.Space(2), mui.Space(2)+mui.ScrollBottomInset).Children(func() {

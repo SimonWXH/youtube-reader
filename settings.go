@@ -434,9 +434,6 @@ type settingsWords struct {
 	refreshInterval, refreshManualHelper                                         string
 	showShorts, gridColumns, gridColumnsHelper                                   string
 	language, languageHelper                                                     string
-	backgroundHelper                                                             string
-	helperWhileInterval, helperInstalledManual, helperChooseInterval             string
-	installHelper, uninstallHelper, helperInstalled, helperNotInstalled          string
 	subscriptions, importOPML, subscriptionsHelper                               string
 	backupFile, choose, chooseBackupFile, favoritesBackup                        string
 	exportFavorites, restoreFavorites                                            string
@@ -487,11 +484,6 @@ func settingsCopy(locale string) settingsWords {
 			refreshInterval: "自动刷新间隔", refreshManualHelper: "仅在点按「刷新」时刷新。",
 			showShorts: "显示 Shorts 短视频", gridColumns: "每行显示列数", gridColumnsHelper: "%d 到 %d 列",
 			language: "界面语言", languageHelper: "「跟随系统」使用这台 Mac 的语言；系统语言不是中文或英文时显示英文。",
-			backgroundHelper:      "后台助手",
-			helperWhileInterval:   "应用关闭时仍刷新订阅。会安装一个登录项，可随时移除。",
-			helperInstalledManual: "设置间隔时安装。手动模式不运行后台助手。",
-			helperChooseInterval:  "在上方选择刷新间隔，应用关闭时后台助手会运行。",
-			installHelper:         "安装助手…", uninstallHelper: "卸载助手…", helperInstalled: "已安装", helperNotInstalled: "未安装",
 			subscriptions: "导入或导出 OPML 订阅清单", importOPML: "导入…", subscriptionsHelper: "",
 			backupFile: "备份文件", choose: "选择…", chooseBackupFile: "选择备份文件", favoritesBackup: "收藏备份",
 			exportFavorites: "导出收藏…", restoreFavorites: "恢复收藏…",
@@ -575,11 +567,6 @@ func settingsCopy(locale string) settingsWords {
 		refreshInterval: "Refresh interval", refreshManualHelper: "Refreshes only when you choose Refresh.",
 		showShorts: "Show Shorts", gridColumns: "Grid columns", gridColumnsHelper: "%d to %d columns",
 		language: "Language", languageHelper: "System follows this Mac's language. A system asking for neither language reads English.",
-		backgroundHelper:      "Background helper",
-		helperWhileInterval:   "Refreshes subscriptions while the app is closed. Installs a login item you can remove at any time.",
-		helperInstalledManual: "Installed while an interval was set. Manual runs no background helper.",
-		helperChooseInterval:  "Choose a refresh interval above to run the helper while the app is closed.",
-		installHelper:         "Install helper…", uninstallHelper: "Uninstall helper…", helperInstalled: "Installed", helperNotInstalled: "Not installed",
 		subscriptions: "Import or export OPML", importOPML: "Import…", subscriptionsHelper: "",
 		backupFile: "Backup file", choose: "Choose…", chooseBackupFile: "Choose backup file", favoritesBackup: "Favorites backup",
 		exportFavorites: "Export favorites…", restoreFavorites: "Restore favorites…",
@@ -681,6 +668,16 @@ func (w *Window) settingsReduceMotion(c *ui.Context) bool {
 		return w.effectiveReduceMotion(c)
 	}
 	return w.app.settingsSnapshot().ReduceMotion
+}
+
+// settingsLocale is the language the settings sheet and its panels render in.
+// A parity capture can pin the sheet to Simplified Chinese over an English main
+// window; normal launches follow the frame's locale.
+func settingsLocale(c *ui.Context) string {
+	if v := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_SETTINGS_LOCALE")); v != "" {
+		return v
+	}
+	return frameLocale(c)
 }
 
 // openSettingsWindow shows the in-window 740 x 560 settings sheet, restoring
@@ -944,7 +941,7 @@ func (w *Window) settingsView(c *ui.Context) {
 	themed.AccentText = tokens.AccentText
 	themed.Focus = tokens.Focus
 	c.OnWindowShortcut(0, ui.KeyEscape, w.closeSettingsWindow)
-	locale := c.Locale()
+	locale := settingsLocale(c)
 	zh := localeIsChinese(locale)
 	sw := &w.settingsWindow
 	ui.Themed(c, &themed).Fill().Background(tokens.App).Children(func() {
@@ -1113,8 +1110,8 @@ func fontDisplayLabel(selected string, words settingsWords) string {
 // of what the choice affects. The choice stays in local settings and never
 // touches the sync file.
 func (w *Window) readingPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
-	words := settingsCopy(c.Locale())
-	zh := localeIsChinese(c.Locale())
+	words := settingsCopy(settingsLocale(c))
+	zh := localeIsChinese(settingsLocale(c))
 	selected := strings.TrimSpace(settings.ReadingFont)
 	label := fontDisplayLabel(selected, words)
 	family := mui.ReadingFontFamily(selected)
@@ -1307,7 +1304,7 @@ func (w *Window) fontPickerDialog(c *ui.Context, t mui.Tokens) {
 	if !w.settingsWindow.fontPickerOpen {
 		return
 	}
-	words := settingsCopy(c.Locale())
+	words := settingsCopy(settingsLocale(c))
 	ui.DialogBase(c, &w.settingsWindow.fontPickerOpen, func(backdrop, panel ui.Element) {
 		backdrop.Background(t.ModalScrim)
 		panel.Width(settingsFontDialogWidth).Padding(mui.Space(4)).Gap(mui.Space(2)).
@@ -1386,12 +1383,12 @@ func (w *Window) fontPickerDialog(c *ui.Context, t mui.Tokens) {
 	})
 }
 
-// generalPane holds the refresh schedule, the grid, the language, the
-// background helper, and the subscription import, as the board's A4 General
-// pane draws it. Every API credential lives in the API pane.
+// generalPane holds the refresh schedule, the grid, the language, and the
+// subscription import, as the board's A4 General pane draws it. Every API
+// credential lives in the API pane.
 func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
-	words := settingsCopy(c.Locale())
-	zh := localeIsChinese(c.Locale())
+	words := settingsCopy(settingsLocale(c))
+	zh := localeIsChinese(settingsLocale(c))
 	language := chosenLanguage()
 	refreshDesc := "Dispatched per active workspace"
 	languageDesc := "Follows system by default"
@@ -1404,11 +1401,11 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 	}
 
 	w.settingsGroupCard(c, t, "general-refresh", groupTitleText(zh, "Refresh & Sync", "刷新与同步"), func() {
-		selectedRefresh := refreshChoiceLabelIn(c.Locale(), settings.RefreshMinutes)
+		selectedRefresh := refreshChoiceLabelIn(settingsLocale(c), settings.RefreshMinutes)
 		w.settingsRowItem(c, t, "settings-row-refresh", false, words.refreshInterval, refreshDesc, func() {
 			w.settingsInlineSelect(c, t, "settings-refresh-interval", settingsPopupWidth,
-				refreshChoicesForIn(c.Locale(), settings.RefreshMinutes), &selectedRefresh, func(choice string) {
-					minutes := refreshChoiceMinutesIn(c.Locale(), choice)
+				refreshChoicesForIn(settingsLocale(c), settings.RefreshMinutes), &selectedRefresh, func(choice string) {
+					minutes := refreshChoiceMinutesIn(settingsLocale(c), choice)
 					changed := false
 					w.saveSettings(func(s *core.Settings) bool {
 						if s.RefreshMinutes == minutes {
@@ -1510,49 +1507,6 @@ func (w *Window) generalPane(c *ui.Context, t mui.Tokens, settings core.Settings
 		})
 	})
 
-	installed := helperInstalled()
-	helperText := words.helperChooseInterval
-	switch {
-	case settings.RefreshMinutes > 0:
-		helperText = words.helperWhileInterval
-	case installed:
-		helperText = words.helperInstalledManual
-	}
-	helperState := words.helperNotInstalled
-	if installed {
-		helperState = words.helperInstalled
-	}
-	w.settingsGroupCard(c, t, "general-extensions", groupTitleText(zh, "Extensions", "扩展"), func() {
-		w.settingsRowNode(c, t, "settings-row-helper", true, func() {
-			ui.Column(c).FillWidth().Padding(settingsRowPadV, settingsRowPadH).Gap(8).Children(func() {
-				ui.Text(c, words.backgroundHelper).FontSize(settingsRowTitleSize).FontWeight(int(mui.Medium)).TextColor(t.Text).SingleLine()
-				ui.Text(c, helperText).FontSize(settingsRowDescSize).TextColor(t.Muted).Wrap()
-				if installed || settings.RefreshMinutes > 0 {
-					ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-						label := words.installHelper
-						if installed {
-							label = words.uninstallHelper
-						}
-						w.settingsCompactButton(c, t, "settings-helper", label, nil, settingsButtonSecondary, true, func() {
-							var err error
-							if installed {
-								err = uninstallHelper()
-							} else {
-								err = installHelper(settings.RefreshMinutes)
-							}
-							if err != nil {
-								w.toast(c, "Helper: "+err.Error(), true)
-								return
-							}
-							w.refreshSettingsWindow()
-							w.invalidateMainWindow()
-						})
-						ui.Text(c, helperState).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
-					})
-				}
-			})
-		})
-	})
 }
 
 // groupTitleText picks the Chinese copy when the reader's language is Chinese.
@@ -1651,7 +1605,7 @@ func (w *Window) settingsSegmentedOrigin(c *ui.Context, t mui.Tokens, key, label
 // appearancePane exposes the six local-only appearance and motion preferences
 // stored in core.Settings. Changes persist immediately and never enter sync.json.
 func (w *Window) appearancePane(c *ui.Context, t mui.Tokens, settings core.Settings) {
-	locale := c.Locale()
+	locale := settingsLocale(c)
 	zh := localeIsChinese(locale)
 	words := settingsCopy(locale)
 
@@ -1818,7 +1772,7 @@ func aboutCountLabel(n int, one, manyFmt string) string {
 // aboutPane presents the app identity, version, runtime details, safe local
 // counts, and the live diagnostics section (memory metrics and sanitized log).
 func (w *Window) aboutPane(c *ui.Context, t mui.Tokens, _ core.Settings) {
-	zh := localeIsChinese(c.Locale())
+	zh := localeIsChinese(settingsLocale(c))
 	repoLabel := "Repository"
 	if zh {
 		repoLabel = "代码仓库"
@@ -1875,8 +1829,8 @@ func (w *Window) aboutPane(c *ui.Context, t mui.Tokens, _ core.Settings) {
 // key. Keys stay in settings.json on this Mac and are never copied into the
 // sync file.
 func (w *Window) apiPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
-	words := settingsCopy(c.Locale())
-	zh := localeIsChinese(c.Locale())
+	words := settingsCopy(settingsLocale(c))
+	zh := localeIsChinese(settingsLocale(c))
 	apiKey := strings.TrimSpace(settings.APIKey)
 	invalidKey := false
 
@@ -2242,7 +2196,7 @@ func (w *Window) settingsAIModelRow(c *ui.Context, t mui.Tokens, words settingsW
 // two automatic translation switches. The prompt and switches stay in local
 // settings and are never copied to the sync file.
 func (w *Window) settingsTranslationSection(c *ui.Context, t mui.Tokens, settings core.Settings, words settingsWords) {
-	zh := localeIsChinese(c.Locale())
+	zh := localeIsChinese(settingsLocale(c))
 	promptLabel := "Translation prompt"
 	if zh {
 		promptLabel = "翻译提示词"
@@ -2426,8 +2380,8 @@ func (w *Window) settingsTranslationSection(c *ui.Context, t mui.Tokens, setting
 // reveal and favorites export) and a second compact card that keeps the path
 // editors, lock takeover, restore, and destructive erase confirmation intact.
 func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
-	words := settingsCopy(c.Locale())
-	zh := localeIsChinese(c.Locale())
+	words := settingsCopy(settingsLocale(c))
+	zh := localeIsChinese(settingsLocale(c))
 	backupPath := settings.BackupPath
 	syncPath := settings.SyncPath
 
@@ -2443,7 +2397,7 @@ func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings
 	if zh {
 		exportDesc = "不包含 API Key 与微信读书 Cookie"
 	}
-	if at := core.RelativeDateIn(c.Locale(), settings.LastFavoritesExport, time.Now()); at != "" {
+	if at := core.RelativeDateIn(settingsLocale(c), settings.LastFavoritesExport, time.Now()); at != "" {
 		if zh {
 			exportDesc += " · 上次导出：" + at
 		} else {
@@ -2549,7 +2503,7 @@ func (w *Window) backupsPane(c *ui.Context, t mui.Tokens, settings core.Settings
 // sidebar with derived per-group batch toggles, and the permission state when
 // macOS refused the app's notifications.
 func (w *Window) notificationsPane(c *ui.Context, t mui.Tokens, settings core.Settings) {
-	zh := localeIsChinese(c.Locale())
+	zh := localeIsChinese(settingsLocale(c))
 	if settings.NotificationPermissionDenied {
 		w.notificationsDeniedBanner(c, t)
 	}
@@ -2565,7 +2519,7 @@ func (w *Window) notificationsPane(c *ui.Context, t mui.Tokens, settings core.Se
 		totalChannels += len(grp.Channels)
 	}
 	if totalChannels == 0 {
-		ui.Text(c, notificationsEmptyText(c.Locale())).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
+		ui.Text(c, notificationsEmptyText(settingsLocale(c))).FontSize(settingsRowDescSize).TextColor(t.Muted).SingleLine()
 		return
 	}
 	if w.settingsWindow.notifExpanded == nil {
@@ -2681,7 +2635,7 @@ func (w *Window) notificationGroups() []notificationGroup {
 // notificationGroupCard renders one group card with a master switch and summary
 // header over its channel rows.
 func (w *Window) notificationGroupCard(c *ui.Context, t mui.Tokens, settings core.Settings, grp notificationGroup) {
-	zh := localeIsChinese(c.Locale())
+	zh := localeIsChinese(settingsLocale(c))
 	total := len(grp.Channels)
 	enabledCount := 0
 	targetIDs := make([]string, 0, total)
@@ -2695,7 +2649,7 @@ func (w *Window) notificationGroupCard(c *ui.Context, t mui.Tokens, settings cor
 	groupSwitchOn := allOn
 	groupTitle := grp.Name
 	if grp.IsUngrouped {
-		groupTitle = ungroupedHeader(c.Locale())
+		groupTitle = ungroupedHeader(settingsLocale(c))
 	}
 	summary := fmt.Sprintf("%d / %d", enabledCount, total)
 	expanded := w.settingsWindow.notifExpanded[grp.ID]
@@ -2893,9 +2847,9 @@ func (w *Window) notificationsDeniedBanner(c *ui.Context, t mui.Tokens) {
 		AlignItems(ui.Center).Radius(mui.RadiusNotice).
 		Background(t.Warning.Alpha(0.12)).Border(mui.Hairline, t.Warning.Alpha(0.28)).Children(func() {
 		ui.Icon(c, mui.IconAlert).Size(settingsGlyph, settingsGlyph).TextColor(t.Warning)
-		mui.Secondary.Apply(ui.Text(c, settingsCopy(c.Locale()).notificationsDenied)).
+		mui.Secondary.Apply(ui.Text(c, settingsCopy(settingsLocale(c)).notificationsDenied)).
 			TextColor(t.Warning).Grow(1).MaxLines(2).Wrap()
-		w.settingsButton(c, t, "settings-open-notification-settings", settingsCopy(c.Locale()).openSystemSettings, nil, settingsButtonSecondary, true, "", func() {
+		w.settingsButton(c, t, "settings-open-notification-settings", settingsCopy(settingsLocale(c)).openSystemSettings, nil, settingsButtonSecondary, true, "", func() {
 			c.OpenURL("x-apple.systempreferences:com.apple.Notifications-Settings.extension")
 		})
 	})
@@ -2957,14 +2911,14 @@ func (w *Window) settingsStepper(c *ui.Context, t mui.Tokens, key string, value,
 	step := ui.Row(c).Height(settingsControlH).Shrink(0).AlignItems(ui.Center).
 		Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Border).Clip()
 	step.Children(func() {
-		w.settingsStepperButton(c, t, key+"-minus", settingsCopy(c.Locale()).decrease, settingsIconMinus, value > lo, func() {
+		w.settingsStepperButton(c, t, key+"-minus", settingsCopy(settingsLocale(c)).decrease, settingsIconMinus, value > lo, func() {
 			onChange(clampValue(value - 1))
 		})
 		ui.Box(c).Width(settingsStepperValue).Height(settingsControlH).Center().
 			BorderStartWidth(mui.Hairline).BorderEndWidth(mui.Hairline).BorderColor(t.BorderSoft).Children(func() {
 			mui.Metadata.Apply(ui.Text(c, fmt.Sprintf("%d", value))).TextColor(t.Text)
 		})
-		w.settingsStepperButton(c, t, key+"-plus", settingsCopy(c.Locale()).increase, settingsIconPlus, value < hi, func() {
+		w.settingsStepperButton(c, t, key+"-plus", settingsCopy(settingsLocale(c)).increase, settingsIconPlus, value < hi, func() {
 			onChange(clampValue(value + 1))
 		})
 	})
@@ -2973,7 +2927,7 @@ func (w *Window) settingsStepper(c *ui.Context, t mui.Tokens, key string, value,
 // settingsFontSizeStepper is the Reading pane's numeric point-size stepper:
 // the same two-arrow control as the grid's, with its value written in points.
 func (w *Window) settingsFontSizeStepper(c *ui.Context, t mui.Tokens, key, label string, value, lo, hi, step int, onChange func(int)) {
-	words := settingsCopy(c.Locale())
+	words := settingsCopy(settingsLocale(c))
 	clampValue := func(v int) int { return clampInt(v, lo, hi) }
 	stepper := ui.Row(c).Width(2*settingsStepperStep+settingsFontSizeValue+2*mui.Hairline).
 		Height(settingsControlH).Shrink(0).AlignItems(ui.Center).
@@ -3207,7 +3161,7 @@ func (w *Window) chooseSavePath(title, current, filterName, extension string) (s
 // that loses data. The Erase button is marked destructive, and Cancel is both
 // the default and what Escape chooses.
 func (w *Window) confirmEraseFavorites(c *ui.Context) {
-	words := settingsCopy(frameLocale(c))
+	words := settingsCopy(settingsLocale(c))
 	count := len(w.app.Sync.Favorites)
 	if count == 0 {
 		return
@@ -3217,7 +3171,7 @@ func (w *Window) confirmEraseFavorites(c *ui.Context) {
 		plural = "favorite"
 	}
 	message := fmt.Sprintf(words.eraseMessageFmt, count, plural)
-	if localeIsChinese(frameLocale(c)) {
+	if localeIsChinese(settingsLocale(c)) {
 		message = fmt.Sprintf(words.eraseMessageFmt, count)
 	}
 	result, err := mygo.Dialog.Message(mygo.MessageOptions{
@@ -3312,7 +3266,7 @@ func toggleID(ids []string, id string, add bool) []string {
 }
 
 func (w *Window) importOPML(c *ui.Context) {
-	words := settingsCopy(frameLocale(c))
+	words := settingsCopy(settingsLocale(c))
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:      w.dialogParent(),
 		Title:       words.importOPMLTitle,
@@ -3341,7 +3295,7 @@ func (w *Window) restoreFavorites(c *ui.Context) {
 	if defaultPath == "" {
 		defaultPath = filepath.Join(os.Getenv("HOME"), "Downloads")
 	}
-	words := settingsCopy(frameLocale(c))
+	words := settingsCopy(settingsLocale(c))
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:      w.dialogParent(),
 		Title:       words.restoreFavoritesTitle,
@@ -3365,7 +3319,7 @@ func (w *Window) restoreFavorites(c *ui.Context) {
 		return
 	}
 	restored := fmt.Sprintf(words.restoredFmt, changed, plural(changed))
-	if localeIsChinese(frameLocale(c)) {
+	if localeIsChinese(settingsLocale(c)) {
 		restored = fmt.Sprintf(words.restoredFmt, changed)
 	}
 	w.toast(c, restored, false)

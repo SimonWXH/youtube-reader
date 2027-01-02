@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -118,6 +119,9 @@ func (w *Window) readingAa() *readingAaState {
 // readerSummaryOn: true, so an article long enough to summarize opens with its
 // summary card until the reader switches it off.
 func (w *Window) readerSummaryEnabled() bool {
+	if os.Getenv("FOLIO_FIXTURE_SUMMARY_COLLAPSED") == "1" {
+		return false
+	}
 	st := w.readingAa()
 	if !st.summarySet {
 		return true
@@ -620,21 +624,45 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 			ui.Spacer(c)
 			switch {
 			case e.loading:
+				// The streaming stop control keeps a filled chip at rest, matching the
+				// design's active-generate button; only copy and collapse sit beside it.
 				stopBtn := ui.ButtonBase(c.Key("ai-summary-stop")).Size(24, 24).Center().
 					Radius(mui.RadiusControl).Label(stopLabel).Tooltip(stopLabel).
-					Background(ui.Transparent).TextColor(rt.AIAccent).
+					Background(rt.AIChipOnBg).TextColor(rt.AIAccent).
 					Cursor(ui.CursorPointer).Transition(mui.Fade).
 					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				stopBtn.Draw(func(p *ui.Painter, r ui.Rect) {
-					if stopBtn.Hovered() || stopBtn.Pressed() {
-						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
-					}
-				})
 				stopBtn.Children(func() {
 					sfsymbols.Symbol(c, "stop.fill").Size(10).Color(rt.AIAccent).Element.Role(ui.RoleNone)
 				})
 				if stopBtn.Clicked() {
 					w.stopAISummary(kind, id)
+				}
+				copyText := copyLabel
+				if justCopied {
+					copyText = copiedLabel
+				}
+				copyBtn := ui.ButtonBase(c.Key("ai-summary-copy")).Size(24, 24).Center().
+					Radius(mui.RadiusControl).Label(copyText).Tooltip(copyLabel).
+					Background(ui.Transparent).TextColor(rt.Muted).
+					Cursor(ui.CursorPointer).Transition(mui.Fade)
+				copyBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if copyBtn.Hovered() || copyBtn.Pressed() {
+						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
+					}
+				})
+				copyBtn.Children(func() {
+					w.copySwapIcon(c, cardKey, mui.IconCopy, rt.Muted, t.Success, 13, justCopied)
+				})
+				if copyBtn.Clicked() {
+					summaryText := strings.TrimSpace(e.text)
+					c.WriteClipboardThen(summaryText, func(err error) {
+						if err == nil {
+							w.ai.aaCopiedKey = cardKey
+							w.ai.aaCopiedUntil = c.Now().Add(2 * time.Second)
+							w.noteCopied(cardKey, c.Now())
+							w.invalidateMainWindow()
+						}
+					})
 				}
 				collapseLabel := zhText(zh, "收起总结", "Collapse summary")
 				collapseBtn := ui.ButtonBase(c.Key("ai-summary-collapse-stream")).Size(24, 24).Center().
@@ -755,7 +783,9 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 				if newPart != "" {
 					spans = append(spans, ui.Span{Text: newPart, Color: rt.Fg.Alpha(0.25 + 0.75*tokOpacity)})
 				}
-				spans = append(spans, ui.Span{Text: "\u258F", Color: rt.AIAccent.Alpha(caretOpacity)})
+				if !reduce {
+					spans = append(spans, ui.Span{Text: "\u258F", Color: rt.AIAccent.Alpha(caretOpacity)})
+				}
 				bodyRow := ui.Row(c).FillWidth().AlignItems(ui.End).Gap(2)
 				bodyRow.Children(func() {
 					scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.RichText(c, spans...)).
@@ -805,7 +835,7 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 		default:
 			mui.Helper.Apply(ui.Text(c, failedLabel)).TextColor(rt.Muted).SingleLine()
 		}
-		if e.loading {
+		if e.loading && !reduce {
 			ui.Box(c).FillWidth().Height(1).Background(rt.AIDivider)
 			status := zhText(zh, "正在流式生成 · 示例摘要", "Streaming · Sample summary")
 			ui.Row(c.Key("ai-summary-stream-footer:" + kind + ":" + id)).FillWidth().AlignItems(ui.Center).Children(func() {
@@ -961,36 +991,33 @@ func (w *Window) aiTranslationBanner(c *ui.Context, t mui.Tokens) {
 		return
 	}
 	zh := localeIsChinese(c.Locale())
-	lang := strings.TrimSpace(w.app.settingsSnapshot().AI.TranslationLanguage)
-	if lang == "" {
-		lang = core.DefaultTranslationLanguage
-	}
+	lang := core.NormalizeTranslationLanguage(w.app.settingsSnapshot().AI.TranslationLanguage)
 	prefix := zhText(zh, "已开启翻译", "Translation active")
 	modeLabel := zhText(zh, "双语对照", "Bilingual")
 	if mode == aiTranslateOnly {
 		modeLabel = zhText(zh, "仅译文", "Translation only")
 	}
 	switchLabel := zhText(zh, "切换语言", "Switch lang")
+	rt := w.currentReadingTheme()
 	banner := ui.Row(c.Key("ai-translation-banner")).FillWidth().Shrink(0).
-		Padding(7, 11).Radius(mui.RadiusNotice).
-		Background(t.WarningSoft).Border(mui.Hairline, t.Warning.Alpha(0.28)).
+		Padding(7, 11).Radius(7).
+		Background(rt.AIBg).Border(mui.Hairline, rt.AIBorder).
 		AlignItems(ui.Center).Gap(8)
 	banner.Children(func() {
-		sfsymbols.Symbol(c, "globe").Size(12).Color(t.Warning).Element.Role(ui.RoleNone)
-		ui.Text(c, prefix+" · "+lang+" ("+modeLabel+")").FontSize(11.5).FontWeight(500).TextColor(t.Warning).Grow(1).SingleLine()
-		btn := ui.ButtonBase(c.Key("ai-translation-switch-lang")).Height(22).Padding(0, 8).Shrink(0).
-			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Warning.Alpha(0.35)).
+		ui.Text(c, prefix+" · "+lang+" ("+modeLabel+")").FontSize(11.5).FontWeight(500).TextColor(rt.AIAccent).Grow(1).SingleLine()
+		btn := ui.ButtonBase(c.Key("ai-translation-switch-lang")).Height(20).Padding(0, 2).Shrink(0).
+			Radius(mui.RadiusControl).Background(ui.Transparent).
 			Cursor(ui.CursorPointer).Label(switchLabel)
 		btn.Children(func() {
-			ui.Text(c, switchLabel).FontSize(11).FontWeight(500).TextColor(t.Warning).SingleLine()
+			ui.Text(c, switchLabel).FontSize(11.5).FontWeight(600).TextColor(rt.AIAccent).SingleLine()
 		})
 		if btn.Clicked() {
 			w.saveSettings(func(s *core.Settings) bool {
-				if strings.EqualFold(s.AI.TranslationLanguage, "English") {
-					s.AI.TranslationLanguage = core.DefaultTranslationLanguage
-				} else {
-					s.AI.TranslationLanguage = "English"
+				next := core.NextTranslationLanguage(s.AI.TranslationLanguage)
+				if strings.TrimSpace(s.AI.TranslationLanguage) == next {
+					return false
 				}
+				s.AI.TranslationLanguage = next
 				return true
 			})
 			w.invalidateMainWindow()
@@ -1012,26 +1039,37 @@ func (w *Window) articleBlockWithTranslation(c *ui.Context, t mui.Tokens, key st
 	if translated == "" || translated == text {
 		return original()
 	}
+	if mode == aiTranslateOnly {
+		txt := ui.Text(c, translated)
+		style := scaledReadingStyle(scale.Body, w.aiTranslationFontSize())
+		if block.Type == core.BlockHeading {
+			style.Weight = mui.Semibold
+		}
+		style.Apply(txt).TextColor(t.Text).Wrap()
+		return txt
+	}
+	// The prototype keeps bilingual headings in the source language and
+	// only adds a translated paragraph under body text and quotes.
+	if block.Type == core.BlockHeading {
+		return original()
+	}
 	// Build the translation row directly with its text child: mygo lays out
 	// children in the closure, so the text is created there.
 	makeTranslated := func() ui.Element {
+		fontSize := w.aiTranslationFontSize() * 0.94
 		row := ui.Row(c.Key(key+":ai-translation")).FillWidth().
-			Padding(0, 0, 0, mui.Space(3)).AlignItems(ui.Start).Unselectable()
+			Padding(mui.Space(1), 0, mui.Space(1), mui.Space(3)).AlignItems(ui.Start).Unselectable()
+		border := w.currentReadingTheme().AIBorder
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Fill(ui.Rect{X: r.X, Y: r.Y + 3, W: 2, H: max(r.H-6, 0)}, t.Accent, 1)
+			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, border, 1)
 		})
 		row.Children(func() {
 			txt := ui.Text(c, translated)
-			style := scaledReadingStyle(scale.Body, w.aiTranslationFontSize())
-			if block.Type == core.BlockHeading {
-				style.Weight = mui.Semibold
-			}
-			style.Apply(txt).TextColor(t.Text).Wrap().Grow(1)
+			style := scaledReadingStyle(scale.Body, fontSize)
+			style.LineHeight = float32(math.Round(float64(fontSize)*1.62*2) / 2)
+			style.Apply(txt).TextColor(t.Muted).Wrap().Grow(1)
 		})
 		return row
-	}
-	if mode == aiTranslateOnly {
-		return makeTranslated()
 	}
 	col := ui.Column(c.Key(key + ":bilingual")).FillWidth().Gap(mui.Space(1))
 	col.Children(func() {
@@ -1071,7 +1109,7 @@ func (w *Window) aiTranslateErrorNotice(c *ui.Context, t mui.Tokens, kind, id st
 			mui.Helper.Apply(ui.Text(c, retry)).TextColor(t.Accent).SingleLine()
 		})
 		if btn.Clicked() {
-			w.retryAIBodyTranslation(kind, id, w.aiSettings().TranslationPrompt)
+			w.retryAIBodyTranslation(kind, id)
 			w.invalidateMainWindow()
 		}
 	})

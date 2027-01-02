@@ -656,15 +656,15 @@ func TestRSSTickInteraction(t *testing.T) {
 }
 
 // TestRSSReaderContentPadding pins the reading column's centring: the
-// article's own 48 pt side padding on a reader too narrow for its measure, and
+// prototype's 52 pt side padding on a reader too narrow for its measure, and
 // the wider gutter that holds a 36 em column once there is room for it.
 func TestRSSReaderContentPadding(t *testing.T) {
 	// The medium step's 36 em measure is 576 pt.
-	if got := rssReaderPadding(400, 16); got != 48 {
-		t.Fatalf("narrow reader gutter = %v, want the article's 48 pt padding", got)
+	if got := rssReaderPadding(400, 16); got != 52 {
+		t.Fatalf("narrow reader gutter = %v, want the article's 52 pt padding", got)
 	}
-	if got := rssReaderPadding(576+2*48, 16); got != 48 {
-		t.Fatalf("exact column gutter = %v, want the 48 pt padding", got)
+	if got := rssReaderPadding(576+2*52, 16); got != 52 {
+		t.Fatalf("exact column gutter = %v, want the 52 pt padding", got)
 	}
 	available := float32(1000)
 	gutter := rssReaderPadding(available, 16)
@@ -685,10 +685,10 @@ func TestRSSReaderColumnAndImageSizing(t *testing.T) {
 	if got := rssReadingColumnFor(16); got != 576 {
 		t.Fatalf("medium column cap = %v, want 36 em of 576 pt", got)
 	}
-	// The lane takes its 24 pt rail plus the 8 pt edge gap before the 48 pt
-	// paddings, so a 618 pt reader keeps a 490 pt text column.
-	if got := rssReadingWidth(618, 16); got != 490 {
-		t.Fatalf("narrow column = %v, want 490 pt inside the rail lane and two 48 pt paddings", got)
+	// A 618 pt reader is narrower than the column plus its two 52 pt
+	// paddings, so it keeps a 514 pt text column between them.
+	if got := rssReadingWidth(618, 16); got != 514 {
+		t.Fatalf("narrow column = %v, want 514 pt inside two 52 pt paddings", got)
 	}
 	if got := rssReadingWidth(1000, 16); got != 576 {
 		t.Fatalf("wide column = %v, want the 576 pt measure", got)

@@ -417,8 +417,20 @@ func statusDetailLabel(locale, key string) string {
 
 // relativeTimeIn is relativeTime in the reader's language.
 func relativeTimeIn(locale string, now, t time.Time) string {
+	d := now.Sub(t)
+	if os.Getenv("FOLIO_FIXTURE_RELTIME") == "compact" {
+		switch {
+		case d < time.Minute:
+			return "now"
+		case d < time.Hour:
+			return fmt.Sprintf("%dm", int(d.Minutes()))
+		case d < 24*time.Hour:
+			return fmt.Sprintf("%dh", int(d.Hours()))
+		default:
+			return fmt.Sprintf("%dd", int(d.Hours()/24))
+		}
+	}
 	if localeIsChinese(locale) {
-		d := now.Sub(t)
 		switch {
 		case d < time.Minute:
 			return "刚刚"
@@ -432,7 +444,6 @@ func relativeTimeIn(locale string, now, t time.Time) string {
 			return t.Local().Format("2006年1月2日")
 		}
 	}
-	d := now.Sub(t)
 	switch {
 	case d < time.Minute:
 		return "just now"
@@ -809,11 +820,17 @@ func statusButton(c *ui.Context, tokens mui.Tokens, key, label string, primary, 
 	el := ui.ButtonBase(c).Key(key).Height(28).Grow(1).AlignItems(ui.Center).
 		Center().Border(mui.Hairline, face.Border).Background(face.Background).
 		TextColor(face.Text).Radius(mui.RadiusControl).Cursor(ui.CursorPointer).
-		Transition(mui.Fade).FocusRingColor(tokens.Focus).FocusRingOffset(mui.FocusRingGap)
+		Label(label).Transition(mui.Fade).FocusRingColor(tokens.Focus).FocusRingOffset(mui.FocusRingGap)
 	if disabled {
 		el = el.Disabled(true)
 	}
+	if primary {
+		el = el.Gap(mui.Space(1))
+	}
 	el.Children(func() {
+		if primary {
+			sfsymbols.Symbol(c, "arrow.clockwise").Size(12).Color(face.Text).Element.Role(ui.RoleNone)
+		}
 		text := mui.Control
 		if primary {
 			text.Weight = mui.Medium

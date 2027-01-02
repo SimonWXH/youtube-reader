@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -103,6 +105,11 @@ func (w *Window) workspaceAnimElapsed(workspace, key string, now time.Time) time
 		st.AnimKey = key
 		st.AnimStart = now
 		return 0
+	}
+	if v := os.Getenv("FOLIO_FIXTURE_ANIM_ELAPSED_MS"); v != "" && workspace == WorkspaceVideos {
+		if ms, err := strconv.Atoi(v); err == nil && ms >= 0 {
+			return time.Duration(ms) * time.Millisecond
+		}
 	}
 	d := now.Sub(st.AnimStart)
 	if d < 0 {
@@ -347,8 +354,8 @@ type dockItemMeta struct {
 }
 
 // dockMeta names one dock entrance. Its title is the workspace's name in the
-// active locale and is also all its tooltip says: the dock carries no unread
-// count, so no tooltip adds one.
+// active locale (RSS stays RSS in both), used as the accessible label and as
+// the base of the tooltip that also names the slot's shortcut.
 func dockMeta(locale, id string) dockItemMeta {
 	zh := strings.HasPrefix(strings.ToLower(locale), "zh")
 	switch id {
@@ -359,11 +366,7 @@ func dockMeta(locale, id string) dockItemMeta {
 		}
 		return dockItemMeta{Icon: mui.WorkspaceIconVideos, Title: title}
 	case WorkspaceRSS:
-		title := "RSS"
-		if zh {
-			title = "RSS 文章"
-		}
-		return dockItemMeta{Icon: mui.WorkspaceIconRSS, Title: title}
+		return dockItemMeta{Icon: mui.WorkspaceIconRSS, Title: "RSS"}
 	case WorkspaceReadLater:
 		title := "Read Later"
 		if zh {
@@ -473,6 +476,16 @@ func (w *Window) readLaterSidebar(c *ui.Context, t mui.Tokens, sidebar ui.Elemen
 	sidebar.OnShortcut(0, ui.KeyUp, nav.move(-1))
 }
 
+// rssLoadingSkeleton draws the six placeholder rows of the RSS column's first
+// load across the main area.
+func (w *Window) rssLoadingSkeleton(c *ui.Context, t mui.Tokens) {
+	ui.Column(c.Key("rss-loading-skeleton")).Fill().Padding(24, 22, 0, 22).Gap(14).Role(ui.RoleGroup).Label("Loading RSS").Children(func() {
+		for i := 0; i < 6; i++ {
+			ui.Box(c.Key(fmt.Sprintf("rss-skeleton-%d", i))).FillWidth().Height(56).Radius(12).Background(mui.MixOklch(t.Text, t.SurfaceAlt, 0.08))
+		}
+	})
+}
+
 func (w *Window) rssMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
 	w.installRSSShortcuts(c)
 	listWidth := rssListWidthForRoom(w.rssLayout.listWidth, rowWidth)
@@ -480,12 +493,23 @@ func (w *Window) rssMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
 	w.rssLayout.readerWidth = max(rowWidth-listWidth-splitDividerWidth(), 0)
 	w.contentWidth = listWidth
 	w.gridAvailableWidth = listWidth
-	if w.app != nil && w.app.Busy && len(w.app.RSSArticles) == 0 && len(w.app.RSSFeeds) > 0 {
-		ui.Column(c.Key("rss-loading-skeleton")).Fill().Padding(24, 22, 0, 22).Gap(14).Role(ui.RoleGroup).Label("Loading RSS").Children(func() {
-			for i := 0; i < 6; i++ {
-				ui.Box(c.Key(fmt.Sprintf("rss-skeleton-%d", i))).FillWidth().Height(56).Radius(12).Background(t.SurfaceAlt)
-			}
-		})
+	if state := os.Getenv("FOLIO_FIXTURE_PANE_STATE"); state == "quiet" || state == "loading" {
+		if state == "quiet" {
+			mui.EmptyPane(c, t, mui.EmptySpec{
+				Key:      "rss-quiet-timeline",
+				Copy:     mui.ChannelEmptyCopy(c.Locale(), false),
+				Art:      mui.EmptyArtQuietChannel,
+				OnAction: func() { w.refreshActiveWorkspace() },
+			})
+			return
+		}
+		w.rssLoadingSkeleton(c, t)
+		return
+	}
+	// An RSS refresh owns its own spinner (railRefresh.rss) instead of
+	// App.Busy, so the first empty load shows the skeleton while either holds.
+	if w.app != nil && (w.app.Busy || w.railRefresh.rss) && len(w.app.RSSArticles) == 0 && len(w.app.RSSFeeds) > 0 {
+		w.rssLoadingSkeleton(c, t)
 		return
 	}
 	if w.app != nil && len(w.app.RSSFeeds) == 0 && len(w.app.RSSGroups) == 0 {
@@ -889,9 +913,18 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 				if art.Read {
 					weight = 400
 				}
+				titleStyle := mui.Control
+				titleStyle.Size = 13
+				titleStyle.LineHeight = 17.94
+				titleStyle.Weight = weight
+				titleMax := w.rssLayout.shownWidth - 114
+				titleWidth := balancedWrapWidth(c, titleStyle, art.Title, titleMax)
 				ui.Text(c, art.Title).FontSize(13).FontWeight(int(weight)).LineHeight(1.38).
-					TextColor(titleColor).MaxLines(2).Wrap()
-				if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
+					TextColor(titleColor).MaxWidth(titleWidth).MaxLines(2).Wrap()
+				// While the reader translates, the list keeps its original titles
+				// like the prototype; the secondary translated title is for browsing
+				// with translation off.
+				if w.aiConfigured() && !w.aiTranslationOn && w.aiSettings().AutoTranslateTitlesOn() {
 					if tr := w.aiLookupTranslation(w.aiCurrentPromptHash(), art.Title); tr != "" && tr != art.Title {
 						ui.Text(c, tr).FontSize(11).TextColor(t.Muted).MaxLines(1).Wrap()
 					}

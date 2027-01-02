@@ -250,6 +250,9 @@ type Window struct {
 	// content pane and the refresh control read it, so no surface asks the
 	// network twice or disagrees with the menu bar item. False means online.
 	offline bool
+	// fixtureDialogOpened keeps a parity capture's auto-open dialog from
+	// reopening after the reader closes it.
+	fixtureDialogOpened bool
 	// cancelRefresh ends the refresh in flight, when the pane that has
 	// nothing cached offers Cancel. Nil when no refresh is running.
 	cancelRefresh context.CancelFunc
@@ -284,9 +287,13 @@ type Window struct {
 	aiTranslationOn bool
 	railShown       bool
 	// focusSearch asks the active workspace to take the keyboard focus on the
-	// next frame: RSS and Read Later focus their search fields and Videos
-	// opens the command palette; the rail search button sets it.
+	// next frame: RSS and Read Later focus their search fields and Videos opens
+	// its in-place grid search field; the rail search button sets it.
 	focusSearch bool
+	// videoSearchOpen keeps the Videos sidebar's inline search field mounted
+	// after the rail search button or focusSearch asked for it, so typing
+	// filters the grid in place without a centered command palette.
+	videoSearchOpen bool
 	// readLater holds the saved pages view's search text, loaded bodies and
 	// in-flight fetch state; the Add link panel is the rail quick add's modal.
 	readLater      readLaterUIState
@@ -664,8 +671,88 @@ func plural(n int) string {
 	return "s"
 }
 
+// fixtureOpenDialog opens the parity capture's dialog once after the active
+// workspace is known, so the modal overlays the real workspace it belongs to.
+func (w *Window) fixtureOpenDialog() {
+	if w.fixtureDialogOpened {
+		return
+	}
+	open := os.Getenv("FOLIO_FIXTURE_OPEN_DIALOG")
+	toastMsg := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_SHOW_TOAST"))
+	if open == "" && toastMsg == "" {
+		return
+	}
+	w.fixtureDialogOpened = true
+	if toastMsg != "" {
+		w.pendingToasts = append(w.pendingToasts, ui.Toast{Title: toastMsg, Timeout: 2600 * time.Millisecond})
+		w.invalidateMainWindow()
+	}
+	if open == "" {
+		return
+	}
+	switch open {
+	case "add-rss":
+		w.openAddRSSDialog()
+		w.addRSSDialog.focusInput = false
+	case "add-sub":
+		w.openAddDialog()
+		w.addDialog.focusInput = false
+	case "add-link":
+		d := &w.addLinkDialog
+		d.open = true
+		d.input = ""
+		d.err = ""
+		d.focus = false
+		d.opening = false
+		d.openStart = time.Time{}
+		d.closing = false
+		w.invalidateMainWindow()
+	case "popover-menubar":
+		// The first content frame renders before the app runs its modal loop;
+		// open the real flyout once the menu bar item owns its window.
+		time.AfterFunc(350*time.Millisecond, func() {
+			mygo.RunOnMain(func() {
+				if w.status != nil && w.status.panel == nil {
+					w.status.toggle()
+				}
+			})
+		})
+	case "popover-aa":
+		w.ai.aaOpen = true
+		w.invalidateMainWindow()
+	case "weread-qr", "weread-manual", "weread-pair":
+		tab := map[string]string{
+			"weread-qr":     wereadLoginTabQR,
+			"weread-manual": wereadLoginTabManual,
+			"weread-pair":   wereadLoginTabPair,
+		}[open]
+		w.wereadLoginOpen = true
+		w.wereadLoginTab = tab
+		w.wereadLoginErr = ""
+		w.wereadQRErr = ""
+		w.wereadCookieFocus = false
+		if tab == wereadLoginTabPair {
+			w.startWereadPairSession()
+		}
+		w.invalidateMainWindow()
+	}
+}
+
 func (w *Window) content(c *ui.Context, t mui.Tokens) {
 	ui.Column(c).Grow(1).MinWidth(0).Background(t.App).Children(func() {
+		switch os.Getenv("FOLIO_FIXTURE_PANE_STATE") {
+		case "loading":
+			w.loadingPane(c, t)
+			return
+		case "quiet":
+			mui.EmptyPane(c, t, mui.EmptySpec{
+				Key:      "videos-quiet-state",
+				Copy:     mui.ChannelEmptyCopy(c.Locale(), false),
+				Art:      mui.EmptyArtQuietChannel,
+				OnAction: func() { w.refreshActiveWorkspace() },
+			})
+			return
+		}
 		in := w.contentPaneInput()
 		switch mui.ContentPaneState(in) {
 		case mui.PaneLoading:
@@ -723,27 +810,46 @@ func (w *Window) videosOfflineBanner(c *ui.Context, t mui.Tokens) {
 }
 
 // sanitizeRefreshFailure turns raw Go HTTP error strings (which may include
-// request URLs with redacted keys) into concise, user-facing wording.
+// request URLs with redacted keys) into concise, user-facing wording while
+// keeping the host domain when present.
 func sanitizeRefreshFailure(raw string, zh bool) string {
 	s := strings.TrimSpace(raw)
+	host := ""
+	if v := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_ERROR_HOST")); v != "" {
+		host = v
+	} else if start := strings.Index(s, "://"); start >= 0 {
+		rest := s[start+3:]
+		for _, sep := range []string{"/", `"`, ":", "?", " "} {
+			if i := strings.Index(rest, sep); i >= 0 {
+				rest = rest[:i]
+			}
+		}
+		if rest != "" && rest != "127.0.0.1" && rest != "localhost" {
+			host = rest
+		}
+	}
 	if idx := strings.LastIndex(s, `": `); idx >= 0 {
 		s = strings.TrimSpace(s[idx+3:])
+	}
+	prefix := ""
+	if host != "" {
+		prefix = host + " "
 	}
 	lower := strings.ToLower(s)
 	switch {
 	case strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded"):
-		return zhText(zh, "连接超时，API Key 已脱敏", "connection timed out, API key redacted")
+		return prefix + zhText(zh, "连接超时，API Key 已脱敏", "connection timed out, API key redacted")
 	case strings.Contains(lower, "bad gateway") || strings.Contains(lower, "502"):
-		return zhText(zh, "服务暂时不可用（502），API Key 已脱敏", "service temporarily unavailable (502), API key redacted")
+		return prefix + zhText(zh, "服务暂时不可用（502），API Key 已脱敏", "service temporarily unavailable (502), API key redacted")
 	case strings.Contains(lower, "connection refused"):
-		return zhText(zh, "连接被拒绝，API Key 已脱敏", "connection refused, API key redacted")
+		return prefix + zhText(zh, "连接被拒绝，API Key 已脱敏", "connection refused, API key redacted")
 	case strings.Contains(lower, "no such host"):
-		return zhText(zh, "无法解析主机，API Key 已脱敏", "host unreachable, API key redacted")
+		return prefix + zhText(zh, "无法解析主机，API Key 已脱敏", "host unreachable, API key redacted")
 	}
 	if len(s) > 80 {
 		s = s[:80] + "…"
 	}
-	return s
+	return prefix + s
 }
 
 // videosErrorBanner shows the most recent refresh failure above cached videos
@@ -757,27 +863,26 @@ func (w *Window) videosErrorBanner(c *ui.Context, t mui.Tokens, rawMsg string) {
 		bannerText = fmt.Sprintf("上次刷新失败（%s）；已保留现有内容。", msg)
 		retryLabel = "重试"
 	}
-	ui.Column(c).FillWidth().Shrink(0).Padding(mui.Space(3), mui.Space(4), 0, mui.Space(4)).Children(func() {
-		ui.Row(c.Key("videos-error-banner")).FillWidth().Shrink(0).
-			Padding(mui.Space(2), mui.Space(3)).
-			Radius(mui.RadiusNotice).
-			Background(t.DangerSoft).
-			Border(mui.Hairline, t.Danger.Alpha(0.32)).
-			Gap(mui.Space(2.5)).AlignItems(ui.Center).
-			Role(ui.RoleAlert).Children(func() {
-			ui.Box(c).Width(6.5).Height(6.5).Radius(3.25).Background(t.Danger).Shrink(0)
-			mui.Control.Apply(ui.Text(c, bannerText)).FontSize(12).TextColor(t.Danger).Grow(1).MinWidth(0).SingleLine()
-			btn := ui.ButtonBase(c.Key("videos-error-retry")).Height(24).Padding(0, mui.Space(2.5)).Shrink(0).
-				Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Danger.Alpha(0.4)).
-				Cursor(ui.CursorPointer).Label(retryLabel).
-				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-			btn.Children(func() {
-				mui.Control.Apply(ui.Text(c, retryLabel)).FontSize(11.5).FontWeight(500).TextColor(t.Danger).SingleLine()
-			})
-			if btn.Clicked() {
-				w.refreshActiveWorkspace()
-			}
+	banner := ui.Row(c.Key("videos-error-banner")).FillWidth().Shrink(0).
+		Padding(mui.Space(2), mui.Space(4)).
+		Background(t.DangerSoft).
+		Gap(mui.Space(2.5)).AlignItems(ui.Center).
+		Role(ui.RoleAlert)
+	banner.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.Danger.Alpha(0.28), 0)
+	})
+	banner.Children(func() {
+		mui.Control.Apply(ui.Text(c, bannerText)).FontSize(12).TextColor(t.Danger).Grow(1).MinWidth(0).SingleLine()
+		btn := ui.ButtonBase(c.Key("videos-error-retry")).Height(24).Padding(0, mui.Space(2.5)).Shrink(0).
+			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Danger.Alpha(0.4)).
+			Cursor(ui.CursorPointer).Label(retryLabel).
+			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		btn.Children(func() {
+			mui.Control.Apply(ui.Text(c, retryLabel)).FontSize(11.5).FontWeight(500).TextColor(t.Danger).SingleLine()
 		})
+		if btn.Clicked() {
+			w.refreshActiveWorkspace()
+		}
 	})
 }
 
@@ -864,6 +969,7 @@ func (w *Window) emptyPane(c *ui.Context, t mui.Tokens, in mui.PaneInput) {
 	case mui.EmptyImportChannels:
 		spec.OnAction = func() { w.importOPML(c) }
 	case mui.EmptyFiltered:
+		spec.TopAlign = true
 		spec.OnAction = func() {
 			w.app.Search = ""
 			w.app.ChannelFilter = ""

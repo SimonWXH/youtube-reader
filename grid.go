@@ -15,10 +15,11 @@ import (
 // rows and builds only the ones in view. These are the card measurements it is
 // given, so a card is a full-bleed 16:9 thumbnail over a fixed text block.
 const (
-	// gridGap and gridOuterPadding match the clean prototype's 15 pt column
-	// gap and 21 pt side margins; the scroller overlays the trailing margin.
-	gridGap             float32 = 15
-	gridOuterPadding    float32 = 21
+	// gridGap and gridOuterPadding match the clean prototype's .vid-grid
+	// 12 pt column gap and .vid-scroll 18 pt side padding; the scroller
+	// overlays the trailing margin.
+	gridGap             float32 = 12
+	gridOuterPadding    float32 = 18
 	scrollbarTrackWidth float32 = 12
 	// gridScrollbarReserve is zero because the prototype hides the scroller
 	// over the trailing margin instead of reserving card width for it.
@@ -28,10 +29,10 @@ const (
 	// The grid's outer padding is reduced by as much so the cards keep the
 	// width the metrics give them.
 	gridDecorInset float32 = mui.FocusRingGap + mui.FocusRing
-	// gridCardTextBlock is the card's text area below the thumbnail: 8 pt
-	// padding, a two-line 13/18 title (36), 4 pt, an 18 pt footer row and
-	// 8 pt padding. Two points stay clear at the bottom of the card.
-	gridCardTextBlock float32 = 76
+	// gridCardTextBlock is the card's text area below the thumbnail: the 8 pt
+	// gap under the picture, a two-line 12.5/17.25 title (34.5), 3 pt, a
+	// 14 pt meta footer and 2 pt bottom padding.
+	gridCardTextBlock float32 = 61.5
 	// gridThumbAspect is the thumbnail's height over the card's width.
 	gridThumbAspect float32 = 9.0 / 16.0
 	// gridBottomInset is the extra space after the last row so the final
@@ -91,7 +92,11 @@ func (w *Window) gridArea(c *ui.Context, t mui.Tokens) {
 	videos := w.app.VisibleVideos()
 	gap := gridGap
 	padding := gridOuterPadding
-	ui.Column(c).Grow(1).Padding(padding-gridDecorInset, padding, padding+gridBottomInset-gridDecorInset, padding-gridDecorInset).Children(func() {
+	// The prototype's grid starts 18 pt below the toolbar: the framework's
+	// GridView padding and cell inset add the rest of the 21 pt gutter, so the
+	// top side leaves 8 pt less than the side margins.
+	topPadding := max(padding-gridDecorInset-8, 0)
+	ui.Column(c).Grow(1).Padding(topPadding, padding, padding+gridBottomInset-gridDecorInset, padding-gridDecorInset).Children(func() {
 		target := -1
 		if w.app.SelectedVideoID != "" {
 			for i := range videos {
@@ -114,18 +119,38 @@ func (w *Window) gridArea(c *ui.Context, t mui.Tokens) {
 		// the bar itself sits flush to the grid box in that reserved space.
 		metrics := gridCardMetrics(w.gridContentWidth(padding)-gridScrollbarReserve, gap, w.app.settingsSnapshot().MaxGridColumns)
 		focusIndex := max(target, 0)
-		animKey := fmt.Sprintf("%s|%s|%s|%t|%d", w.app.Selected, w.app.ChannelFilter, w.app.Search, w.app.UnreadOnly, len(videos))
+		animKey := fmt.Sprintf("%s|%s|%s|%t|%d|%t", w.app.Selected, w.app.ChannelFilter, w.app.Search, w.app.UnreadOnly, len(videos), w.sidebarHidden)
 		elapsed := w.workspaceAnimElapsed(WorkspaceVideos, animKey, time.Now())
 		if elapsed < videoCardAnimTotal(len(videos)) {
 			c.AnimationFrame()
 		}
 		// The ring belongs to the chosen card, or to the first card while the
 		// grid has the keyboard focus and nothing is chosen yet.
-		grid := ui.GridView(c, &w.grid, len(videos), metrics.gridMinWidth(gap), metrics.Height, func(i int) {
-			w.videoCard(c, t, i, focusIndex, videos[i], metrics, elapsed)
-		}).Grow(1).Width(metrics.gridWidth(gap)+2*gridDecorInset).
-			Padding(gridDecorInset, gridDecorInset, gridDecorInset, gridDecorInset).
-			ScrollbarInsets(0, 0, gridBottomInset, 0).FocusRing(false)
+		rows := (len(videos) + metrics.Columns - 1) / metrics.Columns
+		gridWidth := metrics.gridWidth(gap) + 2*gridDecorInset
+		const rowGap float32 = 16
+		contentHeight := float32(rows)*(metrics.Height+rowGap) + 2*gridDecorInset
+		_, viewportHeight := c.Size()
+		fitsViewport := contentHeight <= viewportHeight-toolbarHeight-2*padding-gridBottomInset
+		var grid ui.Element
+		if fitsViewport {
+			// A grid whose rows fit the pane gets a fixed height so the
+			// channel history control sits directly under its last row instead
+			// of being pinned to the bottom of an otherwise empty pane.
+			ui.Column(c).Shrink(0).Width(gridWidth).Height(contentHeight).Children(func() {
+				grid = ui.GridView(c, &w.grid, len(videos), metrics.gridMinWidth(gap), metrics.Height, func(i int) {
+					w.videoCard(c, t, i, focusIndex, videos[i], metrics, elapsed)
+				}).Grow(1).Width(gridWidth).
+					Padding(gridDecorInset, gridDecorInset, gridDecorInset, gridDecorInset).
+					ScrollbarInsets(0, -gridDecorInset, gridBottomInset, 0).FocusRing(false)
+			})
+		} else {
+			grid = ui.GridView(c, &w.grid, len(videos), metrics.gridMinWidth(gap), metrics.Height, func(i int) {
+				w.videoCard(c, t, i, focusIndex, videos[i], metrics, elapsed)
+			}).Grow(1).Width(gridWidth).
+				Padding(gridDecorInset, gridDecorInset, gridDecorInset, gridDecorInset).
+				ScrollbarInsets(0, -gridDecorInset, gridBottomInset, 0).FocusRing(false)
+		}
 		w.trackGridFocus(c, grid, focusIndex, lastIndex)
 		// A press outside the floating panel closes it; the release that
 		// lands on a card while the panel slides out must not reopen it for
@@ -140,8 +165,10 @@ func (w *Window) gridArea(c *ui.Context, t mui.Tokens) {
 		// its history, under the grid's last row. Every other destination mixes
 		// channels, and a history page belongs to one.
 		if channelID := destinationID(w.app.Selected, "channel:"); channelID != "" {
-			w.channelHistoryFooter(c, t, channelID, metrics.gridWidth(gap))
-		} else if len(videos) > 0 {
+			if fitsViewport {
+				w.channelHistoryFooter(c, t, channelID, metrics.gridWidth(gap))
+			}
+		} else if len(videos) > 0 && fitsViewport {
 			// Mixed destinations still offer history paging for the oldest
 			// visible channel that has not finished its archive.
 			backfillChannel := videos[len(videos)-1].ChannelID
@@ -197,25 +224,47 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 	selected := w.app.SelectedVideoID == v.ID
 	read := w.app.Sync.IsRead(v.ID)
 	favorited := w.app.Sync.IsFavorite(v.ID)
-	offsetY := videoCardEntranceOffsetY(elapsed, index)
-	card := ui.Column(c).Height(m.Height).Margin(-gridCellInset).Radius(mui.RadiusCard).Background(t.App).Clip().Transition(mui.Fade)
+	const (
+		cardRadius  float32 = 12
+		thumbRadius float32 = 8
+		titleSize   float32 = 12.5
+		titleLead   float32 = 17.25
+	)
+	reduceMotion := w.effectiveReduceMotion(c)
+	offsetY, entranceOpacity := videoCardEntranceMotion(elapsed, index, reduceMotion)
+	card := ui.Column(c).Height(m.Height).Margin(-gridCellInset).Radius(cardRadius).Background(t.App).Clip().Transition(mui.Fade)
+	if offsetY > 0 {
+		card.Translate(0, offsetY)
+	}
 	hovered := card.Hovered()
 	// PressedInside reads the cell's press without marking the card clickable,
 	// so GridView continues to own click selection across the whole card.
 	pressed := card.PressedInside()
-	if !w.effectiveReduceMotion(c) && pressed {
+	if !reduceMotion && pressed {
 		card.Scale(0.985, 0.985)
 	}
 	w.applyCollapse(c, "vid-card:"+v.ID, card, m.Height)
+	cardOpacity := entranceOpacity
 	if read && !selected {
-		card.Opacity(0.58)
+		cardOpacity *= 0.58
 	}
-	if hovered {
-		card.Background(t.Surface).Shadow(0, 4, 14, -2, ui.RGBA(0, 0, 0, 0.10)).Border(mui.Hairline, t.BorderSoft)
+	if cardOpacity < 1 {
+		card.Opacity(cardOpacity)
 	}
-	stroke := videoCardStroke(t, selected, hovered)
+	// The prototype keeps a 1 pt border on every card, transparent until the
+	// card is selected, so selecting a card never nudges its content.
+	borderColor := ui.Color{}
+	if selected {
+		// The prototype lifts the chosen card onto the surface, outlines it
+		// in the accent ink and keeps a soft halo outside that border.
+		card.Background(t.Surface)
+		borderColor = t.Accent
+	} else if hovered {
+		card.Background(t.SurfaceAlt)
+	}
+	card.Border(mui.Hairline, borderColor)
 	card.Children(func() {
-		thumb := ui.Box(c).Height(m.Height-gridCardTextBlock).FillWidth().Radius(mui.RadiusCard).Clip().Border(mui.Hairline, stroke)
+		thumb := ui.Box(c).Height(m.Height-gridCardTextBlock).FillWidth().Radius(thumbRadius).Clip().Border(mui.Hairline, t.BorderSoft)
 		if !w.effectiveReduceMotion(c) && hovered {
 			thumb.Scale(1.025, 1.025)
 		}
@@ -240,11 +289,16 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 				})
 			}
 		})
-		ui.Row(c).Grow(1).Padding(mui.Space(2), mui.Space(1), 0, mui.Space(1)).Gap(mui.Space(2)).AlignItems(ui.Start).Children(func() {
+		ui.Row(c).Grow(1).Padding(8, 2, 2, 2).Gap(8).AlignItems(ui.Start).Children(func() {
 			mui.ChannelAvatar(c, t, v.AvatarURL, v.ChannelTitle, 24)
-			ui.Column(c).Grow(1).MinWidth(0).Gap(mui.Space(1)).Children(func() {
-				mui.CardTitle.Apply(ui.Text(c, v.Title)).FontWeight(videoCardTitleWeight(read)).TextColor(cardTitleColorForVideo(t, selected, read)).
-					Height(mui.CardTitle.LineHeight * 2).MaxLines(2).Wrap().Label(v.Title)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+				titleStyle := mui.CardTitle
+				titleStyle.Size = titleSize
+				titleStyle.LineHeight = titleLead
+				titleStyle.Weight = mui.Weight(videoCardTitleWeight(read))
+				titleText := balancedTitleLines(c, titleStyle, v.Title, m.Width-36)
+				titleStyle.Apply(ui.Text(c, titleText)).TextColor(cardTitleColorForVideo(t, selected, read)).
+					Height(titleLead * 2).MaxLines(2).Wrap().Label(v.Title)
 				w.videoCardFooter(c, t, v)
 			})
 		})
@@ -255,20 +309,14 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 	// arrows start from.
 	focused := index == focusIndex && w.gridKeyboardFocus
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		if offsetY > 0 {
-			// Fade a subtle surface veil out as the macCardIn entrance settles,
-			// preserving exact layout and hit-test bounds (TestToolbarChrome).
-			alpha := (offsetY / 8) * 0.28
-			p.Fill(r, t.App.Alpha(alpha), mui.RadiusCard)
-		}
 		if selected {
-			p.Stroke(outsetRect(r, mui.FocusRing), t.Accent.Alpha(0.24), mui.RadiusCard+mui.FocusRing, mui.FocusRing)
+			p.Stroke(outsetRect(r, mui.FocusRing), t.Accent.Alpha(0.24), cardRadius+mui.FocusRing, mui.FocusRing)
 		}
 		if focused {
 			// The ring's inner edge sits FocusRingGap outside the card, clear
 			// of the selection stroke and its halo.
 			offset := mui.FocusRingGap + mui.FocusRing
-			p.Stroke(outsetRect(r, offset), t.Focus, mui.RadiusCard+offset, mui.FocusRing)
+			p.Stroke(outsetRect(r, offset), t.Focus, cardRadius+offset, mui.FocusRing)
 		}
 	})
 }
@@ -276,7 +324,7 @@ func (w *Window) videoCard(c *ui.Context, t mui.Tokens, index, focusIndex int, v
 // videoCardFooter is the card's 18 pt footer: the unwatched dot, the channel
 // link, and the compact relative time, in the 11 pt footer role.
 func (w *Window) videoCardFooter(c *ui.Context, t mui.Tokens, v core.Video) {
-	ui.Row(c).Height(18).Gap(mui.Space(1.5)).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Height(14).Gap(5).AlignItems(ui.Center).Children(func() {
 		if !w.app.Sync.IsRead(v.ID) {
 			ui.Row(c).Size(6, 6).Radius(mui.RadiusCheck).Background(t.Accent).Label(unwatchedDotLabel(c.Locale()))
 		}
@@ -284,7 +332,8 @@ func (w *Window) videoCardFooter(c *ui.Context, t mui.Tokens, v core.Video) {
 		if v.IsShort {
 			mui.Metadata.Apply(ui.Text(c, "Shorts")).TextColor(t.Muted).SingleLine()
 		}
-		mui.Metadata.Apply(ui.Text(c, compactRelativeAge(v.PublishedAt, time.Now()))).TextColor(t.Muted).SingleLine()
+		mui.Metadata.Apply(ui.Text(c, "·")).TextColor(t.Faint).SingleLine()
+		mui.Metadata.Apply(ui.Text(c, compactRelativeAge(v.PublishedAt, w.app.clockNow()))).TextColor(t.Muted).SingleLine()
 	})
 }
 
@@ -319,7 +368,7 @@ func compactRelativeAge(raw string, now time.Time) string {
 }
 
 func (w *Window) channelLink(c *ui.Context, t mui.Tokens, v core.Video) {
-	link := mui.Metadata.Apply(ui.Text(c, v.ChannelTitle)).TextColor(t.Muted).SingleLine().Grow(1)
+	link := mui.Metadata.Apply(ui.Text(c, v.ChannelTitle)).TextColor(t.Muted).SingleLine().Shrink(1)
 	if v.ChannelID == "" {
 		return
 	}
@@ -364,6 +413,13 @@ func videoCardAnimTotal(count int) time.Duration {
 	return time.Duration(min((count-1)*22, 180))*time.Millisecond + 280*time.Millisecond
 }
 
+// videoCardEntranceMotion is macCardIn for one card: 8 pt up and transparent
+// to settled, delayed by the same 22 ms stagger capped at 180 ms.
+func videoCardEntranceMotion(elapsed time.Duration, index int, reduce bool) (float32, float32) {
+	delay := time.Duration(min(index*22, 180)) * time.Millisecond
+	return mui.CardInMotion(elapsed-delay, reduce)
+}
+
 // videoCardEntranceOffsetY computes the macCardIn translateY offset (8 pt -> 0)
 // over 280 ms with per-card stagger capped at 180 ms.
 func videoCardEntranceOffsetY(elapsed time.Duration, index int) float32 {
@@ -387,18 +443,6 @@ func videoCardTitleWeight(read bool) int {
 		return 400
 	}
 	return 600
-}
-
-// videoCardStroke returns the card's border ink: accent when selected,
-// stronger hairline when hovered, and soft hairline at rest.
-func videoCardStroke(t mui.Tokens, selected, hovered bool) ui.Color {
-	if selected {
-		return t.Accent
-	}
-	if hovered {
-		return t.Border
-	}
-	return t.BorderSoft
 }
 
 // cardTitleColor is the card title's colour: the accent marks the chosen card

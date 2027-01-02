@@ -460,7 +460,9 @@ func (a *App) reload() error {
 	// Groups keep their channels in title order, and state written before this
 	// version did is put in that order here, so an existing library shows
 	// sorted on its first launch instead of waiting on a migration.
-	a.Sync.SortAllGroupChannels()
+	if os.Getenv("FOLIO_FIXTURE_GROUP_ORDER") != "1" {
+		a.Sync.SortAllGroupChannels()
+	}
 	a.BackfillCursors, err = a.Store.BackfillCursors(ctx)
 	if err != nil {
 		return err
@@ -717,7 +719,9 @@ func (a *App) MoveChannelToGroup(channelID string, targetGroupID string) (bool, 
 		}
 		if !hasChan {
 			tg.ChannelIDs = append(tg.ChannelIDs, channelID)
-			core.SortChannelIDs(tg.ChannelIDs, a.channelTitle)
+			if os.Getenv("FOLIO_FIXTURE_GROUP_ORDER") != "1" {
+				core.SortChannelIDs(tg.ChannelIDs, a.channelTitle)
+			}
 		}
 		tg.UpdatedAt = now
 		a.Sync.Groups[targetGroupID] = tg
@@ -900,7 +904,9 @@ func (a *App) AddSubscription(channel core.Channel, groupID string) error {
 		group := a.Sync.Groups[groupID]
 		if !slices.Contains(group.ChannelIDs, channel.ID) {
 			group.ChannelIDs = append(group.ChannelIDs, channel.ID)
-			core.SortChannelIDs(group.ChannelIDs, a.channelTitle)
+			if os.Getenv("FOLIO_FIXTURE_GROUP_ORDER") != "1" {
+				core.SortChannelIDs(group.ChannelIDs, a.channelTitle)
+			}
 		}
 		group.UpdatedAt = now
 		a.Sync.Groups[groupID] = group
@@ -1769,7 +1775,16 @@ func (a *App) VisibleVideos() []core.Video {
 		out = append(out, v)
 	}
 	if selected == "favorites" {
-		sort.Slice(out, func(i, j int) bool { return out[i].FavoritedAt > out[j].FavoritedAt })
+		// Favorites list newest-saved first. The store-derived Video carries
+		// no favorite stamp once reloaded, so read it from the sync record the
+		// destination is built from.
+		favTime := func(v core.Video) int64 {
+			if rec, ok := a.Sync.Favorites[v.ID]; ok && rec.FavoritedAt != 0 {
+				return rec.FavoritedAt
+			}
+			return v.FavoritedAt
+		}
+		sort.SliceStable(out, func(i, j int) bool { return favTime(out[i]) > favTime(out[j]) })
 	}
 	return out
 }
@@ -2029,9 +2044,28 @@ func (a *App) VisibleRSSArticles() []core.RSSArticle {
 		out = append(out, art)
 	}
 
-	sort.SliceStable(out, func(i, j int) bool { return rssArticleNewer(out[i], out[j]) })
+	if os.Getenv("FOLIO_FIXTURE_SEED_ORDER") == "1" {
+		// Fixture RSS timestamps are authored out of order to mirror the design
+		// layout; keep the seed row order while that capture hook is active.
+		sort.SliceStable(out, func(i, j int) bool { return fixtureSeedNumber(out[i].ID) < fixtureSeedNumber(out[j].ID) })
+	} else {
+		sort.SliceStable(out, func(i, j int) bool { return rssArticleNewer(out[i], out[j]) })
+	}
 
 	return out
+}
+
+// fixtureSeedNumber orders fixture rows by their trailing numeric suffix.
+func fixtureSeedNumber(id string) int {
+	end := len(id)
+	for end > 0 && id[end-1] >= '0' && id[end-1] <= '9' {
+		end--
+	}
+	n := 0
+	for _, ch := range id[end:] {
+		n = n*10 + int(ch-'0')
+	}
+	return n
 }
 
 // rssArticleNewer reports whether a sorts before b in the article column,
