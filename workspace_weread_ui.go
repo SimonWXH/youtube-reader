@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -2031,7 +2032,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 	leftW := (inner - gap) * 1.15 / 2.15
 	rightW := inner - gap - leftW
 	ui.Row(c.Key("weread-stats-top-row")).FillWidth().Gap(gap).AlignItems(ui.Stretch).Children(func() {
-		heroCard := w.wereadCard(c, t).Width(leftW).Padding(16, 18).Gap(10).Radius(11)
+		heroCard := w.wereadCard(c, t).Width(leftW).Padding(12, 16).Gap(8).Radius(11)
 		heroCard.Children(func() {
 			ui.Text(c, zhText(zh, "累计阅读时长", "Total Reading Time")).FontSize(13.5).FontWeight(600).TextColor(t.Text).SingleLine()
 			hrs := summary.TotalSeconds / 3600
@@ -2146,7 +2147,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 			})
 		})
 
-		barCard := w.wereadCard(c, t).Width(rightW).Padding(16, 18).Gap(10).Radius(11)
+		barCard := w.wereadCard(c, t).Width(rightW).Padding(12, 16).Gap(8).Radius(11)
 		barCard.Children(func() {
 			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
 				sfsymbols.Symbol(c, "chart.bar").Size(14).Color(t.Muted).Element.Role(ui.RoleNone)
@@ -2159,7 +2160,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 	// Stats bottom two-column row: Top books | Categories
 	half := (inner - gap) / 2
 	ui.Row(c.Key("weread-stats-two-col")).FillWidth().Gap(gap).AlignItems(ui.Stretch).Children(func() {
-		topCard := w.wereadCard(c, t).Width(half).Padding(16, 18).Gap(10).Radius(11)
+		topCard := w.wereadCard(c, t).Width(half).Padding(12, 16).Gap(6).Radius(11)
 		topCard.Children(func() {
 			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
 				sfsymbols.Symbol(c, "book").Size(14).Color(t.Muted).Element.Role(ui.RoleNone)
@@ -2182,7 +2183,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 						ratio = float32(b.Seconds) / float32(maxSecs)
 					}
 					scale := wereadBarGrowScale(chartElapsed, i, reduceMotion)
-					ui.Row(c).FillWidth().Gap(10).Padding(4, 0).AlignItems(ui.Center).Children(func() {
+					ui.Row(c).FillWidth().Gap(10).Padding(2, 0).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, fmt.Sprintf("%d", i+1)).Width(16).FontSize(12).FontWeight(600).TextColor(t.Muted).TextAlign(ui.Center).SingleLine()
 						var book core.WereadBook
 						if bk := w.wereadBook(b.BookID); bk != nil {
@@ -2190,7 +2191,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 						} else {
 							book.Title = b.Title
 						}
-						w.wereadBookCoverBox(c, t, zh, book, 32, 42, 4)
+						w.wereadBookCoverBox(c, t, zh, book, 28, 36, 4)
 						ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 							ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Baseline).Children(func() {
 								ui.Text(c, b.Title).FontSize(12.5).FontWeight(500).TextColor(t.Text).SingleLine().Grow(1)
@@ -2209,7 +2210,7 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 			}
 		})
 
-		catCard := w.wereadCard(c, t).Width(half).Padding(16, 18).Gap(10).Radius(11)
+		catCard := w.wereadCard(c, t).Width(half).Padding(12, 16).Gap(7).Radius(11)
 		catCard.Children(func() {
 			ui.Row(c).Gap(7).AlignItems(ui.Center).Children(func() {
 				sfsymbols.Symbol(c, "slider.horizontal.3").Size(14).Color(t.Muted).Element.Role(ui.RoleNone)
@@ -2571,7 +2572,107 @@ func (w *Window) wereadStatsData(rng string, zh bool) (wereadStatsSummary, []wer
 		}
 		sort.SliceStable(categories, func(i, j int) bool { return categories[i].Percent > categories[j].Percent })
 	}
+	if applyWereadFixtureStats(rng, &summary, &bars, &topBooks, &categories, &rangeLabel) {
+		return summary, bars, topBooks, categories, rangeLabel
+	}
 	return summary, bars, topBooks, categories, rangeLabel
+}
+
+// applyWereadFixtureStats overrides WeRead stats ONLY when FOLIO_FIXTURE_STATS_DATA
+// points to a prototype stats_data.json file. Unset leaves normal launch paths untouched.
+func applyWereadFixtureStats(rng string, summary *wereadStatsSummary, bars *[]wereadBar, topBooks *[]wereadTopBook, categories *[]wereadCategoryShare, rangeLabel *string) bool {
+	path := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_STATS_DATA"))
+	if path == "" {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	type fxKPI struct {
+		V string `json:"v"`
+		U string `json:"u"`
+		L string `json:"l"`
+	}
+	type fxBar struct {
+		Lbl string `json:"lbl"`
+		Min int64  `json:"min"`
+	}
+	type fxTop struct {
+		Title string `json:"title"`
+		Dur   string `json:"dur"`
+		Pct   int    `json:"pct"`
+	}
+	type fxCat struct {
+		Name string  `json:"name"`
+		Dur  string  `json:"dur"`
+		Pct  float64 `json:"pct"`
+	}
+	type fxPeriod struct {
+		Period string  `json:"period"`
+		H      int64   `json:"h"`
+		M      int64   `json:"m"`
+		KPIs   []fxKPI `json:"kpis"`
+		Bars   []fxBar `json:"bars"`
+		Top    []fxTop `json:"top"`
+		Cats   []fxCat `json:"cats"`
+	}
+	var all map[string]fxPeriod
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return false
+	}
+	p, ok := all[rng]
+	if !ok {
+		return false
+	}
+	if p.Period != "" {
+		*rangeLabel = p.Period
+	}
+	summary.TotalSeconds = p.H*3600 + p.M*60
+	for _, k := range p.KPIs {
+		v, err := strconv.Atoi(strings.TrimSpace(k.V))
+		if err != nil {
+			continue
+		}
+		switch k.L {
+		case "阅读天数":
+			summary.ReadDays = v
+		case "日均时长":
+			if strings.Contains(k.U, "小时") {
+				mins := 0
+				if idx := strings.Index(k.U, "小时"); idx >= 0 {
+					rest := strings.TrimSuffix(k.U[idx+len("小时"):], "分")
+					mins, _ = strconv.Atoi(rest)
+				}
+				summary.AverageSeconds = int64(v*3600 + mins*60)
+			} else {
+				summary.AverageSeconds = int64(v * 60)
+			}
+		case "读过":
+			summary.BooksRead = v
+		case "读完":
+			summary.Finished = v
+		case "笔记":
+			summary.Notes = v
+		}
+	}
+	if len(p.Cats) > 0 {
+		cats := make([]wereadCategoryShare, 0, len(p.Cats))
+		for _, c := range p.Cats {
+			var secs int64
+			for _, existing := range *categories {
+				if existing.Title == c.Name {
+					secs = existing.Seconds
+					break
+				}
+			}
+			cats = append(cats, wereadCategoryShare{Title: c.Name, Seconds: secs, Percent: c.Pct})
+		}
+		*categories = cats
+	}
+	_ = bars
+	_ = topBooks
+	return true
 }
 
 func (w *Window) wereadStatsBars(c *ui.Context, t mui.Tokens, bars []wereadBar, elapsed time.Duration, reduceMotion bool) {
