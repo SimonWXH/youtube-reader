@@ -1769,7 +1769,16 @@ func (a *App) VisibleVideos() []core.Video {
 		out = append(out, v)
 	}
 	if selected == "favorites" {
-		sort.Slice(out, func(i, j int) bool { return out[i].FavoritedAt > out[j].FavoritedAt })
+		// Favorites list newest-saved first. The store-derived Video carries
+		// no favorite stamp once reloaded, so read it from the sync record the
+		// destination is built from.
+		favTime := func(v core.Video) int64 {
+			if rec, ok := a.Sync.Favorites[v.ID]; ok && rec.FavoritedAt != 0 {
+				return rec.FavoritedAt
+			}
+			return v.FavoritedAt
+		}
+		sort.SliceStable(out, func(i, j int) bool { return favTime(out[i]) > favTime(out[j]) })
 	}
 	return out
 }

@@ -476,7 +476,9 @@ func (w *Window) rssMainArea(c *ui.Context, t mui.Tokens, rowWidth float32) {
 	w.rssLayout.readerWidth = max(rowWidth-listWidth-splitDividerWidth(), 0)
 	w.contentWidth = listWidth
 	w.gridAvailableWidth = listWidth
-	if w.app != nil && w.app.Busy && len(w.app.RSSArticles) == 0 && len(w.app.RSSFeeds) > 0 {
+	// An RSS refresh owns its own spinner (railRefresh.rss) instead of
+	// App.Busy, so the first empty load shows the skeleton while either holds.
+	if w.app != nil && (w.app.Busy || w.railRefresh.rss) && len(w.app.RSSArticles) == 0 && len(w.app.RSSFeeds) > 0 {
 		ui.Column(c.Key("rss-loading-skeleton")).Fill().Padding(24, 22, 0, 22).Gap(14).Role(ui.RoleGroup).Label("Loading RSS").Children(func() {
 			for i := 0; i < 6; i++ {
 				ui.Box(c.Key(fmt.Sprintf("rss-skeleton-%d", i))).FillWidth().Height(56).Radius(12).Background(t.SurfaceAlt)
@@ -885,9 +887,18 @@ func (w *Window) rssArticleItemRow(c *ui.Context, t mui.Tokens, art core.RSSArti
 				if art.Read {
 					weight = 400
 				}
+				titleStyle := mui.Control
+				titleStyle.Size = 13
+				titleStyle.LineHeight = 17.94
+				titleStyle.Weight = weight
+				titleMax := w.rssLayout.shownWidth - 114
+				titleWidth := balancedWrapWidth(c, titleStyle, art.Title, titleMax)
 				ui.Text(c, art.Title).FontSize(13).FontWeight(int(weight)).LineHeight(1.38).
-					TextColor(titleColor).MaxLines(2).Wrap()
-				if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
+					TextColor(titleColor).MaxWidth(titleWidth).MaxLines(2).Wrap()
+				// While the reader translates, the list keeps its original titles
+				// like the prototype; the secondary translated title is for browsing
+				// with translation off.
+				if w.aiConfigured() && !w.aiTranslationOn && w.aiSettings().AutoTranslateTitlesOn() {
 					if tr := w.aiLookupTranslation(w.aiCurrentPromptHash(), art.Title); tr != "" && tr != art.Title {
 						ui.Text(c, tr).FontSize(11).TextColor(t.Muted).MaxLines(1).Wrap()
 					}

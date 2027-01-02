@@ -3,20 +3,20 @@ package core
 import (
 	"sort"
 	"strings"
+
+	"golang.org/x/text/collate"
+	"golang.org/x/text/language"
 )
 
 // ChannelSortKey is the key a group keeps its channels in: the channel title
 // lowercased, or the channel ID lowercased when the title is blank.
 //
 // Lowercasing makes the order case-insensitive, so "gameDev" and "GameDev" sort
-// as one name. It leaves Chinese and every other uncased script untouched, so
-// those titles keep Unicode code point order: the standard order for Han
-// characters, and the reason no pinyin table is needed here. Digits and symbols
-// have code points below the Latin letters, so a title that starts with one
-// sorts ahead of a lettered title in that same code point order instead of
-// being moved into a bucket of its own. The ID fallback keeps a title-less
-// channel in one fixed place rather than wherever it happened to be appended,
-// which also keeps the order identical on every device.
+// as one name. Chinese titles are compared with the Simplified Chinese
+// collator so they read in pinyin order (木构手记 before 排版实验室) like the
+// design's sidebar; digits and symbols still sort ahead of letters, and
+// title-less channels fall back to the ID so the order is identical on every
+// device.
 func ChannelSortKey(title, id string) string {
 	if title = strings.ToLower(strings.TrimSpace(title)); title != "" {
 		return title
@@ -34,8 +34,9 @@ func SortChannelIDs(ids []string, titleOf func(id string) string) bool {
 		return false
 	}
 	ordered := append([]string(nil), ids...)
+	comparer := collate.New(language.SimplifiedChinese)
 	sort.SliceStable(ordered, func(i, j int) bool {
-		return channelSortsBefore(ordered[i], ordered[j], titleOf)
+		return channelSortsBefore(comparer, ordered[i], ordered[j], titleOf)
 	})
 	changed := false
 	for i := range ordered {
@@ -50,10 +51,10 @@ func SortChannelIDs(ids []string, titleOf func(id string) string) bool {
 	return changed
 }
 
-func channelSortsBefore(a, b string, titleOf func(id string) string) bool {
+func channelSortsBefore(comparer *collate.Collator, a, b string, titleOf func(id string) string) bool {
 	keyA, keyB := ChannelSortKey(titleOf(a), a), ChannelSortKey(titleOf(b), b)
 	if keyA != keyB {
-		return keyA < keyB
+		return comparer.CompareString(keyA, keyB) < 0
 	}
 	return a < b
 }

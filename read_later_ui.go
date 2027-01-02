@@ -540,8 +540,15 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 					}
 				})
 
-				ui.Text(c, item.Title).FontSize(13).FontWeight(int(mui.Semibold)).LineHeight(1.38).
+				titleStyle := mui.Control
+				titleStyle.Size = 13
+				titleStyle.LineHeight = 17.94
+				titleStyle.Weight = mui.Semibold
+				titleEl := ui.Text(c, item.Title).FontSize(13).FontWeight(int(mui.Semibold)).LineHeight(1.38).
 					TextColor(t.Text).MaxLines(2).Wrap()
+				if maxW := w.contentWidth - 114; maxW > 0 {
+					titleEl.MaxWidth(balancedWrapWidth(c, titleStyle, item.Title, maxW))
+				}
 				if translated != "" && translated != item.Title {
 					ui.Text(c, translated).FontSize(11).TextColor(t.Muted).MaxLines(1).Wrap()
 				}

@@ -60,7 +60,7 @@ const (
 	rssPreviewRunes   int     = 56
 	rssPreviewLines   int     = 2
 	rssReadingColumn  float32 = 36  // the reading column's widest, in em of the body
-	rssReadingGutter  float32 = 48  // the article's own left and right padding
+	rssReadingGutter  float32 = 52  // the article's own left and right padding (.reader-scroll)
 	rssReaderImageMax float32 = 560 // the tallest an inline picture may show
 	// rssHeaderFeedMin is the least room the header's metadata row leaves the
 	// feed name before giving up the inline layout, so the name and its
@@ -276,8 +276,7 @@ func rssReaderPadding(available, size float32) float32 {
 // rssReadingWidth is the text column's width inside a reader: what the side
 // padding leaves, capped at the step's 36 em measure by the centring.
 func rssReadingWidth(readerWidth, size float32) float32 {
-	available := readerWidth - rssTickLaneWidth
-	return max(available-2*rssReaderPadding(available, size), 0)
+	return max(readerWidth-2*rssReaderPadding(readerWidth, size), 0)
 }
 
 // rssImageSize fits a picture into the reading column: never upscaled past
@@ -727,7 +726,7 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 		feedName = art.FeedID
 	}
 
-	gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickLaneWidth, w.readingType().Body.Size)
+	gutter := rssReaderPadding(w.rssLayout.readerWidth, w.readingType().Body.Size)
 	now := time.Now()
 	if w.app != nil {
 		now = w.app.clockNow()
@@ -743,7 +742,7 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 
 	head := ui.Column(c.Key("rss-reader-header")).Shrink(0).FillWidth().
-		Padding(mui.Space(3), rssTickLaneWidth+gutter, mui.Space(3), gutter).Gap(mui.Space(1)).
+		Padding(mui.Space(3), gutter, mui.Space(3), gutter).Gap(mui.Space(1)).
 		Role(ui.RoleGroup).Label("Article header")
 	head.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)
@@ -779,17 +778,18 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 		if w.aiConfigured() && w.aiSettings().AutoTranslateTitlesOn() {
 			w.ensureAITitleTranslations(c, []aiTitleCandidate{{ID: art.ID, Title: art.Title}})
 			if tr := w.aiLookupTranslation(w.aiCurrentPromptHash(), art.Title); tr != "" && tr != art.Title {
-				// In translated-only mode the prototype replaces the headline with
-				// the target-language title; in bilingual mode it keeps the original
-				// headline alone and translates only the body blocks.
-				if trActive && trMode == core.TranslationDisplayTranslatedOnly {
-					titleText = tr
-				} else if !trActive {
+				// The prototype's reader headline stays the original article title
+				// in every translation mode; only body blocks and list titles
+				// while translation is off carry a translation.
+				if !trActive {
 					translatedTitle = tr
 				}
 			}
 		}
-		w.readingType().Title.Apply(ui.Text(c, titleText)).TextColor(t.Text).MaxLines(3).Wrap()
+		titleStyle := w.readingType().Title
+		titleMax := rssReadingWidth(w.rssLayout.readerWidth, w.readingType().Body.Size)
+		titleWidth := balancedWrapWidth(c, titleStyle, titleText, titleMax)
+		titleStyle.Apply(ui.Text(c, titleText)).TextColor(t.Text).MaxWidth(titleWidth).MaxLines(3).Wrap()
 		if translatedTitle != "" {
 			mui.Secondary.Apply(ui.Text(c, translatedTitle)).TextColor(t.Muted).Wrap()
 		}
@@ -1406,12 +1406,17 @@ func (w *Window) rssReaderBody(c *ui.Context, t mui.Tokens, art core.RSSArticle,
 	// kept falls back to its summary and says so.
 	missingFeedBody := feedView && strings.TrimSpace(art.FeedContentHTML) == ""
 	degraded := !art.IsFullText || missingFeedBody || len(blocks) == 0
-	gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickLaneWidth, scale.Body.Size)
+	gutter := rssReaderPadding(w.rssLayout.readerWidth, scale.Body.Size)
 
+	// The tick rail and its edge gap are laid out beside the body column, so
+	// the body's trailing padding gives back that lane: with the same outer
+	// inset on both sides the text block stays centred on the pane at the
+	// prototype's 52 pt (or centred 36 em) measure.
+	bodyRight := max(gutter-rssTickLaneWidth, 0)
 	body := ui.Scroll(c.Key("rss-reader-body:"+art.ID)).Grow(1).MinHeight(0).Clip().
 		Scrollbars(false).
 		TrackScroll(&st.scroll).
-		Padding(mui.Space(5), gutter, mui.Space(8)+mui.ScrollBottomInset, gutter).
+		Padding(mui.Space(5), bodyRight, mui.Space(8)+mui.ScrollBottomInset, gutter).
 		Role(ui.RoleGroup).Label("Article body")
 	if w.readingThemeExplicit() {
 		body.Background(w.currentReadingTheme().Bg)

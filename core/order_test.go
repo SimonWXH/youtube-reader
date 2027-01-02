@@ -95,6 +95,21 @@ func TestSortChannelIDsKeepsSymbolsNumbersAndChineseStable(t *testing.T) {
 	}
 }
 
+func TestSortChannelIDsReadsChineseTitlesInPinyinOrder(t *testing.T) {
+	channels := []Channel{
+		{ID: "ch-type", Title: "排版实验室"},
+		{ID: "ch-craft", Title: "木构手记"},
+		{ID: "ch-arch", Title: "建筑测绘"},
+		{ID: "ch-rail", Title: "轨道观察"},
+	}
+	ids := []string{"ch-type", "ch-craft", "ch-arch", "ch-rail"}
+	SortChannelIDs(ids, titlesOf(channels...))
+	want := []string{"ch-rail", "ch-arch", "ch-craft", "ch-type"}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("order = %q; want %q", ids, want)
+	}
+}
+
 func TestSortGroupChannelsLeavesTheGroupTimestampAlone(t *testing.T) {
 	state := SyncState{
 		Channels: map[string]Channel{

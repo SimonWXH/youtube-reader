@@ -1009,26 +1009,37 @@ func (w *Window) articleBlockWithTranslation(c *ui.Context, t mui.Tokens, key st
 	if translated == "" || translated == text {
 		return original()
 	}
+	if mode == aiTranslateOnly {
+		txt := ui.Text(c, translated)
+		style := scaledReadingStyle(scale.Body, w.aiTranslationFontSize())
+		if block.Type == core.BlockHeading {
+			style.Weight = mui.Semibold
+		}
+		style.Apply(txt).TextColor(t.Text).Wrap()
+		return txt
+	}
+	// The prototype keeps bilingual headings in the source language and
+	// only adds a translated paragraph under body text and quotes.
+	if block.Type == core.BlockHeading {
+		return original()
+	}
 	// Build the translation row directly with its text child: mygo lays out
 	// children in the closure, so the text is created there.
 	makeTranslated := func() ui.Element {
+		fontSize := w.aiTranslationFontSize() * 0.94
 		row := ui.Row(c.Key(key+":ai-translation")).FillWidth().
-			Padding(0, 0, 0, mui.Space(3)).AlignItems(ui.Start).Unselectable()
+			Padding(mui.Space(1), 0, mui.Space(1), mui.Space(3)).AlignItems(ui.Start).Unselectable()
+		border := w.currentReadingTheme().AIBorder
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Fill(ui.Rect{X: r.X, Y: r.Y + 3, W: 2, H: max(r.H-6, 0)}, t.Accent, 1)
+			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 2, H: r.H}, border, 1)
 		})
 		row.Children(func() {
 			txt := ui.Text(c, translated)
-			style := scaledReadingStyle(scale.Body, w.aiTranslationFontSize())
-			if block.Type == core.BlockHeading {
-				style.Weight = mui.Semibold
-			}
-			style.Apply(txt).TextColor(t.Text).Wrap().Grow(1)
+			style := scaledReadingStyle(scale.Body, fontSize)
+			style.LineHeight = float32(math.Round(float64(fontSize)*1.62*2) / 2)
+			style.Apply(txt).TextColor(t.Muted).Wrap().Grow(1)
 		})
 		return row
-	}
-	if mode == aiTranslateOnly {
-		return makeTranslated()
 	}
 	col := ui.Column(c.Key(key + ":bilingual")).FillWidth().Gap(mui.Space(1))
 	col.Children(func() {

@@ -1584,10 +1584,10 @@ func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 			return
 		}
 
-		// 6-column grid with generous 3:4 covers
-		contentW := max(inner-36, 360)
-		const gapX float32 = 24
-		const gapY float32 = 26
+		// 6-column grid with the prototype's 32 px gutters and 8/4/6 grid padding.
+		contentW := max(inner-36-8, 360)
+		const gapX float32 = 32
+		const gapY float32 = 30
 		cols := 6
 		if contentW < 700 {
 			cols = 4
@@ -1601,8 +1601,10 @@ func (w *Window) wereadShelfView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 			end := min(start+cols, len(books))
 			chunk := books[start:end]
 			row := ui.Row(c.Key(fmt.Sprintf("weread-shelf-row-%d", start))).FillWidth().Gap(gapX).AlignItems(ui.Start)
-			if start > 0 {
-				row.Padding(gapY-14, 0, 0, 0)
+			if start == 0 {
+				row.Padding(8, 4, 0, 4)
+			} else {
+				row.Padding(gapY-14, 4, 0, 4)
 			}
 			row.Children(func() {
 				for _, b := range chunk {

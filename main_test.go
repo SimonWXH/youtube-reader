@@ -566,8 +566,8 @@ func TestToolbarSidebarHiddenKeepsTheDetailPane(t *testing.T) {
 	if drawerHidden.W != drawerShown.W {
 		t.Fatalf("detail pane width changed: %v -> %v", drawerShown.W, drawerHidden.W)
 	}
-	if drawerHidden.X+drawerHidden.W != width-detailEdgeMargin {
-		t.Fatalf("detail pane ends at %v, want the window's right margin %v", drawerHidden.X+drawerHidden.W, width-detailEdgeMargin)
+	if drawerHidden.X+drawerHidden.W != width-detailRightMargin {
+		t.Fatalf("detail pane ends at %v, want the window's right margin %v", drawerHidden.X+drawerHidden.W, width-detailRightMargin)
 	}
 	divider, ok := tt.AccessByRole(ui.RoleSplitter, "")
 	if !ok {

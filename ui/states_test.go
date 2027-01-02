@@ -183,6 +183,31 @@ func TestEmptyPaneShape(t *testing.T) {
 	}
 }
 
+// TestEmptyPaneTopAlignSitsUnderToolbar checks the filtered pane pins its
+// block near the top of the content area, matching the prototype's empty
+// search state instead of floating in the middle of the window.
+func TestEmptyPaneTopAlignSitsUnderToolbar(t *testing.T) {
+	copy := CopyForEmptyIn("zh-Hans", EmptyFiltered)
+	render := func(top bool) float32 {
+		tt := ui.NewTester(func(c *ui.Context) {
+			EmptyPane(c, statesTestTokens(c), EmptySpec{Key: "empty-top", Copy: copy, TopAlign: top})
+		}, 720, 520)
+		tt.Frame()
+		h, ok := tt.AccessByRole(ui.RoleHeading, copy.Title)
+		if !ok {
+			t.Fatalf("missing title %q in %q", copy.Title, tt.Texts())
+		}
+		return h.Bounds.Y
+	}
+	top, centered := render(true), render(false)
+	if top >= centered-40 {
+		t.Fatalf("top-aligned title Y = %v, centered = %v: want top well above center", top, centered)
+	}
+	if top > Space(14)+Space(8)+44+Space(12)+Space(4) {
+		t.Fatalf("top-aligned title Y = %v, want the block just under the top padding", top)
+	}
+}
+
 // TestEmptyFilteredPaneMatchesPrototypeCopy pins the filtered Videos empty
 // state: the prototype's search symbol and bilingual copy, with no action
 // button because the filter controls above are the way out.

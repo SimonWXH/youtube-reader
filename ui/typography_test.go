@@ -4,7 +4,7 @@ import "testing"
 
 // TestArticleTypeLadder pins the reading view's five steps and each step's
 // whole page: the body sizes the control offers (14, 16, 18, 20 and 22 pt, the
-// article stylesheet's five), a headline at 1.85 em, six in-body heading levels
+// article stylesheet's five), a headline at 1.72 em, six in-body heading levels
 // at 2, 1.5, 1.17, 1, 0.83 and 0.67 em that never invert, body and quote at the
 // step's own size on the stylesheet's 1.6 leading, a code block a notch under
 // the body in the mono face, and the vertical rhythm the step sets: a
@@ -20,19 +20,19 @@ func TestArticleTypeLadder(t *testing.T) {
 	}{
 		{"small", 14, struct {
 			title, h1, h2, h3, h4, h5, h6, code, gap, lead float32
-		}{26, 28, 21, 16.5, 14, 11.5, 11, 13, 14, 7}},
+		}{24, 28, 21, 16.5, 14, 11.5, 11, 13, 14, 7}},
 		{"medium", 16, struct {
 			title, h1, h2, h3, h4, h5, h6, code, gap, lead float32
-		}{29.5, 32, 24, 18.5, 16, 13.5, 11, 15, 16, 8}},
+		}{27.5, 32, 24, 18.5, 16, 13.5, 11, 15, 16, 8}},
 		{"large", 18, struct {
 			title, h1, h2, h3, h4, h5, h6, code, gap, lead float32
-		}{33.5, 36, 27, 21, 18, 15, 12, 17, 18, 9}},
+		}{31, 36, 27, 21, 18, 15, 12, 17, 18, 9}},
 		{"x-large", 20, struct {
 			title, h1, h2, h3, h4, h5, h6, code, gap, lead float32
-		}{37, 40, 30, 23.5, 20, 16.5, 13.5, 19, 20, 10}},
+		}{34.5, 40, 30, 23.5, 20, 16.5, 13.5, 19, 20, 10}},
 		{"xx-large", 22, struct {
 			title, h1, h2, h3, h4, h5, h6, code, gap, lead float32
-		}{40.5, 44, 33, 25.5, 22, 18.5, 14.5, 20.5, 22, 11}},
+		}{38, 44, 33, 25.5, 22, 18.5, 14.5, 20.5, 22, 11}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			scale := ArticleTypeForSize(tc.body)
@@ -40,7 +40,7 @@ func TestArticleTypeLadder(t *testing.T) {
 				t.Fatalf("ArticleTypeForSize(%v) draws a %v pt body", tc.body, scale.Body.Size)
 			}
 			if got := scale.Title.Size; got != tc.want.title {
-				t.Fatalf("headline = %v pt, want the stylesheet's 1.85 em at %v", got, tc.want.title)
+				t.Fatalf("headline = %v pt, want the stylesheet's 1.72 em at %v", got, tc.want.title)
 			}
 			// The page's headline sits over the second heading level and under
 			// the body's first, at every step.

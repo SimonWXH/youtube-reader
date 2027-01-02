@@ -364,7 +364,11 @@ type EmptySpec struct {
 	Copy EmptyStateCopy
 	// Art picks an illustration card instead of the plain symbol pane;
 	// EmptyArtNone keeps the symbol-only state.
-	Art            EmptyArt
+	Art EmptyArt
+	// TopAlign places the pane near the top of its content area instead of
+	// centering it: the filtered grid's empty state sits under the toolbar
+	// where the prototype's vid-scroll places it.
+	TopAlign       bool
 	ActionDisabled bool
 	ActionTooltip  string
 	// Reason is the failure the pane's own action reported, redacted and
@@ -403,6 +407,7 @@ func EmptyPane(c *ui.Context, tokens Tokens, spec EmptySpec) ui.Element {
 		ActionDisabled: spec.ActionDisabled,
 		ActionTooltip:  spec.ActionTooltip,
 		OnAction:       spec.OnAction,
+		TopAlign:       spec.TopAlign,
 	})
 }
 
@@ -576,13 +581,22 @@ type statePaneSpec struct {
 	ActionTooltip  string
 	OnAction       func()
 	Role           ui.Role
+	TopAlign       bool
 }
 
 // statePane centers a state in its pane: the symbol, the title, the sentence,
 // the optional reason box, and the optional action, in a 320 pt measure so no
 // sentence runs the width of the window.
 func statePane(c *ui.Context, tokens Tokens, spec statePaneSpec) ui.Element {
-	pane := ui.Column(c).Grow(1).Center().AlignItems(ui.Center).Padding(Space(8))
+	// Build exactly one pane: MyGo appends each element to its parent as it is
+	// created, so assigning a second Column would leave the first behind as an
+	// empty sibling that takes half the height and pushes this pane down.
+	var pane ui.Element
+	if spec.TopAlign {
+		pane = ui.Column(c).Grow(1).AlignItems(ui.Center).Padding(Space(14), Space(8), Space(8), Space(8))
+	} else {
+		pane = ui.Column(c).Grow(1).Center().AlignItems(ui.Center).Padding(Space(8))
+	}
 	if spec.Role != ui.RoleAuto {
 		pane = pane.Role(spec.Role)
 	}

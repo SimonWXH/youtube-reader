@@ -809,13 +809,18 @@ func TestRSSReaderTranslationOnlyShowsEnglishTranslationForChineseArticle(t *tes
 	}
 	for _, want := range []string{
 		"已开启翻译 · English (仅译文)",
-		english[titleZH],
+		titleZH,
 		english[bodyOne],
 		english[bodyTwo],
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("translation-only reader is missing %q; texts = %v", want, tt.Texts())
 		}
+	}
+	// The prototype keeps the headline in the article's own language even when
+	// the body switches to translation only.
+	if tt.HasText(english[titleZH]) {
+		t.Fatalf("translation-only reader replaced the original headline with %q", english[titleZH])
 	}
 	if tt.HasText(bodyOne) || tt.HasText(bodyTwo) {
 		t.Fatalf("translation-only mode still shows the Chinese original paragraphs: %v", tt.Texts())

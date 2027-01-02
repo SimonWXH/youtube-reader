@@ -93,9 +93,10 @@ func TestRSSReadingScaleRedrawsTheBody(t *testing.T) {
 	// with its 8 pt edge gap and 48 pt side padding leave a 490 pt column,
 	// under every step's 36 em measure, so the pane caps the column at every
 	// size.
-	// Comfortable 36 em reading column max width caps 14 pt at 504 pt (14 * 36),
-	// while 16+ pt fill the 566 pt reader column (1280 - 252 - 1 - 332 - 1 - 32 - 2*48).
-	paneCol := float32(1280 - int(defaultSidebarWidth) - 1 - int(defaultRSSListWidth) - 1 - 32 - 2*48)
+	// Comfortable 36 em reading column max width caps 14/16 pt at 504/576 pt,
+	// while 18+ pt fill the pane after the 52 pt side gutters (the tick lane
+	// sits inside the right gutter).
+	paneCol := float32(1280-int(defaultSidebarWidth)-1-int(defaultRSSListWidth)-1) - 2*rssReadingGutter
 	paragraph := func() (height, width float32) {
 		return w.rssReader.blocks[1].H, w.rssReader.blocks[1].W
 	}
@@ -149,14 +150,15 @@ func TestRSSReadingMeasureFollowsTheStep(t *testing.T) {
 		if got := w.rssReader.blocks[0].W; got != tc.measure {
 			t.Fatalf("%v pt: column = %v, want the 36 em measure of %v", tc.size, got, tc.measure)
 		}
-		// The measure is centred in the page, so the side padding grows with
-		// the room the narrower steps leave.
+		// The measure is centred in the reader pane: the tick rail sits inside
+		// the right gutter, so the body's own trailing padding gives that lane
+		// back while the full outer margins match.
 		body := w.rssReader.viewport
 		left := w.rssReader.blocks[0].X - body.X
-		right := body.X + body.W - (w.rssReader.blocks[0].X + w.rssReader.blocks[0].W)
+		right := body.X + body.W - (w.rssReader.blocks[0].X + w.rssReader.blocks[0].W) + rssTickLaneWidth
 		if left <= rssReadingGutter || left != right {
-			t.Fatalf("%v pt: the column sits %v from the left and %v from the right, want an even gutter over 48",
-				tc.size, left, right)
+			t.Fatalf("%v pt: the column sits %v from the left and %v from the right (incl. tick lane), want an even gutter over %v",
+				tc.size, left, right, rssReadingGutter)
 		}
 	}
 }
@@ -191,9 +193,9 @@ func TestRSSReadingColumnNarrowsWithTheWindow(t *testing.T) {
 	if got := w.rssLayout.readerWidth; got != 320 {
 		t.Fatalf("the minimum window lays the reader out at %v pt, want its 320 pt minimum", got)
 	}
-	// The reader's 24 pt section rail, its 8 pt edge gap and 48 pt side
-	// padding leave its column.
-	want := float32(320 - 32 - 2*48)
+	// The reader's 52 pt side gutters leave its column; the tick lane sits
+	// inside the right gutter.
+	want := 320 - 2*rssReadingGutter
 	if want >= 36*16 {
 		t.Fatalf("the narrow window leaves a %v pt column, want under the medium step's 576 pt measure", want)
 	}
@@ -235,12 +237,14 @@ func TestRSSReaderBodyRhythm(t *testing.T) {
 	body := w.rssReader.viewport
 	first, list, last := w.rssReader.blocks[0], w.rssReader.blocks[1], w.rssReader.blocks[2]
 
-	// The article's own padding, not the board's 24 pt gutter.
-	if got := first.X - body.X; got != 48 {
-		t.Fatalf("the body pads %v pt from its left edge, want the article's 48", got)
+	// The article's own padding, not the board's 24 pt gutter. The tick rail
+	// is laid out beside the body, so the right padding gives its lane back.
+	gutter := rssReaderPadding(w.rssLayout.readerWidth, scale.Body.Size)
+	if got := first.X - body.X; !closeTo(got, gutter, 0.05) {
+		t.Fatalf("the body pads %v pt from its left edge, want the article's %v", got, gutter)
 	}
-	if got := body.X + body.W - (first.X + first.W); got != 48 {
-		t.Fatalf("the body pads %v pt from its right edge, want the article's 48", got)
+	if want := max(gutter-rssTickLaneWidth, 0); !closeTo(body.X+body.W-(first.X+first.W), want, 0.05) {
+		t.Fatalf("the body pads %v pt from its right edge, want %v after the tick lane", body.X+body.W-(first.X+first.W), want)
 	}
 	if got := first.Y - body.Y; !closeTo(got, 20, 0.05) {
 		t.Fatalf("the body pads %v pt above its first block, want the article's 20", got)
@@ -306,9 +310,9 @@ func TestRSSHeaderKeepsActionsAndMetadataInsideTheReader(t *testing.T) {
 					t.Fatalf("the reader header still exposes size step %q", info.Name)
 				}
 			}
-			gutter := rssReaderPadding(w.rssLayout.readerWidth-rssTickLaneWidth, w.readingType().Body.Size)
+			gutter := rssReaderPadding(w.rssLayout.readerWidth, w.readingType().Body.Size)
 			contentLeft := header.Bounds.X + gutter
-			contentRight := header.Bounds.X + header.Bounds.W - rssTickLaneWidth - gutter
+			contentRight := header.Bounds.X + header.Bounds.W - gutter
 			actions := rssHeaderActionsArea(t, tt)
 			if actions.X < contentLeft || actions.X+actions.W > contentRight {
 				t.Fatalf("the action pill %v overhangs the header's content box %v..%v", actions, contentLeft, contentRight)

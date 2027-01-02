@@ -868,6 +868,7 @@ func (w *Window) emptyPane(c *ui.Context, t mui.Tokens, in mui.PaneInput) {
 	case mui.EmptyImportChannels:
 		spec.OnAction = func() { w.importOPML(c) }
 	case mui.EmptyFiltered:
+		spec.TopAlign = true
 		spec.OnAction = func() {
 			w.app.Search = ""
 			w.app.ChannelFilter = ""
