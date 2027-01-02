@@ -805,7 +805,7 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 		default:
 			mui.Helper.Apply(ui.Text(c, failedLabel)).TextColor(rt.Muted).SingleLine()
 		}
-		if e.loading {
+		if e.loading && !reduce {
 			ui.Box(c).FillWidth().Height(1).Background(rt.AIDivider)
 			status := zhText(zh, "正在流式生成 · 示例摘要", "Streaming · Sample summary")
 			ui.Row(c.Key("ai-summary-stream-footer:" + kind + ":" + id)).FillWidth().AlignItems(ui.Center).Children(func() {

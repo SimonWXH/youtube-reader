@@ -727,27 +727,44 @@ func (w *Window) videosOfflineBanner(c *ui.Context, t mui.Tokens) {
 }
 
 // sanitizeRefreshFailure turns raw Go HTTP error strings (which may include
-// request URLs with redacted keys) into concise, user-facing wording.
+// request URLs with redacted keys) into concise, user-facing wording while
+// keeping the host domain when present.
 func sanitizeRefreshFailure(raw string, zh bool) string {
 	s := strings.TrimSpace(raw)
+	host := ""
+	if start := strings.Index(s, "://"); start >= 0 {
+		rest := s[start+3:]
+		for _, sep := range []string{"/", `"`, ":", "?", " "} {
+			if i := strings.Index(rest, sep); i >= 0 {
+				rest = rest[:i]
+			}
+		}
+		if rest != "" && rest != "127.0.0.1" && rest != "localhost" {
+			host = rest
+		}
+	}
 	if idx := strings.LastIndex(s, `": `); idx >= 0 {
 		s = strings.TrimSpace(s[idx+3:])
+	}
+	prefix := ""
+	if host != "" {
+		prefix = host + " "
 	}
 	lower := strings.ToLower(s)
 	switch {
 	case strings.Contains(lower, "timeout") || strings.Contains(lower, "deadline exceeded"):
-		return zhText(zh, "连接超时，API Key 已脱敏", "connection timed out, API key redacted")
+		return prefix + zhText(zh, "连接超时，API Key 已脱敏", "connection timed out, API key redacted")
 	case strings.Contains(lower, "bad gateway") || strings.Contains(lower, "502"):
-		return zhText(zh, "服务暂时不可用（502），API Key 已脱敏", "service temporarily unavailable (502), API key redacted")
+		return prefix + zhText(zh, "服务暂时不可用（502），API Key 已脱敏", "service temporarily unavailable (502), API key redacted")
 	case strings.Contains(lower, "connection refused"):
-		return zhText(zh, "连接被拒绝，API Key 已脱敏", "connection refused, API key redacted")
+		return prefix + zhText(zh, "连接被拒绝，API Key 已脱敏", "connection refused, API key redacted")
 	case strings.Contains(lower, "no such host"):
-		return zhText(zh, "无法解析主机，API Key 已脱敏", "host unreachable, API key redacted")
+		return prefix + zhText(zh, "无法解析主机，API Key 已脱敏", "host unreachable, API key redacted")
 	}
 	if len(s) > 80 {
 		s = s[:80] + "…"
 	}
-	return s
+	return prefix + s
 }
 
 // videosErrorBanner shows the most recent refresh failure above cached videos
@@ -761,26 +778,26 @@ func (w *Window) videosErrorBanner(c *ui.Context, t mui.Tokens, rawMsg string) {
 		bannerText = fmt.Sprintf("上次刷新失败（%s）；已保留现有内容。", msg)
 		retryLabel = "重试"
 	}
-	ui.Column(c).FillWidth().Shrink(0).Padding(mui.Space(3), mui.Space(4), 0, mui.Space(4)).Children(func() {
-		ui.Row(c.Key("videos-error-banner")).FillWidth().Shrink(0).
-			Padding(mui.Space(2), mui.Space(3)).
-			Radius(mui.RadiusNotice).
-			Background(t.DangerSoft).
-			Border(mui.Hairline, t.Danger.Alpha(0.32)).
-			Gap(mui.Space(2.5)).AlignItems(ui.Center).
-			Role(ui.RoleAlert).Children(func() {
-			mui.Control.Apply(ui.Text(c, bannerText)).FontSize(12).TextColor(t.Danger).Grow(1).MinWidth(0).SingleLine()
-			btn := ui.ButtonBase(c.Key("videos-error-retry")).Height(24).Padding(0, mui.Space(2.5)).Shrink(0).
-				Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Danger.Alpha(0.4)).
-				Cursor(ui.CursorPointer).Label(retryLabel).
-				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-			btn.Children(func() {
-				mui.Control.Apply(ui.Text(c, retryLabel)).FontSize(11.5).FontWeight(500).TextColor(t.Danger).SingleLine()
-			})
-			if btn.Clicked() {
-				w.refreshActiveWorkspace()
-			}
+	banner := ui.Row(c.Key("videos-error-banner")).FillWidth().Shrink(0).
+		Padding(mui.Space(2), mui.Space(4)).
+		Background(t.DangerSoft).
+		Gap(mui.Space(2.5)).AlignItems(ui.Center).
+		Role(ui.RoleAlert)
+	banner.Draw(func(p *ui.Painter, r ui.Rect) {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.Danger.Alpha(0.28), 0)
+	})
+	banner.Children(func() {
+		mui.Control.Apply(ui.Text(c, bannerText)).FontSize(12).TextColor(t.Danger).Grow(1).MinWidth(0).SingleLine()
+		btn := ui.ButtonBase(c.Key("videos-error-retry")).Height(24).Padding(0, mui.Space(2.5)).Shrink(0).
+			Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Danger.Alpha(0.4)).
+			Cursor(ui.CursorPointer).Label(retryLabel).
+			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		btn.Children(func() {
+			mui.Control.Apply(ui.Text(c, retryLabel)).FontSize(11.5).FontWeight(500).TextColor(t.Danger).SingleLine()
 		})
+		if btn.Clicked() {
+			w.refreshActiveWorkspace()
+		}
 	})
 }
 

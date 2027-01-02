@@ -626,7 +626,9 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 					}
 				})
 			})
-			mui.ArticleThumbnail(c, t, thumbURL, iconURL, iconSeed, iconSeed, item.Title, mui.ArticleThumbnailWidth, mui.ArticleThumbnailHeight)
+			if thumbURL != "" {
+				mui.ArticleThumbnail(c, t, thumbURL, iconURL, iconSeed, iconSeed, item.Title, mui.ArticleThumbnailWidth, mui.ArticleThumbnailHeight)
+			}
 		})
 	})
 
