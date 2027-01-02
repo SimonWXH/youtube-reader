@@ -769,7 +769,6 @@ func (w *Window) videosErrorBanner(c *ui.Context, t mui.Tokens, rawMsg string) {
 			Border(mui.Hairline, t.Danger.Alpha(0.32)).
 			Gap(mui.Space(2.5)).AlignItems(ui.Center).
 			Role(ui.RoleAlert).Children(func() {
-			ui.Box(c).Width(6.5).Height(6.5).Radius(3.25).Background(t.Danger).Shrink(0)
 			mui.Control.Apply(ui.Text(c, bannerText)).FontSize(12).TextColor(t.Danger).Grow(1).MinWidth(0).SingleLine()
 			btn := ui.ButtonBase(c.Key("videos-error-retry")).Height(24).Padding(0, mui.Space(2.5)).Shrink(0).
 				Radius(mui.RadiusControl).Background(t.Surface).Border(mui.Hairline, t.Danger.Alpha(0.4)).

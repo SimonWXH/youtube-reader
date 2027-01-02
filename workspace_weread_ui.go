@@ -109,6 +109,19 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 	mainWidth := max(rowWidth, 0)
 	main := ui.Column(c.Key("weread-main")).Fill().MinWidth(0).Background(t.App)
 	main.Children(func() {
+		if len(w.app.WereadBooks) == 0 && w.app.WereadTab != "stats" && w.app.WereadTab != "review" {
+			if w.app.WereadSyncError != "" || w.app.WereadSyncNotice != "" {
+				ui.Column(c).FillWidth().Padding(wereadMainPadY, wereadMainPadX, 0, wereadMainPadX).Children(func() {
+					if w.app.WereadSyncError != "" {
+						w.wereadNotice(c, t, zh, w.app.WereadSyncError, true)
+					} else {
+						w.wereadNotice(c, t, zh, w.app.WereadSyncNotice, false)
+					}
+				})
+			}
+			w.wereadEmptyState(c, t, zh)
+			return
+		}
 		scroll := ui.Scroll(c.Key("weread-main-scroll")).Grow(1).MinHeight(0).Clip().
 			TrackScroll(w.wereadContentScroll()).
 			Padding(wereadMainPadY, wereadMainPadX)
@@ -126,10 +139,6 @@ func (w *Window) wechatNotesMainArea(c *ui.Context, t mui.Tokens, rowWidth float
 						w.wereadNotice(c, t, zh, w.app.WereadSyncError, true)
 					} else if w.app.WereadSyncNotice != "" {
 						w.wereadNotice(c, t, zh, w.app.WereadSyncNotice, false)
-					}
-					if len(w.app.WereadBooks) == 0 && w.app.WereadTab != "stats" && w.app.WereadTab != "review" {
-						w.wereadEmptyState(c, t, zh)
-						return
 					}
 					tab := wereadTabKey(w.app.WereadTab)
 					switch tab {
@@ -681,6 +690,7 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 
 	var activeDays int
 	var totalSeconds int64
+	yearNum := now.Year()
 	const weeks = 53
 	const daysPerWeek = 7
 	levels := make([]int, weeks*daysPerWeek)
@@ -692,7 +702,10 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 				continue
 			}
 			sec := byDay[wereadDayFromTime(dt)]
-			if sec > 0 {
+			// Sum only the titled calendar year so the subtitle agrees with
+			// the KPI card below even when the 53-week grid overlaps December
+			// of the previous year.
+			if sec > 0 && dt.Year() == yearNum {
 				activeDays++
 				totalSeconds += sec
 			}
@@ -700,7 +713,6 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 		}
 	}
 
-	yearNum := now.Year()
 	title := fmt.Sprintf("%d Annual Reading Activity", yearNum)
 	lessLabel, moreLabel := "Less", "More"
 	summary := fmt.Sprintf("%d active days · %.1f h", activeDays, float64(totalSeconds)/3600)
@@ -1377,29 +1389,6 @@ func (w *Window) wereadReviewView(c *ui.Context, t mui.Tokens, zh bool, inner fl
 						}
 					})
 				})
-			}
-		})
-	}
-	if remaining := len(notes) - len(display); remaining > 0 {
-		ui.Row(c.Key("weread-review-more-row")).FillWidth().Justify(ui.Center).Padding(4, 0).Children(func() {
-			label := zhText(zh,
-				fmt.Sprintf("加载更多（剩余 %d 条）", remaining),
-				fmt.Sprintf("Load more (%d remaining)", remaining))
-			moreBtn := ui.ButtonBase(c.Key("weread-review-load-more")).Height(30).Padding(0, 14).
-				Radius(7).Background(t.Surface).Border(mui.Hairline, t.BorderSoft).
-				Cursor(ui.CursorPointer).Label(label).
-				FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-			moreBtn.Draw(func(p *ui.Painter, box ui.Rect) {
-				if moreBtn.Hovered() {
-					p.Fill(box, t.SurfaceHover, 7)
-				}
-			})
-			moreBtn.Children(func() {
-				ui.Text(c, label).FontSize(12).FontWeight(500).TextColor(t.Text).SingleLine()
-			})
-			if moreBtn.Clicked() {
-				w.wereadReviewLimit = limit + wereadReviewBatchSize
-				w.invalidateMainWindow()
 			}
 		})
 	}

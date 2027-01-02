@@ -330,6 +330,7 @@ func (w *Window) videoCardFooter(c *ui.Context, t mui.Tokens, v core.Video) {
 		if v.IsShort {
 			mui.Metadata.Apply(ui.Text(c, "Shorts")).TextColor(t.Muted).SingleLine()
 		}
+		mui.Metadata.Apply(ui.Text(c, "·")).TextColor(t.Faint).SingleLine()
 		mui.Metadata.Apply(ui.Text(c, compactRelativeAge(v.PublishedAt, w.app.clockNow()))).TextColor(t.Muted).SingleLine()
 	})
 }

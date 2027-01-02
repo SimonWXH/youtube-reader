@@ -1180,7 +1180,10 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 								})
 							})
 						}
-						scale.Title.Apply(ui.Text(c, title)).TextColor(t.Text).Wrap()
+						titleEl := scale.Title.Apply(ui.Text(c, title)).TextColor(t.Text).Wrap()
+						if titleMax := min(rssReadingWidth(readerWidth-2*readLaterRailLaneWidth, scale.Body.Size), 520); titleMax > 0 {
+							titleEl.MaxWidth(balancedWrapWidth(c, scale.Title, title, titleMax))
+						}
 						if titleTranslation != "" && titleTranslation != item.Title {
 							ui.Text(c, titleTranslation).FontSize(15).TextColor(t.Muted).Wrap()
 						}
