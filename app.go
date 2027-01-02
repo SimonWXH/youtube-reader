@@ -1296,15 +1296,6 @@ func (a *App) MarkRead(video core.Video) {
 	_ = a.SaveSync()
 }
 
-// MarkUnread clears the current device's read record for a video.
-func (a *App) MarkUnread(video core.Video) {
-	if !a.Sync.IsRead(video.ID) {
-		return
-	}
-	a.Sync.MarkUnread(video.ID, time.Now().UnixMilli())
-	_ = a.SaveSync()
-}
-
 // MarkAllVideosRead marks every unread video in videos as read in a single
 // sync write and returns how many videos changed state.
 func (a *App) MarkAllVideosRead(videos []core.Video) int {

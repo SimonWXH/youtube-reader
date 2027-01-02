@@ -894,50 +894,62 @@ func (w *Window) detailVideo(c *ui.Context, t mui.Tokens, v core.Video) {
 
 		isRead := w.app.Sync.IsRead(v.ID)
 		markLabel := "Mark read"
-		unreadLabel := "Mark unread"
 		if zh {
 			markLabel = "标记为已看"
-			unreadLabel = "标未看"
 		}
-		actionLabel := markLabel
 		if isRead {
-			actionLabel = unreadLabel
+			markLabel = "Watched"
+			if zh {
+				markLabel = "已看"
+			}
 		}
 		markBtn := ui.ButtonBase(c.Key("details-mark-read")).Height(mui.Space(7)).FillWidth().
 			Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, t.BorderSoft).
-			Center().Label(actionLabel).Role(ui.RoleButton).Transition(mui.Fade).
-			Cursor(ui.CursorPointer).
+			Center().Label(markLabel).Role(ui.RoleButton).Transition(mui.Fade).
 			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
+		if isRead {
+			markBtn = markBtn.Disabled(true)
+		} else {
+			markBtn = markBtn.Cursor(ui.CursorPointer)
+		}
 		markBtn.Children(func() {
-			mui.Control.Apply(ui.Text(c, actionLabel)).TextColor(t.Text).SingleLine()
-		})
-		markBtn.OnClick(func() {
+			col := t.Text
 			if isRead {
-				w.app.MarkUnread(v)
-				w.invalidateMainWindow()
-				return
+				col = t.Muted
 			}
-			markedToast := "Marked as read"
-			if zh {
-				markedToast = "已标记为已看"
-			}
-			if override := os.Getenv("FOLIO_FIXTURE_MARKED_TOAST"); override != "" {
-				markedToast = override
-			}
-			if w.app.UnreadOnly {
-				w.startCollapse(c, "vid-card:"+v.ID, func() {
-					w.app.MarkRead(v)
-					w.toast(c, markedToast, false)
-					w.invalidateMainWindow()
-				})
-				c.Invalidate()
-				return
-			}
-			w.app.MarkRead(v)
-			w.toast(c, markedToast, false)
-			w.invalidateMainWindow()
+			mui.Control.Apply(ui.Text(c, markLabel)).TextColor(col).SingleLine()
 		})
+		if !isRead {
+			markBtn.OnClick(func() {
+				markedToast := markedToastText(zh)
+				if w.app.UnreadOnly {
+					w.startCollapse(c, "vid-card:"+v.ID, func() {
+						w.app.MarkRead(v)
+						w.toast(c, markedToast, false)
+						w.invalidateMainWindow()
+					})
+					c.Invalidate()
+					return
+				}
+				w.app.MarkRead(v)
+				w.toast(c, markedToast, false)
+				w.invalidateMainWindow()
+			})
+		}
 	})
+}
+
+// markedToastText returns the toast a video shows after it is marked watched;
+// read state is globally monotonic, so there is no unread counterpart.
+func markedToastText(zh bool) string {
+	markedToast := "Marked as read"
+	if zh {
+		markedToast = "已标记为已看"
+	}
+	if override := os.Getenv("FOLIO_FIXTURE_MARKED_TOAST"); override != "" {
+		markedToast = override
+	}
+	return markedToast
 }
 
 // detailHeroSide is the hero bitmap's longest side. It is fixed at the

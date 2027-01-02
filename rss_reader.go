@@ -816,6 +816,10 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 						!w.ai.collapsedSummaries[aiSourceKey(aiSourceRSS, art.ID)] &&
 						(core.ShouldAutoSummarize(body) || w.aiManualSummary(aiSourceRSS, art.ID, art.Title, body))
 					w.readerPillToggle(c, t, "rss-reader-sum-pill", zhText(zh, "AI 总结", "Summary"), "sparkles", summaryVisible, func() {
+						if !w.aiConfigured() {
+							w.promptAISettings(c)
+							return
+						}
 						st := w.readingAa()
 						// A short article hides its summary until asked, so the pill
 						// asks for it even while summaries are enabled in settings.
@@ -829,6 +833,10 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 						w.invalidateMainWindow()
 					})
 					w.readerPillToggle(c, t, "rss-reader-tr-pill", zhText(zh, "翻译", "Translate"), "translate", w.aiTranslationOn, func() {
+						if !w.aiConfigured() {
+							w.promptAISettings(c)
+							return
+						}
 						w.aiTranslationOn = !w.aiTranslationOn
 						w.invalidateMainWindow()
 					})

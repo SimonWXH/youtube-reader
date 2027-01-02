@@ -166,6 +166,16 @@ func (w *Window) aiManualSummary(kind, id, title, body string) bool {
 	return w.ai.manualSummaries[key]
 }
 
+// promptAISettings explains why the reader's AI pills cannot run yet and opens
+// the AI pane, so an unconfigured click never flips a pill with no effect.
+func (w *Window) promptAISettings(c *ui.Context) {
+	zh := localeIsChinese(c.Locale())
+	w.toast(c, zhText(zh, "请先在设置中配置 AI 服务", "Set up an AI provider in Settings first"), true)
+	w.openSettingsWindow()
+	w.setSettingsPane(settingsAPI)
+	w.invalidateMainWindow()
+}
+
 // requestManualAISummary shows the summary of content the reader asked for by
 // hand, even when it is too short to summarize automatically. The next frame
 // loads a matching cache or sends the request.

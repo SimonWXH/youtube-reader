@@ -678,10 +678,18 @@ func (w *Window) fixtureOpenDialog() {
 		return
 	}
 	open := os.Getenv("FOLIO_FIXTURE_OPEN_DIALOG")
-	if open == "" {
+	toastMsg := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_SHOW_TOAST"))
+	if open == "" && toastMsg == "" {
 		return
 	}
 	w.fixtureDialogOpened = true
+	if toastMsg != "" {
+		w.pendingToasts = append(w.pendingToasts, ui.Toast{Title: toastMsg, Timeout: 2600 * time.Millisecond})
+		w.invalidateMainWindow()
+	}
+	if open == "" {
+		return
+	}
 	switch open {
 	case "add-rss":
 		w.openAddRSSDialog()
@@ -698,6 +706,19 @@ func (w *Window) fixtureOpenDialog() {
 		d.opening = false
 		d.openStart = time.Time{}
 		d.closing = false
+		w.invalidateMainWindow()
+	case "popover-menubar":
+		// The first content frame renders before the app runs its modal loop;
+		// open the real flyout once the menu bar item owns its window.
+		time.AfterFunc(350*time.Millisecond, func() {
+			mygo.RunOnMain(func() {
+				if w.status != nil && w.status.panel == nil {
+					w.status.toggle()
+				}
+			})
+		})
+	case "popover-aa":
+		w.ai.aaOpen = true
 		w.invalidateMainWindow()
 	case "weread-qr", "weread-manual", "weread-pair":
 		tab := map[string]string{

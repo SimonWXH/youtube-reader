@@ -392,6 +392,7 @@ func (w *Window) wereadPairWaitingBody(c *ui.Context, t mui.Tokens, zh bool, ses
 	payload := sess.Payload()
 	bmp := w.wereadPairQRBitmap(payload)
 	address := sess.Address()
+	addresses := sess.Addresses()
 	code := sess.Code()
 	if v := strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_PAIR_CODE")); v != "" {
 		code = v
@@ -467,7 +468,21 @@ func (w *Window) wereadPairWaitingBody(c *ui.Context, t mui.Tokens, zh bool, ses
 	}
 	metaRow := ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween)
 	metaRow.Children(func() {
-		ui.Text(c, address).Font(mui.MonoFont).FontSize(11.5).TextColor(t.Muted).SingleLine()
+		// Multiple LAN interfaces let the reader pick the address the phone
+		// can reach; a single interface stays a plain read-only chip.
+		if len(addresses) > 1 && strings.TrimSpace(os.Getenv("FOLIO_FIXTURE_PAIR_ADDR")) == "" {
+			sel := address
+			popup := w.settingsPopup(c, t, "weread-pair-addr", 190, pairAddressChoices(addresses), &sel)
+			popup.Label(pairCopy(zh, "Pairing address", "配对地址"))
+			if sel != address && sel != "" {
+				if sess.SelectAddress(sel) {
+					w.wereadPairQRPayload = ""
+					w.wereadPairQR = nil
+				}
+			}
+		} else {
+			ui.Text(c, address).Font(mui.MonoFont).FontSize(11.5).TextColor(t.Muted).SingleLine()
+		}
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "TTL · ").Font(mui.MonoFont).FontSize(11.5).TextColor(t.Muted).SingleLine()
 			ui.Text(c, strconv.FormatInt(secs, 10)+"s").Font(mui.MonoFont).FontSize(11.5).

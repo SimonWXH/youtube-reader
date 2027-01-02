@@ -1204,6 +1204,10 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 							{
 								ui.Row(c.Key("read-later-inline-tools:" + item.ID)).Shrink(0).AlignItems(ui.Center).Gap(6).Children(func() {
 									w.readerPillToggle(c, t, "read-later-sum-pill", zhText(zh, "AI 总结", "Summary"), "sparkles", showSummaryCard, func() {
+										if !w.aiConfigured() {
+											w.promptAISettings(c)
+											return
+										}
 										st := w.readingAa()
 										if showSummaryCard {
 											st.summarySet = true
@@ -1215,6 +1219,10 @@ func (w *Window) readLaterReaderBody(c *ui.Context, t mui.Tokens, item core.Read
 										w.invalidateMainWindow()
 									})
 									w.readerPillToggle(c, t, "read-later-tr-pill", zhText(zh, "翻译", "Translate"), "translate", w.aiTranslationOn, func() {
+										if !w.aiConfigured() {
+											w.promptAISettings(c)
+											return
+										}
 										w.aiTranslationOn = !w.aiTranslationOn
 										w.invalidateMainWindow()
 									})
@@ -1660,8 +1668,12 @@ func (w *Window) addLinkDialogBody(c *ui.Context, t mui.Tokens) {
 					}
 					field := ui.TextInput(c.Key("add-link-input"), &d.input).Height(compactInputH).PaddingX(compactInputPadX).
 						Radius(mui.RadiusControl).Background(t.SurfaceAlt).Border(mui.Hairline, border).
-						TextColor(t.Text).Label(label).Placeholder(placeholder).MinWidth(0)
+						TextColor(t.Text).Label(label).Placeholder(placeholder).MinWidth(0).
+						FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 					mui.Control.Apply(field)
+					if field.Focused() && d.err == "" {
+						field.Border(mui.Hairline, t.Accent)
+					}
 					if d.focus {
 						d.focus = false
 						field.Focus()

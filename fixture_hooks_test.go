@@ -6,6 +6,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/simon/youtube-reader/core"
+	mui "github.com/simon/youtube-reader/ui"
 )
 
 func TestFixtureHooksLeaveNormalLaunchUnchanged(t *testing.T) {
@@ -27,6 +31,7 @@ func TestFixtureHooksLeaveNormalLaunchUnchanged(t *testing.T) {
 		"FOLIO_FIXTURE_SETTINGS_LOCALE",
 		"FOLIO_FIXTURE_SUMMARY_COLLAPSED",
 		"FOLIO_FIXTURE_OPEN_DIALOG",
+		"FOLIO_FIXTURE_SHOW_TOAST",
 	} {
 		t.Setenv(k, "")
 	}
@@ -92,4 +97,165 @@ func TestFixtureHooksLeaveNormalLaunchUnchanged(t *testing.T) {
 	if sum.TotalSeconds != 252*3600+14*60 || sum.ReadDays != 331 || len(cats) != 2 || cats[0].Percent != 35.9 {
 		t.Fatalf("unexpected fixture stats: sum=%+v cats=%+v", sum, cats)
 	}
+}
+
+// TestFixtureHooksDefaultToProductBehavior pins the eight later fixture hooks:
+// unset, every path produces the product's normal output and state.
+func TestFixtureHooksDefaultToProductBehavior(t *testing.T) {
+	t.Run("GROUP_ORDER", func(t *testing.T) {
+		t.Setenv("FOLIO_FIXTURE_GROUP_ORDER", "")
+		s := &core.SyncState{}
+		s.ReplaceGroups(
+			[]core.ChannelGroup{{ID: "g1", Name: "Group", ChannelIDs: []string{"c-z", "c-a"}}},
+			[]core.Channel{{ID: "c-z", Title: "Zeta"}, {ID: "c-a", Title: "Alpha"}}, 1,
+		)
+		if got := s.Groups["g1"].ChannelIDs; len(got) != 2 || got[0] != "c-a" || got[1] != "c-z" {
+			t.Fatalf("normal ReplaceGroups order = %v, want sorted [c-a c-z]", got)
+		}
+		t.Setenv("FOLIO_FIXTURE_GROUP_ORDER", "1")
+		f := &core.SyncState{}
+		f.ReplaceGroups(
+			[]core.ChannelGroup{{ID: "g1", Name: "Group", ChannelIDs: []string{"c-z", "c-a"}}},
+			[]core.Channel{{ID: "c-z", Title: "Zeta"}, {ID: "c-a", Title: "Alpha"}}, 1,
+		)
+		if got := f.Groups["g1"].ChannelIDs; got[0] != "c-z" || got[1] != "c-a" {
+			t.Fatalf("fixture ReplaceGroups order = %v, want preserved [c-z c-a]", got)
+		}
+	})
+
+	t.Run("SEED_ORDER", func(t *testing.T) {
+		t.Setenv("FOLIO_FIXTURE_SEED_ORDER", "")
+		a := &App{Selected: "all", RSSArticles: []core.RSSArticle{
+			{ID: "art-1", PublishedAt: "2026-12-20T00:00:00Z"},
+			{ID: "art-2", PublishedAt: "2026-12-31T00:00:00Z"},
+		}}
+		if got := a.VisibleRSSArticles(); len(got) != 2 || got[0].ID != "art-2" {
+			t.Fatalf("normal VisibleRSSArticles = %v, want newest first", got)
+		}
+		t.Setenv("FOLIO_FIXTURE_SEED_ORDER", "1")
+		if got := a.VisibleRSSArticles(); len(got) != 2 || got[0].ID != "art-1" {
+			t.Fatalf("fixture VisibleRSSArticles = %v, want seed order", got)
+		}
+	})
+
+	t.Run("ANIM_ELAPSED_MS", func(t *testing.T) {
+		t.Setenv("FOLIO_FIXTURE_ANIM_ELAPSED_MS", "")
+		w := &Window{}
+		start := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+		if got := w.workspaceAnimElapsed(WorkspaceVideos, "k", start); got != 0 {
+			t.Fatalf("first animation frame elapsed = %v, want 0", got)
+		}
+		if got := w.workspaceAnimElapsed(WorkspaceVideos, "k", start.Add(50*time.Millisecond)); got != 50*time.Millisecond {
+			t.Fatalf("normal elapsed = %v, want 50ms", got)
+		}
+		t.Setenv("FOLIO_FIXTURE_ANIM_ELAPSED_MS", "180")
+		if got := w.workspaceAnimElapsed(WorkspaceVideos, "k", start); got != 180*time.Millisecond {
+			t.Fatalf("fixture elapsed = %v, want 180ms", got)
+		}
+	})
+
+	t.Run("MARKED_TOAST", func(t *testing.T) {
+		t.Setenv("FOLIO_FIXTURE_MARKED_TOAST", "")
+		if got := markedToastText(false); got != "Marked as read" {
+			t.Fatalf("normal English marked toast = %q", got)
+		}
+		if got := markedToastText(true); got != "已标记为已看" {
+			t.Fatalf("normal Chinese marked toast = %q", got)
+		}
+		t.Setenv("FOLIO_FIXTURE_MARKED_TOAST", "已标记为已看")
+		if got := markedToastText(false); got != "已标记为已看" {
+			t.Fatalf("fixture marked toast override = %q", got)
+		}
+	})
+
+	t.Run("PANE_STATE", func(t *testing.T) {
+		t.Setenv("FOLIO_FIXTURE_PANE_STATE", "")
+		a, w := sidebarFooterApp(t, 1)
+		a.Selected = "all"
+		a.Videos = []core.Video{{ID: "v-pane-state", Title: "Normal pane content", ChannelID: "ch-00", PublishedAt: "2026-12-31T00:00:00Z"}}
+		tt := ui.NewTester(w.shell, 1280, 808)
+		tt.SetLocale("zh-Hans")
+		tt.Frame()
+		if !tt.HasText("Normal pane content") {
+			t.Fatalf("normal pane lost its content: %v", tt.Texts())
+		}
+		t.Setenv("FOLIO_FIXTURE_PANE_STATE", "loading")
+		tt.Frame()
+		if tt.HasText("Normal pane content") {
+			t.Fatal("loading fixture pane still shows the normal content")
+		}
+		if _, ok := tt.Find(mui.LoadingGridLabel); !ok {
+			t.Fatalf("loading fixture pane has no skeleton grid: %v", tt.Texts())
+		}
+	})
+
+	t.Run("SETTINGS_LOCALE", func(t *testing.T) {
+		t.Setenv("FOLIO_FIXTURE_SETTINGS_LOCALE", "")
+		var got string
+		tt := ui.NewTester(func(c *ui.Context) { got = settingsLocale(c) }, 40, 40)
+		tt.SetLocale("zh-Hans")
+		tt.Frame()
+		if got != "zh-Hans" {
+			t.Fatalf("normal settings locale = %q, want frame locale zh-Hans", got)
+		}
+		t.Setenv("FOLIO_FIXTURE_SETTINGS_LOCALE", "en")
+		tt.Frame()
+		if got != "en" {
+			t.Fatalf("fixture settings locale = %q, want en", got)
+		}
+	})
+
+	t.Run("SUMMARY_COLLAPSED", func(t *testing.T) {
+		t.Setenv("FOLIO_FIXTURE_SUMMARY_COLLAPSED", "")
+		w := &Window{}
+		if !w.readerSummaryEnabled() {
+			t.Fatal("normal reader summary starts disabled")
+		}
+		t.Setenv("FOLIO_FIXTURE_SUMMARY_COLLAPSED", "1")
+		if w.readerSummaryEnabled() {
+			t.Fatal("summary-collapsed fixture kept the summary enabled")
+		}
+	})
+
+	t.Run("OPEN_DIALOG", func(t *testing.T) {
+		t.Setenv("FOLIO_FIXTURE_OPEN_DIALOG", "")
+		w := &Window{app: &App{}}
+		w.fixtureOpenDialog()
+		if w.addLinkDialog.open || w.wereadLoginOpen || w.addDialog.open || w.addRSSDialog.open {
+			t.Fatal("unset open-dialog fixture changed dialog state")
+		}
+		t.Setenv("FOLIO_FIXTURE_OPEN_DIALOG", "add-link")
+		w2 := &Window{app: &App{}}
+		w2.fixtureOpenDialog()
+		if !w2.addLinkDialog.open {
+			t.Fatal("add-link fixture hook did not open the dialog")
+		}
+		t.Setenv("FOLIO_FIXTURE_OPEN_DIALOG", "popover-aa")
+		w3 := &Window{app: &App{}}
+		w3.fixtureOpenDialog()
+		if !w3.ai.aaOpen {
+			t.Fatal("popover-aa fixture hook did not open the reading appearance popover")
+		}
+		t.Setenv("FOLIO_FIXTURE_OPEN_DIALOG", "popover-menubar")
+		w4 := &Window{app: &App{}}
+		w4.fixtureOpenDialog()
+		if !w4.fixtureDialogOpened {
+			t.Fatal("popover-menubar fixture hook did not record its launch request")
+		}
+	})
+
+	t.Run("SHOW_TOAST", func(t *testing.T) {
+		t.Setenv("FOLIO_FIXTURE_SHOW_TOAST", "")
+		w := &Window{app: &App{}}
+		w.fixtureOpenDialog()
+		if len(w.pendingToasts) != 0 || w.fixtureDialogOpened {
+			t.Fatal("unset show-toast fixture changed launch state")
+		}
+		t.Setenv("FOLIO_FIXTURE_SHOW_TOAST", "已标记为已看")
+		w2 := &Window{app: &App{}}
+		w2.fixtureOpenDialog()
+		if !w2.fixtureDialogOpened || len(w2.pendingToasts) != 1 || w2.pendingToasts[0].Title != "已标记为已看" {
+			t.Fatalf("show-toast fixture queued %+v, want one Chinese toast", w2.pendingToasts)
+		}
+	})
 }

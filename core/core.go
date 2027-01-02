@@ -392,18 +392,6 @@ func (s *SyncState) MarkRead(videoID string, now int64) {
 	s.UpdatedAt = now
 }
 
-// MarkUnread records that this device has not watched the video and replaces
-// the same device's earlier read record, while other devices' read records
-// keep their own values for the sync merge.
-func (s *SyncState) MarkUnread(videoID string, now int64) {
-	normalizeSync(s)
-	if s.ReadStates[videoID] == nil {
-		s.ReadStates[videoID] = map[string]ReadRecord{}
-	}
-	s.ReadStates[videoID][s.DeviceID] = ReadRecord{VideoID: videoID, DeviceID: s.DeviceID, Read: false, UpdatedAt: now}
-	s.UpdatedAt = now
-}
-
 func (s *SyncState) SetFavorite(v Video, favorite bool, now int64) {
 	normalizeSync(s)
 	if !favorite {

@@ -854,7 +854,8 @@ func (w *Window) addDialogLinkField(c *ui.Context, t mui.Tokens, words addDialog
 	field := ui.TextInput(c.Key("add-dialog-input"), &a.input).Height(addDialogFieldHeight).
 		PaddingX(addDialogInputPadding).Radius(mui.RadiusControl).
 		Background(t.SurfaceAlt).Border(mui.Hairline, border).TextColor(t.Text).
-		Label(words.fieldLabel).Placeholder(words.fieldPlaceholder).MinWidth(0)
+		Label(words.fieldLabel).Placeholder(words.fieldPlaceholder).MinWidth(0).
+		FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 	mui.Control.Apply(field)
 	if dx := w.errShakeX(c, "add-dialog"); dx != 0 {
 		field.Translate(dx, 0)
@@ -1074,7 +1075,8 @@ func (w *Window) addDialogNewGroupField(c *ui.Context, t mui.Tokens, words addDi
 		field := ui.TextInput(c.Key("add-dialog-new-group-name"), &a.newGroupName).
 			Height(addDialogGroupFieldHeight).PaddingX(addDialogInputPadding).Radius(mui.RadiusControl).
 			Background(t.SurfaceAlt).Border(mui.Hairline, t.Border).TextColor(t.Text).
-			Label(words.newGroupPlaceholder).Placeholder(words.newGroupPlaceholder).MinWidth(0)
+			Label(words.newGroupPlaceholder).Placeholder(words.newGroupPlaceholder).MinWidth(0).
+			FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
 		mui.Control.Apply(field)
 		if dx := w.errShakeX(c, "add-dialog"); dx != 0 {
 			field.Translate(dx, 0)
