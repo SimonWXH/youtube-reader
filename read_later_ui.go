@@ -546,7 +546,11 @@ func (w *Window) readLaterItemRow(c *ui.Context, t mui.Tokens, item core.ReadLat
 				titleStyle.Weight = mui.Semibold
 				titleEl := ui.Text(c, item.Title).FontSize(13).FontWeight(int(mui.Semibold)).LineHeight(1.38).
 					TextColor(t.Text).MaxLines(2).Wrap()
-				if maxW := w.contentWidth - 114; maxW > 0 {
+				reserve := float32(40)
+				if thumbURL != "" {
+					reserve = 114
+				}
+				if maxW := w.contentWidth - reserve; maxW > 0 {
 					titleEl.MaxWidth(balancedWrapWidth(c, titleStyle, item.Title, maxW))
 				}
 				if translated != "" && translated != item.Title {
