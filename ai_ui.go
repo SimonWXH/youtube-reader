@@ -624,21 +624,45 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 			ui.Spacer(c)
 			switch {
 			case e.loading:
+				// The streaming stop control keeps a filled chip at rest, matching the
+				// design's active-generate button; only copy and collapse sit beside it.
 				stopBtn := ui.ButtonBase(c.Key("ai-summary-stop")).Size(24, 24).Center().
 					Radius(mui.RadiusControl).Label(stopLabel).Tooltip(stopLabel).
-					Background(ui.Transparent).TextColor(rt.AIAccent).
+					Background(rt.AIChipOnBg).TextColor(rt.AIAccent).
 					Cursor(ui.CursorPointer).Transition(mui.Fade).
 					FocusRingColor(t.Focus).FocusRingOffset(mui.FocusRingGap)
-				stopBtn.Draw(func(p *ui.Painter, r ui.Rect) {
-					if stopBtn.Hovered() || stopBtn.Pressed() {
-						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
-					}
-				})
 				stopBtn.Children(func() {
 					sfsymbols.Symbol(c, "stop.fill").Size(10).Color(rt.AIAccent).Element.Role(ui.RoleNone)
 				})
 				if stopBtn.Clicked() {
 					w.stopAISummary(kind, id)
+				}
+				copyText := copyLabel
+				if justCopied {
+					copyText = copiedLabel
+				}
+				copyBtn := ui.ButtonBase(c.Key("ai-summary-copy")).Size(24, 24).Center().
+					Radius(mui.RadiusControl).Label(copyText).Tooltip(copyLabel).
+					Background(ui.Transparent).TextColor(rt.Muted).
+					Cursor(ui.CursorPointer).Transition(mui.Fade)
+				copyBtn.Draw(func(p *ui.Painter, r ui.Rect) {
+					if copyBtn.Hovered() || copyBtn.Pressed() {
+						p.Fill(r, rt.AIChipOnBg, mui.RadiusControl)
+					}
+				})
+				copyBtn.Children(func() {
+					w.copySwapIcon(c, cardKey, mui.IconCopy, rt.Muted, t.Success, 13, justCopied)
+				})
+				if copyBtn.Clicked() {
+					summaryText := strings.TrimSpace(e.text)
+					c.WriteClipboardThen(summaryText, func(err error) {
+						if err == nil {
+							w.ai.aaCopiedKey = cardKey
+							w.ai.aaCopiedUntil = c.Now().Add(2 * time.Second)
+							w.noteCopied(cardKey, c.Now())
+							w.invalidateMainWindow()
+						}
+					})
 				}
 				collapseLabel := zhText(zh, "收起总结", "Collapse summary")
 				collapseBtn := ui.ButtonBase(c.Key("ai-summary-collapse-stream")).Size(24, 24).Center().
