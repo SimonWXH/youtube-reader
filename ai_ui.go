@@ -755,7 +755,9 @@ func (w *Window) aiSummaryCardContent(c *ui.Context, t mui.Tokens, kind, id, tit
 				if newPart != "" {
 					spans = append(spans, ui.Span{Text: newPart, Color: rt.Fg.Alpha(0.25 + 0.75*tokOpacity)})
 				}
-				spans = append(spans, ui.Span{Text: "\u258F", Color: rt.AIAccent.Alpha(caretOpacity)})
+				if !reduce {
+					spans = append(spans, ui.Span{Text: "\u258F", Color: rt.AIAccent.Alpha(caretOpacity)})
+				}
 				bodyRow := ui.Row(c).FillWidth().AlignItems(ui.End).Gap(2)
 				bodyRow.Children(func() {
 					scaledReadingStyle(mui.Secondary, w.aiSummaryFontSize()).Apply(ui.RichText(c, spans...)).

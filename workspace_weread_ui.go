@@ -2550,9 +2550,13 @@ func (w *Window) wereadStatsData(rng string, zh bool) (wereadStatsSummary, []wer
 	for _, secs := range byCategory {
 		catTotal += secs
 	}
-	if catTotal > 0 {
+	denom := summary.TotalSeconds
+	if denom <= 0 {
+		denom = catTotal
+	}
+	if denom > 0 {
 		for title, secs := range byCategory {
-			categories = append(categories, wereadCategoryShare{Title: title, Seconds: secs, Percent: float64(secs) * 100 / float64(catTotal)})
+			categories = append(categories, wereadCategoryShare{Title: title, Seconds: secs, Percent: float64(secs) * 100 / float64(denom)})
 		}
 		sort.SliceStable(categories, func(i, j int) bool { return categories[i].Percent > categories[j].Percent })
 	}
