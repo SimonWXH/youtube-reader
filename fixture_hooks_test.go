@@ -18,8 +18,24 @@ func TestFixtureHooksLeaveNormalLaunchUnchanged(t *testing.T) {
 		"FOLIO_FIXTURE_STATS_DATA",
 		"FOLIO_FIXTURE_RELTIME",
 		"FOLIO_FIXTURE_AVATAR_COLORS",
+		"FOLIO_FIXTURE_NATIVE_QR",
 	} {
 		t.Setenv(k, "")
+	}
+	if os.Getenv("FOLIO_FIXTURE_PAIR_CODE") != "" || os.Getenv("FOLIO_FIXTURE_PAIR_ADDR") != "" || os.Getenv("FOLIO_FIXTURE_PAIR_TTL_SECS") != "" {
+		t.Fatal("pair fixture env vars must be empty on normal launch")
+	}
+	if os.Getenv("FOLIO_FIXTURE_AVATAR_COLORS") != "" || os.Getenv("FOLIO_FIXTURE_NATIVE_QR") != "" {
+		t.Fatal("avatar/native QR fixture env vars must be empty on normal launch")
+	}
+	if got := parseWereadFixtureDuration("12h35m · 6.2%"); got != 12*3600+35*60 {
+		t.Fatalf("parseWereadFixtureDuration(12h35m · 6.2%%) = %d; want %d", got, 12*3600+35*60)
+	}
+	if got := parseWereadFixtureDuration("8小时57分钟"); got != 8*3600+57*60 {
+		t.Fatalf("parseWereadFixtureDuration(8小时57分钟) = %d; want %d", got, 8*3600+57*60)
+	}
+	if got := parseWereadFixtureDuration("3小时30分 · 88.5%"); got != 3*3600+30*60 {
+		t.Fatalf("parseWereadFixtureDuration(3小时30分 · 88.5%%) = %d; want %d", got, 3*3600+30*60)
 	}
 	if got := wereadDisplayBookCount(12); got != 12 {
 		t.Fatalf("wereadDisplayBookCount(12) = %d; want 12 when fixture env is unset", got)

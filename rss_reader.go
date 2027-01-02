@@ -742,7 +742,7 @@ func (w *Window) rssReaderHeader(c *ui.Context, t mui.Tokens, art core.RSSArticl
 	zh := strings.HasPrefix(strings.ToLower(c.Locale()), "zh")
 
 	head := ui.Column(c.Key("rss-reader-header")).Shrink(0).FillWidth().
-		Padding(mui.Space(3), gutter, mui.Space(3), gutter).Gap(mui.Space(1)).
+		Padding(mui.Space(5), gutter, mui.Space(3), gutter).Gap(mui.Space(1)).
 		Role(ui.RoleGroup).Label("Article header")
 	head.Draw(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y + r.H - mui.Hairline, W: r.W, H: mui.Hairline}, t.BorderSoft, 0)

@@ -734,7 +734,12 @@ func (w *Window) wereadAnnualHeatmap(c *ui.Context, t mui.Tokens, zh bool, inner
 	if zh {
 		title = fmt.Sprintf("%d 全年阅读热力图", yearNum)
 		lessLabel, moreLabel = "少", "多"
-		summary = fmt.Sprintf("共阅读 %d 天 · 累计 %d 小时 %d 分钟", activeDays, totalSeconds/3600, (totalSeconds%3600)/60)
+		hmDays, hmSecs := activeDays, totalSeconds
+		if fxSum, ok := wereadFixtureYearSummary(); ok {
+			hmDays = fxSum.ReadDays
+			hmSecs = fxSum.TotalSeconds
+		}
+		summary = fmt.Sprintf("共阅读 %d 天 · 累计 %d 小时 %d 分钟", hmDays, hmSecs/3600, (hmSecs%3600)/60)
 		bottomNote = "53 周 × 7 天 · 悬停查看单日时长"
 		emptyHint = "近一年暂无阅读记录，同步后会在这里按日点亮。"
 		loadingHint = "正在同步年度阅读数据…"
@@ -2088,6 +2093,9 @@ func (w *Window) wereadStatsView(c *ui.Context, t mui.Tokens, zh bool, inner flo
 						fmt.Sprintf("Avg %s/day · %s%d%% vs last year", wereadFormatDurationEN(summary.AverageSeconds), arrow, delta))
 				}
 			}
+			if summary.Subline != "" && zh {
+				sub = summary.Subline
+			}
 			ui.Text(c, sub).FontSize(12).TextColor(t.Muted).SingleLine()
 
 			// KPI tiles matched to the prototype (year includes all 5 metrics).
@@ -2327,6 +2335,7 @@ type wereadStatsSummary struct {
 	HasYearOverYear   bool
 	MonthOverMonth    int
 	HasMonthOverMonth bool
+	Subline           string
 }
 
 type wereadTopBook struct {
@@ -2609,13 +2618,14 @@ func applyWereadFixtureStats(rng string, summary *wereadStatsSummary, bars *[]we
 		Pct  float64 `json:"pct"`
 	}
 	type fxPeriod struct {
-		Period string  `json:"period"`
-		H      int64   `json:"h"`
-		M      int64   `json:"m"`
-		KPIs   []fxKPI `json:"kpis"`
-		Bars   []fxBar `json:"bars"`
-		Top    []fxTop `json:"top"`
-		Cats   []fxCat `json:"cats"`
+		Period  string  `json:"period"`
+		Subline string  `json:"subline"`
+		H       int64   `json:"h"`
+		M       int64   `json:"m"`
+		KPIs    []fxKPI `json:"kpis"`
+		Bars    []fxBar `json:"bars"`
+		Top     []fxTop `json:"top"`
+		Cats    []fxCat `json:"cats"`
 	}
 	var all map[string]fxPeriod
 	if err := json.Unmarshal(raw, &all); err != nil {
@@ -2627,6 +2637,9 @@ func applyWereadFixtureStats(rng string, summary *wereadStatsSummary, bars *[]we
 	}
 	if p.Period != "" {
 		*rangeLabel = p.Period
+	}
+	if p.Subline != "" {
+		summary.Subline = p.Subline
 	}
 	summary.TotalSeconds = p.H*3600 + p.M*60
 	for _, k := range p.KPIs {
@@ -2656,14 +2669,32 @@ func applyWereadFixtureStats(rng string, summary *wereadStatsSummary, bars *[]we
 			summary.Notes = v
 		}
 	}
-	if len(p.Cats) > 0 {
+	if len(p.Top) > 0 && topBooks != nil {
+		existingByTitle := map[string]string{}
+		for _, tb := range *topBooks {
+			existingByTitle[tb.Title] = tb.BookID
+		}
+		newTop := make([]wereadTopBook, 0, len(p.Top))
+		for _, t := range p.Top {
+			secs := parseWereadFixtureDuration(t.Dur)
+			bid := existingByTitle[t.Title]
+			if bid == "" {
+				bid = t.Title
+			}
+			newTop = append(newTop, wereadTopBook{BookID: bid, Title: t.Title, Seconds: secs})
+		}
+		*topBooks = newTop
+	}
+	if len(p.Cats) > 0 && categories != nil {
 		cats := make([]wereadCategoryShare, 0, len(p.Cats))
 		for _, c := range p.Cats {
-			var secs int64
-			for _, existing := range *categories {
-				if existing.Title == c.Name {
-					secs = existing.Seconds
-					break
+			secs := parseWereadFixtureDuration(c.Dur)
+			if secs == 0 {
+				for _, existing := range *categories {
+					if existing.Title == c.Name {
+						secs = existing.Seconds
+						break
+					}
 				}
 			}
 			cats = append(cats, wereadCategoryShare{Title: c.Name, Seconds: secs, Percent: c.Pct})
@@ -2671,8 +2702,51 @@ func applyWereadFixtureStats(rng string, summary *wereadStatsSummary, bars *[]we
 		*categories = cats
 	}
 	_ = bars
-	_ = topBooks
 	return true
+}
+
+func wereadFixtureYearSummary() (wereadStatsSummary, bool) {
+	var s wereadStatsSummary
+	var lbl string
+	if !applyWereadFixtureStats("year", &s, nil, nil, nil, &lbl) {
+		return wereadStatsSummary{}, false
+	}
+	return s, s.TotalSeconds > 0
+}
+
+func parseWereadFixtureDuration(s string) int64 {
+	// Handles "8小时57分钟", "3小时30分 · 88.5%", "73h28m · 35.9%", "17分钟", "59h · 16.4%"
+	part := strings.TrimSpace(strings.Split(s, "·")[0])
+	if part == "" || strings.HasSuffix(part, "%") {
+		return 0
+	}
+	var h, m int64
+	if idx := strings.Index(part, "小时"); idx >= 0 {
+		h, _ = strconv.ParseInt(strings.TrimSpace(part[:idx]), 10, 64)
+		rest := part[idx+len("小时"):]
+		rest = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(rest), "分钟"), "分")
+		m, _ = strconv.ParseInt(strings.TrimSpace(rest), 10, 64)
+		return h*3600 + m*60
+	}
+	if idx := strings.Index(part, "分钟"); idx >= 0 {
+		m, _ = strconv.ParseInt(strings.TrimSpace(part[:idx]), 10, 64)
+		return m * 60
+	}
+	if idx := strings.Index(part, "分"); idx >= 0 {
+		m, _ = strconv.ParseInt(strings.TrimSpace(part[:idx]), 10, 64)
+		return m * 60
+	}
+	if idx := strings.Index(part, "h"); idx >= 0 {
+		h, _ = strconv.ParseInt(strings.TrimSpace(part[:idx]), 10, 64)
+		rest := strings.TrimSuffix(strings.TrimSpace(part[idx+1:]), "m")
+		m, _ = strconv.ParseInt(strings.TrimSpace(rest), 10, 64)
+		return h*3600 + m*60
+	}
+	if idx := strings.Index(part, "m"); idx >= 0 {
+		m, _ = strconv.ParseInt(strings.TrimSpace(part[:idx]), 10, 64)
+		return m * 60
+	}
+	return 0
 }
 
 func (w *Window) wereadStatsBars(c *ui.Context, t mui.Tokens, bars []wereadBar, elapsed time.Duration, reduceMotion bool) {
